@@ -39,6 +39,8 @@ describe('Auth routes', () => {
         email: newUser.email,
         role: 'user',
         isEmailVerified: false,
+        createdAt: expect.anything(),
+        updatedAt: expect.anything(),
       });
 
       const dbUser = await User.findById(res.body.user.id);
@@ -98,6 +100,8 @@ describe('Auth routes', () => {
         email: userOne.email,
         role: userOne.role,
         isEmailVerified: userOne.isEmailVerified,
+        createdAt: expect.anything(),
+        updatedAt: expect.anything(),
       });
 
       expect(res.body.tokens).toEqual({
