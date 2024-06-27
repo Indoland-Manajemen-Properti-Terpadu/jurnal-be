@@ -2,10 +2,13 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const siteValidation = require('../../validations/site.validation');
 const siteController = require('../../controllers/site.controller');
+const auth = require('../../middlewares/auth');
 
 const router = express.Router();
 
 router.route('/').post(validate(siteValidation.createSite), siteController.createSite);
+router.route('/:siteId').get(auth('manageUsers'), siteController.getSiteById);
+router.route('/get/by-token').get(auth('manageUsers'), siteController.getSiteByToken);
 
 module.exports = router;
 

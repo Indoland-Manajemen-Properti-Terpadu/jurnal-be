@@ -17,6 +17,17 @@ router
   .patch(auth('manageUsers'), validate(userValidation.updateUser), userController.updateUser)
   .delete(auth('manageUsers'), validate(userValidation.deleteUser), userController.deleteUser);
 
+router.route('/sync').post(auth('manageUsers'), userController.syncUsers);
+// router.route('/sync').post(auth('manageUsers'), (req, res) => {
+//   req.body.users.map((user) => {
+//     var payload = {
+
+//     }
+//     console.log(user)
+//   })
+//   res.send(req.body)
+// });
+
 module.exports = router;
 
 /**

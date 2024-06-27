@@ -40,7 +40,7 @@ const userSchema = mongoose.Schema(
       enum: roles,
       default: 'user',
     },
-    siteId: {
+    site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',
       required: true,

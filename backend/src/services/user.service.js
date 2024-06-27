@@ -8,7 +8,7 @@ const ApiError = require('../utils/ApiError');
  * @returns {Promise<User>}
  */
 const createUser = async (userBody) => {
-  if (!(await Site.findById(userBody.siteId))) {
+  if (!(await Site.findById(userBody.site))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Unregistered site');
   }
   if (await User.isEmailTaken(userBody.email)) {

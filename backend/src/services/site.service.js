@@ -14,6 +14,17 @@ const createSite = async (body) => {
   return Site.create(body);
 };
 
+const getSiteById = async (id) => {
+  return Site.findById(id).exec()
+};
+
+const getSiteByToken = async (accessKey) => {
+  console.log(accessKey)
+  return Site.findOne({ accessKey }).exec()
+};
+
 module.exports = {
   createSite,
+  getSiteById,
+  getSiteByToken
 };
