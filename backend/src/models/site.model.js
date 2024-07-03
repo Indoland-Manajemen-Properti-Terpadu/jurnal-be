@@ -11,6 +11,7 @@ const siteSchema = mongoose.Schema(
     accessKey: {
       type: String,
       trim: true,
+      private: true,
     },
   },
   {
@@ -37,4 +38,4 @@ siteSchema.statics.isAccessKeyExist = async function (accessKey, excludeSiteId) 
  */
 const Site = mongoose.model('Site', siteSchema);
 
-module.exports = Site;
+module.exports = { Site, siteSchema };

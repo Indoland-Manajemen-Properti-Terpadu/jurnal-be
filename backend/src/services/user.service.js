@@ -27,7 +27,7 @@ const createUser = async (userBody) => {
  * @returns {Promise<QueryResult>}
  */
 const queryUsers = async (filter, options) => {
-  const users = await User.paginate(filter, { ...options, populate: 'site' });
+  const users = await User.paginate(filter, options);
   return users;
 };
 
@@ -37,7 +37,7 @@ const queryUsers = async (filter, options) => {
  * @returns {Promise<User>}
  */
 const getUserById = async (id) => {
-  return User.findById(id).populate('site').exec();
+  return User.findById(id);
 };
 
 /**
@@ -46,7 +46,7 @@ const getUserById = async (id) => {
  * @returns {Promise<User>}
  */
 const getUserByEmail = async (email) => {
-  return User.findOne({ email }).populate('site').exec();
+  return User.findOne({ email });
 };
 
 /**
