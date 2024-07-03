@@ -10,10 +10,13 @@ const accessRoleSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
-    accessKey: {
-      type: String,
-      trim: true,
-    },
+    accessRoleMenu: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'AccessRoleMenu',
+        autoPopulate: true,
+      },
+    ],
   },
   {
     timestamps: true,
