@@ -10,11 +10,11 @@ const accessRoleSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
-    accessRoleMenu: [
+    menu: [
       {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'AccessRoleMenu',
-        autoPopulate: true,
+        ref: 'Menu',
+        autopopulate: true,
       },
     ],
   },
