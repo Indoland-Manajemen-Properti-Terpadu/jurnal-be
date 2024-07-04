@@ -24,7 +24,7 @@ const taskSchema = mongoose.Schema({
     required: true,
   },
   project: {
-    type: mongoose.SchemaTypes.ObjectId,
+    type: mongoose.Schema.Types.ObjectId,
     ref: 'Project',
     required: true,
   },
