@@ -5,7 +5,7 @@ import styles from './CompanyProfile.module.css';
 import IconsCarousell from '../../../public/images/Circle-TealWhite.svg';
 import { CarouselCompanyProfile } from '@/components/Carousell/Carousell';
 import { Welcome } from '@/components/Welcome/Welcome';
-import { HeaderNavbar } from '@/components/HeaderNav/page';
+// import { HeaderNavbar } from '@/components/HeaderNav/page';
 import { CarouselLoginComponent } from '@/components/Carousell/CarouselLogin';
 import { HeroComponent } from '@/components/Hero/page';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
@@ -27,7 +27,7 @@ export function CompanyProile() {
         padding="md"
       >
         <AppShell.Header>
-          <HeaderNavbar />
+          {/* <HeaderNav /> */}
         </AppShell.Header>
         <AppShell.Main>
           <HeroComponent />

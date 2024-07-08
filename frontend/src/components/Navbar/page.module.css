@@ -34,3 +34,22 @@
     margin-right: calc(var(--mantine-spacing-md) * -1);
     border-top: rem(1px) solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
   }
+
+  .linkHeader {
+    position: relative;
+    font-size: 10px;
+    line-height: 12px;
+    text-transform: uppercase;
+    font-weight: 600;
+    font-family: Montserrat;
+    color: #495057;
+    text-align: left;
+
+    /* @mixin light {
+        color: var(--mantine-color-gray-3);
+    }
+
+    @mixin dark {
+        color: var(--mantine-color-dark-8);
+    } */
+}

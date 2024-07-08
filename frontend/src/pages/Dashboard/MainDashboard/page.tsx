@@ -1,5 +1,6 @@
 'use client';
 
+import PageHeader from '@/components/PageHeader/PageHeader';
 import {
   ActionIcon,
   Anchor,
@@ -13,6 +14,15 @@ import {
 
 import { IconDotsVertical } from '@tabler/icons-react';
 
+const items = [
+  // { title: 'Dashboard', href: PATH_DASHBOARD.default },
+  { title: 'Settings', href: '#' },
+  { title: 'User Management', href: '#' },
+].map((item, index) => (
+  <Anchor href={item.href} key={index}>
+    {item.title}
+  </Anchor>
+));
 
 
 const PAPER_PROPS: PaperProps = {
@@ -22,11 +32,7 @@ const PAPER_PROPS: PaperProps = {
 };
 
 function MainDashboard() {
-//   const {
-//     data: invoicesData,
-//     loading: invoicesLoading,
-//     error: invoicesError,
-//   } = useFetchData('/mocks/Invoices.json');
+
 
   const actionButtons = [
     {
@@ -50,11 +56,11 @@ function MainDashboard() {
       <Container fluid>
         <Stack gap="lg">
           <Paper {...PAPER_PROPS}>
-            {/* <PageHeader
+            <PageHeader
               title="User Management"
               breadcrumbItems={items}
               actionButtons={actionButtons}
-            /> */}
+            />
           </Paper>
           <Paper {...PAPER_PROPS}>
             <Group justify="space-between" mb="md">

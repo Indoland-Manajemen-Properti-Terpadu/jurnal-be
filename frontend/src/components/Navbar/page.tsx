@@ -1,4 +1,4 @@
-import { Group, Code, ScrollArea, rem } from '@mantine/core';
+import { ActionIcon, Box, Code, Flex, Group, ScrollArea, Text } from '@mantine/core';
 import {
   IconNotes,
   IconCalendarStats,
@@ -7,50 +7,66 @@ import {
   IconFileAnalytics,
   IconAdjustments,
   IconLock,
+  IconChartInfographic,
+  IconChartBar,
+  IconChartArcs3,
 } from '@tabler/icons-react';
 import { UserButton } from './../UserButton/page';
 import { LinksGroup } from './Links/page';
 // import { Logo } from './Logo';
 import classes from './page.module.css';
+import { useMediaQuery } from '@mantine/hooks';
 
 const mockdata = [
-  { label: 'Dashboard', icon: IconGauge },
+  // { label: 'Dashboard', icon: IconGauge, Links:'/'},
   {
-    label: 'Market news',
-    icon: IconNotes,
-    initiallyOpened: true,
+    title: 'MAIN',
     links: [
-      { label: 'Overview', link: '/' },
-      { label: 'Forecasts', link: '/' },
-      { label: 'Outlook', link: '/' },
-      { label: 'Real time', link: '/' },
+      { label: 'Dashboard', icon: IconChartBar, link: '/' },
+      {
+        label: 'Result Reports',
+        icon: IconChartInfographic,
+        link: '/',
+      },
+      { label: 'SaaS', icon: IconChartArcs3, link: '/' },
     ],
-  },
-  {
-    label: 'Releases',
-    icon: IconCalendarStats,
-    links: [
-      { label: 'Upcoming releases', link: '/' },
-      { label: 'Previous releases', link: '/' },
-      { label: 'Releases schedule', link: '/' },
-    ],
-  },
-  { label: 'Analytics', icon: IconPresentationAnalytics },
-  { label: 'Contracts', icon: IconFileAnalytics },
-  { label: 'Settings', icon: IconAdjustments },
-  {
-    label: 'Security',
-    icon: IconLock,
-    links: [
-      { label: 'Enable 2FA', link: '/' },
-      { label: 'Change password', link: '/' },
-      { label: 'Recovery codes', link: '/' },
-    ],
-  },
+  }
 ];
 
-export function NavbarComponent() {
-  const links = mockdata.map((item) => <LinksGroup {...item} key={item.label} />);
+type NavigationProps = {
+  onClose: () => void;
+};
+
+ const  NavbarComponent= ({ onClose }: NavigationProps) => {
+  const tablet_match = useMediaQuery('(max-width: 768px)');
+  // const links = mockdata.map((item) => <LinksGroup {...item} key={item.label} />);
+
+  const links = mockdata.map((m) => (
+    <Box pl={0} mb="md" key={m.title}>
+      <Text
+        tt="uppercase"
+        size="xs"
+        pl="md"
+        fw={500}
+        mb="sm"
+        className={classes.linkHeader}
+      >
+        {m.title}
+      </Text>
+      {m.links.map((item) => (
+        <LinksGroup
+          key={item.label}
+          {...item}
+          // closeSidebar={() => {
+          //   setTimeout(() => {
+          //     onClose();
+          //   }, 250);
+          // }}
+        />
+      ))}
+    </Box>
+  ));
+
 
   return (
     <nav className={classes.navbar}>
@@ -70,4 +86,7 @@ export function NavbarComponent() {
       </div>
     </nav>
   );
+
 }
+
+export default NavbarComponent;

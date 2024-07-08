@@ -15,14 +15,15 @@ import styles from './CompanyProfile.module.css';
 import IconsCarousell from '../../../public/images/Circle-TealWhite.svg';
 import { CarouselCompanyProfile } from '@/components/Carousell/Carousell';
 import { Welcome } from '@/components/Welcome/Welcome';
-import { HeaderNavbar } from '@/components/HeaderNav/page';
 import { CarouselLoginComponent } from '@/components/Carousell/CarouselLogin';
 import { HeroComponent } from '@/components/Hero/page';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { ReactNode, useState } from 'react';
-import { NavbarComponent } from '@/components/Navbar/page';
+// import { NavbarComponent } from '@/components/Navbar/page';
 import AppMain from '@/components/AppMain';
 import FooterNav from '@/components/FooterNav';
+import HeaderNav from '@/components/HeaderNav/page';
+import NavbarComponent from '@/components/Navbar/page';
 
 type Props = {
     children: ReactNode;
@@ -53,16 +54,16 @@ type Props = {
           }}
         >
           <Container fluid py="sm" px="lg">
-            <HeaderNavbar
-            //   desktopOpened={desktopOpened}
-            //   mobileOpened={mobileOpened}
-            //   toggleDesktop={toggleDesktop}
-            //   toggleMobile={toggleMobile}
+            <HeaderNav
+              desktopOpened={desktopOpened}
+              mobileOpened={mobileOpened}
+              toggleDesktop={toggleDesktop}
+              toggleMobile={toggleMobile}
             />
           </Container>
         </AppShell.Header>
         <AppShell.Navbar>
-          <NavbarComponent />
+          <NavbarComponent onClose={toggleMobile} />
         </AppShell.Navbar>
         <AppShell.Main>
           <AppMain>{children}</AppMain>
