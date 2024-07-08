@@ -4,7 +4,6 @@ const { User } = require('./user.model');
 const { Site } = require('./site.model');
 const { AccessRole } = require('./accessRole.model');
 const { Menu } = require('./menu.model');
-const { AccessRoleMenu } = require('./accessRoleMenu.model');
 
 module.exports = {
   Token,
@@ -12,7 +11,6 @@ module.exports = {
   Site,
   AccessRole,
   Menu,
-  AccessRoleMenu,
 };
 
 /**
@@ -32,18 +30,6 @@ module.exports = {
     siteId = siteFU.id;
   }
 
-  // add AccessRole `Default`
-  let accessRoleId;
-  const accessRole = { name: 'Default' };
-  const accessRoleF = await AccessRole.findOne(accessRole);
-  if (!accessRoleF) {
-    const newAccessRole = await AccessRole.create(accessRole);
-    accessRoleId = newAccessRole.id;
-    console.log(`Creating Data \`AccessRole\` => \`${newAccessRole.id}\``);
-  } else {
-    accessRoleId = accessRoleF.id;
-  }
-
   // add Menu
   let menuIds;
   const menus = [
@@ -52,7 +38,8 @@ module.exports = {
   ];
   const menuNames = menus.map((m) => m.name);
   const menusF = await Menu.find({ name: { $in: menuNames } });
-  if (menusF.length === 0) {
+  if (menusF.length !== menus.length) {
+    await Menu.remove({});
     const newMenus = await Menu.create(menus);
     menuIds = newMenus.map((nm) => nm.id);
     console.log(`Creating Data \`Menu\` => ${menuIds}`);
@@ -60,16 +47,17 @@ module.exports = {
     menuIds = menusF.map((nm) => nm.id);
   }
 
-  // add AccessRoleMenu
-  const accessRoleMenus = menuIds.map((id) => ({
-    accessRole: accessRoleId,
-    menu: id,
-  }));
-  const accessRoleMenusF = await AccessRoleMenu.find({ accessRole: accessRoleId });
-  if (accessRoleMenusF.length === 0) {
-    const newAccessRoleMenu = await AccessRoleMenu.create(accessRoleMenus);
-
-    console.log(`Creating Data \`AccessRoleMenu\` => ${newAccessRoleMenu.map((e) => e.id)}`);
+  // add AccessRole `Default`
+  let accessRoleId;
+  const accessRole = { name: 'Default', menu: menuIds };
+  const accessRoleF = await AccessRole.findOne({ name: accessRole.name });
+  if (!accessRoleF) {
+    await AccessRole.remove({});
+    const newAccessRole = await AccessRole.create(accessRole);
+    accessRoleId = newAccessRole.id;
+    console.log(`Creating Data \`AccessRole\` => \`${newAccessRole.id}\``);
+  } else {
+    accessRoleId = accessRoleF.id;
   }
 
   // add User `Superadmin` `test@mail.com` `password123`

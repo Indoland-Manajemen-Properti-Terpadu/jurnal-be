@@ -10,9 +10,9 @@ const { populate } = require('../models/token.model');
  */
 
 const getAccounts = async (filter, options) => {
-  const accounts = await Account.find()
+  const accounts = await Account.find();
 
-  let resp = accounts
+  let resp = accounts;
 
   // accounts.map((item) => {
   //   if (item.subAccount.length > 0) {
@@ -28,9 +28,9 @@ const getAccounts = async (filter, options) => {
     if (item.id === '6683c3beca0d655c1def3c9c') {
       resp.splice(index, 1);
     }
-  })
+  });
 
-  return resp
+  return resp;
 };
 
 const createAccount = async (body) => {
@@ -88,7 +88,7 @@ const findAccountByNumber = async (accountNumber) => {
     },
   ]);
 
-  console.log(result)
+  // console.log(result)
 };
 
 module.exports = {

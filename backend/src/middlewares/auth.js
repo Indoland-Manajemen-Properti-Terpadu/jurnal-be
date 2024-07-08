@@ -17,6 +17,17 @@ const verifyCallback = (req, resolve, reject, requiredRights) => async (err, use
     }
   }
 
+  console.log(user);
+  if (
+    !(
+      user.accessRole &&
+      user.accessRole.menu.length > 0 &&
+      user.accessRole.menu.find((v) => v.method === req.method && req.baseUrl.includes(v.route))
+    )
+  ) {
+    return reject(new ApiError(httpStatus.FORBIDDEN, 'Forbidden: You dont have Access Role'));
+  }
+
   resolve();
 };
 
