@@ -5,6 +5,7 @@ const { Site } = require('./site.model');
 const { AccessRole } = require('./accessRole.model');
 const { Menu } = require('./menu.model');
 const { AccessRoleMenu } = require('./accessRoleMenu.model');
+const { Account } = require('./account.model');
 
 module.exports = {
   Token,
@@ -13,6 +14,7 @@ module.exports = {
   AccessRole,
   Menu,
   AccessRoleMenu,
+  Account
 };
 
 /**
@@ -92,4 +94,15 @@ module.exports = {
     // eslint-disable-next-line no-unused-vars
     userId = userFU.id;
   }
+
+  // add accounts
+  // const account1 = { name: 'Account 1', accountNumber: '1-1111', category: 'Piutang', Desc: 'testing' };
+  // const account2 = { name: 'Account 2', accountNumber: '1-1112', category: 'Piutang', Desc: 'testing' };
+  // const newAccount1 = await Account.create(account1);
+  // const newAccount2 = await Account.create(account2);
+
+  // const heading = { name: 'Heading', accountNumber: '1-1113', category: 'Piutang', Desc: 'testing', subAccount: [newAccount1.id, newAccount2.id] };
+  // await Account.create(heading);
+
+
 })();

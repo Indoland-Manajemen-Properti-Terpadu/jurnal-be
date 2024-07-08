@@ -2,7 +2,6 @@ const httpStatus = require('http-status');
 const { Account } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { filter } = require('compression');
-const { populate } = require('../models/token.model');
 
 /**
  * Create a site
@@ -10,89 +9,108 @@ const { populate } = require('../models/token.model');
  */
 
 const getAccounts = async (filter, options) => {
-  const accounts = await Account.find()
+  const accounts = await Account.where('level', 'master');
 
-  let resp = accounts
+  let resp = accounts;
 
-  // accounts.map((item) => {
-  //   if (item.subAccount.length > 0) {
-  //     item.subAccount.map((sub) => {
-  //       console.log(sub)
-  //       resp.filter(sub => sub._id == sub)
-  //       console.log(resp)
-  //     })
-  //   }
-  // })
-
-  resp.forEach((item, index) => {
-    if (item.id === '6683c3beca0d655c1def3c9c') {
-      resp.splice(index, 1);
-    }
-  })
-
-  return resp
+  return resp;
 };
 
 const createAccount = async (body) => {
-  if (body.accountNumber && (await Account.isAccountNumberExist(body.accountNumber))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
+  // if (body.accountNumber && (await Account.isAccountNumberExist(body.accountNumber))) {
+  //   throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
+  // }
+
+  const createAccount = await Account.create(body);
+
+  if (body.headAccount) {
+    await createheadAccount(createAccount, body);
   }
 
-  return Account.create(body);
+  if (body.subAccount) {
+    await createSubAccount(createAccount, body);
+  }
+
+  return createAccount;
 };
 
-const createHeadingAccount = async (body) => {
-  const payload = {
-    name: body.name,
-    accountNumber: body.accountNumber,
-    category: body.category,
-    subAccount: body.headAccount,
-  };
-  const account = await createAccount(payload);
+const createheadAccount = async (createAccount, body) => {
+  // Update the slave
+  const filter = { _id: createAccount.id };
+  const update = { level: 'slave' };
+  const updateSlaveAccount = await Account.findOneAndUpdate(filter, update);
+
+  // Update the master
+  await insertIntoSubAccountMaster(body.headAccount, createAccount.id);
+
+  return updateSlaveAccount;
+};
+
+const createSubAccount = async (createAccount, body) => {
+  body.subAccount.map(async (item) => {
+    const findAccount = await Account.findById(item);
+    if (!findAccount.headAccount) {
+      const filter = { _id: item };
+      const update = { headAccount: createAccount.id, level: 'slave' };
+      await Account.findOneAndUpdate(filter, update);
+    } else {
+      const findMasterAccount = await Account.findById(findAccount.headAccount);
+
+      console.log(findMasterAccount.subAccount[0]);
+    }
+  });
+};
+
+// Fungsi untuk menambahkan Account yang baru dibuat untuk dimasukan
+// kedalam subaccount di masternya
+const insertIntoSubAccountMaster = async (masterId, slaveId) => {
+  const masterAccount = await Account.findById(masterId);
+  const subAccount = [...masterAccount.subAccount, slaveId];
+
+  await Account.findOneAndUpdate({ _id: masterId }, { subAccount });
+};
+
+const getAccountById = async (id) => {
+  return Account.findById(id);
+};
+
+/**
+ * Update user by id
+ * @param {ObjectId} accountId
+ * @param {Object} updateBody
+ * @returns {Promise<Account>}
+ */
+const updateAccountById = async (accountId, updateBody) => {
+  const account = await getAccountById(accountId);
+  if (!account) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+  }
+  if (updateBody.accountNumber && (await Account.isAccountNumberExist(updateBody.accountNumber, accountId))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account number already taken');
+  }
+  Object.assign(account, updateBody);
+  await account.save();
   return account;
 };
 
-const updateSubAccount = async (accountNumber) => {
-  const account = await findAccountByNumber(accountNumber);
+/**
+ * Delete user by id
+ * @param {ObjectId} accountId
+ * @returns {Promise<Account>}
+ */
+const deleteAccountById = async (accountId) => {
+  const account = await getUserById(accountId);
+  if (!account) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+  }
+  await account.remove();
   return account;
-};
-
-const findAccountByNumber = async (accountNumber) => {
-  // await Promise.all(
-  //   accountNumber.map(async (item) => {
-  //     const account = await Account.findById(item)
-  //     let headingLv = account.level + 1
-  //     console.log(account)
-  //     // await Account.findByIdAndUpdate(item, { $inc: { level: 1 } }, { new: true });
-  //     return headingLv;
-  //   })
-  // );
-  const result = await Account.aggregate([
-    {
-      $lookup: {
-        from: 'SubAccount', // Name of the collection
-        localField: '_id',
-        as: 'subAccount',
-      },
-    },
-    {
-      $addFields: {
-        subAccountCount: { $size: '$subAccounts' }, // Add a new field with the count of subAccounts
-      },
-    },
-    {
-      $project: {
-        name: 1, // Include account name
-        subAccountCount: 1, // Include subAccountCount field
-      },
-    },
-  ]);
-
-  console.log(result)
 };
 
 module.exports = {
   getAccounts,
   createAccount,
-  createHeadingAccount,
+  getAccountById,
+  updateAccountById,
+  deleteAccountById
 };
