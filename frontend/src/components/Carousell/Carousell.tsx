@@ -1,9 +1,9 @@
 import { Carousel } from '@mantine/carousel';
 
 const imageSources = [
-  "https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png",
-  "https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png",
-  "https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png"
+  'https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png',
+  'https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png',
+  'https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png',
 ];
 
 export function CarouselCompanyProfile() {
@@ -18,23 +18,16 @@ export function CarouselCompanyProfile() {
       withIndicators
       loop
     >
-      
-        <Carousel.Slide>
-          
-           <img
-            src="https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png"
-     
-            style={{ width: '100%', height: '20%', objectFit: 'cover' }}
-          />
-           <img
-            src="https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png"
-     
-            style={{ width: '100%', height: '20%', objectFit: 'cover' }}
-          />
-        </Carousel.Slide>
-        
-       
-       
+      <Carousel.Slide>
+        <img
+          src="https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png"
+          style={{ width: '100%', height: '20%', objectFit: 'cover' }}
+        />
+        <img
+          src="https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/images/bg-6.png"
+          style={{ width: '100%', height: '20%', objectFit: 'cover' }}
+        />
+      </Carousel.Slide>
     </Carousel>
   );
 }

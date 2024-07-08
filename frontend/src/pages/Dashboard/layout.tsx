@@ -1,0 +1,79 @@
+'use client'
+
+import '@mantine/core/styles.css';
+import { NavbarHeader } from '@/components/SideNavbar/page';
+import {
+  MantineProvider,
+  Container,
+  Group,
+  AppShell,
+  useMantineTheme,
+  Burger,
+  rem,
+} from '@mantine/core';
+import styles from './CompanyProfile.module.css';
+import IconsCarousell from '../../../public/images/Circle-TealWhite.svg';
+import { CarouselCompanyProfile } from '@/components/Carousell/Carousell';
+import { Welcome } from '@/components/Welcome/Welcome';
+import { HeaderNavbar } from '@/components/HeaderNav/page';
+import { CarouselLoginComponent } from '@/components/Carousell/CarouselLogin';
+import { HeroComponent } from '@/components/Hero/page';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
+import { ReactNode, useState } from 'react';
+import { NavbarComponent } from '@/components/Navbar/page';
+import AppMain from '@/components/AppMain';
+import FooterNav from '@/components/FooterNav';
+
+type Props = {
+    children: ReactNode;
+  };
+ function MainDashboardLayout({ children }: Props) {
+    const theme = useMantineTheme();
+    const tablet_match = useMediaQuery('(max-width: 768px)');
+    const [mobileOpened, { toggle: toggleMobile }] = useDisclosure();
+    const [desktopOpened, { toggle: toggleDesktop }] = useDisclosure(true);
+  
+    return (
+      <AppShell
+        layout="alt"
+        header={{ height: 60 }}
+        footer={{ height: 60 }}
+        navbar={{
+          width: 300,
+          breakpoint: 'md',
+          collapsed: { mobile: !mobileOpened, desktop: !desktopOpened },
+        }}
+        padding={0}
+      >
+        <AppShell.Header
+          style={{
+            height: rem(60),
+            border: 'none',
+            boxShadow: tablet_match ? theme.shadows.md : theme.shadows.sm,
+          }}
+        >
+          <Container fluid py="sm" px="lg">
+            <HeaderNavbar
+            //   desktopOpened={desktopOpened}
+            //   mobileOpened={mobileOpened}
+            //   toggleDesktop={toggleDesktop}
+            //   toggleMobile={toggleMobile}
+            />
+          </Container>
+        </AppShell.Header>
+        <AppShell.Navbar>
+          <NavbarComponent />
+        </AppShell.Navbar>
+        <AppShell.Main>
+          <AppMain>{children}</AppMain>
+        </AppShell.Main>
+        <AppShell.Footer p="md">
+          <Container fluid px="lg">
+            <FooterNav />
+          </Container>
+        </AppShell.Footer>
+      </AppShell>
+    );
+  }
+  
+  export default MainDashboardLayout

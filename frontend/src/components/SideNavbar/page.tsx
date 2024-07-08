@@ -30,7 +30,13 @@ export function NavbarHeader() {
       <div className={classes.inner}>
         <Group>
           <Burger opened={opened} onClick={toggle} size="sm" hiddenFrom="sm" />
-          <img src={LogoProapps} alt="Proapps Logo" className={classes.logo}  width="100" height="50" />
+          <img
+            src={LogoProapps}
+            alt="Proapps Logo"
+            className={classes.logo}
+            width="100"
+            height="50"
+          />
           <Group ml={50} gap={5} className={classes.links} visibleFrom="sm">
             {items}
           </Group>

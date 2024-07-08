@@ -26,8 +26,7 @@ const FooterNav = () => {
 
       '&:hover': {
         transition: 'all ease 150ms',
-        backgroundColor:
-          colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2],
+        backgroundColor: colorScheme === 'dark' ? theme.colors.dark[5] : theme.colors.gray[2],
         textDecoration: 'none',
       },
     },
