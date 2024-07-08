@@ -22,7 +22,7 @@ const defaultRoutes = [
     route: siteRoute,
   },
   {
-    path: '/account',
+    path: '/accounts',
     route: accountRoute
   }
 ];

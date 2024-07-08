@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { toJSON, paginate } = require('./plugins');
+const { toJSON, paginate, autoPopulate } = require('./plugins');
 
 const accountSchema = mongoose.Schema(
   {
@@ -18,26 +18,29 @@ const accountSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
-    headAccount: [{
+    headAccount: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'Accounts'
-    }],
-    subAccount: [{
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Accounts'
-    }],
+      ref: 'Account',
+    },
+    subAccount: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Account',
+        autopopulate: true,
+      },
+    ],
     Desc: {
       type: String,
-      trim: true
+      trim: true,
     },
     isAllUser: {
       type: Boolean,
       default: true,
     },
     level: {
-      type: Number,
-      default: 1
-    }
+      type: String,
+      default: 'master',
+    },
   },
   {
     timestamps: true,
@@ -47,6 +50,7 @@ const accountSchema = mongoose.Schema(
 // add plugin that converts mongoose to json
 accountSchema.plugin(toJSON);
 accountSchema.plugin(paginate);
+accountSchema.plugin(autoPopulate);
 
 /**
  * Check if accountNumber is taken
@@ -55,7 +59,7 @@ accountSchema.plugin(paginate);
  * @returns {Promise<boolean>}
  */
 accountSchema.statics.isAccountNumberExist = async function (accountNumber, excludeAccountId) {
-  const account = await this.findOne({ accountNumber, _id: { $ne: excludeAccountId } });
+  const account = await this.findOne({ accountNumber });
   return !!account;
 };
 
@@ -63,6 +67,6 @@ accountSchema.statics.isAccountNumberExist = async function (accountNumber, excl
  * @typedef Site
  */
 
-const Account = mongoose.model('Accounts', accountSchema);
+const Account = mongoose.model('Account', accountSchema);
 
-module.exports = Account;
+module.exports = { Account, accountSchema };

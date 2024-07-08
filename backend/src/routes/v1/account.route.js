@@ -10,4 +10,10 @@ router
   .get(accountController.getAccounts)
   .post(validate(accountValidation.createAccount), accountController.createAccount);
 
+router
+ .route('/:accountId')
+ .get(accountController.getAccount)
+ .patch(accountController.updateAccount)
+ .delete(accountController.deleteAccount)
+
 module.exports = router;
