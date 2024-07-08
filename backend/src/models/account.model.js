@@ -1,0 +1,72 @@
+const mongoose = require('mongoose');
+const { toJSON, paginate, autoPopulate } = require('./plugins');
+
+const accountSchema = mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    accountNumber: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    category: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    headAccount: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Account',
+    },
+    subAccount: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Account',
+        autopopulate: true,
+      },
+    ],
+    Desc: {
+      type: String,
+      trim: true,
+    },
+    isAllUser: {
+      type: Boolean,
+      default: true,
+    },
+    level: {
+      type: String,
+      default: 'master',
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// add plugin that converts mongoose to json
+accountSchema.plugin(toJSON);
+accountSchema.plugin(paginate);
+accountSchema.plugin(autoPopulate);
+
+/**
+ * Check if accountNumber is taken
+ * @param {string} accountNumber - The site's accessKey
+ * @param {ObjectId} [excludeAccountId] - The id of the site to be excluded
+ * @returns {Promise<boolean>}
+ */
+accountSchema.statics.isAccountNumberExist = async function (accountNumber, excludeAccountId) {
+  const account = await this.findOne({ accountNumber });
+  return !!account;
+};
+
+/**
+ * @typedef Site
+ */
+
+const Account = mongoose.model('Account', accountSchema);
+
+module.exports = { Account, accountSchema };

@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const validator = require('validator');
 const bcrypt = require('bcryptjs');
-const { toJSON, paginate } = require('./plugins');
+const { toJSON, paginate, autoPopulate } = require('./plugins');
 const { roles } = require('../config/roles');
 
 const userSchema = mongoose.Schema(
@@ -40,6 +40,18 @@ const userSchema = mongoose.Schema(
       enum: roles,
       default: 'user',
     },
+    site: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Site',
+      required: true,
+      autopopulate: true,
+    },
+    accessRole: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'AccessRole',
+      required: true,
+      autopopulate: true,
+    },
     isEmailVerified: {
       type: Boolean,
       default: false,
@@ -53,6 +65,7 @@ const userSchema = mongoose.Schema(
 // add plugin that converts mongoose to json
 userSchema.plugin(toJSON);
 userSchema.plugin(paginate);
+userSchema.plugin(autoPopulate);
 
 /**
  * Check if email is taken
@@ -82,10 +95,9 @@ userSchema.pre('save', async function (next) {
   }
   next();
 });
-
 /**
  * @typedef User
  */
 const User = mongoose.model('User', userSchema);
 
-module.exports = User;
+module.exports = { User, userSchema };

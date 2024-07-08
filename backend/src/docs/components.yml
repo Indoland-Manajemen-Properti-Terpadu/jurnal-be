@@ -19,6 +19,20 @@ components:
         name: fake name
         role: user
 
+    Site:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        accessKey:
+          type: string
+      example:
+        id: 5ebac534954b54139806c112
+        name: Park Royale
+        accessKey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1ZWJhYzUzNDk1NGI1NDEzOTgwNmMxMTIiLCJpYXQiOjE1ODkyOTg0ODQsImV4cCI6MTU4OTMwMDI4NH0.m1U63blB0MLej_WfB7yC2FTMnCziif9X8yzwDEfJXAg
+
     Token:
       type: object
       properties:
@@ -48,6 +62,15 @@ components:
           type: string
 
   responses:
+    DuplicateAccessKey:
+      description: Access Key already registered
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: 400
+            message: Access Key already registered
     DuplicateEmail:
       description: Email already taken
       content:
