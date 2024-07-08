@@ -1,5 +1,4 @@
-'use client';
-
+import React from 'react';
 import PageHeader from '@/components/PageHeader/PageHeader';
 import {
   ActionIcon,
@@ -11,11 +10,10 @@ import {
   Stack,
   Text,
 } from '@mantine/core';
-
 import { IconDotsVertical } from '@tabler/icons-react';
+import MainDashboardLayout from '../layout';
 
 const items = [
-  // { title: 'Dashboard', href: PATH_DASHBOARD.default },
   { title: 'Settings', href: '#' },
   { title: 'User Management', href: '#' },
 ].map((item, index) => (
@@ -24,7 +22,6 @@ const items = [
   </Anchor>
 ));
 
-
 const PAPER_PROPS: PaperProps = {
   p: 'md',
   shadow: 'md',
@@ -32,8 +29,6 @@ const PAPER_PROPS: PaperProps = {
 };
 
 function MainDashboard() {
-
-
   const actionButtons = [
     {
       label: 'Add Role',
@@ -48,11 +43,10 @@ function MainDashboard() {
       onClick: () => console.log('New User Clicked'),
     },
   ];
+
   return (
-    <>
-      <>
-        <title>User Management</title>
-      </>
+    <MainDashboardLayout>
+      <title>User Management</title>
       <Container fluid>
         <Stack gap="lg">
           <Paper {...PAPER_PROPS}>
@@ -79,7 +73,7 @@ function MainDashboard() {
           </Paper>
         </Stack>
       </Container>
-    </>
+    </MainDashboardLayout>
   );
 }
 

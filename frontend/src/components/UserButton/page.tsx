@@ -1,28 +1,41 @@
-import { UnstyledButton, Group, Avatar, Text, rem } from '@mantine/core';
+import { ReactNode } from 'react';
+import { Avatar, Group, Text, UnstyledButton, UnstyledButtonProps } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import classes from './page.module.css';
 
-export function UserButton() {
+type UserProfileButtonProps = {
+  image: string;
+  name: string;
+  email: string;
+  icon?: ReactNode;
+  asAction?: boolean;
+} & UnstyledButtonProps;
+
+const UserProfileButton = ({
+  image,
+  name,
+  email,
+  icon,
+  asAction,
+  ...others
+}: UserProfileButtonProps) => {
   return (
-    <UnstyledButton className={classes.user}>
+    <UnstyledButton className={classes.user} {...others}>
       <Group>
-        <Avatar
-          src="https://raw.githubusercontent.com/mantinedev/mantine/master/.demo/avatars/avatar-8.png"
-          radius="xl"
-        />
+        <Avatar src={image} radius="xl" />
 
         <div style={{ flex: 1 }}>
-          <Text size="sm" fw={500}>
-            Harriette Spoonlicker
+          <Text size="sm" fw={500} c='black'>
+            {name}
           </Text>
 
-          <Text c="dimmed" size="xs">
-            hspoonlicker@outlook.com
-          </Text>
+          <Text size="xs">{email}</Text>
         </div>
 
-        <IconChevronRight style={{ width: rem(14), height: rem(14) }} stroke={1.5} />
+        {icon && asAction && <IconChevronRight size="0.9rem" stroke={1.5} />}
       </Group>
     </UnstyledButton>
   );
-}
+};
+
+export default UserProfileButton;

@@ -1,79 +1,136 @@
-import { ActionIcon, Box, Code, Flex, Group, ScrollArea, Text } from '@mantine/core';
+import { ActionIcon, Box, Code, Flex, Group, rem, ScrollArea, Text, Image } from '@mantine/core';
 import {
-  IconNotes,
-  IconCalendarStats,
-  IconGauge,
-  IconPresentationAnalytics,
-  IconFileAnalytics,
-  IconAdjustments,
-  IconLock,
-  IconChartInfographic,
-  IconChartBar,
   IconChartArcs3,
+  IconSettings,
+  IconList,
+  IconReceipt2,
+  IconLayersSubtract,
+  IconFileInvoice,
+  IconBrandAuth0,
+  IconBriefcase,
+  IconCalendar,
+  IconListDetails,
+  IconLogin2,
+  IconMessages,
+  IconRotateRectangle,
+  IconUserCircle,
+  IconUserPlus,
+  IconUserShield,
+  IconChartPie3,
+  IconReport,
+  IconBuildingBank,
+  IconBusinessplan,
+  IconShoppingCart,
+  IconReportMoney,
+  IconAddressBook,
 } from '@tabler/icons-react';
-import { UserButton } from './../UserButton/page';
 import { LinksGroup } from './Links/page';
 // import { Logo } from './Logo';
 import classes from './page.module.css';
 import { useMediaQuery } from '@mantine/hooks';
+import LogoProapps from '@/assets/img/proapps-md-transparent.svg';
+import UserProfileButton from '../UserButton/page';
+import UserProfileData from'@/assets/mocks/UserProfile.json';
 
 const mockdata = [
-  // { label: 'Dashboard', icon: IconGauge, Links:'/'},
   {
     title: 'MAIN',
     links: [
-      { label: 'Dashboard', icon: IconChartBar, link: '/' },
+      { label: 'Dashboard', icon: IconChartPie3, link: '' },
       {
         label: 'Result Reports',
-        icon: IconChartInfographic,
-        link: '/',
+        icon: IconReport,
+        link: '',
       },
-      { label: 'SaaS', icon: IconChartArcs3, link: '/' },
+      
     ],
-  }
+  },
+  {
+    title: 'Finance',
+    links: [
+      { label: 'Bank & Cash', icon: IconBuildingBank, link: '' },
+      { label: 'Setting Budget', icon: IconBusinessplan, link: '' },
+      { label: 'Purchasing', icon: IconShoppingCart, link: '' },
+      { label: 'Cost', icon: IconReportMoney, link: '' },
+      {label:'Contact', icon: IconAddressBook, link:''},
+    ],
+  },
+  {
+    title: 'Stock & Production',
+    links: [
+      { label: 'Stock', icon: IconReceipt2, link: '' },
+      { label: 'Production', icon: IconLayersSubtract, link: '' },
+      { label: 'Fullfillment', icon: IconReceipt2, link: '' },
+      { label: 'Assets', icon: IconLayersSubtract, link: '' },
+      {
+        label: 'Invoices',
+        icon: IconFileInvoice,
+        links: [
+          {
+            label: 'List',
+            link: '',
+          },
+          {
+            label: 'Details',
+            link: '',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Setting Menu',
+    links: [
+      { label: 'Changelog', icon: IconList },
+      {
+        label: 'Settings',
+        icon: IconSettings,
+        links: [
+          {
+            label: 'Company Profile',
+            link: '',
+          },
+          {
+            label: 'User Management',
+            link: '',
+          },
+          {
+            label: 'Approval',
+            link: '',
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 type NavigationProps = {
   onClose: () => void;
 };
 
- const  NavbarComponent= ({ onClose }: NavigationProps) => {
+const NavbarComponent = ({ onClose }: NavigationProps) => {
   const tablet_match = useMediaQuery('(max-width: 768px)');
-  // const links = mockdata.map((item) => <LinksGroup {...item} key={item.label} />);
-
-  const links = mockdata.map((m) => (
-    <Box pl={0} mb="md" key={m.title}>
-      <Text
-        tt="uppercase"
-        size="xs"
-        pl="md"
-        fw={500}
-        mb="sm"
-        className={classes.linkHeader}
-      >
-        {m.title}
+  const links = mockdata.map((item) => (
+    <Box pl={0} mb="md" key={item.title}>
+      <Text tt="uppercase" size="xs" pl="md" fw={500} mb="sm" className={classes.linkHeader}>
+        {item.title}
       </Text>
-      {m.links.map((item) => (
+      {item.links.map((linkItem) => (
         <LinksGroup
-          key={item.label}
-          {...item}
-          // closeSidebar={() => {
-          //   setTimeout(() => {
-          //     onClose();
-          //   }, 250);
-          // }}
+          key={linkItem.label}
+          label={linkItem.label}
+          icon={linkItem.icon}
+          // link={linkItem.link}
         />
       ))}
     </Box>
   ));
 
-
   return (
     <nav className={classes.navbar}>
       <div className={classes.header}>
         <Group justify="space-between">
-          {/* <Logo style={{ width: rem(120) }} /> */}
-          <Code fw={700}>v3.1.2</Code>
+          <Image src={LogoProapps} style={{ width: rem(120) }} />
         </Group>
       </div>
 
@@ -82,11 +139,14 @@ type NavigationProps = {
       </ScrollArea>
 
       <div className={classes.footer}>
-        <UserButton />
+      <UserProfileButton
+          email={UserProfileData.email}
+          image={UserProfileData.avatar}
+          name={UserProfileData.name}
+        />
       </div>
     </nav>
   );
-
-}
+};
 
 export default NavbarComponent;
