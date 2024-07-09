@@ -51,7 +51,7 @@ function MainDashboard() {
         <Stack gap="lg">
           <Paper {...PAPER_PROPS}>
             <PageHeader
-              title="User Management"
+              title="Main Dashboard"
               breadcrumbItems={items}
               actionButtons={actionButtons}
             />
