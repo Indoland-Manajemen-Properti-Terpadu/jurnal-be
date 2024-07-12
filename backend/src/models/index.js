@@ -6,6 +6,9 @@ const { AccessRole } = require('./accessRole.model');
 const { Menu } = require('./menu.model');
 const { AccessRoleMenu } = require('./accessRoleMenu.model');
 const { Account } = require('./account.model');
+const { Product } = require('./product.model');
+const { Transaction } = require('./transaction.model');
+const { TransactionDetail } = require('./transactionDetail.model');
 
 module.exports = {
   Token,
@@ -14,7 +17,9 @@ module.exports = {
   AccessRole,
   Menu,
   AccessRoleMenu,
-  Account
+  Account,
+  Transaction,
+  TransactionDetail
 };
 
 /**
@@ -95,14 +100,22 @@ module.exports = {
     userId = userFU.id;
   }
 
-  // add accounts
-  // const account1 = { name: 'Account 1', accountNumber: '1-1111', category: 'Piutang', Desc: 'testing' };
-  // const account2 = { name: 'Account 2', accountNumber: '1-1112', category: 'Piutang', Desc: 'testing' };
-  // const newAccount1 = await Account.create(account1);
-  // const newAccount2 = await Account.create(account2);
-
-  // const heading = { name: 'Heading', accountNumber: '1-1113', category: 'Piutang', Desc: 'testing', subAccount: [newAccount1.id, newAccount2.id] };
-  // await Account.create(heading);
-
-
+  // add products
+  let productIds;
+  const products = [
+    { name: 'Service Charge', isIPL: true, account: "668b9fd8306b437099b8f4d9", price: 22000 },
+    { name: 'Sink Fund', isIPL: true, account: "668b9fd8306b437099b8f4d9", price: 5000 },
+    { name: 'Water', isUtility: true, account: "668c3668658e42e90e8bec70", price: 12550.00 },
+    { name: 'Electric', isUtility: true, account: "668c3668658e42e90e8bec70", price: 1699.53 },
+    { name: 'Revitilisasi', isOther: true, account: "668c3680658e42e90e8bec72", price: 5500.00 },
+  ];
+  const productName = products.map((p) => p.name);
+  const productF = await Product.find({ name: { $in: productName } });
+  if (productF.length === 0) {
+    const newProduct = await Product.create(products);
+    productIds = newProduct.map((np) => np.id);
+    console.log(`Creating Data \`Products\` => ${productIds}`);
+  } else {
+    productIds = productF.map((np) => np.id);
+  }
 })();
