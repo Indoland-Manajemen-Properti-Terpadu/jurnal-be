@@ -4,6 +4,8 @@ const userRoute = require('./user.route');
 const siteRoute = require('./site.route');
 const accountRoute = require('./account.route');
 const transactionRoute = require('./transaction.route');
+const bankAccountRoute = require('./bankaccount.route');
+
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
 
@@ -29,7 +31,11 @@ const defaultRoutes = [
   {
     path: '/transactions',
     route: transactionRoute
-  }
+  },
+  {
+    path: '/bank-accounts',
+    route: bankAccountRoute
+  },
 ];
 
 const devRoutes = [
