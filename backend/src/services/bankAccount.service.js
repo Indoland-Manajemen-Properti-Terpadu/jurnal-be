@@ -27,7 +27,7 @@ function formatDate(date) {
 
 const importReconciliation = async (req) => {
   const filePath = req.file.path;
-  console.log(filePath)
+
   // Load the Excel file
   const workbook = xlsx.readFile(filePath);
 
