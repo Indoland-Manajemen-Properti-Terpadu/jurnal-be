@@ -8,7 +8,6 @@ const { AccessRoleMenu } = require('./accessRoleMenu.model');
 const { Account } = require('./account.model');
 const { Product } = require('./product.model');
 const { Transaction } = require('./transaction.model');
-const { TransactionDetail } = require('./transactionDetail.model');
 const { ReconciliationDetail } = require('./reconciliationDetail.model');
 
 module.exports = {
@@ -20,7 +19,6 @@ module.exports = {
   AccessRoleMenu,
   Account,
   Transaction,
-  TransactionDetail,
   ReconciliationDetail
 };
 
@@ -102,78 +100,79 @@ module.exports = {
     userId = userFU.id;
   }
 
-  // add products
-  let accountIds;
-  const accounts = [{ name: 'Pendapatan' }, { name: 'Utility' }, { name: 'IPL' }, { name: 'Other' }];
-  const accountName = accounts.map((p) => p.name);
-  const accountF = await Account.find({ name: { $in: accountName } });
-  if (accountF.length === 0) {
-    const newaccount = await Account.create(accounts);
-    accountIds = newaccount.map((np) => np.id);
-    console.log(`Creating Data \`accounts\` => ${accountIds}`);
-  } else {
-    accountIds = accountF.map((np) => np.id);
-  }
-  const accountUtility = await Account.findOne({ name: 'Utility' });
-  const accountIPL = await Account.findOne({ name: 'IPL' });
-  const accountOther = await Account.findOne({ name: 'Other' });
+  // // add products
+  // let accountIds;
+  // const accounts = [{ name: 'Pendapatan' }, { name: 'Utility' }, { name: 'IPL' }, { name: 'Other' }];
+  // const accountName = accounts.map((p) => p.name);
+  // const accountF = await Account.find({ name: { $in: accountName } });
+  // if (accountF.length === 0) {
+  //   const newaccount = await Account.create(accounts);
+  //   accountIds = newaccount.map((np) => np.id);
+  //   console.log(`Creating Data \`accounts\` => ${accountIds}`);
+  // } else {
+  //   accountIds = accountF.map((np) => np.id);
+  // }
+  // const accountUtility = await Account.findOne({ name: 'Utility' });
+  // const accountIPL = await Account.findOne({ name: 'IPL' });
+  // const accountOther = await Account.findOne({ name: 'Other' });
 
-  // add products
-  let productIds;
-  const products = [
-    { name: 'Service Charge', isIPL: true, account: accountIPL.id, price: 22000 },
-    { name: 'Sink Fund', isIPL: true, account: accountIPL.id, price: 5000 },
-    { name: 'Water', isUtility: true, account: accountUtility.id, price: 12550.0 },
-    { name: 'Electric', isUtility: true, account: accountUtility.id, price: 1699.53 },
-    { name: 'Revitilisasi', isOther: true, account: accountOther.id, price: 5500.0 },
-  ];
-  const productName = products.map((p) => p.name);
-  const productF = await Product.find({ name: { $in: productName } });
-  if (productF.length === 0) {
-    const newProduct = await Product.create(products);
-    productIds = newProduct.map((np) => np.id);
-    console.log(`Creating Data \`Products\` => ${productIds}`);
-  } else {
-    productIds = productF.map((np) => np.id);
-  }
+  // // add products
+  // let productIds;
+  // const products = [
+  //   { name: 'Service Charge', isIPL: true, account: accountIPL.id, price: 22000 },
+  //   { name: 'Sink Fund', isIPL: true, account: accountIPL.id, price: 5000 },
+  //   { name: 'Water', isUtility: true, account: accountUtility.id, price: 12550.0 },
+  //   { name: 'Electric', isUtility: true, account: accountUtility.id, price: 1699.53 },
+  //   { name: 'Revitilisasi', isOther: true, account: accountOther.id, price: 5500.0 },
+  // ];
+  // const productName = products.map((p) => p.name);
+  // const productF = await Product.find({ name: { $in: productName } });
+  // if (productF.length === 0) {
+  //   const newProduct = await Product.create(products);
+  //   productIds = newProduct.map((np) => np.id);
+  //   console.log(`Creating Data \`Products\` => ${productIds}`);
+  // } else {
+  //   productIds = productF.map((np) => np.id);
+  // }
 
-  // create transaction
-  let utilityProductsIds;
-  const utilityProducts = await Product.find({ isUtility: true });
-  utilityProductsIds = utilityProducts.map((np) => np.id);
+  // // create transaction
+  // let utilityProductsIds;
+  // const utilityProducts = await Product.find({ isUtility: true });
+  // utilityProductsIds = utilityProducts.map((np) => np.id);
 
-  let iplProductsIds;
-  const iplProducts = await Product.find({ isIPL: true });
-  iplProductsIds = iplProducts.map((np) => np.id);
+  // let iplProductsIds;
+  // const iplProducts = await Product.find({ isIPL: true });
+  // iplProductsIds = iplProducts.map((np) => np.id);
 
-  let otherProductsIds;
-  const otherProducts = await Product.find({ isOther: true });
-  otherProductsIds = otherProducts.map((np) => np.id);
+  // let otherProductsIds;
+  // const otherProducts = await Product.find({ isOther: true });
+  // otherProductsIds = otherProducts.map((np) => np.id);
 
-  let transactionIds;
-  const transactions = [
-    { orderId: 'INV-Utility-01', products: utilityProductsIds },
-    { orderId: 'INV-IPL-01', products: iplProductsIds },
-    { orderId: 'INV-Other-01', products: otherProductsIds },
-  ];
-  const transactionName = transactions.map((p) => p.name);
-  const transactionF = await Transaction.find({ name: { $in: transactionName } });
-  if (transactionF.length === 0) {
-    const newtransaction = await Transaction.create(transactions);
-    transactionIds = newtransaction.map((np) => np.id);
-    console.log(`Creating Data \`transactions\` => ${transactionIds}`);
-  } else {
-    transactionIds = transactionF.map((np) => np.id);
-  }
+  // const accountPendapatan = await Account.findOne({ name: 'Pendapatan' })
 
-  const accountPendapatan = await Account.findOne({ name: 'Pendapatan' })
-  const filter = {
-    _id: accountPendapatan._id
-  }
-  const update = {
-    $inc: {amount: 2000}
-  }
-  transactionIds.map(async (i) => {
-    await Account.findByIdAndUpdate(filter, update)
-  })
+  // let transactionIds;
+  // const transactions = [
+  //   { orderId: 'INV-Utility-01', products: utilityProductsIds, paymentAccount: accountPendapatan.id },
+  //   { orderId: 'INV-IPL-01', products: iplProductsIds, paymentAccount: accountPendapatan.id  },
+  //   { orderId: 'INV-Other-01', products: otherProductsIds, paymentAccount: accountPendapatan.id  },
+  // ];
+  // const transactionName = transactions.map((p) => p.name);
+  // const transactionF = await Transaction.find({ name: { $in: transactionName } });
+  // if (transactionF.length === 0) {
+  //   const newtransaction = await Transaction.create(transactions);
+  //   transactionIds = newtransaction.map((np) => np.id);
+  //   console.log(`Creating Data \`transactions\` => ${transactionIds}`);
+  // } else {
+  //   transactionIds = transactionF.map((np) => np.id);
+  // }
+
+  // const filter = {
+  //   _id: accountPendapatan._id
+  // }
+  // const update = {
+  //   $inc: {amount: 2000}
+  // }
+  // transactionIds.map(async (i) => {
+  //   await Account.findByIdAndUpdate(filter, update)
+  // })
 })();
