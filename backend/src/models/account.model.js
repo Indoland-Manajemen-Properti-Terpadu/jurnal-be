@@ -8,44 +8,50 @@ const accountSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
-    accountNumber: {
-      type: String,
-      required: true,
-      trim: true,
+    // accountNumber: {
+    //   type: String,
+    //   required: true,
+    //   trim: true,
+    // },
+    // category: {
+    //   type: String,
+    //   required: true,
+    //   trim: true,
+    // },
+    // headAccount: {
+    //   type: mongoose.Schema.Types.ObjectId,
+    //   ref: 'Account',
+    // },
+    // subAccount: [
+    //   {
+    //     type: mongoose.Schema.Types.ObjectId,
+    //     ref: 'Account',
+    //     autopopulate: true,
+    //   },
+    // ],
+    // Desc: {
+    //   type: String,
+    //   trim: true,
+    // },
+    amount: {
+      type: Number,
+      default: 0,
     },
-    category: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    headAccount: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Account',
-    },
-    subAccount: [
+    // isAllUser: {
+    //   type: Boolean,
+    //   default: true,
+    // },
+    // level: {
+    //   type: String,
+    //   default: 'master',
+    // },
+    reconciliationDetail: [
       {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Account',
+        ref: 'ReconciliationDetail',
         autopopulate: true,
       },
     ],
-    Desc: {
-      type: String,
-      trim: true,
-    },
-    amount: {
-      type: Number,
-      default: 0
-    },
-    isAllUser: {
-      type: Boolean,
-      default: true,
-    },
-    level: {
-      type: String,
-      default: 'master',
-    },
-
   },
   {
     timestamps: true,
