@@ -1,15 +1,23 @@
 import '@mantine/core/styles.css';
 import { MantineProvider } from '@mantine/core';
+import { ModalsProvider } from '@mantine/modals';
 import { Router } from './router/index';
 import '@/assets/fonts/font.css';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const theme = {
   fontFamily: 'Montserrat, sans-serif',
 };
+
+const queryClient = new QueryClient();
 export default function App() {
   return (
     <MantineProvider theme={theme}>
-      <Router />
+      <QueryClientProvider client={queryClient}>
+        <ModalsProvider>
+          <Router />
+        </ModalsProvider>
+      </QueryClientProvider>
     </MantineProvider>
   );
 }

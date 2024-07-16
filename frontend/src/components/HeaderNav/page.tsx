@@ -20,6 +20,7 @@ import {
 import {
   IconBell,
   IconCircleHalf2,
+  IconHistory,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconMessageCircle,
@@ -254,7 +255,7 @@ const HeaderNav = (props: HeaderNavProps) => {
     <Group justify="space-between">
       <Group gap={0}>
         <Tooltip label="Toggle side navigation">
-          <ActionIcon visibleFrom="md" onClick={toggleDesktop}>
+          <ActionIcon visibleFrom="md" onClick={toggleDesktop} variant='gradient' gradient={{ from: 'blue', to: 'cyan', deg: 90 }}>
             {desktopOpened ? (
               <IconLayoutSidebarLeftCollapse />
             ) : (
@@ -287,10 +288,10 @@ const HeaderNav = (props: HeaderNavProps) => {
         {/* <LanguagePicker type="collapsed" /> */}
         <Menu shadow="lg" width={320}>
           <Menu.Target>
-            <Indicator processing size={10} offset={6}>
+            <Indicator inline processing color="red" size={12}>
               <Tooltip label="Messages">
-                <ActionIcon size="lg" title="Nessages">
-                  <IconMessageCircle size={ICON_SIZE} />
+                <ActionIcon size="lg" title="Nessages" variant='gradient' gradient={{ from: 'blue', to: 'cyan', deg: 90 }}>
+                  <IconHistory size={ICON_SIZE} />
                 </ActionIcon>
               </Tooltip>
             </Indicator>
@@ -307,9 +308,9 @@ const HeaderNav = (props: HeaderNavProps) => {
         </Menu>
         <Menu shadow="lg" width={320}>
           <Menu.Target>
-            <Indicator processing size={10} offset={6}>
+            <Indicator inline processing color="red" size={12}>
               <Tooltip label="Notifications">
-                <ActionIcon size="lg" title="Notifications">
+                <ActionIcon size="lg" title="Notifications" variant='gradient' gradient={{ from: 'blue', to: 'cyan', deg: 90 }}>
                   <IconBell size={ICON_SIZE} />
                 </ActionIcon>
               </Tooltip>
@@ -326,11 +327,11 @@ const HeaderNav = (props: HeaderNavProps) => {
           </Menu.Dropdown>
         </Menu>
         <Tooltip label="Logout">
-          <ActionIcon>
+          <ActionIcon size='lg' title='Logout' variant='gradient' gradient={{ from: 'blue', to: 'cyan', deg: 90 }}>
             <IconPower size={ICON_SIZE} />
           </ActionIcon>
         </Tooltip>
-        <Menu shadow="lg" width={200}>
+        {/* <Menu shadow="lg" width={200}>
           <Menu.Target>
             <Tooltip label="Switch color modes">
               <ActionIcon variant="light">
@@ -361,7 +362,7 @@ const HeaderNav = (props: HeaderNavProps) => {
               Dark
             </Menu.Item>
           </Menu.Dropdown>
-        </Menu>
+        </Menu> */}
       </Group>
     </Group>
   );

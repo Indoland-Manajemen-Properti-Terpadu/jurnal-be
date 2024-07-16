@@ -23,7 +23,7 @@ import Surface from '@/components/Surface/Surface';
 import { CarouselLoginComponent } from '@/components/Carousell/CarouselLogin';
 import { Link } from 'react-router-dom';
 
-export function LoginPage() {
+ function LoginPage() {
   return (
     <div className={classes.splitScreen}>
       <div className={classes.leftpane}>

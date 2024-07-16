@@ -9,8 +9,10 @@ import { Welcome } from '@/components/Welcome/Welcome';
 import { CarouselLoginComponent } from '@/components/Carousell/CarouselLogin';
 import { HeroComponent } from '@/components/Hero/page';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
+import HeaderNav from '@/components/HeaderNav/page';
+import { HeaderLandingPage } from '@/components/HeaderLandingPage/HeaderLandingPage';
 
-export function CompanyProile() {
+ function LandingPage() {
   const theme = useMantineTheme();
   const tablet_match = useMediaQuery('(max-width: 768px)');
   const [mobileOpened, { toggle: toggleMobile }] = useDisclosure();
@@ -27,7 +29,7 @@ export function CompanyProile() {
         padding="md"
       >
         <AppShell.Header>
-          {/* <HeaderNav /> */}
+          <HeaderLandingPage />
         </AppShell.Header>
         <AppShell.Main>
           <HeroComponent />
@@ -36,3 +38,5 @@ export function CompanyProile() {
     </>
   );
 }
+
+export default LandingPage;

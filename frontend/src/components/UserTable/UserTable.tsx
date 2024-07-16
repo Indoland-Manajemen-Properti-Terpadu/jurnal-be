@@ -1,7 +1,5 @@
-'use client';
-
-import { ReactNode, useEffect, useMemo, useState } from 'react';
-import { DataTable, DataTableProps, DataTableSortStatus } from 'mantine-datatable';
+import React, { useEffect, useMemo, useState } from 'react';
+import { DataTable, DataTableProps, DataTableSortStatus, DataTableColumn } from 'mantine-datatable';
 import {
   ActionIcon,
   Avatar,
@@ -10,6 +8,7 @@ import {
   Group,
   HoverCard,
   MantineColor,
+  Modal,
   MultiSelect,
   Stack,
   Text,
@@ -19,57 +18,43 @@ import {
   useMantineTheme,
 } from '@mantine/core';
 import sortBy from 'lodash/sortBy';
-// import { Invoices, InvoiceStatus } from '@/types';
-import { useDebouncedValue } from '@mantine/hooks';
-import { IconCloudDownload, IconEye, IconSearch } from '@tabler/icons-react';
+import { IconCloudDownload, IconEdit, IconEye, IconSearch, IconTrash } from '@tabler/icons-react';
 import { ErrorAlert } from '@/components';
 import { Users, UserStatus } from '@/types';
+import { useDebouncedValue } from '@mantine/hooks';
+import { openConfirmModal } from '@mantine/modals';
+import { capitalize } from '@/utils/Capitalize';
+import classes from './UserTable.module.css';
+import { ActiveBadge } from '../StatusBadge/ActiveBagde';
+import { InactiveBadge } from '../StatusBadge/InactiveBagde';
 
 const PAGE_SIZES = [5, 10, 20];
-
 const ICON_SIZE = 18;
-
-type StatusBadgeProps = {
-  status: UserStatus;
-};
-
-const StatusBadge = ({ status }: StatusBadgeProps) => {
-  let color: MantineColor = '';
-
-  switch (status) {
-    case 'sent':
-      color = 'blue';
-      break;
-    case 'suspended':
-      color = 'gray';
-      break;
-    case 'cancelled':
-      color = 'red';
-      break;
-    case 'approved':
-      color = 'green.8';
-      break;
-    case 'pending':
-      color = 'cyan.7';
-      break;
-    default:
-      color = 'dark';
-  }
-
-  return (
-    <Badge color={color} variant="filled" radius="sm">
-      {status}
-    </Badge>
-  );
-};
 
 type UserTableProps = {
   data: Users[];
-  error?: ReactNode;
+  error?: React.ReactNode;
   loading?: boolean;
 };
 
-const UserTable = ({ data, error, loading }: UserTableProps) => {
+const  UserTable = ({ data, error, loading }: UserTableProps) => {
+  const actionDelete = () =>
+    openConfirmModal({
+      title: 'Delete this user',
+      centered: true,
+      children: (
+        <Text size="sm" c="black">
+          Are you sure you want to delete this user? This action is destructive and you will have to
+          contact support to restore your data.
+        </Text>
+      ),
+      withCloseButton: false,
+      labels: { confirm: 'Delete Users', cancel: 'Cancel' },
+      confirmProps: { color: 'red' },
+      onCancel: () => console.log('Cancel'),
+      onConfirm: () => console.log('Confirmed'),
+    });
+
   const theme = useMantineTheme();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
@@ -92,6 +77,7 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
     {
       accessor: 'full_name',
       title: 'Full Name',
+      width: '40%',
       render: ({ full_name, email }: any) => {
         const firstName = full_name.split(' ')[0],
           lastName = full_name.split(' ')[1];
@@ -111,16 +97,26 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
                   {`${Array.from(lastName)[0]}`}
                 </Avatar>
                 <Stack gap={1}>
-                  <Text fw={600}>{full_name}</Text>
-                  <Text fz="sm">{email}</Text>
+                  <Text className={classes.tableText} fw={600}>
+                    {full_name}
+                  </Text>
+                  <Text className={classes.tableText} fz="sm">
+                    {email}
+                  </Text>
                 </Stack>
               </Flex>
             </HoverCard.Target>
             <HoverCard.Dropdown>
               <Stack gap="xs">
-                <Text fz="sm">First name: {firstName}</Text>
-                <Text fz="sm">Last name: {lastName}</Text>
-                <Text fz="sm">Email: {email}</Text>
+                <Text className={classes.tableText} fz="sm">
+                  First name: {firstName}
+                </Text>
+                <Text className={classes.tableText} fz="sm">
+                  Last name: {lastName}
+                </Text>
+                <Text className={classes.tableText} fz="sm">
+                  Email: {email}
+                </Text>
               </Stack>
             </HoverCard.Dropdown>
           </HoverCard>
@@ -130,8 +126,8 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
       filter: (
         <TextInput
           label="Full Name"
-          description="Show user whose names include the specified text"
-          placeholder="Search user..."
+          description="Show users whose names include the specified text"
+          placeholder="Search customer..."
           leftSection={<IconSearch size={16} />}
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
@@ -139,18 +135,47 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
       ),
       filtering: query !== '',
     },
+
     {
-      accessor: 'Role Access',
-      sortable: true,
-      render: (item: any) => <Text>${item.role}</Text>,
+      accessor: 'role',
+      title: 'Role Access',
+      render: (item: Users) => (
+        // <Group gap="sm">
+        <Flex component={UnstyledButton} gap="xs" align="center">
+          {item.role.slice(0, 2).map((role) => (
+            <Badge
+              key={role}
+              variant="light"
+              color="rgba(0, 0, 0, 1)"
+              radius="sm"
+              className={classes.badgeText}
+            >
+              {capitalize(role)}
+            </Badge>
+          ))}
+          {item.role.length > 2 && (
+            <Badge variant="gradient" gradient={{ from: 'blue', to: 'cyan', deg: 96 }} radius="sm">
+              More {item.role.length - 2}+
+            </Badge>
+          )}
+          </Flex>
+      ),
     },
     {
-      accessor: 'Type User',
-      render: (item: any) => <Text>#{item.id.slice(0, 7)}</Text>,
+      accessor: 'type_user',
+      title: 'Type User',
+      render: (item: any) => <Text className={classes.tableText}>{item.type_user}</Text>,
     },
     {
       accessor: 'status',
-      render: (item: any) => <StatusBadge status={item.status} />,
+      title: 'Status',
+      sortable: true,
+      render: (item: Users) => (
+        <>
+          {item.status === 'Active' && <ActiveBadge />}
+          {item.status === 'Inactive' && <InactiveBadge />}
+        </>
+      ),
       filter: (
         <MultiSelect
           label="Status"
@@ -167,22 +192,22 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
       filtering: selectedStatuses.length > 0,
     },
     {
-      accessor: '',
+      accessor: 'action',
       title: 'Actions',
       render: (item: any) => (
         <Group gap="sm">
-          <Tooltip label="Download users">
-            <ActionIcon>
-              <IconCloudDownload size={ICON_SIZE} />
+          <Tooltip label="Edit Users">
+            <ActionIcon variant="gradient" gradient={{ from: 'blue', to: 'cyan', deg: 90 }}>
+              <IconEdit size={ICON_SIZE} />
             </ActionIcon>
           </Tooltip>
-          <Tooltip label="View users details">
+          <Tooltip label="Delete Users">
             <ActionIcon
-            // onClick={() =>
-            //   router.push(PATH_INVOICES.invoices.invoice_details(item.id))
-            // }
+              variant="gradient"
+              gradient={{ from: 'blue', to: 'cyan', deg: 90 }}
+              onClick={actionDelete}
             >
-              <IconEye size={ICON_SIZE} />
+              <IconTrash size={ICON_SIZE} />
             </ActionIcon>
           </Tooltip>
         </Group>
@@ -211,6 +236,7 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
             return false;
           }
 
+          // @ts-ignore
           if (selectedStatuses.length && !selectedStatuses.some((s) => s === status)) {
             return false;
           }
@@ -223,24 +249,20 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
   }, [sortStatus, data, page, pageSize, debouncedQuery, selectedStatuses]);
 
   return error ? (
-    <ErrorAlert title="Error loading invoices" message={error.toString()} />
+    <ErrorAlert title="Error loading Users" message={error.toString()} />
   ) : (
     <DataTable
       minHeight={200}
-      verticalSpacing="xs"
-      striped
-      highlightOnHover
-      // @ts-ignore
+      verticalSpacing="sm"
+      striped={true}
+      highlightOnHover={true}
+       // @ts-ignore
       columns={columns}
       records={records}
       selectedRecords={selectedRecords}
       // @ts-ignore
       onSelectedRecordsChange={setSelectedRecords}
-      totalRecords={
-        debouncedQuery || selectedStatuses.length > 0
-          ? records.length
-          : data.length
-      }
+      totalRecords={debouncedQuery || selectedStatuses.length > 0 ? records.length : data.length}
       recordsPerPage={pageSize}
       page={page}
       onPageChange={(p) => setPage(p)}
@@ -249,6 +271,9 @@ const UserTable = ({ data, error, loading }: UserTableProps) => {
       sortStatus={sortStatus}
       onSortStatusChange={setSortStatus}
       fetching={loading}
+      loaderType="bars"
+      loaderBackgroundBlur={2}
+      classNames={{ pagination: classes.pagination, root: classes.root }}
     />
   );
 };

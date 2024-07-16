@@ -1,32 +1,56 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { CompanyProile } from '@/pages/CompanyProfile/CompanyProfile';
-import { LoginPage } from '@/pages/Auth/Login/page';
+import LandingPage from '@/pages/LandingPage/LandingPage';
+import LoginPage from '@/pages/Auth/Login/page';
 import MainDashboard from '@/pages/Dashboard/MainDashboard/page';
-// import { MainDashboard } from '@/pages/Dashboard/MainDashboard/page';
+import UserManagement from '@/pages/SettingMenu/UserManagement/UserManagement';
+import { NotFound } from '@/components/ErrorPage/NotFound';
+import AddUserForm from '@/pages/SettingMenu/UserManagement/AddUserForm/AddUserForm';
+
+const routes = {
+  notFound: '*',
+  landingPage: '/',
+  login: '/login',
+  dashboard: '/dashboard',
+  resultReport: '/result-report',
+  userManagement: '/settings/user-management',
+  addUserForm: '/settings/user-management/add-user-form',
+};
 
 const router = createBrowserRouter([
   {
-    path: '/',
-    element: <CompanyProile />,
+    path: routes.notFound,
+    element: <NotFound />,
   },
   {
-    path: '/login',
+    path: routes.landingPage,
+    element: <LandingPage />,
+  },
+  {
+    path: routes.login,
     element: <LoginPage />,
   },
   {
-    path: '/dashboard',
+    path: routes.dashboard,
     element: <MainDashboard />,
   },
   {
-    path: '/result-report',
-    element: <CompanyProile />,
+    path: routes.resultReport,
+    element: <LandingPage />,
+  },
+
+  // * Setting Menu Routes
+  {
+    path: routes.userManagement,
+    element: <UserManagement />,
   },
   {
-    path: '/user-management',
-    element: <CompanyProile />,
+    path: routes.addUserForm,
+    element: <AddUserForm />,
   },
 ]);
 
 export function Router() {
   return <RouterProvider router={router} />;
 }
+
+export { routes };

@@ -64,7 +64,7 @@ const FooterNav = () => {
         // href={PATH_GITHUB.org}
         target="_blank"
       >
-        &copy;&nbsp;{new Date().getFullYear()}&nbsp;DesignSparx
+        &copy;&nbsp;{new Date().getFullYear()}&nbsp;Proapps
       </Text>
     </Group>
   );

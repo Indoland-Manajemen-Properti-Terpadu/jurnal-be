@@ -1,48 +1,81 @@
-import { useState } from 'react';
-import { Group, Box, Collapse, ThemeIcon, Text, UnstyledButton, rem } from '@mantine/core';
-import { IconCalendarStats, IconChevronRight } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
+import { Box, Collapse, Group, Text, UnstyledButton } from '@mantine/core';
+import { IconChevronRight } from '@tabler/icons-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import * as _ from 'lodash';
 import classes from './page.module.css';
 
 interface LinksGroupProps {
-  icon: React.FC<any>;
+  icon?: any;
   label: string;
   initiallyOpened?: boolean;
-  links?: { label: string; link: string }[];
+  link?: string;
+  links?: {
+    label: string;
+    link: string;
+  }[];
+  closeSidebar: () => void;
 }
 
-export function LinksGroup({ icon: Icon, label, initiallyOpened, links }: LinksGroupProps) {
+export function LinksGroup(props: LinksGroupProps) {
+  const {
+    icon: Icon,
+    label,
+    initiallyOpened,
+    link,
+    links,
+    closeSidebar,
+  } = props;
+  const navigate = useNavigate();
+  const location = useLocation();
   const hasLinks = Array.isArray(links);
   const [opened, setOpened] = useState(initiallyOpened || false);
+  const [currentPath, setCurrentPath] = useState<string | undefined>();
+  const ChevronIcon = IconChevronRight;
+
   const items = (hasLinks ? links : []).map((link) => (
-    <Text<'a'>
-      component="a"
+    <Text
       className={classes.link}
-      href={link.link}
+      onClick={() => {
+        navigate(link.link);
+        closeSidebar();
+      }}
       key={link.label}
-      onClick={(event) => event.preventDefault()}
+      data-active={link.link.toLowerCase() === location.pathname.toLowerCase() || undefined}
     >
       {link.label}
     </Text>
   ));
 
+  useEffect(() => {
+    const paths = location.pathname.split('/');
+    setOpened(paths.includes(label.toLowerCase()));
+    setCurrentPath(_.last(paths)?.toLowerCase() || undefined);
+  }, [location.pathname, label]);
+
   return (
     <>
-      <UnstyledButton onClick={() => setOpened((o) => !o)} className={classes.control}>
+      <UnstyledButton
+        onClick={() => {
+          setOpened((o) => !o);
+          link && navigate(link || '#');
+          closeSidebar();
+        }}
+        className={classes.control}
+        data-active={opened || undefined}
+      >
         <Group justify="space-between" gap={0}>
           <Box style={{ display: 'flex', alignItems: 'center' }}>
-            <ThemeIcon variant="light" size={30}>
-              <Icon style={{ width: rem(18), height: rem(18) }} />
-            </ThemeIcon>
+            {Icon && <Icon size={18} />}
             <Box ml="md">{label}</Box>
           </Box>
           {hasLinks && (
-            <IconChevronRight
+            <ChevronIcon
               className={classes.chevron}
+              size="1rem"
               stroke={1.5}
               style={{
-                width: rem(16),
-                height: rem(16),
-                transform: opened ? 'rotate(-90deg)' : 'none',
+                transform: opened ? `rotate(90deg)` : 'none',
               }}
             />
           )}
@@ -50,23 +83,5 @@ export function LinksGroup({ icon: Icon, label, initiallyOpened, links }: LinksG
       </UnstyledButton>
       {hasLinks ? <Collapse in={opened}>{items}</Collapse> : null}
     </>
-  );
-}
-
-const mockdata = {
-  label: 'Releases',
-  icon: IconCalendarStats,
-  links: [
-    { label: 'Upcoming releases', link: '/' },
-    { label: 'Previous releases', link: '/' },
-    { label: 'Releases schedule', link: '/' },
-  ],
-};
-
-export function NavbarLinksGroup() {
-  return (
-    <Box mih={220} p="md">
-      <LinksGroup {...mockdata} />
-    </Box>
   );
 }

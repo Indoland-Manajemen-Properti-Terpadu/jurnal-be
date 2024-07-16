@@ -34,7 +34,7 @@ import Surface from '@/components/Surface';
 import UserButton from '@/components/UserButton/page';
 import ErrorAlert from '@/components/ErrorAlert';
 import UserProfileButton from '@/components/UserButton/page';
-import InvoicesTable from './UserTable/UserTable';
+import UserTable from './UserTable/UserTable';
 
 export {
   Logo,
@@ -60,7 +60,7 @@ export {
 //   KanbanCard,
 //   KanbanBoard,
 //   OrdersTable,
-  InvoicesTable,
+  UserTable,
 //   InvoiceDetailsCard,
   UserProfileButton,
 //   ThemeDrawer,

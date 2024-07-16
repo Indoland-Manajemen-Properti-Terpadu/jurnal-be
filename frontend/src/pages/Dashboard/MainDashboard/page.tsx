@@ -29,31 +29,17 @@ const PAPER_PROPS: PaperProps = {
 };
 
 function MainDashboard() {
-  const actionButtons = [
-    {
-      label: 'Add Role',
-      color: '#F1F3F5',
-      textColor: '#495057',
-      onClick: () => console.log('Edit User Clicked'),
-    },
-    {
-      label: 'Add User',
-      color: '#00b194',
-      textColor: '#FFFFFF',
-      onClick: () => console.log('New User Clicked'),
-    },
-  ];
+  
 
   return (
     <MainDashboardLayout>
-      <title>User Management</title>
       <Container fluid>
         <Stack gap="lg">
           <Paper {...PAPER_PROPS}>
             <PageHeader
               title="Main Dashboard"
               breadcrumbItems={items}
-              actionButtons={actionButtons}
+              withActions={true}
             />
           </Paper>
           <Paper {...PAPER_PROPS}>
