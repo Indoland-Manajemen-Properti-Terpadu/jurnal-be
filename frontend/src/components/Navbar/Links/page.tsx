@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-shadow */
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import { useEffect, useState } from 'react';
 import { Box, Collapse, Group, Text, UnstyledButton } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
@@ -75,7 +77,7 @@ export function LinksGroup(props: LinksGroupProps) {
               size="1rem"
               stroke={1.5}
               style={{
-                transform: opened ? `rotate(90deg)` : 'none',
+                transform: opened ? 'rotate(90deg)' : 'none',
               }}
             />
           )}

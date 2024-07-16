@@ -1,3 +1,4 @@
+/* eslint-disable no-useless-catch */
 import axios from 'axios';
 import { BASE_URL } from './endpoint';
 
@@ -19,19 +20,15 @@ apiClient.interceptors.request.use(
     }
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
 apiClient.interceptors.response.use(
-  (response) => {
-    return response;
-  },
-  (error) => {
+  (response) => response,
+  (error) =>
     // Tangani error di sini, misalnya menampilkan notifikasi atau logging
-    return Promise.reject(error);
-  }
+     Promise.reject(error)
+
 );
 
 // Fungsi untuk melakukan GET request

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import { ActionIcon, Box, Code, Flex, Group, rem, ScrollArea, Text, Image } from '@mantine/core';
 import {
   IconChartPie3,
@@ -12,10 +13,13 @@ import {
   IconFileInvoice,
   IconList,
   IconSettings,
+  icons,
+  IconPackages,
+  IconPackage,
 } from '@tabler/icons-react';
+import { useMediaQuery } from '@mantine/hooks';
 import { LinksGroup } from './Links/page';
 import classes from './page.module.css';
-import { useMediaQuery } from '@mantine/hooks';
 import LogoProapps from '@/assets/img/proapps-md-transparent.svg';
 import UserProfileButton from '../UserButton/page';
 import UserProfileData from '../../../public/mocks/UserProfile.json';
@@ -28,30 +32,6 @@ const mockdata = [
       {
         label: 'Result Reports',
         icon: IconReport,
-        link: '/result-reports',
-      },
-    ],
-  },
-  {
-    title: 'Finance',
-    links: [
-      { label: 'Bank & Cash', icon: IconBuildingBank, link: '/finance/bank-cash' },
-      { label: 'Setting Budget', icon: IconBusinessplan, link: '/finance/setting-budget' },
-      { label: 'Purchasing', icon: IconShoppingCart, link: '/finance/purchasing' },
-      { label: 'Cost', icon: IconReportMoney, link: '/finance/cost' },
-      { label: 'Contact', icon: IconAddressBook, link: '/finance/contact' },
-    ],
-  },
-  {
-    title: 'Stock & Production',
-    links: [
-      { label: 'Stock', icon: IconReceipt2, link: '/stock' },
-      { label: 'Production', icon: IconLayersSubtract, link: '/production' },
-      { label: 'Fullfillment', icon: IconReceipt2, link: '/fullfillment' },
-      { label: 'Assets', icon: IconLayersSubtract, link: '/assets' },
-      {
-        label: 'Invoices',
-        icon: IconFileInvoice,
         links: [
           {
             label: 'List',
@@ -66,24 +46,82 @@ const mockdata = [
     ],
   },
   {
+    title: 'Finance',
+    links: [
+      { label: 'Bank & Cash', icon: IconBuildingBank, link: '/finance/bank-cash' },
+      { label: 'Setting Budget', icon: IconBusinessplan, link: '/finance/setting-budget' },
+      {
+        label: 'Purchasing',
+        icon: IconShoppingCart,
+        links: [
+          {
+            label: 'List',
+            link: '/invoices/list',
+          },
+          {
+            label: 'Details',
+            link: '/invoices/details',
+          },
+        ],
+      },
+      { label: 'Cost', icon: IconReportMoney, link: '/finance/cost' },
+      { label: 'Contact', icon: IconAddressBook, link: '/finance/contact' },
+    ],
+  },
+  {
+    title: 'Stock & Production',
+    links: [
+      {
+        label: 'Stock',
+        icon: IconReceipt2,
+        links: [
+          {
+            label: 'List',
+            link: '/invoices/list',
+          },
+          {
+            label: 'Details',
+            link: '/invoices/details',
+          },
+        ],
+      },
+      {
+        label: 'Production',
+        icon: IconPackage,
+        links: [
+          {
+            label: 'List',
+            link: '/invoices/list',
+          },
+          {
+            label: 'Details',
+            link: '/invoices/details',
+          },
+        ],
+      },
+      { label: 'Fullfillment', icon: IconReceipt2, link: '/fullfillment' },
+      { label: 'Assets', icon: IconPackages, link: '/assets' },
+    ],
+  },
+  {
     title: 'Setting Menu',
     links: [
-      { label: 'Changelog', icon: IconList, link: '/changelog' },
+      { label: 'General Ledger', icon: IconList, link: '/general-ledger' },
       {
         label: 'Settings',
         icon: IconSettings,
         links: [
           {
-            label: 'Company Profile',
-            link: '/settings/company-profile',
+            label: 'Company Setting',
+            link: '/settings/company-setting',
           },
           {
             label: 'User Management',
             link: '/settings/user-management',
           },
           {
-            label: 'Approval',
-            link: '/settings/approval',
+            label: 'Approval Setting',
+            link: '/settings/approval-setting',
           },
         ],
       },
