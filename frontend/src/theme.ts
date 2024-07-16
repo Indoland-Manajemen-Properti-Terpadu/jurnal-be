@@ -1,10 +1,6 @@
 import { createTheme } from '@mantine/core';
 
 export const theme = createTheme({
-<<<<<<< HEAD
-  /** Put your mantine theme override here */
-});
-=======
   colors: {
     primary: [
       '#F0FDFA',
@@ -129,4 +125,3 @@ export const theme = createTheme({
   },
 });
 
->>>>>>> f5b2120807227874c1c2891267103a648f516a3c

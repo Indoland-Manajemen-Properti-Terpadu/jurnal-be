@@ -21,9 +21,5 @@
       "@test-utils": ["./test-utils"]
     }
   },
-<<<<<<< HEAD
-  "include": ["src", "test-utils"]
-=======
   "include": ["src", "test-utils", "lib/Navbar"]
->>>>>>> f5b2120807227874c1c2891267103a648f516a3c
 }
