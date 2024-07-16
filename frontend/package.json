@@ -19,13 +19,6 @@
     "storybook:build": "storybook build"
   },
   "dependencies": {
-<<<<<<< HEAD
-    "@mantine/core": "7.10.2",
-    "@mantine/hooks": "7.10.2",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-router-dom": "^6.22.3"
-=======
     "@emotion/styled": "^11.11.5",
     "@mantine/carousel": "^7.10.2",
     "@mantine/charts": "^7.10.2",
@@ -56,7 +49,6 @@
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.22.3",
     "recharts": "^2.12.7"
->>>>>>> f5b2120807227874c1c2891267103a648f516a3c
   },
   "devDependencies": {
     "@storybook/addon-essentials": "^8.1.3",
