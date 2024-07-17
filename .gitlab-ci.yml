@@ -1,0 +1,31 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  # Set up any necessary environment variables
+  NODE_ENV: production
+
+# Define the build job
+build:
+  stage: build
+  image: node:16
+  script:
+    - npm ci
+    - npm run build
+  artifacts:
+    paths:
+      - dist
+  only:
+    - main
+
+# Define the deploy job
+deploy:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk update && apk add --no-cache openssh sshpass
+  script:
+    - sshpass -p "$DEPLOY_PASSWORD" scp -o StrictHostKeyChecking=no -r dist/* $DEPLOY_USER@$DEPLOY_SERVER_HOST:$DEPLOY_PATH
+  only:
+    - main
