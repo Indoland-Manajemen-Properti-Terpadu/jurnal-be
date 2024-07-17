@@ -7,18 +7,18 @@ variables:
   NODE_ENV: production
 
 # Define the build job
-# build:
-#   stage: build
-#   image: node:20
-#   script:
-#     - cd frontend/
-#     - yarn install --frozen-lockfile
-#     - yarn build
-#   artifacts:
-#     paths:
-#       - frontend/dist
-#   only:
-#     - main-frontend
+build:
+  stage: build
+  image: node:20
+  script:
+    - cd frontend/
+    - yarn install --frozen-lockfile
+    - yarn build
+  artifacts:
+    paths:
+      - frontend/dist
+  only:
+    - main-frontend
 
 # Define the deploy job
 deploy:
