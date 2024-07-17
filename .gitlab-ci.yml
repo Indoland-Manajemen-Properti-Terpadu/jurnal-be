@@ -27,6 +27,7 @@ deploy:
   before_script:
     - apk update && apk add --no-cache openssh sshpass
   script:
+    - echo "DEPLOY_PASSWORD"
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
     - sshpass -p "$DEPLOY_PASSWORD" scp -o StrictHostKeyChecking=no -r frontend/dist/* $DEPLOY_USER@$DEPLOY_SERVER_HOST:$DEPLOY_PATH
   only:
