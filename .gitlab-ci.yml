@@ -12,7 +12,6 @@ build:
   image: node:16
   script:
     - cd frontend/
-    - npm i -g yarn
     - yarn install --frozen-lockfile
     - yarn build
   artifacts:
