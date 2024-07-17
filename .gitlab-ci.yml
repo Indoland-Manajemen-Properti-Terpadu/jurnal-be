@@ -28,7 +28,7 @@ deploy:
     - apk update && apk add --no-cache openssh sshpass
     - echo "$DEPLOY_PASSWORD" | base64 > encoded_password.txt
   script:
-    - DEPLOY_PASSWORD=$(cat encoded_password.txt | base64 -d)
+    - export DEPLOY_PASSWORD=$(cat encoded_password.txt | base64 -d)
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
     - sshpass -p "$DEPLOY_PASSWORD" scp -o StrictHostKeyChecking=no -r frontend/dist/* $DEPLOY_USER@$DEPLOY_SERVER_HOST:$DEPLOY_PATH
   artifacts:
