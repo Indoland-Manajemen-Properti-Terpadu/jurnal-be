@@ -16,7 +16,7 @@ build:
     - yarn build
   artifacts:
     paths:
-      - forntend/dist
+      - frontend/dist
   only:
     - main-frontend
 
