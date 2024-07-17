@@ -9,7 +9,7 @@ variables:
 # Define the build job
 build:
   stage: build
-  image: node:16
+  image: node:20
   script:
     - cd frontend/
     - yarn install --frozen-lockfile
