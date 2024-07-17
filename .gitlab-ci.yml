@@ -26,8 +26,9 @@ deploy:
   image: alpine:latest
   before_script:
     - apk update && apk add --no-cache openssh sshpass
+    - echo "$DEPLOY_PASSWORD" | base64 > encoded_password.txt
   script:
-    - echo "$DEPLOY_PASSWORD"
+    - DEPLOY_PASSWORD=$(cat encoded_password.txt | base64 --decode)
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
     - sshpass -p "$DEPLOY_PASSWORD" scp -o StrictHostKeyChecking=no -r frontend/dist/* $DEPLOY_USER@$DEPLOY_SERVER_HOST:$DEPLOY_PATH
   artifacts:
