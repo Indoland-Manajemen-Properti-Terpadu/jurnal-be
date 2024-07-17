@@ -30,8 +30,8 @@ deploy:
   script:
     - printenv
     # - export DEPLOY_PASSWORD=$(cat encoded_password.txt | base64 -d)
-    - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
-    - sshpass -p "$DEPLOY_PASSWORD" scp -o StrictHostKeyChecking=no -r frontend/dist/* $DEPLOY_USER@$DEPLOY_SERVER_HOST:$DEPLOY_PATH
+    - sshpass -p "$CI_DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
+    - sshpass -p "$CI_DEPLOY_PASSWORD" scp -o StrictHostKeyChecking=no -r frontend/dist/* $DEPLOY_USER@$DEPLOY_SERVER_HOST:$DEPLOY_PATH
   artifacts:
     paths:
       - frontend/dist
