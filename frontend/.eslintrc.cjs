@@ -6,7 +6,7 @@ module.exports = {
   rules: {
     'react/react-in-jsx-scope': 'off',
     // 'import/extensions': 'off',
-    "no-shadow": "off",
-    "@typescript-eslint/no-shadow": "error"
+    'no-shadow': 'off',
+    '@typescript-eslint/no-shadow': 'error',
   },
 };

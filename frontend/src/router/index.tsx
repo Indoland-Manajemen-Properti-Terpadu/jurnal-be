@@ -6,7 +6,7 @@ import UserManagement from '@/pages/SettingMenu/UserManagement/UserManagement';
 import { NotFound } from '@/components/ErrorPage/NotFound';
 import AddUserForm from '@/pages/SettingMenu/UserManagement/AddUserForm/AddUserForm';
 
-const routes = {
+export const routes = {
   notFound: '*',
   landingPage: '/',
   login: '/login',
@@ -52,5 +52,3 @@ const router = createBrowserRouter([
 export function Router() {
   return <RouterProvider router={router} />;
 }
-
-export { routes };

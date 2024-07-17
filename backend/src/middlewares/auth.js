@@ -17,7 +17,6 @@ const verifyCallback = (req, resolve, reject, requiredRights) => async (err, use
     }
   }
 
-  console.log(user);
   if (
     !(
       user.accessRole &&
