@@ -7,6 +7,7 @@ const register = {
     password: Joi.string().required().custom(password),
     name: Joi.string().required(),
     site: Joi.required().custom(objectId),
+    accessRole: Joi.string().required(),
   }),
 };
 

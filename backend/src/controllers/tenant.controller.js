@@ -8,6 +8,13 @@ const getTenants = catchAsync(async (req, res) => {
   res.send(httpStatus.OK, tenants)
 });
 
+const createTenant = catchAsync(async (req, res) => {
+  const createTenant = await tenantService.createTenant(req.body)
+
+  res.send(httpStatus.CREATED, createTenant)
+})
+
 module.exports = {
   getTenants,
+  createTenant
 };

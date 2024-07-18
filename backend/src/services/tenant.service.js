@@ -6,6 +6,13 @@ const getTenants = async (req, res) => {
   return tenants
 }
 
+const createTenant = async (body) => {
+  const createTenant = await Tenant.create(body)
+
+  return createTenant
+}
+
 module.exports = {
-  getTenants
+  getTenants,
+  createTenant
 }

@@ -15,6 +15,8 @@ module.exports = {
   Token,
   User,
   Site,
+  AccessRole,
+  Menu,
   Account,
   Transaction,
   ReconciliationDetail,

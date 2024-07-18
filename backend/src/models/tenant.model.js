@@ -37,11 +37,31 @@ const tenantSchema = mongoose.Schema(
       type: String,
       trim: true,
     },
-    no_telp: {
+    noTelp: {
       type: String,
       trim: true,
     },
     profile_picture: {
+      type: String,
+      trim: true,
+    },
+    guarantorNIK: {
+      type: String,
+      trim: true,
+    },
+    guarantorName: {
+      type: String,
+      trim: true,
+    },
+    guarantorAddress: {
+      type: String,
+      trim: true,
+    },
+    guarantorNoTelp: {
+      type: String,
+      trim: true,
+    },
+    guarantorRelationship: {
       type: String,
       trim: true,
     },
