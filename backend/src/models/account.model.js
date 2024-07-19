@@ -33,6 +33,10 @@ const accountSchema = mongoose.Schema(
       type: String,
       trim: true,
     },
+    amount: {
+      type: Number,
+      default: 0,
+    },
     isAllUser: {
       type: Boolean,
       default: true,
@@ -41,6 +45,13 @@ const accountSchema = mongoose.Schema(
       type: String,
       default: 'master',
     },
+    reconciliationDetail: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'ReconciliationDetail',
+        autopopulate: true,
+      },
+    ],
   },
   {
     timestamps: true,

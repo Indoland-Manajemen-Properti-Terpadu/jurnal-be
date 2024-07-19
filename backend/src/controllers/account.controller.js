@@ -8,7 +8,7 @@ const getAccounts = catchAsync(async (req, res) => {
   const filter = pick(req.query, ['name', 'role']);
 
   const accounts = await accountService.getAccounts(filter, options);
-  res.send(httpStatus.CREATED, accounts);
+  res.send(httpStatus.OK, accounts);
 });
 
 const createAccount = catchAsync(async (req, res) => {
