@@ -1,0 +1,37 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  # Set up any necessary environment variables
+  NODE_ENV: production
+
+# Define the build job
+build:
+  stage: build
+  image: node:20
+  script:
+    - cd frontend/
+    - yarn install --frozen-lockfile
+    - yarn build
+  artifacts:
+    paths:
+      - frontend/dist
+  only:
+    - main-frontend
+
+# Define the deploy job
+deploy:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk update && apk add --no-cache openssh sshpass
+  script:
+    - printenv
+    - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
+    - sshpass -p "$DEPLOY_PASSWORD" scp -o StrictHostKeyChecking=no -r frontend/dist/* $DEPLOY_USER@$DEPLOY_SERVER_HOST:$DEPLOY_PATH
+  artifacts:
+    paths:
+      - frontend/dist
+  only:
+    - main-frontend
