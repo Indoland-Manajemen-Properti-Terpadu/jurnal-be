@@ -7,8 +7,8 @@ const { Product } = require('./product.model');
 const { Transaction } = require('./transaction.model');
 const { ReconciliationDetail } = require('./reconciliationDetail.model');
 const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
-const { b64e } = require('@utils/b64');
-const { idMap } = require('@utils/arrayMap');
+const { b64e } = require('$/utils/b64');
+const { idMap } = require('$/utils/arrayMap');
 
 module.exports = {
   Token,
