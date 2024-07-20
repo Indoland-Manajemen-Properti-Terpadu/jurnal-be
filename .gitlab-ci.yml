@@ -12,7 +12,7 @@ build:
   image: node:20
   script:
     - cd frontend/
-    - yarn install --frozen-lockfile
+    - yarn install --immutable
     - yarn build
   artifacts:
     paths:
