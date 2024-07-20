@@ -1,6 +1,6 @@
 const xlsx = require('xlsx');
 const fs = require('fs');
-const { ReconciliationDetail, Account } = require('../models');
+const { ReconciliationDetail, Account } = require('$/models');
 
 function excelDateToJSDate(serial) {
   const utc_days = Math.floor(serial - 25569);
@@ -66,5 +66,5 @@ const importReconciliation = async (req) => {
 };
 
 module.exports = {
-  importReconciliation
-}
+  importReconciliation,
+};

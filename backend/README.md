@@ -219,7 +219,7 @@ The app has a centralized error handling mechanism.
 Controllers should try to catch the errors and forward them to the error handling middleware (by calling `next(error)`). For convenience, you can also wrap the controller inside the catchAsync utility wrapper, which forwards the error.
 
 ```javascript
-const catchAsync = require('../utils/catchAsync');
+const catchAsync = require('$/utils/catchAsync');
 
 const controller = catchAsync(async (req, res) => {
   // this error will be forwarded to the error handling middleware
@@ -244,8 +244,8 @@ For example, if you are trying to get a user from the DB who is not found, and y
 
 ```javascript
 const httpStatus = require('http-status');
-const ApiError = require('../utils/ApiError');
-const User = require('../models/User');
+const ApiError = require('$/utils/ApiError');
+const User = require('$/models/User');
 
 const getUser = async (userId) => {
   const user = await User.findById(userId);
@@ -263,9 +263,9 @@ The validation schemas are defined in the `src/validations` directory and are us
 
 ```javascript
 const express = require('express');
-const validate = require('../../middlewares/validate');
+const validate = require('$/middlewares/validate');
 const userValidation = require('../../validations/user.validation');
-const userController = require('../../controllers/user.controller');
+const userController = require('$/controllers/user.controller');
 
 const router = express.Router();
 
@@ -278,8 +278,8 @@ To require authentication for certain routes, you can use the `auth` middleware.
 
 ```javascript
 const express = require('express');
-const auth = require('../../middlewares/auth');
-const userController = require('../../controllers/user.controller');
+const auth = require('$/middlewares/auth');
+const userController = require('$/controllers/user.controller');
 
 const router = express.Router();
 
@@ -306,8 +306,8 @@ The `auth` middleware can also be used to require certain rights/permissions to 
 
 ```javascript
 const express = require('express');
-const auth = require('../../middlewares/auth');
-const userController = require('../../controllers/user.controller');
+const auth = require('$/middlewares/auth');
+const userController = require('$/controllers/user.controller');
 
 const router = express.Router();
 

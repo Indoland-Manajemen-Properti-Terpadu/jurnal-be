@@ -1,11 +1,20 @@
 {
   "compilerOptions": {
-    "baseUrl": ".", // Base directory (relative to project root)
+    "baseUrl": ".",
     "paths": {
-      "@root/*": ["./*"], // Alias for the root directory
-      "@src/*": ["src/*"], // Alias for the src directory
-      "@utils/*": ["src/utils/*"] // Alias for the utils directory inside src
+      "$/root/*": ["./*"],
+      "$/src/*": ["src/*"],
+      "$/utils/*": ["src/utils/*"],
+      "$/docs/*": ["src/docs/*"],
+      "$/middlewares/*": ["src/middlewares/*"],
+      "$/controllers/*": ["src/controllers/*"],
+      "$/config/*": ["src/config/*"],
+      "$/services/*": ["src/services/*"],
+      "$/uploads/*": ["src/uploads/*"],
+      "$/validations/*": ["src/validations/*"],
+      "$/models/*": ["src/models/*"]
     }
   },
-  "include": ["src/**/*"] // Ensure VSCode includes all files in the src directory
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "**/node_modules", "dist"]
 }

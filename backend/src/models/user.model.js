@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 const validator = require('validator');
 const bcrypt = require('bcryptjs');
 const { toJSON, paginate, autoPopulate } = require('./plugins');
-const { roles } = require('../config/roles');
+const { roles } = require('$/config/roles');
 const { userAccessRoleSchema } = require('./roleMenus/userAccessRole.model');
 
 const userSchema = mongoose.Schema(
@@ -97,6 +97,52 @@ userSchema.pre('save', async function (next) {
   }
   next();
 });
+
+// Custom method to merge menuAccessRolePermissions
+userSchema.methods.mergeMenuAccessRolePermissions = function () {
+  const mergedPermissions = {};
+
+  this.accessRole.forEach((role) => {
+    role.menuAccessRolePermission.forEach((perm) => {
+      const menuId = perm.menu.menuId;
+
+      if (!mergedPermissions[menuId]) {
+        mergedPermissions[menuId] = {
+          menu: perm.menu,
+          create: perm.create,
+          read: perm.read,
+          update: perm.update,
+          delete: perm.delete,
+        };
+      } else {
+        mergedPermissions[menuId].create = mergedPermissions[menuId].create || perm.create;
+        mergedPermissions[menuId].read = mergedPermissions[menuId].read || perm.read;
+        mergedPermissions[menuId].update = mergedPermissions[menuId].update || perm.update;
+        mergedPermissions[menuId].delete = mergedPermissions[menuId].delete || perm.delete;
+      }
+    });
+  });
+
+  return Object.values(mergedPermissions);
+};
+
+async function mergePermissionsMiddleware(doc) {
+  if (doc) {
+    if (Array.isArray(doc)) {
+      doc.forEach((d) => (d.mergedPermissions = d.mergeMenuAccessRolePermissions()));
+    } else {
+      doc.mergedPermissions = doc.mergeMenuAccessRolePermissions();
+    }
+  }
+}
+
+userSchema.post('find', mergePermissionsMiddleware);
+userSchema.post('findOne', mergePermissionsMiddleware);
+userSchema.post('findById', mergePermissionsMiddleware);
+userSchema.post('findOneAndUpdate', mergePermissionsMiddleware);
+userSchema.post('findOneAndReplace', mergePermissionsMiddleware);
+userSchema.post('findByIdAndUpdate', mergePermissionsMiddleware);
+
 /**
  * @typedef User
  */
