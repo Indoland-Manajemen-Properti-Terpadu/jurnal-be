@@ -64,7 +64,6 @@
     "http-status": "^1.4.0",
     "joi": "^17.3.0",
     "jsonwebtoken": "^8.5.1",
-    "module-alias": "^2.2.3",
     "moment": "^2.24.0",
     "mongoose": "^8.5.1",
     "mongoose-autopopulate": "^1.1.0",
@@ -98,21 +97,5 @@
     "nodemon": "^2.0.0",
     "prettier": "^2.0.5",
     "supertest": "^6.0.1"
-  },
-  "_moduleAliases": {
-    "$/root": ".",
-    "$/src": "src",
-    "$/utils": "src/utils",
-    "$/docs": "src/docs",
-    "$/middlewares": "src/middlewares",
-    "$/controllers": "src/controllers",
-    "$/config": "src/config",
-    "$/services": "src/services",
-    "$/uploads": "src/uploads",
-    "$/validations": "src/validations",
-    "$/models": "src/models"
-  },
-  "_moduleDirectories": [
-    "node_modules"
-  ]
+  }
 }

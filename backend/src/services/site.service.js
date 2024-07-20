@@ -1,6 +1,6 @@
 const httpStatus = require('http-status');
-const { Site } = require('$/models');
-const ApiError = require('$/utils/ApiError');
+const { Site } = require('../models');
+const ApiError = require('../utils/ApiError');
 
 /**
  * Create a site

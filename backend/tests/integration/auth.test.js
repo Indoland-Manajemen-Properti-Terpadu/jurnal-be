@@ -12,7 +12,7 @@ const {
   // emailService
 } = require('../../src/services');
 const ApiError = require('../../src/utils/ApiError');
-const setupTestDB = require('$/utils/setupTestDB');
+const setupTestDB = require('../utils/setupTestDB');
 const { User, Token } = require('../../src/models');
 const { roleRights } = require('../../src/config/roles');
 const { tokenTypes } = require('../../src/config/tokens');

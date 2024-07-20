@@ -1,9 +1,9 @@
 const httpStatus = require('http-status');
-const pick = require('$/utils/pick');
-const ApiError = require('$/utils/ApiError');
-const catchAsync = require('$/utils/catchAsync');
+const pick = require('../utils/pick');
+const ApiError = require('../utils/ApiError');
+const catchAsync = require('../utils/catchAsync');
 const { userService, siteService } = require('../services');
-const { User } = require('$/models');
+const { User } = require('../models');
 
 const createUser = catchAsync(async (req, res) => {
   const user = await userService.createUser(req.body);

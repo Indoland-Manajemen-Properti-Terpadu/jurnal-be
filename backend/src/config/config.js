@@ -36,7 +36,7 @@ module.exports = {
   env: envVars.NODE_ENV,
   port: envVars.PORT,
   mongoose: {
-    url: envVars.MONGODB_URL + (envVars.NODE_ENV != 'production' ? '-dev' : ''),
+    url: envVars.MONGODB_URL + (envVars.NODE_ENV !== 'production' ? '-dev' : ''),
     options: {
       //
     },
