@@ -22,11 +22,9 @@ module.exports = {
   Transaction,
   ReconciliationDetail,
   Product,
-  AccessRole,
-  Menu,
   MenuAccessRolePermission,
   UserAccessRole,
-  Unit
+  Unit,
 };
 
 /**
