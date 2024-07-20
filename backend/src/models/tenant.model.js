@@ -3,6 +3,11 @@ const { toJSON, paginate, autoPopulate } = require('./plugins');
 
 const tenantSchema = mongoose.Schema(
   {
+    email: {
+      type: String,
+      required: true,
+      trim: true,
+    },
     name: {
       type: String,
       required: true,
@@ -37,11 +42,15 @@ const tenantSchema = mongoose.Schema(
       type: String,
       trim: true,
     },
+    postalCode: {
+      type: String,
+      trim: true,
+    },
     noTelp: {
       type: String,
       trim: true,
     },
-    profile_picture: {
+    profilePicture: {
       type: String,
       trim: true,
     },

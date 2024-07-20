@@ -7,6 +7,7 @@ const { Product } = require('./product.model');
 const { Transaction } = require('./transaction.model');
 const { ReconciliationDetail } = require('./reconciliationDetail.model');
 const { Tenant } = require('./tenant.model');
+const { Unit } = require('./unit.model');
 const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
 const { b64e } = require('@utils/b64');
 const { idMap } = require('@utils/arrayMap');
@@ -25,6 +26,7 @@ module.exports = {
   Menu,
   MenuAccessRolePermission,
   UserAccessRole,
+  Unit
 };
 
 /**
