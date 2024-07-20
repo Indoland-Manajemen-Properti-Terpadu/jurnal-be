@@ -1,7 +1,7 @@
 const httpStatus = require('http-status');
-const catchAsync = require('../utils/catchAsync');
+const catchAsync = require('$/utils/catchAsync');
 const { transactionService } = require('../services');
-const pick = require('../utils/pick');
+const pick = require('$/utils/pick');
 
 const getTransactions = catchAsync(async (req, res) => {
   const filter = pick(req.query, ['unitId']);

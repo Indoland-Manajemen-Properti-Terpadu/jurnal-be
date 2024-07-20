@@ -1,5 +1,5 @@
-const { Transaction, Account } = require('../models');
-const { Product } = require('../models/product.model');
+const { Transaction, Account } = require('$/models');
+const { Product } = require('$/models/product.model');
 
 /**
  * Create a transaction
