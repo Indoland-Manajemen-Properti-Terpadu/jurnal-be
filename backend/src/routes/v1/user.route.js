@@ -1,22 +1,48 @@
 const express = require('express');
-const auth = require('../../middlewares/auth');
-const validate = require('../../middlewares/validate');
-const userValidation = require('../../validations/user.validation');
-const userController = require('../../controllers/user.controller');
-const { kindRoles } = require('../../config/roles');
+const auth = require('$/middlewares/auth');
+const validate = require('$/middlewares/validate');
+const userValidation = require('$/validations/user.validation');
+const userController = require('$/controllers/user.controller');
+const { kindRoles } = require('$/config/roles');
+const menuAccess = require('$/middlewares/menuAccess');
 
 const router = express.Router();
 
 router
   .route('/')
-  .post(auth(kindRoles.users.manageUsers), validate(userValidation.createUser), userController.createUser)
-  .get(auth(kindRoles.users.getUsers), validate(userValidation.getUsers), userController.getUsers);
+  .post(
+    auth(kindRoles.users.manageUsers),
+    menuAccess('JP-USER', 'create'),
+    validate(userValidation.createUser),
+    userController.createUser
+  )
+  .get(
+    auth(kindRoles.users.getUsers),
+    menuAccess('JP-USER', 'read'),
+    validate(userValidation.getUsers),
+    userController.getUsers
+  );
 
 router
   .route('/:userId')
-  .get(auth(kindRoles.users.getUsers), validate(userValidation.getUser), userController.getUser)
-  .patch(auth(kindRoles.users.manageUsers), validate(userValidation.updateUser), userController.updateUser)
-  .delete(auth(kindRoles.users.manageUsers), validate(userValidation.deleteUser), userController.deleteUser);
+  .get(
+    auth(kindRoles.users.getUsers),
+    menuAccess('JP-USER', 'read'),
+    validate(userValidation.getUser),
+    userController.getUser
+  )
+  .patch(
+    auth(kindRoles.users.manageUsers),
+    menuAccess('JP-USER', 'update'),
+    validate(userValidation.updateUser),
+    userController.updateUser
+  )
+  .delete(
+    auth(kindRoles.users.manageUsers),
+    menuAccess('JP-USER', 'delete'),
+    validate(userValidation.deleteUser),
+    userController.deleteUser
+  );
 
 router.route('/sync').post(auth(kindRoles.users.manageUsers), userController.syncUsers);
 

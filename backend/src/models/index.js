@@ -52,6 +52,7 @@ module.exports = {
     { menuId: 'JP-JOURNAL', name: 'Jurnale' },
     { menuId: 'JP-ACCOUNT', name: 'Akun' },
     { menuId: 'JP-ROLE', name: 'Role' },
+    { menuId: 'JP-USER', name: 'Role' },
   ];
   await Menu.deleteMany({});
   const newMenus = await Menu.create(menus);
@@ -61,11 +62,15 @@ module.exports = {
    * add dummy: {@link MenuAccessRolePermission} for `Utimate`, `Basic`, `Viewer` {@link AccessRole}
    */
   let mARPIds;
-  const viewerPermission = {
+  const dullPermission = {
     create: false,
-    read: true,
+    read: false,
     update: false,
     delete: false,
+  };
+  const viewerPermission = {
+    ...dullPermission,
+    read: true,
   };
   const basicPermission = {
     ...viewerPermission,
@@ -88,11 +93,16 @@ module.exports = {
     menu: id,
     ...viewerPermission,
   }));
+  const menuAccessRolePermissionsDull = menuIds.map((id) => ({
+    menu: id,
+    ...dullPermission,
+  }));
   await MenuAccessRolePermission.deleteMany({});
   const newMARP = await MenuAccessRolePermission.create([
     ...menuAccessRolePermissionsUltimate,
     ...menuAccessRolePermissionsBasic,
     ...menuAccessRolePermissionsViewer,
+    ...menuAccessRolePermissionsDull,
   ]);
   mARPIds = newMARP.map(idMap);
   console.log(`Creating Data \`MenuAccessRolePermission\` => \`${mARPIds}\``);
@@ -100,7 +110,7 @@ module.exports = {
    * add dummy: {@link AccessRole} `Ultimate`
    */
   let aRIds;
-  const accessRoleName = ['Ultimate', `Basic`, `Viewer`]; // DONOTEDIT
+  const accessRoleName = ['Ultimate', `Basic`, `Viewer`, `Dull`]; // DONOTEDIT
   const accessRoleUltimate = {
     name: accessRoleName[0],
     menuAccessRolePermission: (await MenuAccessRolePermission.find(ultimatePermission)).map(idMap),
@@ -116,8 +126,13 @@ module.exports = {
     menuAccessRolePermission: (await MenuAccessRolePermission.find(viewerPermission)).map(idMap),
     isDefault: true,
   };
+  const accessRoleDull = {
+    name: accessRoleName[3],
+    menuAccessRolePermission: (await MenuAccessRolePermission.find(dullPermission)).map(idMap),
+    isDefault: true,
+  };
   await AccessRole.deleteMany({});
-  const newAR = await AccessRole.create([accessRoleUltimate, accessRoleBasic, accessRoleViewer]);
+  const newAR = await AccessRole.create([accessRoleUltimate, accessRoleBasic, accessRoleViewer, accessRoleDull]);
   aRIds = newAR.map(idMap);
   console.log(`Creating Data \`AccessRole\` => \`${aRIds}\``);
   /**
@@ -159,8 +174,15 @@ module.exports = {
     ...userDefaultParams,
     accessRole: [(await AccessRole.findOne({ name: accessRoleName[2] })).id],
   };
+  const userAdminDull = {
+    email: 'test.admin.dull@mail.com',
+    role: 'admin',
+    name: 'Admin',
+    ...userDefaultParams,
+    accessRole: [(await AccessRole.findOne({ name: accessRoleName[3] })).id],
+  };
   await User.deleteMany({});
-  const newUser = await User.create([userSuperadmin, userAdminUltimate, userAdminBasic, userAdminViewer]);
+  const newUser = await User.create([userSuperadmin, userAdminUltimate, userAdminBasic, userAdminViewer, userAdminDull]);
   userIds = newUser.map(idMap);
   console.log(`Creating Data \`User\` => \`${userIds}\``);
 })();

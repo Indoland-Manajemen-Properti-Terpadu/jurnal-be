@@ -1,9 +1,9 @@
 const express = require('express');
-const validate = require('../../middlewares/validate');
+const validate = require('$/middlewares/validate');
 const siteValidation = require('../../validations/site.validation');
-const siteController = require('../../controllers/site.controller');
-const auth = require('../../middlewares/auth');
-const { kindRoles } = require('../../config/roles');
+const siteController = require('$/controllers/site.controller');
+const auth = require('$/middlewares/auth');
+const { kindRoles } = require('$/config/roles');
 
 const router = express.Router();
 

@@ -1,7 +1,7 @@
 const httpStatus = require('http-status');
-const catchAsync = require('../utils/catchAsync');
+const catchAsync = require('$/utils/catchAsync');
 const { accountService } = require('../services');
-const pick = require('../utils/pick');
+const pick = require('$/utils/pick');
 
 const getAccounts = catchAsync(async (req, res) => {
   const options = pick(req.query, ['sortBy', 'limit', 'page']);
@@ -39,5 +39,5 @@ module.exports = {
   createAccount,
   getAccount,
   updateAccount,
-  deleteAccount
+  deleteAccount,
 };

@@ -7,7 +7,7 @@ const transactionRoute = require('./transaction.route');
 const bankAccountRoute = require('./bankaccount.route');
 
 const docsRoute = require('./docs.route');
-const config = require('../../config/config');
+const config = require('$/config/config');
 
 const router = express.Router();
 
@@ -26,15 +26,15 @@ const defaultRoutes = [
   },
   {
     path: '/accounts',
-    route: accountRoute
+    route: accountRoute,
   },
   {
     path: '/transactions',
-    route: transactionRoute
+    route: transactionRoute,
   },
   {
     path: '/bank-accounts',
-    route: bankAccountRoute
+    route: bankAccountRoute,
   },
 ];
 

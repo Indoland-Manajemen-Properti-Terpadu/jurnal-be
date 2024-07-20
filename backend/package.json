@@ -102,7 +102,15 @@
   "_moduleAliases": {
     "$/root": ".",
     "$/src": "src",
-    "$/utils": "src/utils"
+    "$/utils": "src/utils",
+    "$/docs": "src/docs",
+    "$/middlewares": "src/middlewares",
+    "$/controllers": "src/controllers",
+    "$/config": "src/config",
+    "$/services": "src/services",
+    "$/uploads": "src/uploads",
+    "$/validations": "src/validations",
+    "$/models": "src/models"
   },
   "_moduleDirectories": [
     "node_modules"
