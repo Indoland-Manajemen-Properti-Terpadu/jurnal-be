@@ -1,4 +1,4 @@
-const { Transaction, Account } = require('$../models');
+const { Transaction, Account } = require('../models');
 const { Product } = require('../models/product.model');
 
 /**
