@@ -2,89 +2,166 @@
 const { Token } = require('./token.model');
 const { User } = require('./user.model');
 const { Site } = require('./site.model');
-const { AccessRole } = require('./accessRole.model');
-const { Menu } = require('./menu.model');
 const { Account } = require('./account.model');
 const { Product } = require('./product.model');
 const { Transaction } = require('./transaction.model');
 const { ReconciliationDetail } = require('./reconciliationDetail.model');
+const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
+const { b64e } = require('@utils/b64');
+const { idMap } = require('@utils/arrayMap');
 
 module.exports = {
   Token,
   User,
   Site,
-  AccessRole,
-  Menu,
   Account,
   Transaction,
   ReconciliationDetail,
+  Product,
+  AccessRole,
+  Menu,
+  MenuAccessRolePermission,
+  UserAccessRole,
 };
 
 /**
- * Init DB Dummy Data
+ * Init DB Dummy Data Globaly
  */
 (async () => {
+  /**
+   * add dummy: {@link Site} `Park Royale`
+   */
   let siteId;
-  // add Site `Park Royale`
-  const site = { name: 'Park Royale', accessKey: 'test_key' };
-  const siteF = await Site.findOne({ accessKey: 'test_key' });
+  const siteAccessKey = b64e('testKey'); // DONOTEDIT
+  const site = { name: 'Park Royale', accessKey: siteAccessKey };
+  const siteF = await Site.findOne({ accessKey: site.accessKey });
   if (!siteF) {
     const newSite = await Site.create(site);
     siteId = newSite.id;
-    console.log(`Creating Data \`Site\` => \`${newSite.id}\``);
+    console.log(`Creating Data \`Site\` => \`${siteId}\``);
   } else {
-    const siteFU = await Site.updateOne({ id: siteF.id }, site);
+    const siteFU = await Site.findByIdAndUpdate(siteF.id, site);
     siteId = siteFU.id;
+    console.log(`Editing Data \`Site\` => \`${siteId}\``);
   }
 
-  // add Menu
+  /**
+   * add dummy: {@link Menu}
+   */
   let menuIds;
   const menus = [
-    { route: '/user', method: 'POST', name: 'Create User' },
-    { route: '/user', method: 'GET', name: 'Get User' },
+    { menuId: 'JP-JOURNAL', name: 'Jurnale' },
+    { menuId: 'JP-ACCOUNT', name: 'Akun' },
+    { menuId: 'JP-ROLE', name: 'Role' },
   ];
-  const menuNames = menus.map((m) => m.name);
-  const menusF = await Menu.find({ name: { $in: menuNames } });
-  if (menusF.length !== menus.length) {
-    await Menu.remove({});
-    const newMenus = await Menu.create(menus);
-    menuIds = newMenus.map((nm) => nm.id);
-    console.log(`Creating Data \`Menu\` => ${menuIds}`);
-  } else {
-    menuIds = menusF.map((nm) => nm.id);
-  }
+  await Menu.deleteMany({});
+  const newMenus = await Menu.create(menus);
+  menuIds = newMenus.map(idMap);
+  console.log(`Creating Data \`Menu\` => \`${menuIds}\``);
 
-  // add AccessRole `Default`
-  let accessRoleId;
-  const accessRole = { name: 'Default', menu: menuIds };
-  const accessRoleF = await AccessRole.findOne({ name: accessRole.name });
-  if (!accessRoleF) {
-    await AccessRole.remove({});
-    const newAccessRole = await AccessRole.create(accessRole);
-    accessRoleId = newAccessRole.id;
-    console.log(`Creating Data \`AccessRole\` => \`${newAccessRole.id}\``);
-  } else {
-    accessRoleId = accessRoleF.id;
-  }
+  /**
+   * add dummy: {@link MenuAccessRolePermission} for `Utimate`, `Basic`, `Viewer` {@link AccessRole}
+   */
+  let mARPIds;
+  const viewerPermission = {
+    create: false,
+    read: true,
+    update: false,
+    delete: false,
+  };
+  const basicPermission = {
+    ...viewerPermission,
+    create: true,
+    update: true,
+  };
+  const ultimatePermission = {
+    ...basicPermission,
+    delete: true,
+  };
+  const menuAccessRolePermissionsUltimate = menuIds.map((id) => ({
+    menu: id,
+    ...ultimatePermission,
+  }));
+  const menuAccessRolePermissionsBasic = menuIds.map((id) => ({
+    menu: id,
+    ...basicPermission,
+  }));
+  const menuAccessRolePermissionsViewer = menuIds.map((id) => ({
+    menu: id,
+    ...viewerPermission,
+  }));
+  await MenuAccessRolePermission.deleteMany({});
+  const newMARP = await MenuAccessRolePermission.create([
+    ...menuAccessRolePermissionsUltimate,
+    ...menuAccessRolePermissionsBasic,
+    ...menuAccessRolePermissionsViewer,
+  ]);
+  mARPIds = newMARP.map(idMap);
+  console.log(`Creating Data \`MenuAccessRolePermission\` => \`${mARPIds}\``);
 
-  // add User `Superadmin` `test@mail.com` `password123`
-  let userId;
-  const user = {
-    email: 'test@mail.com',
+  /**
+   * add dummy: {@link AccessRole} `Ultimate`
+   */
+  let aRIds;
+  const accessRoleName = ['Ultimate', `Basic`, `Viewer`]; // DONOTEDIT
+  const accessRoleUltimate = {
+    name: accessRoleName[0],
+    menuAccessRolePermission: (await MenuAccessRolePermission.find(ultimatePermission)).map(idMap),
+    isDefault: true,
+  };
+  const accessRoleBasic = {
+    name: accessRoleName[1],
+    menuAccessRolePermission: (await MenuAccessRolePermission.find(basicPermission)).map(idMap),
+    isDefault: true,
+  };
+  const accessRoleViewer = {
+    name: accessRoleName[2],
+    menuAccessRolePermission: (await MenuAccessRolePermission.find(viewerPermission)).map(idMap),
+    isDefault: true,
+  };
+  await AccessRole.deleteMany({});
+  const newAR = await AccessRole.create([accessRoleUltimate, accessRoleBasic, accessRoleViewer]);
+  aRIds = newAR.map(idMap);
+  console.log(`Creating Data \`AccessRole\` => \`${aRIds}\``);
+
+  /**
+   * add dummy: {@link User} `superadmin` and `admin`
+   */
+  let userIds;
+  const userDefaultParams = {
     password: 'password123',
+    site: siteId,
+    isEmailVerified: true,
+  };
+  const userSuperadmin = {
+    email: 'test.superadmin@mail.com',
     role: 'superadmin',
     name: 'Superadmin',
-    site: siteId,
-    accessRole: accessRoleId,
+    ...userDefaultParams,
   };
-  const userF = await User.findOne({ email: user.email });
-  if (!userF && siteId) {
-    const newUser = await User.create(user);
-    console.log(`Creating Data \`User\` => \`${newUser.id}\``);
-    userId = newUser.id;
-  } else {
-    const userFU = await User.updateOne({ id: userF.id }, user);
-    // eslint-disable-next-line no-unused-vars
-    userId = userFU.id;
-  }
+  const userAdminUltimate = {
+    email: 'test.admin.ultimate@mail.com',
+    role: 'admin',
+    name: 'Admin',
+    ...userDefaultParams,
+    accessRole: [(await AccessRole.findOne({ name: accessRoleName[0] })).id],
+  };
+  const userAdminBasic = {
+    email: 'test.admin.basic@mail.com',
+    role: 'admin',
+    name: 'Admin',
+    ...userDefaultParams,
+    accessRole: [(await AccessRole.findOne({ name: accessRoleName[1] })).id],
+  };
+  const userAdminViewer = {
+    email: 'test.admin.viewer@mail.com',
+    role: 'admin',
+    name: 'Admin',
+    ...userDefaultParams,
+    accessRole: [(await AccessRole.findOne({ name: accessRoleName[2] })).id],
+  };
+  await User.deleteMany({});
+  const newUser = await User.create([userSuperadmin, userAdminUltimate, userAdminBasic, userAdminViewer]);
+  userIds = newUser.map(idMap);
+  console.log(`Creating Data \`User\` => \`${userIds}\``);
 })();

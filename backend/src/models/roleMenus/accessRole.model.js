@@ -1,22 +1,33 @@
 const mongoose = require('mongoose');
 const { toJSON, autoPopulate } = require('./plugins');
+const { menuAccessRolePermissionSchema } = require('./menuAccessRolePermission.model');
 
-const { String } = mongoose.Schema.Types;
+const schemaKey = 'AccessRole';
 
 const accessRoleSchema = mongoose.Schema(
   {
     name: {
-      type: String,
+      type: mongoose.Schema.Types.String,
       required: true,
       trim: true,
     },
-    menu: [
+    site: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Site',
+      autopopulate: true,
+    },
+    menuAccessRolePermission: [
       {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Menu',
+        ref: 'MenuAccessRolePermission',
         autopopulate: true,
       },
     ],
+    isDefault: {
+      type: mongoose.Schema.Types.Boolean,
+      required: true,
+      default: false,
+    },
   },
   {
     timestamps: true,
@@ -30,6 +41,6 @@ accessRoleSchema.plugin(autoPopulate);
 /**
  * @typedef AccessRole
  */
-const AccessRole = mongoose.model('AccessRole', accessRoleSchema);
+const AccessRole = mongoose.model(schemaKey, accessRoleSchema);
 
 module.exports = { AccessRole, accessRoleSchema };

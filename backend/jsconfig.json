@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".", // Base directory (relative to project root)
+    "paths": {
+      "@root/*": ["./*"], // Alias for the root directory
+      "@src/*": ["src/*"], // Alias for the src directory
+      "@utils/*": ["src/utils/*"] // Alias for the utils directory inside src
+    }
+  },
+  "include": ["src/**/*"] // Ensure VSCode includes all files in the src directory
+}

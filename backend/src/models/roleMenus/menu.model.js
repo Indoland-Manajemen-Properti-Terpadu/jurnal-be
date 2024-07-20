@@ -1,26 +1,17 @@
 const mongoose = require('mongoose');
 const { toJSON } = require('./plugins');
 
-const { String } = mongoose.Schema.Types;
-
-const methodEnum = ['POST', 'GET', 'PUT', 'DELETE'];
-
 const menuSchema = mongoose.Schema(
   {
+    menuId: {
+      type: mongoose.Schema.Types.String,
+      required: true,
+      trim: true,
+    },
     name: {
-      type: String,
+      type: mongoose.Schema.Types.String,
       required: true,
       trim: true,
-    },
-    route: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    method: {
-      type: String,
-      enum: methodEnum,
-      required: true,
     },
   },
   {

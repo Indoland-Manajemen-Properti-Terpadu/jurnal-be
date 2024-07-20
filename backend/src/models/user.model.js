@@ -3,6 +3,7 @@ const validator = require('validator');
 const bcrypt = require('bcryptjs');
 const { toJSON, paginate, autoPopulate } = require('./plugins');
 const { roles } = require('../config/roles');
+const { userAccessRoleSchema } = require('./roleMenus/userAccessRole.model');
 
 const userSchema = mongoose.Schema(
   {
@@ -46,12 +47,13 @@ const userSchema = mongoose.Schema(
       required: true,
       autopopulate: true,
     },
-    accessRole: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'AccessRole',
-      required: true,
-      autopopulate: true,
-    },
+    accessRole: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'AccessRole',
+        autopopulate: true,
+      },
+    ],
     isEmailVerified: {
       type: Boolean,
       default: false,
