@@ -9,7 +9,7 @@ const tenantRoute = require('./tenant.route');
 const unitRoute = require('./unit.route');
 
 const docsRoute = require('./docs.route');
-const config = require('../../config/config');
+const config = require('$/config/config');
 
 const router = express.Router();
 
