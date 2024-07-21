@@ -7,7 +7,7 @@ const menuAccess = require('../../middlewares/menuAccess');
 
 const router = express.Router();
 
-const middlewares = (...additionalMiddlewares) => ({
+const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess('JP-USER', 'create'), ...additionalMiddlewares],
   read: [auth(), menuAccess('JP-USER', 'read'), ...additionalMiddlewares],
   update: [auth(), menuAccess('JP-USER', 'update'), ...additionalMiddlewares],
@@ -16,14 +16,14 @@ const middlewares = (...additionalMiddlewares) => ({
 
 router
   .route('/')
-  .post(middlewares(validate(userValidation.createUser), userController.createUser).create)
-  .get(middlewares(validate(userValidation.getUsers), userController.getUsers).read);
+  .post(accessMiddleware(validate(userValidation.createUser), userController.createUser).create)
+  .get(accessMiddleware(validate(userValidation.getUsers), userController.getUsers).read);
 
 router
   .route('/:userId')
-  .get(middlewares(validate(userValidation.getUser), userController.getUser).read)
-  .patch(middlewares(validate(userValidation.updateUser), userController.updateUser).update)
-  .delete(middlewares(validate(userValidation.deleteUser), userController.deleteUser).delete);
+  .get(accessMiddleware(validate(userValidation.getUser), userController.getUser).read)
+  .patch(accessMiddleware(validate(userValidation.updateUser), userController.updateUser).update)
+  .delete(accessMiddleware(validate(userValidation.deleteUser), userController.deleteUser).delete);
 
 router.route('/sync').post(auth(), userController.syncUsers);
 
