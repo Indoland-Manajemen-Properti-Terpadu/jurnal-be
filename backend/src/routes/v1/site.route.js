@@ -3,13 +3,12 @@ const validate = require('../../middlewares/validate');
 const siteValidation = require('../../validations/site.validation');
 const siteController = require('../../controllers/site.controller');
 const auth = require('../../middlewares/auth');
-const { kindRoles } = require('../../config/roles');
 
 const router = express.Router();
 
 router.route('/').post(validate(siteValidation.createSite), siteController.createSite);
-router.route('/:siteId').get(auth(kindRoles.sites.manageSites), siteController.getSiteById);
-router.route('/get/by-token').get(auth(kindRoles.sites.manageSites), siteController.getSiteByToken);
+router.route('/:siteId').get(auth(), siteController.getSiteById);
+router.route('/get/by-token').get(auth(), siteController.getSiteByToken);
 
 module.exports = router;
 

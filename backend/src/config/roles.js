@@ -1,3 +1,5 @@
+// THIS FILE BECOME USELESS
+
 /**
  * @param {T} role
  * @returns {T}
@@ -14,19 +16,19 @@ const makeRole = (role) => {
 };
 
 const kindRoles = {
-  users: makeRole({
-    getUsers: 'GET_USERS',
-    manageUsers: 'MANAGE_USERS',
-  }),
-  sites: makeRole({
-    manageSites: 'MANAGE_SITES',
-  }),
+  // users: makeRole({
+  //   getUsers: 'GET_USERS',
+  //   manageUsers: 'MANAGE_USERS',
+  // }),
+  // sites: makeRole({
+  //   manageSites: 'MANAGE_SITES',
+  // }),
 };
 
 const allRoles = {
   user: [],
-  admin: [...kindRoles.users.all],
-  superadmin: [...kindRoles.users.all, ...kindRoles.sites.all],
+  admin: [],
+  superadmin: [],
 };
 
 const roles = Object.keys(allRoles);

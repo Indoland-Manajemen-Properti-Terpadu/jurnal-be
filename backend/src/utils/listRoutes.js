@@ -1,0 +1,39 @@
+function listRoutes(app) {
+  const printedRoutes = new Set();
+  function print(path, layer) {
+    if (layer.route) {
+      layer.route.stack.forEach(print.bind(null, path.concat(split(layer.route.path))));
+    } else if (layer.name === 'router' && layer.handle.stack) {
+      layer.handle.stack.forEach(print.bind(null, path.concat(split(layer.regexp))));
+    } else if (layer.method) {
+      const routePath = path.concat(split(layer.regexp)).filter(Boolean).join('/');
+      const route = `${layer.method.toUpperCase()} /${routePath}`;
+      if (!printedRoutes.has(route)) {
+        printedRoutes.add(route);
+        // console.log(route);
+      }
+    }
+  }
+
+  function split(thing) {
+    if (typeof thing === 'string') {
+      return thing.split('/');
+    } else if (thing.fast_slash) {
+      return '';
+    } else {
+      const match = thing
+        .toString()
+        .replace('\\/?', '')
+        .replace('(?=\\/|$)', '$')
+        .match(/^\/\^((?:\\[.*+?^${}()|[\]\\\/]|[^.*+?^${}()|[\]\\\/])*)\$\//);
+      return match ? match[1].replace(/\\(.)/g, '$1').split('/') : '<complex:' + thing.toString() + '>';
+    }
+  }
+
+  app._router.stack.forEach(print.bind(null, []));
+
+  printedRoutes.delete('OPTIONS /*');
+  return Array.from(printedRoutes);
+}
+
+module.exports = listRoutes;

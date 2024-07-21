@@ -2,10 +2,28 @@ const mongoose = require('mongoose');
 const app = require('./app');
 const config = require('./config/config');
 const logger = require('./config/logger');
+const listRoutes = require('./utils/listRoutes');
+const { AppRoute } = require('./models');
+const fs = require('node:fs');
 
 let server;
-mongoose.connect(config.mongoose.url, config.mongoose.options).then(() => {
+mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => {
   logger.info('Connected to MongoDB');
+
+  // registering routes to db
+  const routes = listRoutes(app);
+  const mappedRoutes = routes.map((e) => {
+    const sp = e.replace('/v1', '').split(' ');
+    return {
+      method: sp[0],
+      path: sp[1],
+    };
+  });
+  await AppRoute.deleteMany({});
+  await AppRoute.create(mappedRoutes);
+  fs.writeFileSync('./routes.txt', JSON.stringify(mappedRoutes, null, 4), 'utf8');
+  // registering done
+
   server = app.listen(config.port, () => {
     logger.info(`Listening to port ${config.port}`);
   });
