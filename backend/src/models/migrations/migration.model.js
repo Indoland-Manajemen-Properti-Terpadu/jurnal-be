@@ -27,6 +27,10 @@ const Migration = mongoose.model('Migration', migrationSchema);
 const CURRENT_VERSION = process.env.MIGRATION_VERSION;
 
 const validate = (callback) => async () => {
+  if (process.env.NODE_ENV === 'development') {
+    console.log('Start Migration data');
+    return callback();
+  }
   try {
     const migrationVersion = await Migration.findOne({}, {}, { sort: { createdAt: -1 } });
     if (!migrationVersion) {
