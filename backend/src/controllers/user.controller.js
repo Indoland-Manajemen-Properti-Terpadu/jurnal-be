@@ -18,8 +18,7 @@ const getUsers = catchAsync(async (req, res) => {
 });
 
 const getUser = catchAsync(async (req, res) => {
-  const { user, site } = req;
-  const user = await userService.getUserBySiteById(site.id, req.params.userId);
+  const user = await userService.getUserById(req.params.userId);
   if (!user) {
     throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
   }
@@ -40,7 +39,7 @@ const syncUsers = catchAsync(async (req, res) => {
   const site = await siteService.getSiteByToken(req.body.site_token);
   req.body.users.map(async (user) => {
     if (!(await User.isEmailTaken(user.login_user))) {
-      var payload = {
+      const payload = {
         email: user.login_user,
         password: 'password123',
         name: user.nama_user,
