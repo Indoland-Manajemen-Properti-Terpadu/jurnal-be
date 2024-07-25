@@ -2,18 +2,17 @@ const httpStatus = require('http-status');
 const { Account } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { filter } = require('compression');
+const accountList = require('../models/migrations/account_migrations_data.json');
 
 /**
  * Create a site
  * @param {Object} body
  */
 
-const getAccounts = async (filter, options) => {
-  const accounts = await Account.where('level', 'master');
+const getAccounts = async (filter) => {
+  const accounts = await Account.where(filter);
 
-  let resp = accounts;
-
-  return resp;
+  return accounts;
 };
 
 const createAccount = async (body) => {
@@ -107,10 +106,46 @@ const deleteAccountById = async (accountId) => {
   return account;
 };
 
+const removeSubAccountKey = async (accounts) => {
+  return accounts.map((account) => {
+    let { subAccount, ...rest } = account;
+    return rest;
+  });
+};
+
+const migrateAccount = async (site) => {
+  try {
+    const subAccountAccNumber = accountList.filter((val) => val.subAccount);
+    const deletedSubAccount = await removeSubAccountKey(accountList);
+    const newAccountList =
+      deletedSubAccount.map((acc) => ({
+        ...acc,
+        site: site,
+      }))
+
+    await Account.create(newAccountList);
+
+    subAccountAccNumber.map(async (master) => {
+      master.subAccount.map(async (sub) => {
+        const accountSlaveF = await Account.findOne({ accountNumber: sub });
+        const accountMasterF = await Account.findOneAndUpdate(
+          { accountNumber: master.accountNumber },
+          { $addToSet: { subAccount: accountSlaveF.id } },
+          { new: true }
+        );
+      });
+    });
+    return newAccountList;
+  } catch (error) {
+    throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, error);
+  }
+};
+
 module.exports = {
   getAccounts,
   createAccount,
   getAccountById,
   updateAccountById,
   deleteAccountById,
+  migrateAccount,
 };

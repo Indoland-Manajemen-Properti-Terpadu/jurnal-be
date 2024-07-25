@@ -4,10 +4,8 @@ const pick = require('../utils/pick');
 const { accountService } = require('../services');
 
 const getAccounts = catchAsync(async (req, res) => {
-  const options = pick(req.query, ['sortBy', 'limit', 'page']);
-  const filter = pick(req.query, ['name', 'role']);
-
-  const accounts = await accountService.getAccounts(filter, options);
+  const filter = {...pick(req.query, ['name', 'role']), site: req.site.id, level: "master"};
+  const accounts = await accountService.getAccounts(filter);
   res.send(httpStatus.OK, accounts);
 });
 
