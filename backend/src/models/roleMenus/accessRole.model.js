@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
 const { toJSON, autoPopulate } = require('./plugins');
-const { menuAccessRolePermissionSchema } = require('./menuAccessRolePermission.model');
 
 const schemaKey = 'AccessRole';
 

@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { toJSON } = require('./plugins');
+const { toJSON, autoPopulate } = require('./plugins');
 
 const menuSchema = mongoose.Schema(
   {
@@ -7,11 +7,15 @@ const menuSchema = mongoose.Schema(
       type: mongoose.Schema.Types.String,
       required: true,
       trim: true,
+      unique: true,
     },
     name: {
       type: mongoose.Schema.Types.String,
       required: true,
       trim: true,
+    },
+    parentMenuId: {
+      type: mongoose.Schema.Types.String,
     },
   },
   {
@@ -21,6 +25,7 @@ const menuSchema = mongoose.Schema(
 
 // add plugin that converts mongoose to json
 menuSchema.plugin(toJSON);
+menuSchema.plugin(autoPopulate);
 
 /**
  * @typedef Menu
