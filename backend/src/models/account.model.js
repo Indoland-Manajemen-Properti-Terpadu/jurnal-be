@@ -52,6 +52,11 @@ const accountSchema = mongoose.Schema(
         autopopulate: true,
       },
     ],
+    site: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Site',
+      autopopulate: true,
+    },
   },
   {
     timestamps: true,

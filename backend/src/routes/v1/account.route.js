@@ -2,12 +2,13 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const accountController = require('../../controllers/account.controller');
 const accountValidation = require('../../validations/account.validation');
+const auth = require('../../middlewares/auth');
 
 const router = express.Router();
 
 router
   .route('/')
-  .get(accountController.getAccounts)
+  .get(auth(), accountController.getAccounts)
   .post(validate(accountValidation.createAccount), accountController.createAccount);
 
 router
