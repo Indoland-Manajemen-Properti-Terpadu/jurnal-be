@@ -1,6 +1,6 @@
 const httpStatus = require('http-status');
-const { Account } = require('$/models');
-const ApiError = require('$/utils/ApiError');
+const { Account } = require('../models');
+const ApiError = require('../utils/ApiError');
 const { filter } = require('compression');
 const accountList = require('../models/migrations/account_migrations_data.json');
 
