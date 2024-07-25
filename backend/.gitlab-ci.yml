@@ -15,6 +15,5 @@ deploy_backend:
   before_script:
     - apk update && apk add --no-cache openssh sshpass
   script:
-    - printenv
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
-    - cd home/app/jurnal-proapps/backend
+    - sshpass -p "$DEPLOY_PASSWORD" $DEPLOY_USER@$DEPLOY_SERVER_HOST cd home/app/jurnal-proapps/backend
