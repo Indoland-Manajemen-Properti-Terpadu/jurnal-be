@@ -1,0 +1,15 @@
+stages:
+  - build
+  - deploy
+
+build_backend:
+  stage: build
+  script:
+    - echo "Building development environment..."
+  only:
+    - main-frontend
+
+deploy_backend:
+  stage: deploy
+  script:
+    - echo "Running deplot for development environment..."
