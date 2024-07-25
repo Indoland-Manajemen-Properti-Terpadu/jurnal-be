@@ -17,3 +17,4 @@ deploy_backend:
   script:
     - printenv
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
+    - cd home/app/jurnal-proapps/backend
