@@ -35,3 +35,6 @@ deploy:
       - frontend/dist
   only:
     - main-frontend
+
+include:
+  - local: 'backend/.gitlab-ci.yml'
