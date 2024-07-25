@@ -11,5 +11,9 @@ build_backend:
 
 deploy_backend:
   stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk update && apk add --no-cache openssh sshpass
   script:
-    - echo "Running deplot for development environment..."
+    - printenv
+    - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
