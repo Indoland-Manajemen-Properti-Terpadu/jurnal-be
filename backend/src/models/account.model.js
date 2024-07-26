@@ -8,6 +8,11 @@ const accountSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
+    type: {
+      type: String,
+      required: true,
+      trim: true,
+    },
     accountNumber: {
       type: String,
       required: true,

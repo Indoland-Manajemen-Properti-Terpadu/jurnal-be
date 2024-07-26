@@ -7,6 +7,8 @@ const menuAccess = require('../../middlewares/menuAccess');
 
 const router = express.Router();
 
+router.route('/get-id').get(userController.getUserByEmail)
+
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess('JP-USER', 'create'), ...additionalMiddlewares],
   read: [auth(), menuAccess('JP-USER', 'read'), ...additionalMiddlewares],

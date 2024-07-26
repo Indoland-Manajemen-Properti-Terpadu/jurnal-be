@@ -32,6 +32,10 @@
         "path": "/auth/verify-email"
     },
     {
+        "method": "GET",
+        "path": "/users/get-id"
+    },
+    {
         "method": "POST",
         "path": "/users"
     },

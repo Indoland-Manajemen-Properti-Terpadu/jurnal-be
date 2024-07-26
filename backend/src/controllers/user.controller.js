@@ -51,6 +51,12 @@ const syncUsers = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send(req.body.users);
 });
 
+const getUserByEmail = catchAsync(async (req, res) => {
+  const user = await userService.getUserByEmail(req.body.email)
+
+  res.send(user);
+})
+
 module.exports = {
   createUser,
   getUsers,
@@ -58,4 +64,5 @@ module.exports = {
   updateUser,
   deleteUser,
   syncUsers,
+  getUserByEmail
 };
