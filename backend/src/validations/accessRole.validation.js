@@ -1,8 +1,28 @@
 const Joi = require('joi');
-const { modelValidate } = require('./custom.validation');
+const { modelValidate, objectId } = require('./custom.validation');
 const { Menu } = require('../models');
 
-const createAditionalRole = {
+const createAdditionalRole = {
+  body: Joi.object().keys({
+    name: Joi.string().required(),
+    menuAccessRolePermission: Joi.array()
+      .items(
+        Joi.object().keys({
+          menuId: Joi.string().required().external(modelValidate(Menu, 'menuId')),
+          create: Joi.bool(),
+          read: Joi.bool(),
+          update: Joi.bool(),
+          delete: Joi.bool(),
+        })
+      )
+      .required(),
+  }),
+};
+
+const updateAdditionalRole = {
+  params: Joi.object().keys({
+    id: Joi.required().custom(objectId),
+  }),
   body: Joi.object().keys({
     name: Joi.string().required(),
     menuAccessRolePermission: Joi.array()
@@ -26,6 +46,7 @@ const getAccessRoles = {
 };
 
 module.exports = {
-  createAditionalRole,
+  createAdditionalRole,
+  updateAdditionalRole,
   getAccessRoles,
 };

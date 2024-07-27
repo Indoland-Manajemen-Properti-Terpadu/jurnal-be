@@ -4,4 +4,8 @@ const createMenuAccessRolePermission = (menuAccessRolePermissions) => {
   return MenuAccessRolePermission.create(menuAccessRolePermissions);
 };
 
-module.exports = { createMenuAccessRolePermission };
+const deleteManyIds = async (ids) => {
+  return MenuAccessRolePermission.deleteMany({ _id: { $in: ids } });
+};
+
+module.exports = { createMenuAccessRolePermission, deleteManyIds };

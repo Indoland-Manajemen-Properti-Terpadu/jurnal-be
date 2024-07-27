@@ -18,9 +18,16 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 router
   .route('/') //
   .post(
-    accessMiddleware(validate(accessRoleValidation.createAditionalRole), accessRoleController.createAdditionalAccessRoles)
+    accessMiddleware(validate(accessRoleValidation.createAdditionalRole), accessRoleController.createAdditionalAccessRoles)
       .create
   )
   .get(accessMiddleware(validate(accessRoleValidation.getAccessRoles), accessRoleController.getAccessRoles).read);
+
+router
+  .route('/:id')
+  .put(
+    accessMiddleware(validate(accessRoleValidation.updateAdditionalRole), accessRoleController.updateAdditionalAccessRoles)
+      .update
+  );
 
 module.exports = router;
