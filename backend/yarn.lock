@@ -2815,6 +2815,7 @@ __metadata:
     joi: "npm:^17.3.0"
     jsonwebtoken: "npm:^8.5.1"
     lint-staged: "npm:^11.0.0"
+    lodash: "npm:^4.17.21"
     moment: "npm:^2.24.0"
     mongoose: "npm:^8.5.1"
     mongoose-autopopulate: "npm:^1.1.0"

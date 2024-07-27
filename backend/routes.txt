@@ -120,6 +120,18 @@
         "path": "/units/tenant-unit"
     },
     {
+        "method": "POST",
+        "path": "/access-role"
+    },
+    {
+        "method": "GET",
+        "path": "/access-role"
+    },
+    {
+        "method": "GET",
+        "path": "/menus"
+    },
+    {
         "method": "GET",
         "path": "/docs"
     }

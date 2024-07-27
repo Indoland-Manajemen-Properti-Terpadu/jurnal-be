@@ -4,14 +4,15 @@ const validate = require('../../middlewares/validate');
 const userValidation = require('../../validations/user.validation');
 const userController = require('../../controllers/user.controller');
 const menuAccess = require('../../middlewares/menuAccess');
+const { ACCESS_ROLES, ACCESS_METHOD } = require('../../constant/roles');
 
 const router = express.Router();
 
 const accessMiddleware = (...additionalMiddlewares) => ({
-  create: [auth(), menuAccess('JP-USER', 'create'), ...additionalMiddlewares],
-  read: [auth(), menuAccess('JP-USER', 'read'), ...additionalMiddlewares],
-  update: [auth(), menuAccess('JP-USER', 'update'), ...additionalMiddlewares],
-  delete: [auth(), menuAccess('JP-USER', 'delete'), ...additionalMiddlewares],
+  create: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
+  read: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.READ), ...additionalMiddlewares],
+  update: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
+  delete: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
 router
