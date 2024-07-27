@@ -11,3 +11,5 @@ module.exports.unitService = require('./unit.service');
 
 // role
 module.exports.menuService = require('./menu.service');
+module.exports.accessRoleService = require('./accessRole.service');
+module.exports.menuAccessRolePermissionService = require('./menuAccessRolePermission.service');

@@ -15,7 +15,14 @@ const password = (value, helpers) => {
   return value;
 };
 
+const modelValidate = (Model, field) => async (value, helpers) => {
+  const model = await Model.findOne({ [field]: value });
+  if (!model) return helpers.message(`{{#key}}: {{#value}} not found`);
+  return value;
+};
+
 module.exports = {
   objectId,
   password,
+  modelValidate,
 };

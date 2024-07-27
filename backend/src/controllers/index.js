@@ -6,3 +6,4 @@ module.exports.unitController = require('./unit.controller');
 
 // role
 module.exports.menuController = require('./menu.controller');
+module.exports.accessRoleController = require('./accessRole.controller');

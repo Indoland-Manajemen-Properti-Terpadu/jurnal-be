@@ -1,7 +1,7 @@
 const { Menu } = require('../models');
 
-const getMenus = async () => {
-  return Menu.find().exec();
+const getMenus = async (filter = undefined) => {
+  return Menu.find(filter).exec();
 };
 
 const getMenusByParent = async () => {

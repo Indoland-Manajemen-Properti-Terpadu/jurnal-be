@@ -1,6 +1,10 @@
-const { MenuAccessRolePermission, AccessRole } = require('../index');
+/* eslint-disable import/no-extraneous-dependencies */
+/* eslint-disable no-await-in-loop */
+const _ = require('lodash');
+const { MenuAccessRolePermission, AccessRole, Menu } = require('../index');
 const menuMigration = require('./menu.migration');
-const { idMap } = require('../../utils/arrayMap');
+const { idMap, fieldMap } = require('../../utils/arrayMap');
+const { ACCESS_METHOD } = require('../../constant/roles');
 
 const _t = true;
 
@@ -111,10 +115,29 @@ const migrate = async () => {
   let i = 0;
   // eslint-disable-next-line no-restricted-syntax
   for (const accessRole of dataAccessRole) {
-    // eslint-disable-next-line no-await-in-loop
-    const menuPermission = await MenuAccessRolePermission.create(dataPermission[i]);
-    // eslint-disable-next-line no-await-in-loop
-    await AccessRole.create({ ...accessRole, menuAccessRolePermission: menuPermission.map(idMap) });
+    const menus = await Menu.find({
+      menuId: {
+        $in: dataPermission[i].map(fieldMap('menuId')),
+      },
+    });
+    const menuIds = menus.map(fieldMap('id', 'menuId'));
+
+    // Create objects keyed by menuId
+    const keyedMenuIds = _.keyBy(menuIds, 'menuId');
+    const keyedPermissions = _.keyBy(dataPermission[i], 'menuId');
+
+    // Merge the keyed objects
+    const merged = _.merge(keyedMenuIds, keyedPermissions);
+    // Convert the merged object back to an array
+    const newMenuRolePermission = _.map(_.values(merged), (e) => ({
+      ..._.pick(e, Object.values(ACCESS_METHOD)),
+      menu: e.id,
+    }));
+
+    // create menu permission
+    const menuPermissions = await MenuAccessRolePermission.create(newMenuRolePermission);
+    // create access role
+    await AccessRole.create({ ...accessRole, menuAccessRolePermission: menuPermissions.map(idMap) });
     i += 1;
   }
 };

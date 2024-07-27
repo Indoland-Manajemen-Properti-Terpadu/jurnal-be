@@ -4,8 +4,10 @@ const menuMigration = require('./menu.migration');
 const menuAccessRolePermission = require('./menuAccessRolePermission.migration');
 
 const startMigration = validate(async () => {
-  //   dummyMigration();
+  // dummyMigration();
+  // Menu
   menuMigration.migrate();
+  // MenuAccessRolePermission, AccessRole
   menuAccessRolePermission.migrate();
 });
 

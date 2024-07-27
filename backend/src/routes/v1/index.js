@@ -8,6 +8,7 @@ const bankAccountRoute = require('./bankaccount.route');
 const tenantRoute = require('./tenant.route');
 const unitRoute = require('./unit.route');
 const menuRoute = require('./menu.route');
+const accessRoleRoute = require('./accessRole.route');
 
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
