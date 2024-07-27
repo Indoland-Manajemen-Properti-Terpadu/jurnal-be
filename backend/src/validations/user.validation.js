@@ -1,13 +1,26 @@
 const Joi = require('joi');
-const { password, objectId } = require('./custom.validation');
+const { password, objectId, modelValidate } = require('./custom.validation');
+const { AccessRole } = require('../models');
 
+/**
+ * @unused
+ */
 const createUser = {
   body: Joi.object().keys({
     email: Joi.string().required().email(),
     password: Joi.string().required().custom(password),
     name: Joi.string().required(),
-    role: Joi.string().required().valid('user', 'admin'),
+    role: Joi.string().required().valid('user', 'admin', 'superadmin'),
     site: Joi.required().custom(objectId),
+  }),
+};
+
+const createUserSite = {
+  body: Joi.object().keys({
+    email: Joi.string().required().email(),
+    password: Joi.string().required().custom(password),
+    name: Joi.string().required(),
+    accessRole: Joi.array().items(Joi.custom(objectId).external(modelValidate(AccessRole, '_id'))),
   }),
 };
 
@@ -27,6 +40,9 @@ const getUser = {
   }),
 };
 
+/**
+ * @unused
+ */
 const updateUser = {
   params: Joi.object().keys({
     userId: Joi.required().custom(objectId),
@@ -40,6 +56,20 @@ const updateUser = {
     .min(1),
 };
 
+const updateUserSite = {
+  params: Joi.object().keys({
+    userId: Joi.required().custom(objectId),
+  }),
+  body: Joi.object()
+    .keys({
+      email: Joi.string().email(),
+      password: Joi.string().custom(password),
+      name: Joi.string(),
+      accessRole: Joi.array().items(Joi.custom(objectId).external(modelValidate(AccessRole, '_id'))),
+    })
+    .min(1),
+};
+
 const deleteUser = {
   params: Joi.object().keys({
     userId: Joi.string().custom(objectId),
@@ -48,6 +78,8 @@ const deleteUser = {
 
 module.exports = {
   createUser,
+  createUserSite,
+  updateUserSite,
   getUsers,
   getUser,
   updateUser,

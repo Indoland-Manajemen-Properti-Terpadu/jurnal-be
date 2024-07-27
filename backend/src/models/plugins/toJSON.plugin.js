@@ -3,7 +3,7 @@
 /**
  * A mongoose schema plugin which applies the following in the toJSON transform call:
  *  - removes __v, createdAt, updatedAt, and any path that has private: true
- *  - replaces _id with id
+ *  - replaces _id with id and places it at the top
  */
 
 const deleteAtPath = (obj, path, index) => {
@@ -28,14 +28,25 @@ const toJSON = (schema) => {
         }
       });
 
-      ret.id = ret._id?.toString();
+      // Create a new object with id at the top
+      const newObj = { id: ret._id.toString() };
+
+      // Delete original _id and __v fields
       delete ret._id;
       delete ret.__v;
+
+      // Optionally delete createdAt and updatedAt fields
       // delete ret.createdAt;
       // delete ret.updatedAt;
+
+      // Copy remaining fields to the new object
+      Object.assign(newObj, ret);
+
       if (transform) {
-        return transform(doc, ret, options);
+        return transform(doc, newObj, options);
       }
+
+      return newObj;
     },
   });
 };

@@ -40,15 +40,7 @@
         "path": "/users"
     },
     {
-        "method": "GET",
-        "path": "/users/:userId"
-    },
-    {
         "method": "PATCH",
-        "path": "/users/:userId"
-    },
-    {
-        "method": "DELETE",
         "path": "/users/:userId"
     },
     {

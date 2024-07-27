@@ -17,14 +17,14 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 
 router
   .route('/')
-  .post(accessMiddleware(validate(userValidation.createUser), userController.createUser).create)
-  .get(accessMiddleware(validate(userValidation.getUsers), userController.getUsers).read);
+  .post(accessMiddleware(validate(userValidation.createUserSite), userController.createUserSite).create)
+  .get(accessMiddleware(validate(userValidation.getUsers), userController.getUsersSite).read);
 
 router
   .route('/:userId')
-  .get(accessMiddleware(validate(userValidation.getUser), userController.getUser).read)
-  .patch(accessMiddleware(validate(userValidation.updateUser), userController.updateUser).update)
-  .delete(accessMiddleware(validate(userValidation.deleteUser), userController.deleteUser).delete);
+  // .get(accessMiddleware(validate(userValidation.getUser), userController.getUser).read)
+  .patch(accessMiddleware(validate(userValidation.updateUserSite), userController.updateUser).update);
+// .delete(accessMiddleware(validate(userValidation.deleteUser), userController.deleteUser).delete);
 
 router.route('/sync').post(auth(), userController.syncUsers);
 

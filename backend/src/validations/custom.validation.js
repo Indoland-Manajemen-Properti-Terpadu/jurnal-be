@@ -16,8 +16,9 @@ const password = (value, helpers) => {
 };
 
 const modelValidate = (Model, field) => async (value, helpers) => {
+  if (!value) return value;
   const model = await Model.findOne({ [field]: value });
-  if (!model) return helpers.message(`{{#key}}: {{#value}} not found`);
+  if (!model) return helpers.message(`{{#label}}: {{#value}} not found`);
   return value;
 };
 
