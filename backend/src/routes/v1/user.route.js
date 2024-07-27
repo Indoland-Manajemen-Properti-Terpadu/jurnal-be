@@ -4,26 +4,27 @@ const validate = require('../../middlewares/validate');
 const userValidation = require('../../validations/user.validation');
 const userController = require('../../controllers/user.controller');
 const menuAccess = require('../../middlewares/menuAccess');
+const { ACCESS_ROLES, ACCESS_METHOD } = require('../../constant/roles');
 
 const router = express.Router();
 
 const accessMiddleware = (...additionalMiddlewares) => ({
-  create: [auth(), menuAccess('JP-USER', 'create'), ...additionalMiddlewares],
-  read: [auth(), menuAccess('JP-USER', 'read'), ...additionalMiddlewares],
-  update: [auth(), menuAccess('JP-USER', 'update'), ...additionalMiddlewares],
-  delete: [auth(), menuAccess('JP-USER', 'delete'), ...additionalMiddlewares],
+  create: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
+  read: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.READ), ...additionalMiddlewares],
+  update: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
+  delete: [auth(), menuAccess(ACCESS_ROLES.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
 router
   .route('/')
-  .post(accessMiddleware(validate(userValidation.createUser), userController.createUser).create)
-  .get(accessMiddleware(validate(userValidation.getUsers), userController.getUsers).read);
+  .post(accessMiddleware(validate(userValidation.createUserSite), userController.createUserSite).create)
+  .get(accessMiddleware(validate(userValidation.getUsers), userController.getUsersSite).read);
 
 router
   .route('/:userId')
-  .get(accessMiddleware(validate(userValidation.getUser), userController.getUser).read)
-  .patch(accessMiddleware(validate(userValidation.updateUser), userController.updateUser).update)
-  .delete(accessMiddleware(validate(userValidation.deleteUser), userController.deleteUser).delete);
+  // .get(accessMiddleware(validate(userValidation.getUser), userController.getUser).read)
+  .patch(accessMiddleware(validate(userValidation.updateUserSite), userController.updateUser).update);
+// .delete(accessMiddleware(validate(userValidation.deleteUser), userController.deleteUser).delete);
 
 router.route('/sync').post(auth(), userController.syncUsers);
 

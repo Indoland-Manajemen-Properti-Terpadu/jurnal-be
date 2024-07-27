@@ -1,3 +1,5 @@
+/* eslint-disable no-param-reassign */
+/* eslint-disable no-return-assign */
 const mongoose = require('mongoose');
 const validator = require('validator');
 const bcrypt = require('bcryptjs');
@@ -104,7 +106,7 @@ userSchema.methods.mergeMenuAccessRolePermissions = function () {
 
   this.accessRole.forEach((role) => {
     role.menuAccessRolePermission.forEach((perm) => {
-      const menuId = perm.menu.menuId;
+      const { menuId } = perm.menu;
 
       if (!mergedPermissions[menuId]) {
         mergedPermissions[menuId] = {

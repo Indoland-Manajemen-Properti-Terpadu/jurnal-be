@@ -1,3 +1,13 @@
+/* eslint-disable import/no-extraneous-dependencies */
+const _ = require('lodash');
+
 const idMap = (e) => e.id;
 
-module.exports = { idMap };
+const fieldMap =
+  (...field) =>
+  (e) => {
+    if (field.length > 1) return _.pick(e, field);
+    return e[field[0]];
+  };
+
+module.exports = { idMap, fieldMap };

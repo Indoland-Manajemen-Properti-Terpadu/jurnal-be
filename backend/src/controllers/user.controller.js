@@ -5,11 +5,24 @@ const catchAsync = require('../utils/catchAsync');
 const { userService, siteService } = require('../services');
 const { User } = require('../models');
 
+/**
+ * @unused
+ */
 const createUser = catchAsync(async (req, res) => {
   const user = await userService.createUser(req.body);
   res.status(httpStatus.CREATED).send(user);
 });
 
+const createUserSite = catchAsync(async (req, res) => {
+  req.body.role = 'user';
+  req.body.site = req.site.id;
+  const user = await userService.createUser(req.body);
+  res.status(httpStatus.CREATED).send(user);
+});
+
+/**
+ * @unused
+ */
 const getUsers = catchAsync(async (req, res) => {
   const filter = pick(req.query, ['name', 'role']);
   const options = pick(req.query, ['sortBy', 'limit', 'page']);
@@ -17,6 +30,16 @@ const getUsers = catchAsync(async (req, res) => {
   res.send(result);
 });
 
+const getUsersSite = catchAsync(async (req, res) => {
+  const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id };
+  const options = pick(req.query, ['sortBy', 'limit', 'page']);
+  const result = await userService.queryUsers(filter, options);
+  res.send(result);
+});
+
+/**
+ * @unused
+ */
 const getUser = catchAsync(async (req, res) => {
   const user = await userService.getUserById(req.params.userId);
   if (!user) {
@@ -25,16 +48,25 @@ const getUser = catchAsync(async (req, res) => {
   res.send(user);
 });
 
+/**
+ * @unused
+ */
 const updateUser = catchAsync(async (req, res) => {
   const user = await userService.updateUserById(req.params.userId, req.body);
   res.send(user);
 });
 
+/**
+ * @unused
+ */
 const deleteUser = catchAsync(async (req, res) => {
   await userService.deleteUserById(req.params.userId);
   res.status(httpStatus.NO_CONTENT).send();
 });
 
+/**
+ * @unused
+ */
 const syncUsers = catchAsync(async (req, res) => {
   const site = await siteService.getSiteByToken(req.body.site_token);
   req.body.users.map(async (user) => {
@@ -53,7 +85,9 @@ const syncUsers = catchAsync(async (req, res) => {
 
 module.exports = {
   createUser,
+  createUserSite,
   getUsers,
+  getUsersSite,
   getUser,
   updateUser,
   deleteUser,
