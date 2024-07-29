@@ -8,3 +8,4 @@ module.exports.bankAccountService = require('./bankAccount.service');
 module.exports.transactionService = require('./transaction.service');
 module.exports.tenantService = require('./tenant.service');
 module.exports.unitService = require('./unit.service');
+module.exports.productService = require('./product.service');

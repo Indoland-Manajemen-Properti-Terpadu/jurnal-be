@@ -125,6 +125,18 @@
     },
     {
         "method": "GET",
+        "path": "/products"
+    },
+    {
+        "method": "GET",
+        "path": "/products/:productId"
+    },
+    {
+        "method": "PATCH",
+        "path": "/products/:productId"
+    },
+    {
+        "method": "GET",
         "path": "/docs"
     }
 ]
