@@ -17,6 +17,6 @@ deploy_backend:
   script:
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "echo connected"
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "cd home/app/jurnal-proapps/backend && git pull origin main-backend"
-    - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "cd home/app/jurnal-proapps/backend/ && sudo /root/.nvm/versions/node/v20.10.0/bin/yarn install"
+    - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "cd home/app/jurnal-proapps/backend/ && sudo /root/.nvm/versions/node/v20.10.0/bin/yarn --version
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "cd home/app/jurnal-proapps/backend && sudo /root/.nvm/versions/node/v20.10.0/bin/pm2 kill"
     - sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_SERVER_HOST "cd home/app/jurnal-proapps/backend && sudo /root/.nvm/versions/node/v20.10.0/bin/pm2 start ecosystem.config.json"
