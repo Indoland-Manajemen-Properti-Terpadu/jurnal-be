@@ -10,6 +10,8 @@ const { Tenant } = require('./tenant.model');
 const { Unit } = require('./unit.model');
 const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
 const { AppRoute } = require('./appRoutes.model');
+const { GeneralLedger } = require('./generalLedger.model');
+const { GeneralLedgerAccount } = require('./generalLedgerAccount.model');
 
 module.exports = {
   Token,
@@ -25,6 +27,8 @@ module.exports = {
   UserAccessRole,
   Unit,
   AppRoute,
+  GeneralLedger,
+  GeneralLedgerAccount
 };
 
 require('./migrations');

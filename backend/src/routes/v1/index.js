@@ -8,6 +8,7 @@ const bankAccountRoute = require('./bankaccount.route');
 const tenantRoute = require('./tenant.route');
 const unitRoute = require('./unit.route');
 const productRoute = require('./product.route');
+const generalLedger = require('./generalLedger.route');
 
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
@@ -50,6 +51,10 @@ const defaultRoutes = [
   {
     path: '/products',
     route: productRoute,
+  },
+  {
+    path: '/journal-entries',
+    route: generalLedger,
   },
 ];
 

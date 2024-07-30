@@ -137,6 +137,14 @@
     },
     {
         "method": "GET",
+        "path": "/journal-entries"
+    },
+    {
+        "method": "POST",
+        "path": "/journal-entries"
+    },
+    {
+        "method": "GET",
         "path": "/docs"
     }
 ]
