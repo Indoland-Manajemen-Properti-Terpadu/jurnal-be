@@ -106,21 +106,23 @@ userSchema.methods.mergeMenuAccessRolePermissions = function () {
 
   this.accessRole.forEach((role) => {
     role.menuAccessRolePermission.forEach((perm) => {
-      const { menuId } = perm.menu;
+      if (perm && perm.menu) {
+        const { menuId } = perm.menu;
 
-      if (!mergedPermissions[menuId]) {
-        mergedPermissions[menuId] = {
-          menu: perm.menu,
-          create: perm.create,
-          read: perm.read,
-          update: perm.update,
-          delete: perm.delete,
-        };
-      } else {
-        mergedPermissions[menuId].create = mergedPermissions[menuId].create || perm.create;
-        mergedPermissions[menuId].read = mergedPermissions[menuId].read || perm.read;
-        mergedPermissions[menuId].update = mergedPermissions[menuId].update || perm.update;
-        mergedPermissions[menuId].delete = mergedPermissions[menuId].delete || perm.delete;
+        if (!mergedPermissions[menuId]) {
+          mergedPermissions[menuId] = {
+            menu: perm.menu,
+            create: perm.create,
+            read: perm.read,
+            update: perm.update,
+            delete: perm.delete,
+          };
+        } else {
+          mergedPermissions[menuId].create = mergedPermissions[menuId].create || perm.create;
+          mergedPermissions[menuId].read = mergedPermissions[menuId].read || perm.read;
+          mergedPermissions[menuId].update = mergedPermissions[menuId].update || perm.update;
+          mergedPermissions[menuId].delete = mergedPermissions[menuId].delete || perm.delete;
+        }
       }
     });
   });
