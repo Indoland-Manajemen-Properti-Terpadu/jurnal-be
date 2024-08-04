@@ -5,6 +5,7 @@ const { Menu } = require('../models');
 const createAdditionalRole = {
   body: Joi.object().keys({
     name: Joi.string().required(),
+    description: Joi.string(),
     menuAccessRolePermission: Joi.array()
       .items(
         Joi.object().keys({
@@ -25,6 +26,7 @@ const updateAdditionalRole = {
   }),
   body: Joi.object().keys({
     name: Joi.string().required(),
+    description: Joi.string(),
     menuAccessRolePermission: Joi.array()
       .items(
         Joi.object().keys({
