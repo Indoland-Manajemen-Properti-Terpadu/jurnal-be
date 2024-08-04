@@ -99,6 +99,27 @@ userSchema.pre('save', async function (next) {
   next();
 });
 
+async function preUpdate(next) {
+  const update = this.getUpdate();
+
+  // Check if password is being modified
+  if (update && update.password) {
+    update.password = await bcrypt.hash(update.password, 8);
+  }
+
+  if (update && update.$set && update.$set.password) {
+    update.$set.password = await bcrypt.hash(update.$set.password, 8);
+  }
+
+  next();
+}
+
+userSchema.pre('updateOne', preUpdate);
+userSchema.pre('updateMany', preUpdate);
+userSchema.pre('findOneAndUpdate', preUpdate);
+userSchema.pre('findByIdAndUpdate', preUpdate);
+userSchema.pre('update', preUpdate);
+
 // Custom method to merge menuAccessRolePermissions
 userSchema.methods.mergeMenuAccessRolePermissions = function () {
   const mergedPermissions = {};

@@ -16,6 +16,7 @@ const dataUsers = [
     name: 'SUPERADMIN',
     password: 'password123',
     siteName: TEST_SITES.PROAPPS,
+    isEmailVerified: true,
   }, // role based
   {
     email: TEST_USER.PROAPPS.TEST_SUPERADMIN,
@@ -23,6 +24,7 @@ const dataUsers = [
     name: 'TEST SUPERADMIN',
     password: 'password123',
     siteName: TEST_SITES.PROAPPS,
+    isEmailVerified: true,
   }, // access role based
   {
     email: TEST_USER.PROAPPS.TEST_ADMIN,
@@ -30,6 +32,7 @@ const dataUsers = [
     name: 'TEST ADMIN',
     password: 'password123',
     siteName: TEST_SITES.PROAPPS,
+    isEmailVerified: true,
   }, // access role based
   {
     email: TEST_USER.PARK_ROYAL.SUPERADMIN,
@@ -37,6 +40,7 @@ const dataUsers = [
     name: 'TEST ADMIN PARK ROYAL',
     password: 'password123',
     siteName: TEST_SITES.PARK_ROYAL,
+    isEmailVerified: true,
   }, // access role based
 ];
 
