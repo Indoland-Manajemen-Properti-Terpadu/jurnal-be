@@ -10,4 +10,6 @@ const fieldMap =
     return e[field[0]];
   };
 
-module.exports = { idMap, fieldMap };
+const everyIsTrue = (data) => data === true;
+
+module.exports = { idMap, fieldMap, everyIsTrue };

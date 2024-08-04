@@ -10,6 +10,11 @@ const accessRoleSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
+    description: [
+      {
+        type: mongoose.Schema.Types.String,
+      },
+    ],
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',

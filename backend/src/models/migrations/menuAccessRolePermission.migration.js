@@ -1,74 +1,123 @@
+/* eslint-disable no-lonely-if */
+/* eslint-disable no-unused-vars */
+/* eslint-disable no-restricted-syntax */
+/* eslint-disable no-empty */
+/* eslint-disable no-console */
 /* eslint-disable import/no-extraneous-dependencies */
 /* eslint-disable no-await-in-loop */
 const _ = require('lodash');
 const { MenuAccessRolePermission, AccessRole, Menu } = require('../index');
 const menuMigration = require('./menu.migration');
-const { idMap, fieldMap } = require('../../utils/arrayMap');
-const { ACCESS_METHOD } = require('../../constant/roles');
+const { idMap, fieldMap, everyIsTrue } = require('../../utils/arrayMap');
+const { ACCESS_METHOD, ACCESS_ROLE_DEFAULT, MENU } = require('../../constant/roles');
+const { mergeKeyObject } = require('../../utils/objectUtils');
+const config = require('../../config/config');
 
-const _t = true;
+const tr = true;
 
 const allTrue = {
-  create: _t,
-  read: _t,
-  update: _t,
-  delete: _t,
+  create: tr,
+  read: tr,
+  update: tr,
+  delete: tr,
 };
 
 const dataAccessRole = [
-  { name: 'Super Admin', isDefault: true },
-  { name: 'Admin', isDefault: true },
-  { name: 'Accountant', isDefault: true },
-  { name: 'Report Viewer', isDefault: true },
-  { name: 'Banker', isDefault: true },
-  { name: 'Receivable Clerk', isDefault: true },
-  { name: 'Payable Clerk', isDefault: true },
-  { name: 'Expenditure Clerk', isDefault: true },
-  { name: 'Warehousing', isDefault: true },
-  { name: 'Production', isDefault: true },
+  {
+    // name: 'Super Admin',
+    name: ACCESS_ROLE_DEFAULT.SUPERADMIN,
+    isDefault: true,
+    description: ['test 1'],
+  },
+  {
+    // name: 'Admin',
+    name: ACCESS_ROLE_DEFAULT.ADMIN,
+    isDefault: true,
+  },
+  {
+    // name: 'Accountant',
+    name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
+    isDefault: true,
+  },
+  {
+    // name: 'Report Viewer',
+    name: ACCESS_ROLE_DEFAULT.REPORT_VIEWER,
+    isDefault: true,
+  },
+  {
+    // name: 'Banker',
+    name: ACCESS_ROLE_DEFAULT.BANKER,
+    isDefault: true,
+  },
+  {
+    // name: 'Receivable Clerk',
+    name: ACCESS_ROLE_DEFAULT.REC_CLERK,
+    isDefault: true,
+  },
+  {
+    // name: 'Payable Clerk',
+    name: ACCESS_ROLE_DEFAULT.PAY_CLERK,
+    isDefault: true,
+  },
+  {
+    // name: 'Expenditure Clerk',
+    name: ACCESS_ROLE_DEFAULT.EXP_CLERK,
+    isDefault: true,
+  },
+  {
+    // name: 'Warehousing',
+    name: ACCESS_ROLE_DEFAULT.WAREHOUSING,
+    isDefault: true,
+  },
+  {
+    // name: 'Production',
+    name: ACCESS_ROLE_DEFAULT.PRODUCTION,
+    isDefault: true,
+  },
 ];
+//
 
 const dataPermission = [
   // 0 - Super Admin
   menuMigration.data.map(({ menuId }) => ({ menuId, ...allTrue })),
   // 1 - Admin
-  [{ menuId: 'JP-SETTING', ...allTrue }],
+  [{ menuId: MENU.SETTING, ...allTrue }],
   // 2 - Accountant
   menuMigration.data
-    .filter(({ menuId }) => !['JP-PRODUCT', 'JP-ASSET'].map((e) => menuId.includes(e)).some((e) => e))
+    .filter(({ menuId }) => ![MENU.PRODUCT, MENU.ASSET].map((e) => menuId.includes(e)).some((e) => e))
     .map(({ menuId }) => {
       const cud = [
-        'JP-BNC',
-        'JP-BUDGET',
-        'JP-PURCHASE',
-        'JP-PURCHASE-SALE',
-        'JP-PURCHASE-PURCHASE',
-        'JP-GENLEDGER',
+        MENU.BNC,
+        MENU.BUDGET,
+        MENU.PURCHASE,
+        MENU.PURCHASE_SALE,
+        MENU.PURCHASE_PURCHASE,
+        MENU.GENLEDGER,
       ].includes(menuId);
-      return { menuId, read: _t, create: cud, update: cud, delete: cud };
+      return { menuId, read: tr, create: cud, update: cud, delete: cud };
     }),
   // 3 - Report Viewer
   menuMigration.data
-    .filter(({ menuId }) => ['JP-REPORT'].map((e) => menuId.includes(e)).some((e) => e))
-    .map(({ menuId }) => ({ menuId, read: _t })),
+    .filter(({ menuId }) => [MENU.REPORT].map((e) => menuId.includes(e)).some((e) => e))
+    .map(({ menuId }) => ({ menuId, read: tr })),
   // 4 - Banker
   [
-    { menuId: 'JP-REPORT-BANK', read: _t },
-    { menuId: 'JP-BNC', ...allTrue },
+    { menuId: MENU.REPORT_BANK, read: tr },
+    { menuId: MENU.BNC, ...allTrue },
   ],
   // 5 - Receivable Clerk
   [
-    { menuId: 'JP-REPORT-SALES', read: _t },
+    { menuId: MENU.REPORT_SALES, read: tr },
     ...menuMigration.data
-      .filter(({ menuId }) => ['JP-PURCHASE-SALE', 'JP-CONTACT', 'JP-STOCK'].map((e) => menuId.includes(e)).some((e) => e))
+      .filter(({ menuId }) => [MENU.PURCHASE_SALE, MENU.CONTACT, MENU.STOCK].map((e) => menuId.includes(e)).some((e) => e))
       .map(({ menuId }) => ({ menuId, ...allTrue })),
   ],
   // 6 - Payable Clerk
   [
-    { menuId: 'JP-REPORT-PURCHASE', read: _t },
+    { menuId: MENU.REPORT_PURCHASE, read: tr },
     ...menuMigration.data
       .filter(({ menuId }) =>
-        ['JP-PURCHASE-PURCHASE', 'JP-CONTACT', 'JP-STOCK'].map((e) => menuId.includes(e)).some((e) => e)
+        [MENU.PURCHASE_PURCHASE, MENU.CONTACT, MENU.STOCK].map((e) => menuId.includes(e)).some((e) => e)
       )
       .map(({ menuId }) => ({ menuId, ...allTrue })),
   ],
@@ -77,69 +126,152 @@ const dataPermission = [
     ...menuMigration.data
       .filter(({ menuId }) =>
         [
-          'JP-REPORT-BGR',
-          'JP-REPORT-SALES',
-          'JP-REPORT-PURCHASE',
-          'JP-REPORT-EXCHANGE',
-          'JP-REPORT-BANK',
-          'JP-BUDGET',
-          'JP-COST',
-          'JP-CONTACT',
+          MENU.REPORT_BGR,
+          MENU.REPORT_SALES,
+          MENU.REPORT_PURCHASE,
+          MENU.REPORT_EXCHANGE,
+          MENU.REPORT_BANK,
+          MENU.BUDGET,
+          MENU.COST,
+          MENU.CONTACT,
         ]
           .map((e) => menuId.includes(e))
           .some((e) => e)
       )
       .map(({ menuId }) => {
-        const cud = ['JP-BUDGET', 'JP-COST', 'JP-CONTACT'].includes(menuId);
-        return { menuId, read: _t, create: cud, update: cud, delete: cud };
+        const cud = [MENU.BUDGET, MENU.COST, MENU.CONTACT].includes(menuId);
+        return { menuId, read: tr, create: cud, update: cud, delete: cud };
       }),
   ],
   // 8 - Warehousing
   [
-    { menuId: 'JP-REPORT-PRODUCT', read: _t },
+    { menuId: MENU.REPORT_PRODUCT, read: tr },
     ...menuMigration.data
-      .filter(({ menuId }) => ['JP-STOCK'].map((e) => menuId.includes(e)).some((e) => e))
+      .filter(({ menuId }) => [MENU.STOCK].map((e) => menuId.includes(e)).some((e) => e))
       .map(({ menuId }) => ({ menuId, ...allTrue })),
   ],
   // 9 - Production
   [
     ...menuMigration.data
-      .filter(({ menuId }) => ['JP-PRODUCT'].map((e) => menuId.includes(e)).some((e) => e))
+      .filter(({ menuId }) => [MENU.PRODUCT].map((e) => menuId.includes(e)).some((e) => e))
       .map(({ menuId }) => ({ menuId, ...allTrue })),
   ],
 ];
 
 const migrate = async () => {
-  await MenuAccessRolePermission.deleteMany({});
-  await AccessRole.deleteMany({});
-  let i = 0;
-  // eslint-disable-next-line no-restricted-syntax
-  for (const accessRole of dataAccessRole) {
-    const menus = await Menu.find({
-      menuId: {
-        $in: dataPermission[i].map(fieldMap('menuId')),
-      },
-    });
-    const menuIds = menus.map(fieldMap('id', 'menuId'));
+  console.log('Start migration `accessRole` and `menuAccessRolePermission`');
+  try {
+    // ------------------------------------------------------------------
+    if (dataAccessRole.length !== dataPermission.length) {
+      throw new Error('`dataAccessRole` and `dataPermission` not synced');
+    }
+    // ------------------------------------------------------------------
+    // Collect all accessRole name from the data array
+    // ------------------------------------------------------------------
+    const accessRoleNamesInData = dataAccessRole.map(fieldMap('name'));
+    // ------------------------------------------------------------------
+    let i = 0;
+    // ------------------------------------------------------------------
+    // Update or insert documents based on the provided data
+    // ------------------------------------------------------------------
+    for (const dtAccessRole of dataAccessRole) {
+      const f = { name: dtAccessRole.name, isDefault: true };
+      const eAccessRole = await AccessRole.findOne(f);
 
-    // Create objects keyed by menuId
-    const keyedMenuIds = _.keyBy(menuIds, 'menuId');
-    const keyedPermissions = _.keyBy(dataPermission[i], 'menuId');
-
-    // Merge the keyed objects
-    const merged = _.merge(keyedMenuIds, keyedPermissions);
-    // Convert the merged object back to an array
-    const newMenuRolePermission = _.map(_.values(merged), (e) => ({
-      ..._.pick(e, Object.values(ACCESS_METHOD)),
-      menu: e.id,
-    }));
-
-    // create menu permission
-    const menuPermissions = await MenuAccessRolePermission.create(newMenuRolePermission);
-    // create access role
-    await AccessRole.create({ ...accessRole, menuAccessRolePermission: menuPermissions.map(idMap) });
-    i += 1;
+      // ------------------------------------------------------------------
+      const menuIds = (
+        await Menu.find({
+          menuId: {
+            $in: dataPermission[i].map(fieldMap('menuId')),
+          },
+        })
+      ).map(fieldMap('id', 'menuId'));
+      // ------------------------------------------------------------------
+      if (eAccessRole) {
+        // ------------------------------------------------------------------
+        const checkUpdate = [
+          eAccessRole.menuAccessRolePermission.length === dataPermission[i].length,
+          eAccessRole.menuAccessRolePermission.length === menuIds.length,
+          _.isEqual(_.pick(eAccessRole, ['name', 'description', 'isDefault']), {
+            description: [],
+            ..._.pick(dtAccessRole, ['name', 'description', 'isDefault']),
+          }),
+        ].every(everyIsTrue);
+        // ------------------------------------------------------------------
+        if (!checkUpdate) {
+          const nMenuAccessRolePermission = _.map(
+            mergeKeyObject('menuId', menuIds, dataPermission[i]),
+            (e) =>
+              new MenuAccessRolePermission({
+                ..._.pick(e, Object.values(ACCESS_METHOD)),
+                menu: e.id,
+              })
+          );
+          // ------------------------------------------------------------------
+          const createMenuAccessRolePermission =
+            eAccessRole.menuAccessRolePermission.length !== nMenuAccessRolePermission.length;
+          if (createMenuAccessRolePermission) {
+            await MenuAccessRolePermission.deleteMany({ _id: { $in: eAccessRole.menuAccessRolePermission } });
+            const menuAccessRolePermission = _.map(nMenuAccessRolePermission, fieldMap('_id'));
+            dtAccessRole.menuAccessRolePermission = menuAccessRolePermission;
+            nMenuAccessRolePermission.forEach(async (dt) => {
+              await dt.save();
+            });
+          }
+          // ------------------------------------------------------------------
+          await AccessRole.updateOne(f, dtAccessRole);
+          if (config.migration.log) console.log('Update access role:', eAccessRole.name);
+        } else {
+          if (config.migration.log) console.log('No update access role:', eAccessRole.name);
+        }
+      } else {
+        const nAccessRole = new AccessRole(dtAccessRole);
+        const nMenuAccessRolePermission = _.map(
+          mergeKeyObject('menuId', menuIds, dataPermission[i]),
+          (e) =>
+            new MenuAccessRolePermission({
+              ..._.pick(e, Object.values(ACCESS_METHOD)),
+              menu: e.id,
+            })
+        );
+        nAccessRole.menuAccessRolePermission = _.map(nMenuAccessRolePermission, fieldMap('_id'));
+        nMenuAccessRolePermission.forEach(async (dt) => {
+          await dt.save();
+        });
+        await nAccessRole.save();
+        if (config.migration.log) console.log('New access role:', nAccessRole.name);
+      }
+      // console.log(eAccessRole);
+      i += 1;
+    }
+    // ------------------------------------------------------------------
+    // ------------------------------------------------------------------
+    // Find and remove documents that are not in the provided data
+    // ------------------------------------------------------------------
+    const fd = { name: { $nin: accessRoleNamesInData }, isDefault: true };
+    const findToDelete = await AccessRole.find(fd);
+    for (const dt of findToDelete) {
+      for (const dtPerm of dt.menuAccessRolePermission) {
+        const hasSameRoles = await AccessRole.find({ menuAccessRolePermission: dtPerm });
+        if (hasSameRoles.length === 1) {
+          await MenuAccessRolePermission.findByIdAndDelete(dtPerm._id);
+        }
+      }
+    }
+    const deleteResult = await AccessRole.deleteMany(fd);
+    // ------------------------------------------------------------------
+    if (deleteResult.deletedCount > 0) {
+      if (config.migration.log) console.log('Removed access role not in data:', deleteResult.deletedCount);
+    } else {
+      if (config.migration.log)
+        console.log('No access roles to remove; all access roles are up-to-date with the provided data.');
+    }
+    // ------------------------------------------------------------------
+  } catch (e) {
+    if (config.migration.log) console.error('Error migrating `accessRole` and `menuAccessRolePermission`:', e);
   }
+  // ------------------------------------------------------------------
+  console.log('End migration `accessRole` and `menuAccessRolePermission`');
 };
 
 module.exports = { migrate, dataAccessRole, dataPermission };

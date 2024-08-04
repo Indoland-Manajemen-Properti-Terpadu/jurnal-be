@@ -1,4 +1,4 @@
-const ACCESS_ROLES = {
+const MENU = {
   REPORT: 'JP-REPORT',
   REPORT_BGR: 'JP-REPORT-BGR',
   REPORT_SALES: 'JP-REPORT-SALES',
@@ -34,5 +34,17 @@ const ACCESS_METHOD = {
   READ: 'read',
 };
 
-module.exports.ACCESS_ROLES = ACCESS_ROLES;
-module.exports.ACCESS_METHOD = ACCESS_METHOD;
+const ACCESS_ROLE_DEFAULT = {
+  SUPERADMIN: 'Super Admin',
+  ADMIN: 'Admin',
+  ACCOUNTANT: 'Accountant',
+  REPORT_VIEWER: 'Report Viewer',
+  BANKER: 'Banker',
+  REC_CLERK: 'Receivable Clerk',
+  PAY_CLERK: 'Payable Clerk',
+  EXP_CLERK: 'Expenditure Clerk',
+  WAREHOUSING: 'Warehousing',
+  PRODUCTION: 'Production',
+};
+
+module.exports = { MENU, ACCESS_METHOD, ACCESS_ROLE_DEFAULT };

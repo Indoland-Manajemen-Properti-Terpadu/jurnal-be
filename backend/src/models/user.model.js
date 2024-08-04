@@ -5,7 +5,6 @@ const validator = require('validator');
 const bcrypt = require('bcryptjs');
 const { toJSON, paginate, autoPopulate } = require('./plugins');
 const { roles } = require('../config/roles');
-const { userAccessRoleSchema } = require('./roleMenus/userAccessRole.model');
 
 const userSchema = mongoose.Schema(
   {
