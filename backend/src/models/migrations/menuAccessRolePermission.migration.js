@@ -196,7 +196,7 @@ const migrate = async () => {
           eAccessRole.menuAccessRolePermission.length === dataPermission[i].length,
           eAccessRole.menuAccessRolePermission.length === menuIds.length,
           _.isEqual(_.pick(eAccessRole, ['name', 'description', 'isDefault']), {
-            description: [],
+            description: undefined,
             ..._.pick(dtAccessRole, ['name', 'description', 'isDefault']),
           }),
         ].every(everyIsTrue);
