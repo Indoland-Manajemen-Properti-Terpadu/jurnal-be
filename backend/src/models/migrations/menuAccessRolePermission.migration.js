@@ -27,7 +27,10 @@ const dataAccessRole = [
     // name: 'Super Admin',
     name: ACCESS_ROLE_DEFAULT.SUPERADMIN,
     isDefault: true,
-    description: ['test 1'],
+    description: `• Invite new users.
+• View and add all transaction data.
+• View all pages in the Journal
+• Change and delete data`,
   },
   {
     // name: 'Admin',
