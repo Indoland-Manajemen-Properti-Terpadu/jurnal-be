@@ -17,7 +17,7 @@ const getAccessRoles = catchAsync(async (req, res) => {
 
 const createAdditionalAccessRoles = catchAsync(async (req, res) => {
   const { body } = req;
-  const { name, menuAccessRolePermission } = body;
+  const { description, name, menuAccessRolePermission } = body;
   const menus = await menuService.getMenus({
     menuId: {
       $in: menuAccessRolePermission.map(fieldMap('menuId')),
@@ -42,6 +42,7 @@ const createAdditionalAccessRoles = catchAsync(async (req, res) => {
 
   const accessRole = await accessRoleService.createAdditionalAccessRoles({
     name,
+    description,
     site: req.site.id,
     menuAccessRolePermission: newPermission.map(idMap),
   });
@@ -52,7 +53,7 @@ const createAdditionalAccessRoles = catchAsync(async (req, res) => {
 const updateAdditionalAccessRoles = catchAsync(async (req, res) => {
   const { params, body: _body } = req;
   const body = _.merge(params, _body);
-  const { name, menuAccessRolePermission, id } = body;
+  const { description, name, menuAccessRolePermission, id } = body;
 
   // --- remove old permission
   // ----- find existing permission id on menuAccessRolePermission
@@ -89,6 +90,7 @@ const updateAdditionalAccessRoles = catchAsync(async (req, res) => {
 
   const updatedBody = {
     name,
+    description,
     menuAccessRolePermission: newPermission.map(idMap),
   };
   Object.assign(accessRole, updatedBody);
