@@ -57,6 +57,12 @@ const accountSchema = mongoose.Schema(
         autopopulate: true,
       },
     ],
+    journals: [
+      {
+        type: mongoose.Schema.Types.Map,
+        trim: true,
+      },
+    ],
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',

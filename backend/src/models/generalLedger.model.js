@@ -38,6 +38,16 @@ const generalLedgerSchema = mongoose.Schema(
       ref: 'User',
       autopopulate: true,
     },
+    totalDebit: {
+      type: Number,
+      required: true,
+      trim: true,
+    },
+    totalCredit: {
+      type: Number,
+      required: true,
+      trim: true,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',
