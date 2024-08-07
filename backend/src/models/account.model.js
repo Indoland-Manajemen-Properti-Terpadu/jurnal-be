@@ -8,6 +8,11 @@ const accountSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
+    type: {
+      type: String,
+      required: true,
+      trim: true,
+    },
     accountNumber: {
       type: String,
       required: true,
@@ -50,6 +55,12 @@ const accountSchema = mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: 'ReconciliationDetail',
         autopopulate: true,
+      },
+    ],
+    journals: [
+      {
+        type: mongoose.Schema.Types.Map,
+        trim: true,
       },
     ],
     site: {

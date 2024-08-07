@@ -9,6 +9,8 @@ const tenantRoute = require('./tenant.route');
 const unitRoute = require('./unit.route');
 const menuRoute = require('./menu.route');
 const accessRoleRoute = require('./accessRole.route');
+const productRoute = require('./product.route');
+const generalLedger = require('./generalLedger.route');
 
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
@@ -55,6 +57,14 @@ const defaultRoutes = [
   {
     path: '/menus',
     route: menuRoute,
+  },
+  {
+    path: '/products',
+    route: productRoute,
+  },
+  {
+    path: '/journal-entries',
+    route: generalLedger,
   },
 ];
 

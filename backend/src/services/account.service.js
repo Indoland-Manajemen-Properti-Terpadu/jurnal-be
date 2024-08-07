@@ -3,6 +3,8 @@ const { Account } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { filter } = require('compression');
 const accountList = require('../models/migrations/account_migrations_data.json');
+const generalLedgerAccountService = require('./generalLedgerAccount.service');
+const generalLedgerService = require('./generalLedger.service');
 
 /**
  * Create a site
@@ -70,7 +72,11 @@ const insertIntoSubAccountMaster = async (masterId, slaveId) => {
 };
 
 const getAccountById = async (id) => {
-  return Account.findById(id);
+  const account = await Account.findById(id)
+  const ga = await generalLedgerAccountService.getDataId(id)
+  const gl = await generalLedgerService.getGeneralLedger(ga)
+  account.journals = gl
+  return account;
 };
 
 /**

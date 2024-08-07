@@ -12,6 +12,18 @@ const productSchema = mongoose.Schema(
       type: Boolean,
       trim: true,
     },
+    isLocked: {
+      type: Boolean,
+      trim: true,
+    },
+    isElectric: {
+      type: Boolean,
+      trim: true,
+    },
+    isWater: {
+      type: Boolean,
+      trim: true,
+    },
     isIPL: {
       type: Boolean,
       trim: true,
@@ -28,6 +40,16 @@ const productSchema = mongoose.Schema(
     account: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
+      autopopulate: true,
+    },
+    site: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Site',
+      autopopulate: true,
+    },
+    ppj: {
+      type: Number,
+      trim: true,
     },
   },
   {

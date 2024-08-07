@@ -9,11 +9,11 @@ const router = express.Router();
 router
   .route('/')
   .get(auth(), accountController.getAccounts)
-  .post(validate(accountValidation.createAccount), accountController.createAccount);
+  .post(auth(), validate(accountValidation.createAccount), accountController.createAccount);
 
 router
   .route('/:accountId')
-  .get(accountController.getAccount)
+  .get(auth(), accountController.getAccount)
   .patch(accountController.updateAccount)
   .delete(accountController.deleteAccount);
 
