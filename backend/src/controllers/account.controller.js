@@ -7,7 +7,7 @@ const ApiError = require('../utils/ApiError');
 const getAccounts = catchAsync(async (req, res) => {
   const filter = {...pick(req.query, ['name', 'role']), site: req.site.id, level: "master"};
   const accounts = await accountService.getAccounts(filter);
-  res.send(httpStatus.OK, accounts);
+  res.status(httpStatus.OK).send(accounts);
 });
 
 const createAccount = catchAsync(async (req, res) => {
