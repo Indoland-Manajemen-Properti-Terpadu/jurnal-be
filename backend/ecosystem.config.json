@@ -9,6 +9,10 @@
       "time": true,
       "env": {
         "NODE_ENV": "production"
+      },
+      "env_hook": {
+	"command": "git pull origin main-backend && yarn install && npm test && pm2 restart app",
+	"cwd": "/root/home/app/jurnal-proapps/backend"
       }
     }
   ]
