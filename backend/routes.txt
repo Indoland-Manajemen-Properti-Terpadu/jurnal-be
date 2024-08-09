@@ -72,6 +72,14 @@
         "path": "/accounts"
     },
     {
+        "method": "POST",
+        "path": "/accounts/set/draft-start-amount"
+    },
+    {
+        "method": "POST",
+        "path": "/accounts/set/save-start-amount"
+    },
+    {
         "method": "GET",
         "path": "/accounts/:accountId"
     },

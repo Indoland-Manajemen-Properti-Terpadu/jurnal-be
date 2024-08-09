@@ -5,7 +5,7 @@ const { accountService } = require('../services');
 const ApiError = require('../utils/ApiError');
 
 const getAccounts = catchAsync(async (req, res) => {
-  const filter = {...pick(req.query, ['name', 'role']), site: req.site.id, level: "master"};
+  const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };
   const accounts = await accountService.getAccounts(filter);
   res.status(httpStatus.OK).send(accounts);
 });
@@ -33,10 +33,23 @@ const deleteAccount = catchAsync(async (req, res) => {
   res.status(httpStatus.NO_CONTENT).send();
 });
 
+const setStartAmount = catchAsync(async (req, res) => {
+  const accounts = await accountService.setStartAmount(req.body)
+  res.status(httpStatus.OK).send(accounts)
+});
+
+const saveStartAmount = catchAsync(async (req, res) => {
+  const filter = { site: req.site.id };
+  const accounts = await accountService.saveStartAmount(filter)
+  res.status(httpStatus.OK).send(accounts)
+})
+
 module.exports = {
   getAccounts,
   createAccount,
   getAccount,
   updateAccount,
   deleteAccount,
+  setStartAmount,
+  saveStartAmount
 };

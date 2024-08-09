@@ -3,6 +3,10 @@ const { toJSON, paginate, autoPopulate } = require('./plugins');
 
 const accountSchema = mongoose.Schema(
   {
+    isLocked: {
+      type: Boolean,
+      default: false
+    },
     name: {
       type: String,
       required: true,
@@ -41,6 +45,17 @@ const accountSchema = mongoose.Schema(
     amount: {
       type: Number,
       default: 0,
+    },
+    draftAmount: {
+      type: Number,
+      default: 0,
+    },
+    isPublished: {
+      type: Boolean,
+      default: false,
+    },
+    amountPeriod: {
+      type: Date,
     },
     isAllUser: {
       type: Boolean,
