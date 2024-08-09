@@ -5,6 +5,7 @@ const { filter } = require('compression');
 const accountList = require('../models/migrations/account_migrations_data.json');
 const generalLedgerAccountService = require('./generalLedgerAccount.service');
 const generalLedgerService = require('./generalLedger.service');
+const catchAsync = require('../utils/catchAsync');
 
 /**
  * Create a site
@@ -15,6 +16,12 @@ const getAccounts = async (filter) => {
   const accounts = await Account.where(filter);
 
   return accounts;
+};
+
+const getAccount = async (id) => {
+  const account = await Account.findById(id);
+
+  return account;
 };
 
 const createAccount = async (body) => {
@@ -72,10 +79,10 @@ const insertIntoSubAccountMaster = async (masterId, slaveId) => {
 };
 
 const getAccountById = async (id) => {
-  const account = await Account.findById(id)
-  const ga = await generalLedgerAccountService.getDataId(id)
-  const gl = await generalLedgerService.getGeneralLedger(ga)
-  account.journals = gl
+  const account = await Account.findById(id);
+  const ga = await generalLedgerAccountService.getDataId(id);
+  const gl = await generalLedgerService.getGeneralLedger(ga);
+  account.journals = gl;
   return account;
 };
 
@@ -123,11 +130,10 @@ const migrateAccount = async (site) => {
   try {
     const subAccountAccNumber = accountList.filter((val) => val.subAccount);
     const deletedSubAccount = await removeSubAccountKey(accountList);
-    const newAccountList =
-      deletedSubAccount.map((acc) => ({
-        ...acc,
-        site: site,
-      }))
+    const newAccountList = deletedSubAccount.map((acc) => ({
+      ...acc,
+      site: site,
+    }));
 
     await Account.create(newAccountList);
 
@@ -147,6 +153,39 @@ const migrateAccount = async (site) => {
   }
 };
 
+const setStartAmount = async (data) => {
+  try {
+    data.accounts.map(async (item) => {
+      let option;
+      if (item.debit) {
+        option = { draftAmount: item.debit };
+      } else {
+        option = { draftAmount: 0 - item.credit };
+      }
+      option = { ...option, isPublished: false, amountPeriod: data.amountPeriod };
+      await Account.findOneAndUpdate({ _id: item.id }, option);
+    });
+    return httpStatus.OK;
+  } catch (error) {
+    throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, error);
+  }
+};
+
+const saveStartAmount = async (filter) => {
+  try {
+    const accounts = await Account.where(filter);
+    accounts.map(async (account) => {
+      account.amount = account.draftAmount;
+      account.isPublished = true;
+      account.draftAmount = 0;
+      await account.save();
+    });
+    return accounts;
+  } catch (error) {
+    throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, error);
+  }
+};
+
 module.exports = {
   getAccounts,
   createAccount,
@@ -154,4 +193,6 @@ module.exports = {
   updateAccountById,
   deleteAccountById,
   migrateAccount,
+  setStartAmount,
+  saveStartAmount,
 };
