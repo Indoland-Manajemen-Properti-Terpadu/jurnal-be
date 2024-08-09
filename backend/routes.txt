@@ -150,9 +150,5 @@
     {
         "method": "POST",
         "path": "/journal-entries"
-    },
-    {
-        "method": "GET",
-        "path": "/docs"
     }
 ]
