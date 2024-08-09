@@ -44,15 +44,7 @@
         "path": "/users"
     },
     {
-        "method": "GET",
-        "path": "/users/:userId"
-    },
-    {
         "method": "PATCH",
-        "path": "/users/:userId"
-    },
-    {
-        "method": "DELETE",
         "path": "/users/:userId"
     },
     {
@@ -122,6 +114,22 @@
     {
         "method": "POST",
         "path": "/units/tenant-unit"
+    },
+    {
+        "method": "POST",
+        "path": "/access-role"
+    },
+    {
+        "method": "GET",
+        "path": "/access-role"
+    },
+    {
+        "method": "PUT",
+        "path": "/access-role/:id"
+    },
+    {
+        "method": "GET",
+        "path": "/menus"
     },
     {
         "method": "GET",
