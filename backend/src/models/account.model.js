@@ -5,7 +5,7 @@ const accountSchema = mongoose.Schema(
   {
     isLocked: {
       type: Boolean,
-      default: false
+      default: false,
     },
     name: {
       type: String,
@@ -14,7 +14,6 @@ const accountSchema = mongoose.Schema(
     },
     type: {
       type: String,
-      required: true,
       trim: true,
     },
     accountNumber: {
