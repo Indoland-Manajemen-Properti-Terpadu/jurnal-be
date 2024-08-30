@@ -29,7 +29,7 @@ const updateAccount = catchAsync(async (req, res) => {
 });
 
 const deleteAccount = catchAsync(async (req, res) => {
-  await accountService.deleteAccountById(req.params.accountId);
+  await accountService.deleteAccountByIds(req.body.accountIds);
   res.status(httpStatus.NO_CONTENT).send();
 });
 
