@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { toJSON, paginate, autoPopulate } = require('./plugins');
+const { toJSON, paginate, autoPopulate, mongooseDelete } = require('./plugins');
 
 const accountSchema = mongoose.Schema(
   {
@@ -92,6 +92,9 @@ const accountSchema = mongoose.Schema(
 accountSchema.plugin(toJSON);
 accountSchema.plugin(paginate);
 accountSchema.plugin(autoPopulate);
+accountSchema.plugin(mongooseDelete, {
+  deletedAt: true,
+});
 
 /**
  * Check if accountNumber is taken

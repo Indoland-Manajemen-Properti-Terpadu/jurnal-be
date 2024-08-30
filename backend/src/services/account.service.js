@@ -78,6 +78,11 @@ const insertIntoSubAccountMaster = async (masterId, slaveId) => {
   await Account.findOneAndUpdate({ _id: masterId }, { subAccount });
 };
 
+/**
+ * Update user by id
+ * @param {ObjectId} id
+ * @returns {Promise<Account>}
+ */
 const getAccountById = async (id) => {
   const account = await Account.findById(id);
   const ga = await generalLedgerAccountService.getDataId(id);
@@ -111,11 +116,11 @@ const updateAccountById = async (accountId, updateBody) => {
  * @returns {Promise<Account>}
  */
 const deleteAccountById = async (accountId) => {
-  const account = await getUserById(accountId);
+  const account = await getAccountById(accountId);
   if (!account) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
   }
-  await account.remove();
+  await account.delete();
   return account;
 };
 

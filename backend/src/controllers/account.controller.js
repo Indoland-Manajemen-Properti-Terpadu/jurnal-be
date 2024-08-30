@@ -34,15 +34,15 @@ const deleteAccount = catchAsync(async (req, res) => {
 });
 
 const setStartAmount = catchAsync(async (req, res) => {
-  const accounts = await accountService.setStartAmount(req.body)
-  res.status(httpStatus.OK).send(accounts)
+  const accounts = await accountService.setStartAmount(req.body);
+  res.status(httpStatus.OK).send(accounts);
 });
 
 const saveStartAmount = catchAsync(async (req, res) => {
   const filter = { site: req.site.id };
-  const accounts = await accountService.saveStartAmount(filter)
-  res.status(httpStatus.OK).send(accounts)
-})
+  const accounts = await accountService.saveStartAmount(filter);
+  res.status(httpStatus.OK).send(accounts);
+});
 
 module.exports = {
   getAccounts,
@@ -51,5 +51,5 @@ module.exports = {
   updateAccount,
   deleteAccount,
   setStartAmount,
-  saveStartAmount
+  saveStartAmount,
 };

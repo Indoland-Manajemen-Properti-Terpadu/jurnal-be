@@ -72,6 +72,14 @@
         "path": "/accounts"
     },
     {
+        "method": "PUT",
+        "path": "/accounts"
+    },
+    {
+        "method": "DELETE",
+        "path": "/accounts"
+    },
+    {
         "method": "POST",
         "path": "/accounts/set/draft-start-amount"
     },
@@ -158,5 +166,9 @@
     {
         "method": "POST",
         "path": "/journal-entries"
+    },
+    {
+        "method": "GET",
+        "path": "/docs"
     }
 ]

@@ -2819,6 +2819,7 @@ __metadata:
     moment: "npm:^2.24.0"
     mongoose: "npm:^8.5.1"
     mongoose-autopopulate: "npm:^1.1.0"
+    mongoose-delete: "npm:^1.0.2"
     morgan: "npm:^1.9.1"
     multer: "npm:^1.4.5-lts.1"
     node-mocks-http: "npm:^1.8.0"
@@ -7008,6 +7009,15 @@ __metadata:
   peerDependencies:
     mongoose: 6.x || 7.x || 8.0.0-rc0 || 8.x
   checksum: 10c0/c4be53d68a1670e74677b2324ade434b779026abd63151a483ce9fb9f19efab11d59c2b6b63a6a03f44de5eb0f93448bfc901115db4cdfe3f744ea44221678fa
+  languageName: node
+  linkType: hard
+
+"mongoose-delete@npm:^1.0.2":
+  version: 1.0.2
+  resolution: "mongoose-delete@npm:1.0.2"
+  peerDependencies:
+    mongoose: 5.x || 6.x || 7.x || 8.x
+  checksum: 10c0/ee0a1d1ac3cbd2d09b19414afb56d9e803a6e3aa7562f41d3346877614c8e43c76baf0a02c543b48a601fb5b349fbab78cf68edba433b72087832f4bd3a3b786
   languageName: node
   linkType: hard
 
