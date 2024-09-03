@@ -6,12 +6,12 @@ const { Account } = require('./account.model');
 const { Product } = require('./product.model');
 const { Transaction } = require('./transaction.model');
 const { ReconciliationDetail } = require('./reconciliationDetail.model');
-const { Tenant } = require('./tenant.model');
 const { Unit } = require('./unit.model');
 const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
 const { AppRoute } = require('./appRoutes.model');
 const { GeneralLedger } = require('./generalLedger.model');
 const { GeneralLedgerAccount } = require('./generalLedgerAccount.model');
+// const { Tenant } = require('./tenant.model');
 
 module.exports = {
   Token,
@@ -28,7 +28,7 @@ module.exports = {
   Unit,
   AppRoute,
   GeneralLedger,
-  GeneralLedgerAccount
+  GeneralLedgerAccount,
 };
 
 require('./migrations');

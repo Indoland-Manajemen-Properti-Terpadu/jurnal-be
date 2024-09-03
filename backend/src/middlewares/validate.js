@@ -4,7 +4,7 @@ const pick = require('../utils/pick');
 const ApiError = require('../utils/ApiError');
 
 const validate = (schema) => async (req, res, next) => {
-  const validSchema = pick(schema, ['params', 'query', 'body']);
+  const validSchema = pick(schema, ['params', 'query', 'body', 'files', 'file']);
   const object = pick(req, Object.keys(validSchema));
 
   try {

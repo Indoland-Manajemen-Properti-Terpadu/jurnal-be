@@ -11,7 +11,8 @@ const getAccounts = catchAsync(async (req, res) => {
 });
 
 const createAccount = catchAsync(async (req, res) => {
-  const account = await accountService.createAccount(req.body);
+  const body = { ...req.body, site: req.site.id };
+  const account = await accountService.createAccount(body);
   res.status(httpStatus.CREATED).send(account);
 });
 

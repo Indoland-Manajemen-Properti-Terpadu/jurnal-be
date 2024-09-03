@@ -1,0 +1,43 @@
+const mongoose = require('mongoose');
+const { toJSON, autoPopulate } = require('../../models/plugins');
+
+const journalTransactionDetailSchema = mongoose.Schema(
+  {
+    account: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Account',
+      autopopulate: true,
+    },
+    description: {
+      type: String,
+      trim: true,
+    },
+    debit: {
+      type: Number,
+      trim: true,
+    },
+    credit: {
+      type: Number,
+      trim: true,
+    },
+    site: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Site',
+      autopopulate: true,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// add plugin that converts mongoose to json
+journalTransactionDetailSchema.plugin(toJSON);
+journalTransactionDetailSchema.plugin(autoPopulate);
+
+/**
+ * @typedef JournalTransactionDetail
+ */
+const JournalTransactionDetail = mongoose.model('JournalTransactionDetail', journalTransactionDetailSchema);
+
+module.exports = { JournalTransactionDetail, journalTransactionDetailSchema };

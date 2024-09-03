@@ -29,9 +29,8 @@ const toJSON = (schema) => {
       });
 
       // Create a new object with id at the top
-      const newObj = { id: ret._id.toString() };
+      ret = { id: ret._id.toString(), ...ret };
 
-      // Delete original _id and __v fields
       delete ret._id;
       delete ret.__v;
 
@@ -40,13 +39,12 @@ const toJSON = (schema) => {
       // delete ret.updatedAt;
 
       // Copy remaining fields to the new object
-      Object.assign(newObj, ret);
 
       if (transform) {
-        return transform(doc, newObj, options);
+        return transform(doc, ret, options);
       }
 
-      return newObj;
+      return ret;
     },
   });
 };
