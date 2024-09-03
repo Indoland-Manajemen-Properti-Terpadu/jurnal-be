@@ -168,6 +168,10 @@
         "path": "/journal-entries"
     },
     {
+        "method": "POST",
+        "path": "/journal"
+    },
+    {
         "method": "GET",
         "path": "/docs"
     }

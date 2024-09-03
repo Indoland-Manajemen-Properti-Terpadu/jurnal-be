@@ -1,0 +1,31 @@
+const Joi = require('joi').extend(require('@joi/date'));
+const { objectId } = require('../../validations/custom.validation');
+
+const createJournal = {
+  body: Joi.object().keys({
+    transactionNumber: Joi.number(),
+    transactionDate: Joi.date().format('YYYY-MM-DD').required(),
+    transactionDetail: Joi.array()
+      .items(
+        Joi.object().keys({
+          account: Joi.required().custom(objectId),
+          description: Joi.string(),
+          debit: Joi.alternatives().conditional('credit', {
+            is: Joi.exist(),
+            otherwise: Joi.number().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
+          }),
+          credit: Joi.alternatives().conditional('debit', {
+            is: Joi.exist(),
+            otherwise: Joi.number().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
+          }),
+        })
+      )
+      .required()
+      .min(2),
+    notes: Joi.string(),
+  }),
+};
+
+module.exports = {
+  createJournal,
+};

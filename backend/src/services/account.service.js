@@ -13,7 +13,7 @@ const catchAsync = require('../utils/catchAsync');
  */
 
 const getAccounts = async (filter) => {
-  const accounts = await Account.where(filter);
+  const accounts = await Account.find(filter);
 
   return accounts;
 };
