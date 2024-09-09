@@ -1,10 +1,18 @@
 const httpStatus = require('http-status');
+const _ = require('lodash');
+const csv = require('csv');
+const moment = require('moment');
 const { JournalTransaction } = require('./journal.model');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
 const MediasModule = require('../medias');
+const { removeFile, readFile } = require('../../utils/multer');
+const validateCsv = require('../../middlewares/validateCsv');
+const { importJournal } = require('./journal.validations');
+const { Account } = require('../../models');
+const { csvHasError } = require('../../utils/csvHasError');
 
-const createJournalTransaction = async (data) => {
+module.exports.createJournalTransaction = async (data) => {
   let transactionDetails;
   let attachments = [];
   if (data.attachments) {
@@ -22,7 +30,115 @@ const createJournalTransaction = async (data) => {
   };
   return JournalTransaction.create(transactionData);
 };
+module.exports.importJournalTransaction = async (file, site) => {
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const csvData = [];
+      csv.parse(
+        readFile(file.path),
+        {
+          columns: true,
+          trim: true,
+        },
+        async (err, data) => {
+          if (err) {
+            reject(err);
+          } else {
+            if (data.length > 0) {
+              try {
+                const datas = _.map(data, _.values);
+                const valid = await validateCsv({ datas }, importJournal);
+                if (valid) {
+                  const accountNumbers = _.chain(valid.datas)
+                    .map((e) => e[2])
+                    .uniq()
+                    .value();
+                  const accounts = _.keyBy(
+                    await Account.find({ accountNumber: { $in: accountNumbers }, site }),
+                    'accountNumber'
+                  );
+                  const output = valid.datas.map((e, i, a) => {
+                    const errors = [];
+                    const mapData = {
+                      transactionNumber: parseInt(e[0], 10),
+                      transactionDate: moment(e[1], 'DD/MM/YYYY').format('YYYY-MM-DD'),
+                      accountNumber: e[2],
+                      description: e[3],
+                      debit: parseInt(e[4], 10) || 0,
+                      credit: parseInt(e[5], 10) || 0,
+                      notes: e[6],
+                    };
+                    let countTransaction = 0;
+                    let totalTransaction = 0;
+                    _.chain(a)
+                      .groupBy((f) => `${f[0]}_${f[1]}`)
+                      .get(`${e[0]}_${e[1]}`)
+                      .forEach((g) => {
+                        countTransaction += 1;
+                        totalTransaction += parseInt(g[4], 10) || 0;
+                        totalTransaction -= parseInt(g[5], 10) || 0;
+                      })
+                      .value();
 
-module.exports = {
-  createJournalTransaction,
+                    if (countTransaction < 2) {
+                      errors.push('transactionNumber');
+                      errors.push('transactionDate');
+                    }
+                    if (!accounts[mapData.accountNumber]) errors.push('accountNumber');
+                    if ([mapData.debit <= 0 && mapData.credit <= 0, totalTransaction !== 0].includes(true)) {
+                      errors.push('debit');
+                      errors.push('credit');
+                    }
+                    // if
+                    return _.merge(mapData, { errors });
+                  });
+
+                  csvData.push(...output);
+                }
+              } catch (error) {
+                reject(error);
+              }
+            }
+            resolve(csvData);
+          }
+        }
+      );
+    });
+    removeFile(file.path);
+    if (!csvHasError(result)) {
+      const accountNumbers = _.chain(result)
+        .map((e) => e.accountNumber)
+        .uniq()
+        .value();
+      const accounts = _.keyBy(await Account.find({ accountNumber: { $in: accountNumbers }, site }), 'accountNumber');
+
+      const grouped = _.chain(result)
+        .groupBy((item) => `${item.transactionNumber}_${item.transactionDate}`)
+        .map((value) => {
+          return this.createJournalTransaction({
+            transactionNumber: value[0].transactionNumber,
+            transactionDate: value[0].transactionDate,
+            transactionDetail: _.map(value, (e) => {
+              return {
+                account: accounts[e.accountNumber].id,
+                accountNumber: e.accountNumber,
+                description: e.description,
+                debit: e.debit,
+                credit: e.credit,
+              };
+            }),
+            notes: value[0].notes,
+            site,
+          });
+        })
+        .value();
+      const exec = await Promise.all(grouped);
+      return exec;
+    }
+    return result;
+  } catch (err) {
+    removeFile(file.path);
+    throw new ApiError(httpStatus.BAD_REQUEST, err);
+  }
+  // return JournalTransaction.create(transactionData);
 };

@@ -172,6 +172,10 @@
         "path": "/journal"
     },
     {
+        "method": "POST",
+        "path": "/journal/import"
+    },
+    {
         "method": "GET",
         "path": "/docs"
     }

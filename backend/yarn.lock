@@ -2760,6 +2760,7 @@ __metadata:
     cors: "npm:^2.8.5"
     coveralls: "npm:^3.0.7"
     cross-env: "npm:^7.0.0"
+    csv: "npm:^6.3.10"
     depcheck: "npm:^1.4.7"
     dotenv: "npm:^10.0.0"
     eslint: "npm:^7.0.0"
@@ -2868,6 +2869,39 @@ __metadata:
   dependencies:
     cssom: "npm:~0.3.6"
   checksum: 10c0/863400da2a458f73272b9a55ba7ff05de40d850f22eb4f37311abebd7eff801cf1cd2fb04c4c92b8c3daed83fe766e52e4112afb7bc88d86c63a9c2256a7d178
+  languageName: node
+  linkType: hard
+
+"csv-generate@npm:^4.4.1":
+  version: 4.4.1
+  resolution: "csv-generate@npm:4.4.1"
+  checksum: 10c0/8cd3b218746b6745d6ae7f84e4efde3c03be1967a12b185f300634a05180249db45e6422148f01e44c9cd7b190b71ae546015b59e8ac10cbdc04b40e92d3fe1f
+  languageName: node
+  linkType: hard
+
+"csv-parse@npm:^5.5.6":
+  version: 5.5.6
+  resolution: "csv-parse@npm:5.5.6"
+  checksum: 10c0/b4f6e9b885e4488829356455157bd009f3fed4119c5fbaadab1a879e85f0a9a1b62cd01e6de68ff77a50f820a6261722bce1b799da1ace2e2126e0b7c8d86760
+  languageName: node
+  linkType: hard
+
+"csv-stringify@npm:^6.5.1":
+  version: 6.5.1
+  resolution: "csv-stringify@npm:6.5.1"
+  checksum: 10c0/cb0425a8246c6f46d7350a374fcdbc1d78f5602b452526602f4171cfad4459000c68e352d6da43dddd1ae11452300b58028e06949d2e4c20a7bc1aad4a2e0bbc
+  languageName: node
+  linkType: hard
+
+"csv@npm:^6.3.10":
+  version: 6.3.10
+  resolution: "csv@npm:6.3.10"
+  dependencies:
+    csv-generate: "npm:^4.4.1"
+    csv-parse: "npm:^5.5.6"
+    csv-stringify: "npm:^6.5.1"
+    stream-transform: "npm:^3.3.2"
+  checksum: 10c0/8d48570f1f2079a26d102becffbf0578d8b7269bcaf6748f7c49098326edd688a907fd3cdef1f7595ebca9fdda9934258af6abc05abbba8e0d9f9a9afc72162c
   languageName: node
   linkType: hard
 
@@ -9145,6 +9179,13 @@ __metadata:
   version: 2.0.1
   resolution: "statuses@npm:2.0.1"
   checksum: 10c0/34378b207a1620a24804ce8b5d230fea0c279f00b18a7209646d5d47e419d1cc23e7cbf33a25a1e51ac38973dc2ac2e1e9c647a8e481ef365f77668d72becfd0
+  languageName: node
+  linkType: hard
+
+"stream-transform@npm:^3.3.2":
+  version: 3.3.2
+  resolution: "stream-transform@npm:3.3.2"
+  checksum: 10c0/d1d9a6bdf02da7436a06f43b95106909288ea94b76f614a66c94c0ada2be0e932079ad2f7b64c5486f6461c12c94ae2588c3ffc56431a0f436aaf549bf7845fb
   languageName: node
   linkType: hard
 

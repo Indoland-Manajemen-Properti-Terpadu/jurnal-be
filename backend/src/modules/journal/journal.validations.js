@@ -1,7 +1,7 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
 
-const createJournal = {
+module.exports.createJournal = {
   body: Joi.object().keys({
     transactionNumber: Joi.number(),
     transactionDate: Joi.date().format('YYYY-MM-DD').required(),
@@ -26,6 +26,6 @@ const createJournal = {
   }),
 };
 
-module.exports = {
-  createJournal,
+module.exports.importJournal = {
+  datas: Joi.array().required().min(2),
 };

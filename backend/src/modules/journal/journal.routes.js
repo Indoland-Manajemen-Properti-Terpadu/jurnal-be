@@ -27,4 +27,8 @@ router
     ).create
   );
 
+router
+  .route('/import')
+  .post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), journalTransactionController.importJournalTransaction).create);
+
 module.exports = router;

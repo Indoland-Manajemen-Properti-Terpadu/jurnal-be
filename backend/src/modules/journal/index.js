@@ -6,6 +6,14 @@ const model = require('./journal.model');
 const modelDetail = require('./journalDetail.model');
 const routes = require('./journal.routes');
 
-const JournalModule = { controller, service, validation, model, serviceDetail, modelDetail, routes };
+const JournalModule = {
+  controller,
+  service,
+  validation,
+  model,
+  serviceDetail,
+  modelDetail,
+  routes,
+};
 
 module.exports = JournalModule;
