@@ -12,8 +12,8 @@ const createAccount = {
 };
 
 const deleteAccount = {
-  params: Joi.object().keys({
-    accountId: Joi.required().custom(objectId),
+  body: Joi.object().keys({
+    accountIds: Joi.array().items(Joi.custom(objectId)).min(1).required(),
   }),
 };
 

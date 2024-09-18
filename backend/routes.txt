@@ -72,12 +72,12 @@
         "path": "/accounts"
     },
     {
-        "method": "PUT",
+        "method": "DELETE",
         "path": "/accounts"
     },
     {
-        "method": "DELETE",
-        "path": "/accounts"
+        "method": "PATCH",
+        "path": "/accounts/:accountId"
     },
     {
         "method": "POST",
@@ -89,10 +89,6 @@
     },
     {
         "method": "GET",
-        "path": "/accounts/:accountId"
-    },
-    {
-        "method": "PATCH",
         "path": "/accounts/:accountId"
     },
     {

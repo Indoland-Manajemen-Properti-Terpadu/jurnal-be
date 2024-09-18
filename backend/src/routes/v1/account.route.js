@@ -19,8 +19,11 @@ router
   .route('/')
   .get(accessMiddleware(accountController.getAccounts).read)
   .post(accessMiddleware(validate(accountValidation.createAccount), accountController.createAccount).create)
-  .put(accessMiddleware(validate(accountValidation.updateAccount), accountController.updateAccount).update)
   .delete(accessMiddleware(validate(accountValidation.deleteAccount), accountController.deleteAccount).delete);
+
+router
+  .route('/:accountId')
+  .patch(accessMiddleware(validate(accountValidation.updateAccount), accountController.updateAccount).update);
 
 router.route('/set/draft-start-amount').post(auth(), accountController.setStartAmount);
 router.route('/set/save-start-amount').post(auth(), accountController.saveStartAmount);
