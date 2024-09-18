@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { toJSON, autoPopulate } = require('../../models/plugins');
+const { toJSON, autoPopulate, mongooseDelete } = require('../../models/plugins');
 
 const journalTransactionDetailSchema = mongoose.Schema(
   {
@@ -34,6 +34,9 @@ const journalTransactionDetailSchema = mongoose.Schema(
 // add plugin that converts mongoose to json
 journalTransactionDetailSchema.plugin(toJSON);
 journalTransactionDetailSchema.plugin(autoPopulate);
+journalTransactionDetailSchema.plugin(mongooseDelete, {
+  deletedAt: true,
+});
 
 /**
  * @typedef JournalTransactionDetail

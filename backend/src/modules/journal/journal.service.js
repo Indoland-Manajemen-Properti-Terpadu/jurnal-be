@@ -30,6 +30,20 @@ module.exports.createJournalTransaction = async (data) => {
   };
   return JournalTransaction.create(transactionData);
 };
+
+module.exports.deleteJournalTransaction = async (journalId) => {
+  try {
+    const journal = await JournalTransaction.findOne({ _id: journalId });
+    journal.transactionDetail.map((detail) => {
+      detail.delete();
+    });
+    journal.delete();
+    return journal;
+  } catch (err) {
+    throw new ApiError(httpStatus.BAD_REQUEST, err);
+  }
+};
+
 module.exports.importJournalTransaction = async (file, site) => {
   try {
     const result = await new Promise((resolve, reject) => {
@@ -140,5 +154,4 @@ module.exports.importJournalTransaction = async (file, site) => {
     removeFile(file.path);
     throw new ApiError(httpStatus.BAD_REQUEST, err);
   }
-  // return JournalTransaction.create(transactionData);
 };

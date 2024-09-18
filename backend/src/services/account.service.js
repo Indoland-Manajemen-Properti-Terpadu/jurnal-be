@@ -132,12 +132,6 @@ const deleteAccountById = async (accountId) => {
 const deleteAccountByIds = async (accountIds) => {
   const accounts = await Account.delete({ _id: { $in: accountIds } });
   return accounts;
-  // const account = await getAccountById(accountId);
-  // if (!account) {
-  //   throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
-  // }
-  // await account.delete();
-  // return account;
 };
 
 const removeSubAccountKey = async (accounts) => {

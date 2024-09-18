@@ -103,7 +103,7 @@ accountSchema.plugin(mongooseDelete, {
  * @returns {Promise<boolean>}
  */
 accountSchema.statics.isAccountNumberExist = async function (accountNumber, excludeAccountId) {
-  const account = await this.findOne({ accountNumber });
+  const account = await this.findOne({ accountNumber, _id: { $ne: excludeAccountId } });
   return !!account;
 };
 

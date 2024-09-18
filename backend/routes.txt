@@ -168,6 +168,10 @@
         "path": "/journal"
     },
     {
+        "method": "DELETE",
+        "path": "/journal/:journalId"
+    },
+    {
         "method": "POST",
         "path": "/journal/import"
     },

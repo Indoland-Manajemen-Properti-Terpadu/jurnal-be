@@ -28,6 +28,10 @@ router
   );
 
 router
+  .route('/:journalId')
+  .delete(accessMiddleware(journalTransactionController.deleteJournalTransaction).delete);
+
+router
   .route('/import')
   .post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), journalTransactionController.importJournalTransaction).create);
 
