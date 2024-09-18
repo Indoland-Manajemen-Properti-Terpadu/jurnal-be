@@ -28,6 +28,22 @@ router
   );
 
 router
+  .route('/account/:account')
+  .get(
+    accessMiddleware(
+      validate(journalValidation.getJournalByAccount),
+      journalTransactionController.getJournalTransactionByAccount
+    ).read
+  );
+
+router
+  .route('/detail/:id')
+  .get(
+    accessMiddleware(validate(journalValidation.getJournalDetail), journalTransactionController.getJournalTransactionDetail)
+      .read
+  );
+
+router
   .route('/import')
   .post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), journalTransactionController.importJournalTransaction).create);
 

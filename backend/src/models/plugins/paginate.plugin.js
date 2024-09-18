@@ -36,17 +36,37 @@ const paginate = (schema) => {
     const page = options.page && parseInt(options.page, 10) > 0 ? parseInt(options.page, 10) : 1;
     const skip = (page - 1) * limit;
 
-    const countPromise = this.countDocuments(filter).exec();
-    let docsPromise = this.find(filter).sort(sort).skip(skip).limit(limit);
+    const disableAutopopulate = !options.autopopulate;
+
+    let countPromise = this.countDocuments(filter);
+    countPromise = countPromise.exec();
+    let docsPromise = this.find(filter, {}, { autopopulate: !disableAutopopulate }).sort(sort).skip(skip).limit(limit);
+
+    // if (options.populate) {
+    //   options.populate.split(',').forEach((populateOption) => {
+    //     docsPromise = docsPromise.populate(
+    //       populateOption
+    //         .split('.')
+    //         .reverse()
+    //         .reduce((a, b) => ({ path: b, populate: a }))
+    //     );
+    //   });
+    // }
 
     if (options.populate) {
-      options.populate.split(',').forEach((populateOption) => {
-        docsPromise = docsPromise.populate(
-          populateOption
-            .split('.')
-            .reverse()
-            .reduce((a, b) => ({ path: b, populate: a }))
-        );
+      const populateOptions = Array.isArray(options.populate) ? options.populate : [options.populate];
+
+      populateOptions.forEach((populateOption) => {
+        if (typeof populateOption === 'string') {
+          docsPromise = docsPromise.populate(
+            populateOption
+              .split('.')
+              .reverse()
+              .reduce((a, b) => ({ path: b, populate: a }))
+          );
+        } else {
+          docsPromise = docsPromise.populate(populateOption); // Full populate object
+        }
       });
     }
 

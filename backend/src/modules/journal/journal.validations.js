@@ -1,6 +1,22 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
 
+module.exports.getJournalDetail = {
+  params: Joi.object().keys({
+    id: Joi.string().required().custom(objectId),
+  }),
+};
+module.exports.getJournalByAccount = {
+  query: Joi.object().keys({
+    sortBy: Joi.string(),
+    limit: Joi.number().integer(),
+    page: Joi.number().integer(),
+  }),
+  params: Joi.object().keys({
+    account: Joi.string().required().custom(objectId),
+  }),
+};
+
 module.exports.createJournal = {
   body: Joi.object().keys({
     transactionNumber: Joi.number(),

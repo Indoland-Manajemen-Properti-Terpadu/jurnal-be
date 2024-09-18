@@ -168,6 +168,14 @@
         "path": "/journal"
     },
     {
+        "method": "GET",
+        "path": "/journal/account/:account"
+    },
+    {
+        "method": "GET",
+        "path": "/journal/detail/:id"
+    },
+    {
         "method": "POST",
         "path": "/journal/import"
     },

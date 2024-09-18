@@ -11,6 +11,51 @@ const validateCsv = require('../../middlewares/validateCsv');
 const { importJournal } = require('./journal.validations');
 const { Account } = require('../../models');
 const { csvHasError } = require('../../utils/csvHasError');
+const { JournalTransactionDetail } = require('./journalDetail.model');
+const { ld } = require('../../utils/lodash');
+
+module.exports.getJournalTransactionDetail = async (id, site) => {
+  const data = await JournalTransaction.findOne({ _id: id, site });
+  if (!data) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Data journal detail tidak ditemukan');
+  }
+  return data;
+};
+
+module.exports.getJournalTransactionByAccount = async (filter, options) => {
+  const { transactionDetail, ...others } = filter;
+  const dataDetail = ld
+    .chain(
+      await JournalTransactionDetail.find(transactionDetail, {}, { autopopulate: false }).populate({
+        path: 'account',
+        match: { _id: transactionDetail.account },
+      })
+    )
+    .map((e) => e.toJSON())
+    .keyBy('id')
+    .value();
+  const filterTransaction = {
+    ...others,
+    transactionDetail: { $in: ld.keys(dataDetail) },
+  };
+  const data = await JournalTransaction.paginate(filterTransaction, { ...options, autopopulate: false });
+  data.results = ld
+    .chain(data.results)
+    .map((e) => {
+      const obj = e.toJSON();
+      obj.transactionDetail = ld
+        .chain(obj.transactionDetail)
+        .filter((f) => dataDetail[`${f}`])
+        .map((f) => dataDetail[`${f}`])
+        .value();
+      return obj;
+    })
+    .value();
+  if (!data.totalResults > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Data account tidak ditemukan');
+  }
+  return data;
+};
 
 module.exports.createJournalTransaction = async (data) => {
   let transactionDetails;
