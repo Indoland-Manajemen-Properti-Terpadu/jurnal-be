@@ -12,8 +12,28 @@ const catchAsync = require('../utils/catchAsync');
  * @param {Object} body
  */
 
-const getAccounts = async (filter) => {
-  const accounts = await Account.find(filter);
+const getAccounts = async (filter, req) => {
+  const userRoleIds = req.user.accessRole.map((role) => role.id);
+
+  const options = {
+    page: req.query.page || 1, // Current page, default is 1
+    limit: req.query.limit || 10, // Number of accounts per page, default is 10
+  };
+  const accounts = await Account.paginate(
+    {
+      $and: [
+        filter, // Apply any additional filters
+        {
+          $or: [
+            { isAllUser: true }, // Public accounts accessible by all
+            { allowedUsers: req.user.id }, // Private accounts accessible by this account
+            { allowedRoles: { $in: userRoleIds } }, // Private roles accessible by this account
+          ],
+        },
+      ],
+    },
+    options
+  );
 
   return accounts;
 };
@@ -31,12 +51,12 @@ const createAccount = async (body) => {
 
   const createAccount = await Account.create(body);
 
-  if (body.headAccount) {
-    await createheadAccount(createAccount, body);
+  if (body.headAccountId) {
+    await createSubAccount(createAccount, body);
   }
 
-  if (body.subAccount) {
-    await createSubAccount(createAccount, body);
+  if (body.subAccountId) {
+    await createheadAccount(createAccount, body);
   }
 
   return createAccount;
@@ -44,38 +64,43 @@ const createAccount = async (body) => {
 
 const createheadAccount = async (createAccount, body) => {
   // Update the slave
-  const filter = { _id: createAccount.id };
-  const update = { level: 'slave' };
-  const updateSlaveAccount = await Account.findOneAndUpdate(filter, update);
+  const findAccount = await Account.findById(body.subAccountId);
 
+  if (findAccount.headAccount) {
+    const filter = { _id: body.subAccountId };
+    const update = { level: 'slave' };
+    await Account.findOneAndUpdate(filter, update);
+  }
+
+  createAccount.level = 'slave';
+  createAccount.headAccount = body.subAccountId;
+  createAccount.save();
   // Update the master
-  await insertIntoSubAccountMaster(body.headAccount, createAccount.id);
+  await insertIntoSubAccountMaster(createAccount.id, body.subAccountId);
 
-  return updateSlaveAccount;
+  return true;
+};
+
+// Fungsi untuk menambahkan Account yang baru dibuat untuk dimasukan
+// kedalam subaccount di masternya
+const insertIntoSubAccountMaster = async (slaveId, masterId) => {
+  const masterAccount = await Account.findById(masterId);
+  const subAccount = [...masterAccount.subAccount, slaveId];
+  const updateMaster = await Account.findOneAndUpdate({ _id: masterId }, { subAccount });
+
+  return updateMaster;
 };
 
 const createSubAccount = async (createAccount, body) => {
-  body.subAccount.map(async (item) => {
+  body.headAccountId.map(async (item) => {
     const findAccount = await Account.findById(item);
     if (!findAccount.headAccount) {
       const filter = { _id: item };
       const update = { headAccount: createAccount.id, level: 'slave' };
       await Account.findOneAndUpdate(filter, update);
-    } else {
-      const findMasterAccount = await Account.findById(findAccount.headAccount);
-
-      console.log(findMasterAccount.subAccount[0]);
+      await insertIntoSubAccountMaster(item, createAccount.id);
     }
   });
-};
-
-// Fungsi untuk menambahkan Account yang baru dibuat untuk dimasukan
-// kedalam subaccount di masternya
-const insertIntoSubAccountMaster = async (masterId, slaveId) => {
-  const masterAccount = await Account.findById(masterId);
-  const subAccount = [...masterAccount.subAccount, slaveId];
-
-  await Account.findOneAndUpdate({ _id: masterId }, { subAccount });
 };
 
 /**
@@ -132,12 +157,6 @@ const deleteAccountById = async (accountId) => {
 const deleteAccountByIds = async (accountIds) => {
   const accounts = await Account.delete({ _id: { $in: accountIds } });
   return accounts;
-  // const account = await getAccountById(accountId);
-  // if (!account) {
-  //   throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
-  // }
-  // await account.delete();
-  // return account;
 };
 
 const removeSubAccountKey = async (accounts) => {

@@ -6,8 +6,13 @@ const createAccount = {
     name: Joi.string().required(),
     accountNumber: Joi.string().required(),
     category: Joi.string().required(),
-    headAccount: Joi.custom(objectId),
-    subAccount: Joi.array().items(Joi.string().hex().length(24)).optional(),
+    headAccountId: Joi.array().items(Joi.string().hex().length(24)).optional(),
+    subAccountId: Joi.custom(objectId),
+    isAllUser: Joi.bool(),
+    allowedUsers: Joi.array().items(Joi.string().hex().length(24)).optional(),
+    isAllRole: Joi.bool(),
+    allowedRoles: Joi.array().items(Joi.string().hex().length(24)).optional(),
+    isBankAndCash: Joi.bool()
   }),
 };
 
