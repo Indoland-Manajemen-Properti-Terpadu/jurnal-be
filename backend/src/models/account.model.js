@@ -26,6 +26,10 @@ const accountSchema = mongoose.Schema(
       required: true,
       trim: true,
     },
+    isBankAndCash :{
+      type: Boolean,
+      default: false,
+    },
     headAccount: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
@@ -60,6 +64,20 @@ const accountSchema = mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    allowedUsers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+      },
+    ],
+    isAllRoles: {
+      type: Boolean,
+      default: true,
+    },
+    allowedRoles: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+      },
+    ],
     level: {
       type: String,
       default: 'master',
