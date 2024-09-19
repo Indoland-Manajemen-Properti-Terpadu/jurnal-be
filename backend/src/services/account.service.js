@@ -1,11 +1,12 @@
 const httpStatus = require('http-status');
 const { Account } = require('../models');
 const ApiError = require('../utils/ApiError');
-const { filter } = require('compression');
 const accountList = require('../models/migrations/account_migrations_data.json');
 const generalLedgerAccountService = require('./generalLedgerAccount.service');
 const generalLedgerService = require('./generalLedger.service');
-const catchAsync = require('../utils/catchAsync');
+const XLSX = require('xlsx');
+const { removeFile, readFile } = require('../utils/multer');
+const { csvHasError } = require('../utils/csvHasError');
 
 /**
  * Create a site
@@ -226,6 +227,96 @@ const saveStartAmount = async (filter) => {
   }
 };
 
+const importAccount = async (file, site) => {
+  let correctData = [];
+  let wrongData = [];
+  let data = [];
+  let wrongMessages = [];
+
+  try {
+    if (!file) {
+      throw new ApiError(httpStatus.BAD_REQUEST, error);
+    }
+    const workbook = XLSX.readFile(file.path);
+
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+
+    const jsonData = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+    const excelData = jsonData.slice(1);
+
+    const transformedData = excelData.map((row, i) => ({
+      id: i,
+      accountNumber: row[0],
+      name: row[1],
+      category: row[2],
+      amount: row[3],
+    }));
+
+    await Promise.all(
+      transformedData.map(async (item, i) => {
+        let row = i + 1;
+        const findAccount = await Account.findOne({
+          $and: [{ site: site }, { $or: [{ accountNumber: item.accountNumber }, { name: item.name }] }],
+        });
+
+        // Initialize index in wrongData
+        const indexInWrongData = wrongData.findIndex((idx) => idx.id === item.id);
+
+        // Initialize error messages array for the item
+        let errorMessages = [];
+        let errorItem = [];
+
+        // If account amount is 0, it's invalid, add error message
+        if (item.amount === 0) {
+          errorMessages.push(`Row ${row}, Account balance cannot be 0`);
+          errorItem.push('amount');
+        }
+
+        // Check if the account already exists in the database
+        if (findAccount) {
+          if (parseInt(findAccount.accountNumber) === item.accountNumber) {
+            errorMessages.push(`Row ${row}, Account number has been registered`);
+            errorItem.push('accountNumber');
+          }
+          if (findAccount.name === item.name) {
+            errorMessages.push(`Row ${row}, Account name has been registered`);
+            errorItem.push('name');
+          }
+        }
+
+        // If there are error messages, handle wrongData
+        if (errorMessages.length > 0) {
+          // If the item is already in wrongData, append the new error messages
+          if (indexInWrongData !== -1) {
+            wrongData[indexInWrongData].errorMessages.push(...errorMessages);
+          } else {
+            // Otherwise, add the item with its error messages to wrongData
+            wrongData.push({
+              ...item,
+              errorItem,
+            });
+          }
+        } else {
+          // If no errors, push the item to correctData
+          correctData.push(item);
+        }
+        wrongMessages.push(errorMessages);
+      })
+    );
+    data.push({ totalData: transformedData });
+    data.push({ correctData: correctData });
+    data.push({ wrongData: wrongData });
+    data.push({ wrongMessages: wrongMessages });
+
+    removeFile(file.path);
+
+    return data;
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, error);
+  }
+};
+
 module.exports = {
   getAccounts,
   createAccount,
@@ -236,4 +327,5 @@ module.exports = {
   migrateAccount,
   setStartAmount,
   saveStartAmount,
+  importAccount,
 };

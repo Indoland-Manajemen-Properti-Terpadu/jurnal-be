@@ -5,6 +5,8 @@ const accountValidation = require('../../validations/account.validation');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { upload } = require('../../utils/multer');
+const { FILE_UPLOAD_FIELD } = require('../../modules/account/account.constant');
 
 const router = express.Router();
 
@@ -33,5 +35,7 @@ router
   .get(auth(), accountController.getAccount)
   .patch(accountController.updateAccount)
   .delete(accountController.deleteAccount);
+
+router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), accountController.importAccount).create);
 
 module.exports = router;

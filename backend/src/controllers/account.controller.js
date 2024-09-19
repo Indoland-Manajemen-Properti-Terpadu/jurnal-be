@@ -3,6 +3,7 @@ const catchAsync = require('../utils/catchAsync');
 const pick = require('../utils/pick');
 const { accountService } = require('../services');
 const ApiError = require('../utils/ApiError');
+const { csvHasError } = require('../utils/csvHasError');
 
 const getAccounts = catchAsync(async (req, res) => {
   const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };
@@ -45,6 +46,12 @@ const saveStartAmount = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send(accounts);
 });
 
+const importAccount = catchAsync(async (req, res) => {
+  const accounts = await accountService.importAccount(req.file, req.site.id)
+
+  res.status(httpStatus.OK).send(accounts)
+})
+
 module.exports = {
   getAccounts,
   createAccount,
@@ -53,4 +60,5 @@ module.exports = {
   deleteAccount,
   setStartAmount,
   saveStartAmount,
+  importAccount
 };
