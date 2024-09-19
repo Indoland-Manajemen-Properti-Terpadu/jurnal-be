@@ -168,16 +168,16 @@
         "path": "/journal"
     },
     {
-        "method": "DELETE",
-        "path": "/journal/:journalId"
-    },
-    {
         "method": "GET",
         "path": "/journal/account/:account"
     },
     {
         "method": "GET",
         "path": "/journal/detail/:id"
+    },
+    {
+        "method": "DELETE",
+        "path": "/journal/:journalId"
     },
     {
         "method": "POST",
