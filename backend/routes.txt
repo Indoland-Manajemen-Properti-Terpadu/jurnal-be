@@ -96,6 +96,10 @@
         "path": "/accounts/:accountId"
     },
     {
+        "method": "POST",
+        "path": "/accounts/import"
+    },
+    {
         "method": "GET",
         "path": "/transactions"
     },
