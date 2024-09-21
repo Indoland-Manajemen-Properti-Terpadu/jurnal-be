@@ -1,5 +1,4 @@
 const httpStatus = require('http-status');
-const { Account } = require('../models');
 const ApiError = require('../utils/ApiError');
 const accountList = require('../models/migrations/account_migrations_data.json');
 const generalLedgerAccountService = require('./generalLedgerAccount.service');
@@ -7,7 +6,10 @@ const generalLedgerService = require('./generalLedger.service');
 const XLSX = require('xlsx');
 const { removeFile, readFile } = require('../utils/multer');
 const { csvHasError } = require('../utils/csvHasError');
+const catchAsync = require('../utils/catchAsync');
+const AccountModule = require('../modules/account');
 
+const { Account } = AccountModule.model;
 /**
  * Create a site
  * @param {Object} body

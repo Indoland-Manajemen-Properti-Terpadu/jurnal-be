@@ -15,6 +15,7 @@ const generalLedger = require('./generalLedger.route');
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
 const JournalModule = require('../../modules/journal');
+const AccountModule = require('../../modules/account');
 
 const router = express.Router();
 
@@ -34,6 +35,10 @@ const defaultRoutes = [
   {
     path: '/accounts',
     route: accountRoute,
+  },
+  {
+    path: '/accounts',
+    route: AccountModule.routes,
   },
   {
     path: '/transactions',

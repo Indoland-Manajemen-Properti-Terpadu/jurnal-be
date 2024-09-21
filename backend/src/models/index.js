@@ -2,7 +2,7 @@
 const { Token } = require('./token.model');
 const { User } = require('./user.model');
 const { Site } = require('./site.model');
-const { Account } = require('./account.model');
+// const { Account } = require('./account.model');
 const { Product } = require('./product.model');
 const { Transaction } = require('./transaction.model');
 const { ReconciliationDetail } = require('./reconciliationDetail.model');
@@ -19,7 +19,7 @@ module.exports = {
   Site,
   AccessRole,
   Menu,
-  Account,
+  // Account,
   Transaction,
   ReconciliationDetail,
   Product,
