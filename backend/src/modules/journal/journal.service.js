@@ -9,10 +9,12 @@ const MediasModule = require('../medias');
 const { removeFile, readFile } = require('../../utils/multer');
 const validateCsv = require('../../middlewares/validateCsv');
 const { importJournal } = require('./journal.validations');
-const { Account } = require('../../models');
 const { csvHasError } = require('../../utils/csvHasError');
 const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
+const AccountModule = require('../account');
+
+const Account = AccountModule.model;
 
 module.exports.getJournalTransactionDetail = async (id, site) => {
   const data = await JournalTransaction.findOne({ _id: id, site });
@@ -75,6 +77,7 @@ module.exports.createJournalTransaction = async (data) => {
   };
   return JournalTransaction.create(transactionData);
 };
+
 module.exports.importJournalTransaction = async (file, site) => {
   try {
     const result = await new Promise((resolve, reject) => {
@@ -102,7 +105,7 @@ module.exports.importJournalTransaction = async (file, site) => {
                     await Account.find({ accountNumber: { $in: accountNumbers }, site }),
                     'accountNumber'
                   );
-                  const output = valid.datas.map((e, i, a) => {
+                  const map = (e, i, a) => {
                     const errors = [];
                     const mapData = {
                       transactionNumber: parseInt(e[0], 10),
@@ -136,12 +139,13 @@ module.exports.importJournalTransaction = async (file, site) => {
                     }
                     // if
                     return _.merge(mapData, { errors });
-                  });
+                  };
+                  const output = valid.datas.map(map);
 
                   csvData.push(...output);
                 }
               } catch (error) {
-                reject(error);
+                reject(new Error(error));
               }
             }
             resolve(csvData);

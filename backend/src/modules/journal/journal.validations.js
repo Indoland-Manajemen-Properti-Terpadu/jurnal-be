@@ -6,6 +6,7 @@ module.exports.getJournalDetail = {
     id: Joi.string().required().custom(objectId),
   }),
 };
+
 module.exports.getJournalByAccount = {
   query: Joi.object().keys({
     sortBy: Joi.string(),

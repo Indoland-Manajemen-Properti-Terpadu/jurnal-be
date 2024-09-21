@@ -1,11 +1,14 @@
 const passport = require('passport');
 const httpStatus = require('http-status');
 const ApiError = require('../utils/ApiError');
-const { roleRights } = require('../config/roles');
 
 const verifyCallback = (req, resolve, reject) => async (err, user, info) => {
   if (err || info || !user) {
     return reject(new ApiError(httpStatus.UNAUTHORIZED, 'Please authenticate'));
+  }
+
+  if (user.isEmailVerified === 'inactive') {
+    return reject(new ApiError(httpStatus.UNAUTHORIZED, 'Not verified email'));
   }
 
   req.user = user;
@@ -14,14 +17,12 @@ const verifyCallback = (req, resolve, reject) => async (err, user, info) => {
   resolve();
 };
 
-const auth =
-  (..._) =>
-  async (req, res, next) => {
-    return new Promise((resolve, reject) => {
-      passport.authenticate('jwt', { session: false }, verifyCallback(req, resolve, reject))(req, res, next);
-    })
-      .then(() => next())
-      .catch((err) => next(err));
-  };
+const auth = () => async (req, res, next) => {
+  return new Promise((resolve, reject) => {
+    passport.authenticate('jwt', { session: false }, verifyCallback(req, resolve, reject))(req, res, next);
+  })
+    .then(() => next())
+    .catch((err) => next(err));
+};
 
 module.exports = auth;
