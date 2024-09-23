@@ -52,6 +52,11 @@ const importAccount = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send(accounts)
 })
 
+const confirmImportAccount = catchAsync(async (req, res) => {
+  const importAccount = await accountService.confirmImportAccount(req.body.correctData, req.site.id);
+  res.status(httpStatus.OK).send(importAccount)
+})
+
 module.exports = {
   getAccounts,
   createAccount,
@@ -60,5 +65,6 @@ module.exports = {
   deleteAccount,
   setStartAmount,
   saveStartAmount,
-  importAccount
+  importAccount,
+  confirmImportAccount
 };

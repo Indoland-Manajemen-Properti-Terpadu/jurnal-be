@@ -34,5 +34,6 @@ router
   .delete(accountController.deleteAccount);
 
 router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), accountController.importAccount).create);
+router.route('/commit/import').post(accessMiddleware(accountController.confirmImportAccount).create);
 
 module.exports = router;

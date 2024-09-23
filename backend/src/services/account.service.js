@@ -48,9 +48,9 @@ const getAccount = async (id) => {
 };
 
 const createAccount = async (body) => {
-  // if (body.accountNumber && (await Account.isAccountNumberExist(body.accountNumber))) {
-  //   throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
-  // }
+  if (body.accountNumber && (await Account.isAccountNumberExist(body.accountNumber))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
+  }
 
   const createAccount = await Account.create(body);
 
@@ -249,7 +249,7 @@ const importAccount = async (file, site) => {
 
     const transformedData = excelData.map((row, i) => ({
       id: i,
-      accountNumber: row[0],
+      accountNumber: row[0].toString(),
       name: row[1],
       category: row[2],
       amount: row[3],
@@ -319,6 +319,17 @@ const importAccount = async (file, site) => {
   }
 };
 
+const confirmImportAccount = async (data, site) => {
+  Promise.all(
+    data.map((item) => {
+      const body = { ...item, site: site };
+      createAccount(body);
+    })
+  );
+
+  return data;
+};
+
 module.exports = {
   getAccounts,
   createAccount,
@@ -330,4 +341,5 @@ module.exports = {
   setStartAmount,
   saveStartAmount,
   importAccount,
+  confirmImportAccount,
 };

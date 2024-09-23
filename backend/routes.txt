@@ -108,6 +108,10 @@
         "path": "/accounts/import"
     },
     {
+        "method": "POST",
+        "path": "/accounts/commit/import"
+    },
+    {
         "method": "GET",
         "path": "/transactions"
     },
