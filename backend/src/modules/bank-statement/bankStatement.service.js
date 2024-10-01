@@ -1,0 +1,183 @@
+/* eslint-disable no-unused-vars */
+const httpStatus = require('http-status');
+const moment = require('moment');
+const { readFile, removeFile } = require('../../utils/multer');
+const { ld } = require('../../utils/lodash');
+const AccountModule = require('../account');
+const ApiError = require('../../utils/ApiError');
+const { csvParse } = require('../../utils/csv');
+const { BankStatement } = require('./bankStatement.model');
+const { fieldMap, idMap } = require('../../utils/arrayMap');
+const JournalModule = require('../journal');
+
+const { Account } = AccountModule.model;
+const {
+  model: { JournalTransaction },
+  modelDetail: { JournalTransactionDetail },
+} = JournalModule;
+
+const importDraftBankStatementAction = async (account, data, site) => {
+  const datas = data.map((e) => {
+    const errors = [];
+    const _v = ld.values(e);
+    const _mDate = moment(_v[1], 'DD/MM/YYYY');
+    const _validDate = _mDate.isValid();
+    const _mDebit = parseInt(_v[2].replace(/\D/g, ''), 10);
+    const _validDebit = !Number.isNaN(_mDebit);
+    const _mCredit = parseInt(_v[3].replace(/\D/g, ''), 10);
+    const _validCredit = !Number.isNaN(_mCredit);
+
+    if (!_validDate) errors.push('transactionDate');
+    if (!_validDebit) errors.push('debit');
+    if (!_validCredit) errors.push('credit');
+    return {
+      transactionName: _v[0],
+      transactionDate: _v[1],
+      debit: _validDebit ? _mDebit : _v[2],
+      credit: _validCredit ? _mCredit : _v[3],
+      errors,
+    };
+  });
+
+  return datas;
+};
+
+module.exports.importBankStatementDraft = async (accountId, file, site) => {
+  const account = await Account.findOne({ _id: accountId, site });
+  if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
+
+  const datas = [];
+  try {
+    const csvData = await csvParse(readFile(file.path));
+    datas.push(...(await importDraftBankStatementAction(account, csvData, site)));
+  } catch (e) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'File not valid');
+  }
+
+  removeFile(file.path);
+
+  return {
+    account,
+    datas,
+  };
+};
+
+module.exports.submitBankStatement = async (accountId, data, site) => {
+  const account = await Account.findOne({ _id: accountId, site });
+  if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
+  const datas = data.datas.map((e) => {
+    return {
+      ...e,
+      transactionDate: moment(e.transactionDate).format('YYYY-MM-DD'),
+      account: account.id,
+      site,
+    };
+  });
+  const existBankStatements = await BankStatement.find({
+    account: account.id,
+    site,
+  });
+
+  const newBankStatements = await Promise.all(
+    ld
+      .chain(datas)
+      .filter(
+        (e) =>
+          !existBankStatements.find(
+            (f) =>
+              f.account.toString() === e.account.toString() &&
+              f.transactionName === e.transactionName &&
+              moment(f.transactionDate).format('YYYY-MM-DD') === moment(e.transactionDate).format('YYYY-MM-DD') &&
+              parseFloat(f.debit.toString(), 10) === parseFloat(e.debit.toString(), 10) &&
+              parseFloat(f.credit.toString(), 10) === parseFloat(e.credit.toString(), 10) &&
+              f.site.id.toString() === e.site.toString()
+          )
+      )
+      .map((e) => BankStatement.create(e))
+      .value()
+  );
+
+  return [...existBankStatements, ...newBankStatements];
+};
+
+module.exports.getBankStatement = async (accountId, query, site) => {
+  const account = await Account.findOne({ _id: accountId, site });
+  if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
+
+  const { withTransaction, sortBy: sb, sortOrder: so, query: search, ...restOptions } = query;
+  const sortBy = `${sb || 'transactionDate'}:${so || 'asc'}`;
+  const filter = { account: account.id, site, reconciled: false };
+  const options = {
+    ...restOptions,
+    sortBy,
+    autopopulate: true,
+  };
+
+  if (search !== '') {
+    const $filterDate = ['%d/%m/%Y', '%d-%m-%Y', '%Y-%m-%d'].map((d) => ({
+      $expr: {
+        $regexMatch: {
+          input: {
+            $dateToString: { format: d, date: '$transactionDate' }, // Format Tanggal jadi YYYY-MM-DD
+          },
+          regex: search,
+          options: 'i',
+        },
+      },
+    }));
+    const $filterTrx = ['$debit', '$credit'].map((d) => ({
+      $expr: {
+        $regexMatch: {
+          input: { $toString: d },
+          regex: search,
+          options: 'i',
+        },
+      },
+    }));
+    filter.$or = [...$filterDate, ...$filterTrx, { transactionName: { $regex: search, $options: 'i' } }];
+  }
+
+  let datas = {};
+  if (options.page <= -1) {
+    let sort = '';
+    if (options.sortBy) {
+      const sortingCriteria = [];
+      options.sortBy.split(',').forEach((sortOption) => {
+        const [key, order] = sortOption.split(':');
+        sortingCriteria.push((order === 'desc' ? '-' : '') + key);
+      });
+      sort = sortingCriteria.join(' ');
+    }
+
+    datas.results = await BankStatement.find(filter).sort(sort).exec();
+  } else {
+    datas = await BankStatement.paginate(filter, options);
+  }
+  if (withTransaction) {
+    const resultTransaction = await Promise.all(
+      datas.results.map(async (e) => {
+        const journalTransaction = await JournalTransaction.findOne({
+          transactionDate: moment(e.transactionDate).format('YYYY-MM-DD'),
+          site,
+        });
+        if (!journalTransaction) return journalTransaction;
+        const details = await JournalTransactionDetail.findOne({
+          _id: { $in: journalTransaction.transactionDetail.map(idMap) },
+          account: account.id,
+          debit: e.debit,
+          credit: e.credit,
+          site,
+        });
+        if (!details) return details;
+        details.account = account.id;
+        return { ...details.toJSON(), transactionDate: journalTransaction.transactionDate };
+      })
+    );
+
+    return {
+      resultTransaction,
+      ...datas,
+    };
+  }
+  return datas;
+};

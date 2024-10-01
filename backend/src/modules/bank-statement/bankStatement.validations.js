@@ -1,0 +1,41 @@
+const Joi = require('joi').extend(require('@joi/date'));
+const { objectId } = require('../../validations/custom.validation');
+
+const baseBankStatement = {
+  params: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+  }),
+};
+
+module.exports.getBankStatement = {
+  ...baseBankStatement,
+  query: Joi.object().keys({
+    page: Joi.number().default(1),
+    limit: Joi.number().default(10),
+    query: Joi.string().empty('').default(''),
+    sortBy: Joi.string().default('transactionDate'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('asc'),
+    withTransaction: Joi.boolean().default(false),
+  }),
+};
+
+module.exports.csvBankStatement = {
+  datas: Joi.array().required().min(2),
+};
+
+module.exports.submitBankStatement = {
+  ...baseBankStatement,
+  body: Joi.object().keys({
+    datas: Joi.array()
+      .required()
+      .min(2)
+      .items(
+        Joi.object().keys({
+          transactionName: Joi.string(),
+          transactionDate: Joi.date().format('DD/MM/YYYY').required(),
+          debit: Joi.number(),
+          credit: Joi.number(),
+        })
+      ),
+  }),
+};

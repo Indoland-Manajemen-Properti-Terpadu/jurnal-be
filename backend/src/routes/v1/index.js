@@ -16,6 +16,7 @@ const docsRoute = require('./docs.route');
 const config = require('../../config/config');
 const JournalModule = require('../../modules/journal');
 const AccountModule = require('../../modules/account');
+const BankStatementModule = require('../../modules/bank-statement');
 
 const router = express.Router();
 
@@ -47,6 +48,10 @@ const defaultRoutes = [
   {
     path: '/bank-accounts',
     route: bankAccountRoute,
+  },
+  {
+    path: '/bank-statement',
+    route: BankStatementModule.routes,
   },
   {
     path: '/tenants',

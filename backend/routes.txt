@@ -117,6 +117,18 @@
     },
     {
         "method": "GET",
+        "path": "/bank-statement/:accountId"
+    },
+    {
+        "method": "POST",
+        "path": "/bank-statement/:accountId"
+    },
+    {
+        "method": "POST",
+        "path": "/bank-statement/import/:accountId"
+    },
+    {
+        "method": "GET",
         "path": "/tenants"
     },
     {
