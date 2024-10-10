@@ -1,7 +1,7 @@
 const httpStatus = require('http-status');
 const { Site } = require('../models');
 const ApiError = require('../utils/ApiError');
-const { accountService } = require('../modules/account/account.service');
+const accountService = require('../modules/account/account.service');
 
 /**
  * Create a site

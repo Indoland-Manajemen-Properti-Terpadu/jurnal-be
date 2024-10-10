@@ -10,6 +10,7 @@ const generalLedgerService = require('../../services/generalLedger.service');
 const XLSX = require('xlsx');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
+const accountList = require('../../models/migrations/account_migrations_data.json');
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
@@ -260,6 +261,40 @@ module.exports.confirmImportAccount = async (data, site) => {
   );
   return data;
 }
+
+const removeSubAccountKey = async (accounts) => {
+  return accounts.map((account) => {
+    let { subAccount, ...rest } = account;
+    return rest;
+  });
+};
+
+module.exports.migrateAccount = async (site) => {
+  try {
+    const subAccountAccNumber = accountList.filter((val) => val.subAccount);
+    const deletedSubAccount = await removeSubAccountKey(accountList);
+    const newAccountList = deletedSubAccount.map((acc) => ({
+      ...acc,
+      site: site,
+    }));
+
+    await Account.create(newAccountList);
+
+    subAccountAccNumber.map(async (master) => {
+      master.subAccount.map(async (sub) => {
+        const accountSlaveF = await Account.findOne({ accountNumber: sub });
+        const accountMasterF = await Account.findOneAndUpdate(
+          { accountNumber: master.accountNumber },
+          { $addToSet: { subAccount: accountSlaveF.id } },
+          { new: true }
+        );
+      });
+    });
+    return newAccountList;
+  } catch (error) {
+    throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, error);
+  }
+};
 
 module.exports.getDraftCashAccount = async (site) => {
   const accountDraftExist = await AccountDraft.findOne({ site, deleted: false });
