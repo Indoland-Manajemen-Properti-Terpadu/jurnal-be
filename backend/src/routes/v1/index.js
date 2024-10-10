@@ -16,6 +16,7 @@ const docsRoute = require('./docs.route');
 const config = require('../../config/config');
 const JournalModule = require('../../modules/journal');
 const AccountModule = require('../../modules/account');
+const CatgoryAccountModule = require('../../modules/categoryAccount');
 
 const router = express.Router();
 
@@ -34,11 +35,11 @@ const defaultRoutes = [
   },
   {
     path: '/accounts',
-    route: accountRoute,
+    route: AccountModule.routes,
   },
   {
-    path: '/accounts',
-    route: AccountModule.routes,
+    path: '/category-accounts',
+    route: CatgoryAccountModule.routes
   },
   {
     path: '/transactions',

@@ -22,9 +22,9 @@ const accountSchema = mongoose.Schema(
       trim: true,
     },
     category: {
-      type: String,
-      required: true,
-      trim: true,
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'CategoryAccount',
+      autopopulate: true,
     },
     headAccount: {
       type: mongoose.Schema.Types.ObjectId,
@@ -98,13 +98,26 @@ accountSchema.plugin(mongooseDelete, {
 
 /**
  * Check if accountNumber is taken
- * @param {string} accountNumber - The site's accessKey
+ * @param {string} accountNumber
  * @returns {Promise<boolean>}
  */
-accountSchema.statics.isAccountNumberExist = async function (accountNumber) {
-  const account = await this.findOne({ accountNumber });
+accountSchema.statics.isAccountNumberExist = async function (accountNumber, accountId = null) {
+  const account = await this.findOne({ accountNumber, _id: { $ne: accountId } });
   return !!account;
 };
+
+// Automatically exclude soft-deleted documents from find queries
+accountSchema.pre('find', function () {
+  this.where({ deleted: false });
+});
+
+accountSchema.pre('findOne', function () {
+  this.where({ deleted: false });
+});
+
+accountSchema.pre('findById', function () {
+  this.where({ deleted: false });
+});
 
 /**
  * @typedef Site

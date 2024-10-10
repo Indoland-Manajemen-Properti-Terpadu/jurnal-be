@@ -76,16 +76,20 @@
         "path": "/accounts"
     },
     {
-        "method": "PATCH",
-        "path": "/accounts/:accountId"
-    },
-    {
         "method": "GET",
         "path": "/accounts/:accountId"
     },
     {
-        "method": "DELETE",
+        "method": "PATCH",
         "path": "/accounts/:accountId"
+    },
+    {
+        "method": "POST",
+        "path": "/accounts/import"
+    },
+    {
+        "method": "POST",
+        "path": "/accounts/commit/import"
     },
     {
         "method": "GET",
@@ -104,12 +108,8 @@
         "path": "/accounts/set/save-start-amount/:draftId"
     },
     {
-        "method": "POST",
-        "path": "/accounts/import"
-    },
-    {
-        "method": "POST",
-        "path": "/accounts/commit/import"
+        "method": "GET",
+        "path": "/category-accounts"
     },
     {
         "method": "GET",
