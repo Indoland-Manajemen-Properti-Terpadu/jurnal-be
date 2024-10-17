@@ -12,6 +12,12 @@ module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send({ data });
 });
 
+module.exports.deleteJournalTransaction = catchAsync(async (req, res) => {
+  const journalId = req.params.journalId
+  await journalTransactionService.deleteJournalTransaction(journalId);
+  res.status(httpStatus.NO_CONTENT).send();
+});
+
 module.exports.importJournalTransaction = catchAsync(async (req, res) => {
   const data = await journalTransactionService.importJournalTransaction(req.file, req.site.id);
   if (csvHasError(data)) {

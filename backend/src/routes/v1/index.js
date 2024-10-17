@@ -2,7 +2,6 @@ const express = require('express');
 const authRoute = require('./auth.route');
 const userRoute = require('./user.route');
 const siteRoute = require('./site.route');
-const accountRoute = require('./account.route');
 const transactionRoute = require('./transaction.route');
 const bankAccountRoute = require('./bankaccount.route');
 const tenantRoute = require('./tenant.route');
@@ -17,6 +16,7 @@ const config = require('../../config/config');
 const JournalModule = require('../../modules/journal');
 const AccountModule = require('../../modules/account');
 const BankStatementModule = require('../../modules/bank-statement');
+const CatgoryAccountModule = require('../../modules/categoryAccount');
 
 const router = express.Router();
 
@@ -35,11 +35,11 @@ const defaultRoutes = [
   },
   {
     path: '/accounts',
-    route: accountRoute,
+    route: AccountModule.routes,
   },
   {
-    path: '/accounts',
-    route: AccountModule.routes,
+    path: '/category-accounts',
+    route: CatgoryAccountModule.routes,
   },
   {
     path: '/transactions',

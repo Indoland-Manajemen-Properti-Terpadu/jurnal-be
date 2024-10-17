@@ -1,7 +1,6 @@
 const express = require('express');
 const validate = require('../../middlewares/validate');
-const accountController = require('../../controllers/account.controller');
-const accountValidation = require('../../validations/account.validation');
+const categoryAccountController = require('./categoryAccount.controller')
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
@@ -15,20 +14,6 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   delete: [auth(), menuAccess(MENU.GENLEDGER, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
-router
-  .route('/')
-  .get(accessMiddleware(accountController.getAccounts).read)
-  .post(accessMiddleware(validate(accountValidation.createAccount), accountController.createAccount).create)
-  .delete(accessMiddleware(validate(accountValidation.deleteAccount), accountController.deleteAccount).delete);
-
-router
-  .route('/:accountId')
-  .patch(accessMiddleware(validate(accountValidation.updateAccount), accountController.updateAccount).update);
-
-router
-  .route('/:accountId')
-  .get(auth(), accountController.getAccount)
-  .patch(accountController.updateAccount)
-  .delete(accountController.deleteAccount);
+router.route('/').get(accessMiddleware(categoryAccountController.getCategoryAccounts).read);
 
 module.exports = router;

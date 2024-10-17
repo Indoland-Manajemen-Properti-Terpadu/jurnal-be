@@ -6,7 +6,7 @@ const { JournalTransaction } = require('./journal.model');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
 const MediasModule = require('../medias');
-const { removeFile, readFile } = require('../../utils/multer');
+const { multer } = require('../../utils/multer');
 const validateCsv = require('../../middlewares/validateCsv');
 const { importJournal } = require('./journal.validations');
 const { csvHasError } = require('../../utils/csvHasError');
@@ -76,6 +76,19 @@ module.exports.createJournalTransaction = async (data) => {
     attachments: attachments.map((e) => e._id),
   };
   return JournalTransaction.create(transactionData);
+};
+
+module.exports.deleteJournalTransaction = async (journalId) => {
+  try {
+    const journal = await JournalTransaction.findOne({ _id: journalId });
+    journal.transactionDetail.forEach((detail) => {
+      detail.delete();
+    });
+    journal.delete();
+    return journal;
+  } catch (err) {
+    throw new ApiError(httpStatus.BAD_REQUEST, err);
+  }
 };
 
 module.exports.importJournalTransaction = async (file, site) => {
@@ -189,5 +202,4 @@ module.exports.importJournalTransaction = async (file, site) => {
     removeFile(file.path);
     throw new ApiError(httpStatus.BAD_REQUEST, err);
   }
-  // return JournalTransaction.create(transactionData);
 };

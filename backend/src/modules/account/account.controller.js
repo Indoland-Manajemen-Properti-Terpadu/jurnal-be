@@ -1,6 +1,49 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const accountService = require('./account.service');
+const pick = require('../../utils/pick');
+
+module.exports.getAccounts = catchAsync(async (req, res) => {
+  const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };
+  const accounts = await accountService.getAccounts(filter, req);
+  res.status(httpStatus.OK).send(accounts);
+});
+
+module.exports.getAccount = catchAsync(async (req, res) => {
+  const account = await accountService.getAccountById(req.params.accountId);
+  if (!account) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+  }
+  res.send(account);
+});
+
+module.exports.updateAccount = catchAsync(async (req, res) => {
+  const account = await accountService.updateAccountById(req.params.accountId, req.body);
+  res.send(account);
+});
+
+module.exports.createAccount = catchAsync(async (req, res) => {
+  const body = { ...req.body, site: req.site.id };
+  const account = await accountService.createAccount(body);
+  res.status(httpStatus.CREATED).send(account);
+});
+
+module.exports.deleteAccount = catchAsync(async (req, res) => {
+  await accountService.deleteAccountByIds(req.body.accountIds);
+  res.status(httpStatus.NO_CONTENT).send();
+});
+
+module.exports.importAccount = catchAsync(async (req, res) => {
+  const accounts = await accountService.importAccount(req.file, req.site.id)
+
+  res.status(httpStatus.OK).send(accounts)
+})
+
+module.exports.confirmImportAccount = catchAsync(async (req, res) => {
+  const createAccounts = await accountService.confirmImportAccount(req.body.correctData, req.site.id)
+
+  res.status(httpStatus.OK).send(createAccounts)
+})
 
 module.exports.getDraftCashAccount = catchAsync(async (req, res) => {
   const draftAccount = await accountService.getDraftCashAccount(req.site.id);
