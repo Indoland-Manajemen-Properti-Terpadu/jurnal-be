@@ -45,7 +45,6 @@ const refreshAuth = async (refreshToken) => {
       throw new Error();
     }
     // await refreshTokenDoc.delete(); ini error nih aneh
-    console.log('masuk sini ?');
     return tokenService.generateAuthTokens(user);
   } catch (error) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Please authenticate');
