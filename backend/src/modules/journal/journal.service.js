@@ -14,7 +14,7 @@ const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
 
-const Account = AccountModule.model;
+const { Account } = AccountModule.model;
 
 module.exports.getJournalTransactionDetail = async (id, site) => {
   const data = await JournalTransaction.findOne({ _id: id, site });
