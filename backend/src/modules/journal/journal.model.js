@@ -43,6 +43,7 @@ const journalTransactionSchema = mongoose.Schema(
 );
 
 // add plugin that converts mongoose to json
+journalTransactionSchema.plugin(paginate);
 journalTransactionSchema.plugin(toJSON);
 journalTransactionSchema.plugin(autoPopulate);
 journalTransactionSchema.plugin(mongooseDelete, {
