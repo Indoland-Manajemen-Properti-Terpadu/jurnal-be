@@ -12,6 +12,8 @@ module.exports.getJournalByAccount = {
     sortBy: Joi.string(),
     limit: Joi.number().integer(),
     page: Joi.number().integer(),
+    transactionDate: Joi.date().format('YYYY-MM-DD'),
+    query: Joi.string(),
   }),
   params: Joi.object().keys({
     account: Joi.string().required().custom(objectId),
