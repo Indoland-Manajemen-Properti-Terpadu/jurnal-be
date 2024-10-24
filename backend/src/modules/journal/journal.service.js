@@ -56,11 +56,11 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
         .map((f) => dataDetail[`${f}`])
         .value();
       obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value();
-      obj.debit = ld.chain(obj.transactionDetail).map('debit').sum('debit').value();
+      obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value();
       if(account.invertedBalance){
-        obj.balance = obj.credit - obj.debit;
+        obj.balance = obj.credit - obj.debit ?? 0;
       }else{
-        obj.balance = obj.debit - obj.credit;
+        obj.balance = obj.debit - obj.credit ?? 0;
       }
       return obj;
     })
