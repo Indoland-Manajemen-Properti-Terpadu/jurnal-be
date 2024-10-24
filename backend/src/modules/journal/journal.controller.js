@@ -31,7 +31,7 @@ module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {
   const filter = {
     site: req.site.id,
   };
-  const options = pick(req.query, ['sortBy', 'limit', 'page']);
+  const options = pick(req.query, ['sortBy', 'limit', 'page', 'transactionDate', 'query']);
   options.autopopulate = false;
 
   if (!ldQuery.isEmpty().value()) {

@@ -26,6 +26,11 @@ module.exports.getJournalTransactionDetail = async (id, site) => {
 
 module.exports.getJournalTransactionByAccount = async (filter, options) => {
   const { transactionDetail, ...others } = filter;
+  const account = await Account.findOne({ _id: transactionDetail.account, site: filter.site });
+  if (!account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Data account tidak ditemukan');
+  }
+
   const dataDetail = ld
     .chain(
       await JournalTransactionDetail.find(transactionDetail, {}, { autopopulate: false }).populate({
@@ -50,11 +55,18 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
         .filter((f) => dataDetail[`${f}`])
         .map((f) => dataDetail[`${f}`])
         .value();
+      obj.credit = ld.chain(obj.transactionDetail).sum('credit').value();
+      obj.debit = ld.chain(obj.transactionDetail).sum('debit').value();
+      if(account.invertedBalance){
+        obj.balance = obj.credit - obj.debit;
+      }else{
+        obj.balance = obj.debit - obj.credit;
+      }
       return obj;
     })
     .value();
   if (!data.totalResults > 0) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Data account tidak ditemukan');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Data transaksi tidak ditemukan');
   }
   return data;
 };
