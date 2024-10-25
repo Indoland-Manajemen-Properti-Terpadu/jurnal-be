@@ -15,9 +15,11 @@ const accountDraftSchema = mongoose.Schema(
     },
     accounts: [
       {
-        id: {
+        account: {
           type: mongoose.Schema.Types.ObjectId,
+          ref: 'Account',
           required: true,
+          autopopulate: true
         },
         credit: {
           type: Number,

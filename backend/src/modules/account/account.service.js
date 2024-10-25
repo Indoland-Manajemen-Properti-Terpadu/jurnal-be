@@ -4,7 +4,7 @@ const { Account } = require('./account.model');
 const ApiError = require('../../utils/ApiError');
 const { AccountDraft } = require('./accountDraft.model');
 const { ld } = require('../../utils/lodash');
-const { idMap } = require('../../utils/arrayMap');
+const { idMap, accountMap } = require('../../utils/arrayMap');
 const generalLedgerAccountService = require('../../services/generalLedgerAccount.service');
 const generalLedgerService = require('../../services/generalLedger.service');
 const XLSX = require('xlsx');
@@ -305,7 +305,8 @@ module.exports.draftCashAccount = async (data, site) => {
   const accountDraftExist = await AccountDraft.findOne({ period: data.period, site, deleted: false });
   if (accountDraftExist) throw new ApiError(httpStatus.BAD_REQUEST, `Data draft sudah ada ID:${accountDraftExist.id}`);
 
-  const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(idMap) }, site });
+  const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(accountMap) }, site });
+
   if (checkAccounts.length !== data.accounts.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
   }

@@ -6,7 +6,7 @@ module.exports.draftInitCashAccount = {
     period: Joi.string().required(),
     accounts: Joi.array().items(
       Joi.object().keys({
-        id: Joi.string().required().custom(objectId),
+        account: Joi.string().required().custom(objectId),
         debit: Joi.alternatives().conditional('credit', {
           is: Joi.exist(),
           otherwise: Joi.number(),

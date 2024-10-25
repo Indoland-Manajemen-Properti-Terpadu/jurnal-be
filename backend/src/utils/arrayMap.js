@@ -2,6 +2,7 @@
 const _ = require('lodash');
 
 const idMap = (e) => e.id;
+const accountMap = (e) => e.account;
 
 const fieldMap =
   (...field) =>
@@ -12,4 +13,4 @@ const fieldMap =
 
 const everyIsTrue = (data) => data === true;
 
-module.exports = { idMap, fieldMap, everyIsTrue };
+module.exports = { idMap, accountMap, fieldMap, everyIsTrue };
