@@ -87,6 +87,16 @@ module.exports.createAccount = async (body) => {
 
   const createAccount = await Account.create(body);
 
+  const accountDraftExist = await AccountDraft.findOne({ site: body.site, deleted: false });
+  if (accountDraftExist) {
+    accountDraftExist.accounts = [...accountDraftExist.accounts, {
+      account: createAccount.id,
+      debit: 0,
+      credit: 0
+    }]
+    accountDraftExist.save();
+  }
+
   if (body.headAccountId) {
     await createSubAccount(createAccount, body);
   }
@@ -202,10 +212,10 @@ module.exports.importAccount = async (file, site) => {
         if (!findCategory) {
           errorMessages.push(`Row ${row}, Category is not exist`);
           errorItem.push('categoryID');
-          item.category = null
+          item.category = null;
         } else {
-          item.categoryName = findCategory.name
-          item.category = findCategory.id
+          item.categoryName = findCategory.name;
+          item.category = findCategory.id;
         }
 
         // Check if the account already exists in the database
@@ -256,11 +266,11 @@ module.exports.confirmImportAccount = async (data, site) => {
   Promise.all(
     data.map(async (item) => {
       const body = { ...item, site: site };
-      module.exports.createAccount(body)
+      module.exports.createAccount(body);
     })
   );
   return data;
-}
+};
 
 const removeSubAccountKey = async (accounts) => {
   return accounts.map((account) => {
