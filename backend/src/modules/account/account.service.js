@@ -341,6 +341,7 @@ module.exports.commitCashAccount = async (draftId, data, site) => {
     if (!accountDraft) throw new ApiError(httpStatus.BAD_REQUEST, 'Data draft tidak ditemukan');
     accountIds = accountDraft.accounts.map(idMap);
   }
+  console.log(accountIds, site)
   const accounts = await Account.find({ _id: { $in: accountIds }, site });
   if (accounts.length !== accountIds.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
@@ -348,8 +349,7 @@ module.exports.commitCashAccount = async (draftId, data, site) => {
   const draftAmount = ld.keyBy(accountDraft.accounts, 'id');
   accounts.forEach(async (account) => {
     const accountModel = account;
-    accountModel.amount += draftAmount[accountModel.id].debit || 0;
-    accountModel.amount -= draftAmount[accountModel.id].credit || 0;
+    accountModel.amount = draftAmount[accountModel.id].credit ? draftAmount[accountModel.id].credit : draftAmount[accountModel.id].debit;
     accountModel.isPublished = true;
     await accountModel.save();
   });
