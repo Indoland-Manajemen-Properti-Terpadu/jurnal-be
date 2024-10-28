@@ -354,12 +354,12 @@ module.exports.commitCashAccount = async (draftId, data, site) => {
     await accountModel.save();
   });
 
-  const acocuntDrafts = await AccountDraft.find({ site, deleted: false });
-  acocuntDrafts.forEach(async (accDraft) => {
-    const accountDraftModel = accDraft;
-    accountDraftModel.deleted = true;
-    accountDraftModel.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
-    await accountDraftModel.save();
-  });
+  // const acocuntDrafts = await AccountDraft.find({ site, deleted: false });
+  // acocuntDrafts.forEach(async (accDraft) => {
+  //   const accountDraftModel = accDraft;
+  //   accountDraftModel.deleted = true;
+  //   accountDraftModel.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
+  //   await accountDraftModel.save();
+  // });
   return accounts;
 };
