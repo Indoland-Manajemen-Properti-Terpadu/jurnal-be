@@ -313,7 +313,7 @@ module.exports.getDraftCashAccount = async (site) => {
 
 module.exports.draftCashAccount = async (data, site) => {
   const accountDraftExist = await AccountDraft.findOne({ period: data.period, site, deleted: false });
-  if (accountDraftExist) throw new ApiError(httpStatus.BAD_REQUEST, `Data draft sudah ada ID:${accountDraftExist.id}`);
+  if (accountDraftExist) this.resetDraftCashAccount(data, site);
 
   const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(accountMap) }, site });
 
@@ -326,6 +326,12 @@ module.exports.draftCashAccount = async (data, site) => {
 
   return accountDraft;
 };
+
+module.exports.resetDraftCashAccount = async (data, site) => {
+  const deleteAccountDraft = await AccountDraft.delete({ period: data.period, site });
+
+  return deleteAccountDraft
+}
 
 module.exports.commitCashAccount = async (draftId, data, site) => {
   let accountDraft = data || [];
