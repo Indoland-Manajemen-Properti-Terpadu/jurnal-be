@@ -45,16 +45,13 @@ const accountSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
-    draftAmount: {
+    debit: {
       type: Number,
-      default: 0,
+      default: 0
     },
-    isPublished: {
-      type: Boolean,
-      default: false,
-    },
-    amountPeriod: {
-      type: Date,
+    credit: {
+      type: Number,
+      default: 0
     },
     isAllUser: {
       type: Boolean,

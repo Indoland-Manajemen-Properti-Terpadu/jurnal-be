@@ -4,11 +4,12 @@
     "isLocked": true,
     "accountNumber": "101",
     "name": "Cash",
-    "category": "6704fdf63d71192f40267bbb",
+    "category": "670815656860ef1400705154",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -16,11 +17,12 @@
     "isLocked": true,
     "accountNumber": "102",
     "name": "Accounts Receivable",
-    "category": "6704fdf63d71192f40267bbb",
+    "category": "670815656860ef1400705154",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -28,11 +30,12 @@
     "isLocked": true,
     "accountNumber": "103",
     "name": "Inventory",
-    "category": "6704fdf63d71192f40267bbb",
+    "category": "670815656860ef1400705154",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -40,11 +43,12 @@
     "isLocked": true,
     "accountNumber": "104",
     "name": "Prepaid Expenses",
-    "category": "6704fdf63d71192f40267bbb",
+    "category": "670815656860ef1400705154",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -52,11 +56,12 @@
     "isLocked": true,
     "accountNumber": "105",
     "name": "Short-Term Investments",
-    "category": "6704fdf63d71192f40267bbb",
+    "category": "670815656860ef1400705154",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -64,11 +69,12 @@
     "isLocked": true,
     "accountNumber": "151",
     "name": "Land",
-    "category": "6704fdf63d71192f40267bbe",
+    "category": "670815656860ef1400705157",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -76,11 +82,12 @@
     "isLocked": true,
     "accountNumber": "152",
     "name": "Buildings",
-    "category": "6704fdf63d71192f40267bbe",
+    "category": "670815656860ef1400705157",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -88,11 +95,12 @@
     "isLocked": true,
     "accountNumber": "153",
     "name": "Equipment",
-    "category": "6704fdf63d71192f40267bbe",
+    "category": "670815656860ef1400705157",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -100,11 +108,12 @@
     "isLocked": true,
     "accountNumber": "154",
     "name": "Vehicles",
-    "category": "6704fdf63d71192f40267bbe",
+    "category": "670815656860ef1400705157",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -112,11 +121,12 @@
     "isLocked": true,
     "accountNumber": "155",
     "name": "Long-Term Investments",
-    "category": "6704fdf63d71192f40267bbe",
+    "category": "670815656860ef1400705157",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -124,11 +134,12 @@
     "isLocked": true,
     "accountNumber": "201",
     "name": "Accounts Payable",
-    "category": "6704fdf63d71192f40267bc1",
+    "category": "670815656860ef140070515a",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -136,11 +147,12 @@
     "isLocked": true,
     "accountNumber": "202",
     "name": "Short-Term Debt",
-    "category": "6704fdf63d71192f40267bc1",
+    "category": "670815656860ef140070515a",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -148,11 +160,12 @@
     "isLocked": true,
     "accountNumber": "203",
     "name": "Accrued Expenses",
-    "category": "6704fdf63d71192f40267bc1",
+    "category": "670815656860ef140070515a",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -160,11 +173,12 @@
     "isLocked": true,
     "accountNumber": "204",
     "name": "Unearned Revenue",
-    "category": "6704fdf63d71192f40267bc1",
+    "category": "670815656860ef140070515a",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -172,11 +186,12 @@
     "isLocked": true,
     "accountNumber": "205",
     "name": "Taxes Payable",
-    "category": "6704fdf63d71192f40267bc1",
+    "category": "670815656860ef140070515a",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -184,11 +199,12 @@
     "isLocked": true,
     "accountNumber": "251",
     "name": "Bonds Payable",
-    "category": "6704fdf63d71192f40267bc4",
+    "category": "670815656860ef140070515d",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -196,11 +212,12 @@
     "isLocked": true,
     "accountNumber": "252",
     "name": "Mortgage Payable",
-    "category": "6704fdf63d71192f40267bc4",
+    "category": "670815656860ef140070515d",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -208,11 +225,12 @@
     "isLocked": true,
     "accountNumber": "253",
     "name": "Long-Term Loans",
-    "category": "6704fdf63d71192f40267bc4",
+    "category": "670815656860ef140070515d",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -220,11 +238,12 @@
     "isLocked": true,
     "accountNumber": "301",
     "name": "Common Stock",
-    "category": "6704fdf63d71192f40267bc7",
+    "category": "670815656860ef1400705160",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -232,11 +251,12 @@
     "isLocked": true,
     "accountNumber": "302",
     "name": "Preferred Stock",
-    "category": "6704fdf63d71192f40267bc7",
+    "category": "670815656860ef1400705160",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -244,11 +264,12 @@
     "isLocked": true,
     "accountNumber": "303",
     "name": "Additional Paid-in Capital",
-    "category": "6704fdf63d71192f40267bc7",
+    "category": "670815656860ef1400705160",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -256,11 +277,12 @@
     "isLocked": true,
     "accountNumber": "304",
     "name": "Retained Earnings",
-    "category": "6704fdf63d71192f40267bc7",
+    "category": "670815656860ef1400705160",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -268,11 +290,12 @@
     "isLocked": true,
     "accountNumber": "305",
     "name": "Other Contributed Capital",
-    "category": "6704fdf63d71192f40267bc7",
+    "category": "670815656860ef1400705160",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -280,11 +303,12 @@
     "isLocked": true,
     "accountNumber": "311",
     "name": "Declared Dividends",
-    "category": "6704fdf63d71192f40267bca",
+    "category": "670815656860ef1400705163",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -292,11 +316,12 @@
     "isLocked": true,
     "accountNumber": "312",
     "name": "Paid Dividends",
-    "category": "6704fdf63d71192f40267bca",
+    "category": "670815656860ef1400705163",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -304,11 +329,12 @@
     "isLocked": true,
     "accountNumber": "401",
     "name": "Sales of Goods",
-    "category": "6704fdf63d71192f40267bcd",
+    "category": "670815656860ef1400705166",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -316,11 +342,12 @@
     "isLocked": true,
     "accountNumber": "401",
     "name": "Service Revenue",
-    "category": "6704fdf63d71192f40267bcd",
+    "category": "670815656860ef1400705166",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -328,11 +355,12 @@
     "isLocked": true,
     "accountNumber": "402",
     "name": "Service Revenue",
-    "category": "6704fdf63d71192f40267bcd",
+    "category": "670815656860ef1400705166",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -340,11 +368,12 @@
     "isLocked": true,
     "accountNumber": "403",
     "name": "Rental Income",
-    "category": "6704fdf63d71192f40267bd0",
+    "category": "670815656860ef1400705169",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -352,11 +381,12 @@
     "isLocked": true,
     "accountNumber": "404",
     "name": "Interest Income",
-    "category": "6704fdf63d71192f40267bd0",
+    "category": "670815656860ef1400705169",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -364,11 +394,12 @@
     "isLocked": true,
     "accountNumber": "405",
     "name": "Dividend Income",
-    "category": "6704fdf63d71192f40267bd0",
+    "category": "670815656860ef1400705169",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -376,11 +407,12 @@
     "isLocked": true,
     "accountNumber": "501",
     "name": "Advertising Expense",
-    "category": "6704fdf63d71192f40267bd3",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -388,11 +420,12 @@
     "isLocked": true,
     "accountNumber": "502",
     "name": "Sales Commissions",
-    "category": "6704fdf63d71192f40267bd3",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -400,11 +433,12 @@
     "isLocked": true,
     "accountNumber": "503",
     "name": "Salaries and Wages",
-    "category": "6704fdf63d71192f40267bd3",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -412,11 +446,12 @@
     "isLocked": true,
     "accountNumber": "504",
     "name": "Office Rent",
-    "category": "6704fdf63d71192f40267bd3",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -424,11 +459,12 @@
     "isLocked": true,
     "accountNumber": "505",
     "name": "Utilities Expense",
-    "category": "6704fdf63d71192f40267bd3",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -436,11 +472,12 @@
     "isLocked": true,
     "accountNumber": "506",
     "name": "Administrative Expenses",
-    "category": "6704fdf63d71192f40267bd3",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -448,11 +485,12 @@
     "isLocked": true,
     "accountNumber": "551",
     "name": "Interest Expense",
-    "category": "6704fdf63d71192f40267bd6",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -460,11 +498,12 @@
     "isLocked": true,
     "accountNumber": "552",
     "name": "Loss on Sale of Assets",
-    "category": "6704fdf63d71192f40267bd6",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -472,11 +511,12 @@
     "isLocked": true,
     "accountNumber": "553",
     "name": "Foreign Exchange Loss",
-    "category": "6704fdf63d71192f40267bd6",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -484,11 +524,12 @@
     "isLocked": true,
     "accountNumber": "554",
     "name": "Provision for Contingent Losses",
-    "category": "6704fdf63d71192f40267bd6",
+    "category": "670815656860ef140070516c",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -496,11 +537,12 @@
     "isLocked": true,
     "accountNumber": "156",
     "name": "Accumulated Depreciation",
-    "category": "6704fdf63d71192f40267bd9",
+    "category": "670815656860ef1400705172",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -508,11 +550,12 @@
     "isLocked": true,
     "accountNumber": "601",
     "name": "Sales Discounts",
-    "category": "6704fdf63d71192f40267bd9",
+    "category": "670815656860ef1400705172",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   },
   {
@@ -520,11 +563,12 @@
     "isLocked": true,
     "accountNumber": "602",
     "name": "Allowance for Doubtful",
-    "category": "6704fdf63d71192f40267bd9",
+    "category": "670815656860ef1400705172",
     "isAllUser": true,
     "tax": 0,
     "level": "master",
-    "amount": 0,
+    "debit": 0,
+    "credit": 0,
     "desc": "Desc  Account"
   }
 ]
