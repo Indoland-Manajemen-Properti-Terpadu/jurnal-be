@@ -349,7 +349,8 @@ module.exports.commitCashAccount = async (draftId, data, site) => {
   const draftAmount = ld.keyBy(accountDraft.accounts, 'id');
   accounts.forEach(async (account) => {
     const accountModel = account;
-    accountModel.amount = draftAmount[accountModel.id].credit ? draftAmount[accountModel.id].credit : draftAmount[accountModel.id].debit;
+    accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
+    accountModel.credit = draftAmount[accountModel.id].credit ? draftAmount[accountModel.id].credit : 0;
     accountModel.isPublished = true;
     await accountModel.save();
   });
