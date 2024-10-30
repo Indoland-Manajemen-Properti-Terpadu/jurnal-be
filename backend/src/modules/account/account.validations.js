@@ -22,7 +22,7 @@ module.exports.commitCashAccount = {
     period: Joi.string(),
     accounts: Joi.array().items(
       Joi.object().keys({
-        id: Joi.string().required().custom(objectId),
+        account: Joi.string().required().custom(objectId),
         debit: Joi.number().default(0),
         credit: Joi.number().default(0),
       })
