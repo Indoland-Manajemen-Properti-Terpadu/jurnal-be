@@ -57,6 +57,10 @@ const accountSchema = mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    isBankAndCash: {
+      type: Boolean,
+      default: false,
+    },
     level: {
       type: String,
       default: 'master',
