@@ -7,14 +7,8 @@ module.exports.draftInitCashAccount = {
     accounts: Joi.array().items(
       Joi.object().keys({
         account: Joi.string().required().custom(objectId),
-        debit: Joi.alternatives().conditional('credit', {
-          is: Joi.exist(),
-          otherwise: Joi.number(),
-        }),
-        credit: Joi.alternatives().conditional('debit', {
-          is: Joi.exist(),
-          otherwise: Joi.number(),
-        }),
+        debit: Joi.number().default(0),
+        credit: Joi.number().default(0),
       })
     ),
   }),
@@ -29,14 +23,8 @@ module.exports.commitCashAccount = {
     accounts: Joi.array().items(
       Joi.object().keys({
         id: Joi.string().required().custom(objectId),
-        debit: Joi.alternatives().conditional('credit', {
-          is: Joi.exist(),
-          otherwise: Joi.number(),
-        }),
-        credit: Joi.alternatives().conditional('debit', {
-          is: Joi.exist(),
-          otherwise: Joi.number(),
-        }),
+        debit: Joi.number().default(0),
+        credit: Joi.number().default(0),
       })
     ),
   }),
