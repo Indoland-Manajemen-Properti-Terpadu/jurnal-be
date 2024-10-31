@@ -347,11 +347,11 @@ module.exports.commitCashAccount = async (data, site) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
   }
 
-  const acountDraftF = await AccountDraft.findOne({ site, deleted: false });
+  let acountDraftF = await AccountDraft.findOne({ site, deleted: false });
   if (!acountDraftF) {
-    accountDraft = await this.draftCashAccount(data, site);
+    acountDraftF = await this.draftCashAccount(data, site);
   }
-  const draftAmount = ld.keyBy(accountDraft.accounts, 'account');
+  const draftAmount = ld.keyBy(acountDraftF.accounts, 'account');
   accounts.forEach(async (account) => {
     const accountModel = account;
     accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
