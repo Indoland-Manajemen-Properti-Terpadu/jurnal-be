@@ -316,19 +316,16 @@ module.exports.getDraftCashAccount = async (site) => {
 
 module.exports.draftCashAccount = async (data, site) => {
   const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(accountMap) }, site });
-  console.log(checkAccounts.length, data.accounts.length, site)
   if (checkAccounts.length !== data.accounts.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
   }
 
   const accountDraftF = await AccountDraft.findOne({ site });
   if (!accountDraftF) {
-    console.log("!Terbuat")
     const accountDraft = new AccountDraft({ ...data, site });
     await accountDraft.save();
     return accountDraft;
   } else {
-    console.log("Terbuat")
     accountDraftF.accounts = data.accounts;
     await accountDraftF.save();
     return accountDraftF;
