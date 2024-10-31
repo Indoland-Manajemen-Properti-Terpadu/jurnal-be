@@ -104,10 +104,6 @@
         "path": "/accounts/set/save-start-amount"
     },
     {
-        "method": "POST",
-        "path": "/accounts/set/save-start-amount/:draftId"
-    },
-    {
         "method": "GET",
         "path": "/category-accounts"
     },

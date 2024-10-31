@@ -38,8 +38,5 @@ router
 router
   .route('/set/save-start-amount')
   .post(accessMiddleware(validate(accountValidation.commitCashAccount), accountController.commitCashAccount).create);
-router
-  .route('/set/save-start-amount/:draftId')
-  .post(accessMiddleware(validate(accountValidation.commitCashAccount), accountController.commitCashAccount).create);
 
 module.exports = router;

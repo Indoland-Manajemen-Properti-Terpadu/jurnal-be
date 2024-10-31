@@ -60,11 +60,6 @@ module.exports.draftCashAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.commitCashAccount = catchAsync(async (req, res) => {
-  const accounts = await accountService.commitCashAccount(req.params.draftId, req.body, req.site.id);
-  res.status(httpStatus.OK).send(accounts);
-});
-
-module.exports.commitCashAccountByDraftId = catchAsync(async (req, res) => {
-  const accounts = await accountService.commitCashAccount(req.params.draftId, req.body, req.site.id);
+  const accounts = await accountService.commitCashAccount(req.body, req.site.id);
   res.status(httpStatus.OK).send(accounts);
 });

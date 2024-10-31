@@ -315,19 +315,24 @@ module.exports.getDraftCashAccount = async (site) => {
 };
 
 module.exports.draftCashAccount = async (data, site) => {
-  const accountDraftExist = await AccountDraft.findOne({ period: data.period, site, deleted: false });
-  if (accountDraftExist) this.resetDraftCashAccount(data, site);
-
   const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(accountMap) }, site });
-
+  console.log(checkAccounts.length, data.accounts.length, site)
   if (checkAccounts.length !== data.accounts.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
   }
 
-  const accountDraft = new AccountDraft({ ...data, site });
-  await accountDraft.save();
-
-  return accountDraft;
+  const accountDraftF = await AccountDraft.findOne({ site });
+  if (!accountDraftF) {
+    console.log("!Terbuat")
+    const accountDraft = new AccountDraft({ ...data, site });
+    await accountDraft.save();
+    return accountDraft;
+  } else {
+    console.log("Terbuat")
+    accountDraftF.accounts = data.accounts;
+    await accountDraftF.save();
+    return accountDraftF;
+  }
 };
 
 module.exports.resetDraftCashAccount = async (data, site) => {
@@ -336,21 +341,20 @@ module.exports.resetDraftCashAccount = async (data, site) => {
   return deleteAccountDraft;
 };
 
-module.exports.commitCashAccount = async (draftId, data, site) => {
+module.exports.commitCashAccount = async (data, site) => {
   let accountDraft = data || [];
-  let accountIds = (data.accounts || []).map(idMap);
-  if (draftId) {
-    accountDraft = await AccountDraft.findOne({ _id: draftId, site, deleted: false });
-    if (!accountDraft) throw new ApiError(httpStatus.BAD_REQUEST, 'Data draft tidak ditemukan');
-    // accountIds = accountDraft.accounts.map(idMap);
-    accountIds = accountDraft.accounts.map((acc) => acc.account.id);
-    console.log(accountIds)
-  }
+  let accountIds = (data.accounts || []).map((acc) => acc.account);
+
   const accounts = await Account.find({ _id: { $in: accountIds }, site });
   if (accounts.length !== accountIds.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
   }
-  const draftAmount = ld.keyBy(accountDraft.accounts, 'id');
+
+  const acountDraftF = await AccountDraft.findOne({ site, deleted: false });
+  if (!acountDraftF) {
+    accountDraft = await this.draftCashAccount(data, site);
+  }
+  const draftAmount = ld.keyBy(accountDraft.accounts, 'account');
   accounts.forEach(async (account) => {
     const accountModel = account;
     accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
@@ -359,12 +363,9 @@ module.exports.commitCashAccount = async (draftId, data, site) => {
     await accountModel.save();
   });
 
-  const acocuntDrafts = await AccountDraft.find({ site, deleted: false });
-  acocuntDrafts.forEach(async (accDraft) => {
-    const accountDraftModel = accDraft;
-    // accountDraftModel.deleted = true;
-    accountDraftModel.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
-    await accountDraftModel.save();
-  });
+  acountDraftF.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
+  acountDraftF.accounts = data.accounts;
+  await acountDraftF.save();
+
   return accounts;
 };
