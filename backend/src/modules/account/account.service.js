@@ -157,7 +157,14 @@ const createSubAccount = async (createAccount, body) => {
  * @param {ObjectId[]} accountIds
  * @returns {Promise<Account>}
  */
-module.exports.deleteAccountByIds = async (accountIds) => {
+module.exports.deleteAccountByIds = async (accountIds, site) => {
+  const accountDraftF = await AccountDraft.findOne({ site });
+  if (accountDraftF) {
+    const filteredData = accountDraftF.accounts.filter(item => !accountIds.includes(item.account._id.toString()));
+    const newAccList = accountDraftF;
+    newAccList.accounts = filteredData
+    await newAccList.save()
+  }
   const accounts = await Account.delete({ _id: { $in: accountIds } });
   return accounts;
 };

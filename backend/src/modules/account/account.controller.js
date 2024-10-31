@@ -29,7 +29,7 @@ module.exports.createAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.deleteAccount = catchAsync(async (req, res) => {
-  await accountService.deleteAccountByIds(req.body.accountIds);
+  await accountService.deleteAccountByIds(req.body.accountIds, req.site.id);
   res.status(httpStatus.NO_CONTENT).send();
 });
 
