@@ -339,7 +339,7 @@ module.exports.resetDraftCashAccount = async (data, site) => {
 };
 
 module.exports.commitCashAccount = async (data, site) => {
-  let accountDraft = data || [];
+  let accountDraftList = data || [];
   let accountIds = (data.accounts || []).map((acc) => acc.account);
 
   const accounts = await Account.find({ _id: { $in: accountIds }, site });
@@ -351,7 +351,7 @@ module.exports.commitCashAccount = async (data, site) => {
   if (!acountDraftF) {
     acountDraftF = await this.draftCashAccount(data, site);
   }
-  const draftAmount = ld.keyBy(acountDraftF.accounts, 'account');
+  const draftAmount = ld.keyBy(accountDraftList.accounts, 'account');
   accounts.forEach(async (account) => {
     const accountModel = account;
     accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
