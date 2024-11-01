@@ -10,7 +10,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": true
   },
   {
     "type": "Asset",
@@ -23,7 +24,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -36,7 +38,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -49,7 +52,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -62,7 +66,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -75,7 +80,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -88,7 +94,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -101,7 +108,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -114,7 +122,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Asset",
@@ -127,7 +136,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -140,7 +150,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -153,7 +164,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -166,7 +178,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -179,7 +192,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -192,7 +206,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -205,7 +220,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -218,7 +234,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Liabilities",
@@ -231,7 +248,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Equity",
@@ -244,7 +262,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Equity",
@@ -257,7 +276,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Equity",
@@ -270,7 +290,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Equity",
@@ -283,7 +304,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Equity",
@@ -296,7 +318,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Equity",
@@ -309,7 +332,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Equity",
@@ -322,7 +346,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Revenue",
@@ -335,7 +360,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Revenue",
@@ -348,7 +374,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Revenue",
@@ -361,7 +388,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Revenue",
@@ -374,7 +402,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Revenue",
@@ -387,7 +416,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Revenue",
@@ -400,7 +430,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -413,7 +444,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -426,7 +458,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -439,7 +472,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -452,7 +486,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -465,7 +500,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -478,7 +514,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -491,7 +528,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -504,7 +542,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -517,7 +556,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Expenses",
@@ -530,7 +570,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Contra Accounts",
@@ -543,7 +584,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Contra Accounts",
@@ -556,7 +598,8 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   },
   {
     "type": "Contra Accounts",
@@ -569,6 +612,7 @@
     "level": "master",
     "debit": 0,
     "credit": 0,
-    "desc": "Desc  Account"
+    "desc": "Desc  Account",
+    "isBankAndCash": false
   }
 ]
