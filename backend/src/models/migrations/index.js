@@ -3,7 +3,7 @@ const { validate } = require('./migration.model');
 const menuMigration = require('./menu.migration');
 const menuAccessRolePermissionMigration = require('./menuAccessRolePermission.migration');
 const testUserRoleMigration = require('./testUserRole.migration');
-const categoryAccount = require('./category_account.migration');
+// const categoryAccount = require('./category_account.migration');
 
 const startMigration = validate(async () => {
   // dummyMigration();
@@ -14,7 +14,7 @@ const startMigration = validate(async () => {
   // User
   await testUserRoleMigration.migrate();
   // Category account
-  await categoryAccount.migrate()
+  // await categoryAccount.migrate()
 });
 
 startMigration();
