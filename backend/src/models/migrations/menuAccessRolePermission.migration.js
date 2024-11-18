@@ -80,85 +80,116 @@ const dataAccessRole = [
 ];
 //
 
+const setCRUD =
+  (array) =>
+  ({ menuId, parentMenuId }) => {
+    const found = array.findLast(
+      ({ menuId: _m, parentMenuId: _p }) => (!!_m && _m === menuId) || (!!_p && _p === parentMenuId)
+    );
+    if (found) {
+      const { menuId: _m, parentMenuId: _p, ...rest } = found;
+      return {
+        menuId,
+        ...rest,
+      };
+    }
+    return {
+      menuId,
+    };
+  };
+
 const dataPermission = [
   // 0 - Super Admin
-  menuMigration.data.map(({ menuId }) => ({ menuId, ...allTrue })),
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT, parentMenuId: MENU.REPORT, read: tr },
+      { menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue },
+      { menuId: MENU.BUDGET, parentMenuId: MENU.BUDGET, create: tr, read: tr },
+      { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.PURCHASE_IF, create: tr },
+      { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
+      { menuId: MENU.SALES_IF, create: tr },
+      { menuId: MENU.COST, parentMenuId: MENU.COST, ...allTrue },
+      { menuId: MENU.COST_PB, create: tr, read: tr },
+      { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
+      { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+      { menuId: MENU.PRDCTN, parentMenuId: MENU.PRDCTN, ...allTrue },
+      { menuId: MENU.ASSET_MGMT, parentMenuId: MENU.ASSET_MGMT, ...allTrue },
+      { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
+      { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
+    ])
+  ),
   // 1 - Admin
-  [{ menuId: MENU.SETTING, ...allTrue }],
+  menuMigration.data.map(setCRUD([{ menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue }])),
   // 2 - Accountant
-  menuMigration.data
-    .filter(({ menuId }) => ![MENU.PRODUCT, MENU.ASSET].map((e) => menuId.includes(e)).some((e) => e))
-    .map(({ menuId }) => {
-      const cud = [
-        MENU.BNC,
-        MENU.BUDGET,
-        MENU.PURCHASE,
-        MENU.PURCHASE_SALE,
-        MENU.PURCHASE_PURCHASE,
-        MENU.GENLEDGER,
-      ].includes(menuId);
-      return { menuId, read: tr, create: cud, update: cud, delete: cud };
-    }),
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT, parentMenuId: MENU.REPORT, read: tr },
+      { menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue },
+      { menuId: MENU.BUDGET, parentMenuId: MENU.BUDGET, create: tr, read: tr },
+      { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.PURCHASE_IF, create: tr },
+      { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
+      { menuId: MENU.SALES_IF, create: tr },
+      { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
+    ])
+  ),
   // 3 - Report Viewer
-  menuMigration.data
-    .filter(({ menuId }) => [MENU.REPORT].map((e) => menuId.includes(e)).some((e) => e))
-    .map(({ menuId }) => ({ menuId, read: tr })),
+  menuMigration.data.map(setCRUD([{ menuId: MENU.REPORT, parentMenuId: MENU.REPORT, read: tr }])),
   // 4 - Banker
-  [
-    { menuId: MENU.REPORT_BANK, read: tr },
-    { menuId: MENU.BNC, ...allTrue },
-  ],
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT_BANK, read: tr },
+      { menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue },
+    ])
+  ),
   // 5 - Receivable Clerk
-  [
-    { menuId: MENU.REPORT_SALES, read: tr },
-    ...menuMigration.data
-      .filter(({ menuId }) => [MENU.PURCHASE_SALE, MENU.CONTACT, MENU.STOCK].map((e) => menuId.includes(e)).some((e) => e))
-      .map(({ menuId }) => ({ menuId, ...allTrue })),
-  ],
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT_SALES, read: tr },
+      { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
+      { menuId: MENU.SALES_IF, create: tr },
+      { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
+      { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+    ])
+  ),
   // 6 - Payable Clerk
-  [
-    { menuId: MENU.REPORT_PURCHASE, read: tr },
-    ...menuMigration.data
-      .filter(({ menuId }) =>
-        [MENU.PURCHASE_PURCHASE, MENU.CONTACT, MENU.STOCK].map((e) => menuId.includes(e)).some((e) => e)
-      )
-      .map(({ menuId }) => ({ menuId, ...allTrue })),
-  ],
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT_PURCHASE, read: tr },
+      { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.PURCHASE_IF, create: tr },
+      { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
+      { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+    ])
+  ),
   // 7 - Expenditure Clerk
-  [
-    ...menuMigration.data
-      .filter(({ menuId }) =>
-        [
-          MENU.REPORT_BGR,
-          MENU.REPORT_SALES,
-          MENU.REPORT_PURCHASE,
-          MENU.REPORT_EXCHANGE,
-          MENU.REPORT_BANK,
-          MENU.BUDGET,
-          MENU.COST,
-          MENU.CONTACT,
-        ]
-          .map((e) => menuId.includes(e))
-          .some((e) => e)
-      )
-      .map(({ menuId }) => {
-        const cud = [MENU.BUDGET, MENU.COST, MENU.CONTACT].includes(menuId);
-        return { menuId, read: tr, create: cud, update: cud, delete: cud };
-      }),
-  ],
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT_BGR, read: tr },
+      { menuId: MENU.REPORT_SALES, read: tr },
+      { menuId: MENU.REPORT_PURCHASE, read: tr },
+      { menuId: MENU.REPORT_EXCHANGE, read: tr },
+      { menuId: MENU.REPORT_BANK, read: tr },
+      { menuId: MENU.COST, parentMenuId: MENU.COST, ...allTrue },
+      { menuId: MENU.COST_PB, create: tr, read: tr },
+      { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
+    ])
+  ),
   // 8 - Warehousing
-  [
-    { menuId: MENU.REPORT_PRODUCT, read: tr },
-    ...menuMigration.data
-      .filter(({ menuId }) => [MENU.STOCK].map((e) => menuId.includes(e)).some((e) => e))
-      .map(({ menuId }) => ({ menuId, ...allTrue })),
-  ],
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT_PRODUCT, read: tr },
+      { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+    ])
+  ),
   // 9 - Production
-  [
-    ...menuMigration.data
-      .filter(({ menuId }) => [MENU.PRODUCT].map((e) => menuId.includes(e)).some((e) => e))
-      .map(({ menuId }) => ({ menuId, ...allTrue })),
-  ],
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.REPORT_PRODUCT, read: tr },
+      { menuId: MENU.PRDCTN, parentMenuId: MENU.PRDCTN, ...allTrue },
+    ])
+  ),
 ];
 
 const migrate = async () => {

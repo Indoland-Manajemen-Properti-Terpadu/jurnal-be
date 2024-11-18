@@ -1,4 +1,6 @@
+const httpStatus = require('http-status');
 const { AccessRole } = require('../models');
+const ApiError = require('../utils/ApiError');
 
 const getAccessRoleByIdBySiteId = async (id, site) => {
   return AccessRole.findOne({ _id: id, site });
@@ -8,12 +10,21 @@ const getAccessRoles = async (filter, options) => {
   return AccessRole.find(filter, options).select();
 };
 
+const getAccessRolesDetail = async ({ id, site }, options) => {
+  const accessRole = await AccessRole.findOne({ _id: id }, options);
+  if (!!accessRole.site && accessRole.site.toString() !== site) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Access Role not found');
+  }
+  return accessRole;
+};
+
 const createAdditionalAccessRoles = async (accessRole) => {
   return AccessRole.create(accessRole);
 };
 
 module.exports = {
   getAccessRoles,
+  getAccessRolesDetail,
   getAccessRoleByIdBySiteId,
   createAdditionalAccessRoles,
 };

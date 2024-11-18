@@ -47,8 +47,15 @@ const getAccessRoles = {
   }),
 };
 
+const getAccessRoleDetail = {
+  params: Joi.object().keys({
+    id: Joi.required().custom(objectId),
+  }),
+};
+
 module.exports = {
   createAdditionalRole,
   updateAdditionalRole,
   getAccessRoles,
+  getAccessRoleDetail,
 };

@@ -15,6 +15,12 @@ const getAccessRoles = catchAsync(async (req, res) => {
   res.send(result);
 });
 
+const getAccessRoleDetail = catchAsync(async (req, res) => {
+  const { id } = pick(req.params, ['id']);
+  const result = await accessRoleService.getAccessRolesDetail({ id, site: req.site.id });
+  res.send(result);
+});
+
 const createAdditionalAccessRoles = catchAsync(async (req, res) => {
   const { body } = req;
   const { description, name, menuAccessRolePermission } = body;
@@ -101,6 +107,7 @@ const updateAdditionalAccessRoles = catchAsync(async (req, res) => {
 
 module.exports = {
   getAccessRoles,
+  getAccessRoleDetail,
   createAdditionalAccessRoles,
   updateAdditionalAccessRoles,
 };

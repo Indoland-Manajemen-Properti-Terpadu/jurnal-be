@@ -25,6 +25,7 @@ router
 
 router
   .route('/:id')
+  .get(accessMiddleware(validate(accessRoleValidation.getAccessRoleDetail), accessRoleController.getAccessRoleDetail).read)
   .put(
     accessMiddleware(validate(accessRoleValidation.updateAdditionalRole), accessRoleController.updateAdditionalAccessRoles)
       .update
