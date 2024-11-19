@@ -20,6 +20,11 @@ const menuSchema = mongoose.Schema(
     parentMenuId: {
       type: mongoose.Schema.Types.String,
     },
+    enabled: {
+      type: [mongoose.Schema.Types.String],
+      enum: ['c', 'r', 'u', 'd'],
+      default: [],
+    },
   },
   {
     timestamps: true,
