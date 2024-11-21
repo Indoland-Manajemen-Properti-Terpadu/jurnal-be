@@ -14,7 +14,7 @@ mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => 
   // registering routes to db
   const routes = listRoutes(app);
   const mappedRoutes = routes.map((e) => {
-    const sp = e.replace('/v1', '').split(' ');
+    const sp = e.replace('/v1', '').replace('/v2', '').split(' ');
     return {
       method: sp[0],
       path: sp[1],
