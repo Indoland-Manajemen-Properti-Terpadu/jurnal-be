@@ -160,6 +160,10 @@
         "path": "/access-role"
     },
     {
+        "method": "GET",
+        "path": "/access-role/:id"
+    },
+    {
         "method": "PUT",
         "path": "/access-role/:id"
     },
@@ -206,6 +210,14 @@
     {
         "method": "POST",
         "path": "/journal/import"
+    },
+    {
+        "method": "GET",
+        "path": "/reconciliation/:accountId"
+    },
+    {
+        "method": "POST",
+        "path": "/reconciliation/reconcile"
     },
     {
         "method": "GET",
