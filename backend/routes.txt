@@ -164,7 +164,7 @@
         "path": "/access-role/:id"
     },
     {
-        "method": "PUT",
+        "method": "PATCH",
         "path": "/access-role/:id"
     },
     {
@@ -222,5 +222,9 @@
     {
         "method": "GET",
         "path": "/docs"
+    },
+    {
+        "method": "POST",
+        "path": "/accounts"
     }
 ]
