@@ -160,6 +160,10 @@
         "path": "/access-role"
     },
     {
+        "method": "GET",
+        "path": "/access-role/:id"
+    },
+    {
         "method": "PUT",
         "path": "/access-role/:id"
     },
