@@ -29,6 +29,7 @@ const accountSchema = mongoose.Schema(
     headAccount: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
+      autopopulate: true,
     },
     subAccount: [
       {

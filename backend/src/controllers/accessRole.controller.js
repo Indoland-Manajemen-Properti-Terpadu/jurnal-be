@@ -24,11 +24,7 @@ const getAccessRoleDetail = catchAsync(async (req, res) => {
 const createAdditionalAccessRoles = catchAsync(async (req, res) => {
   const { body } = req;
   const { description, name, menuAccessRolePermission } = body;
-  const menus = await menuService.getMenus({
-    menuId: {
-      $in: menuAccessRolePermission.map(fieldMap('menuId')),
-    },
-  });
+  const menus = await menuService.getMenus();
   const menuIds = menus.map(fieldMap('id', 'menuId'));
 
   // Create objects keyed by menuId
@@ -75,11 +71,7 @@ const updateAdditionalAccessRoles = catchAsync(async (req, res) => {
   }
 
   //
-  const menus = await menuService.getMenus({
-    menuId: {
-      $in: menuAccessRolePermission.map(fieldMap('menuId')),
-    },
-  });
+  const menus = await menuService.getMenus();
   const menuIds = menus.map(fieldMap('id', 'menuId'));
   // Create objects keyed by menuId
   const keyedMenuIds = _.keyBy(menuIds, 'menuId');

@@ -164,7 +164,11 @@
         "path": "/access-role/:id"
     },
     {
-        "method": "PUT",
+        "method": "GET",
+        "path": "/access-role/:id"
+    },
+    {
+        "method": "PATCH",
         "path": "/access-role/:id"
     },
     {
@@ -213,6 +217,18 @@
     },
     {
         "method": "GET",
+        "path": "/reconciliation/:accountId"
+    },
+    {
+        "method": "POST",
+        "path": "/reconciliation/reconcile"
+    },
+    {
+        "method": "GET",
         "path": "/docs"
+    },
+    {
+        "method": "POST",
+        "path": "/accounts"
     }
 ]

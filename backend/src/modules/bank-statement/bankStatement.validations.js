@@ -28,7 +28,7 @@ module.exports.submitBankStatement = {
   body: Joi.object().keys({
     datas: Joi.array()
       .required()
-      .min(2)
+      // .min(2)
       .items(
         Joi.object().keys({
           transactionName: Joi.string(),

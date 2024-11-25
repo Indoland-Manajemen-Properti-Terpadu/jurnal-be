@@ -17,6 +17,7 @@ const JournalModule = require('../../modules/journal');
 const AccountModule = require('../../modules/account');
 const BankStatementModule = require('../../modules/bank-statement');
 const CatgoryAccountModule = require('../../modules/categoryAccount');
+const ReconModule = require('../../modules/recon');
 
 const router = express.Router();
 
@@ -81,6 +82,10 @@ const defaultRoutes = [
     path: '/journal',
     route: JournalModule.routes,
   },
+  {
+    path: '/reconciliation',
+    route: ReconModule.routes
+  }
 ];
 
 const devRoutes = [
