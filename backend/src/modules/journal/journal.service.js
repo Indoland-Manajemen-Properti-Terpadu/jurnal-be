@@ -16,6 +16,12 @@ const AccountModule = require('../account');
 
 const { Account } = AccountModule.model;
 
+module.exports.getJournalTransaction = async (filter) => {
+  const data = await JournalTransaction.find(filter);
+
+  return data;
+};
+
 module.exports.getJournalTransactionDetail = async (id, site) => {
   const data = await JournalTransaction.findOne({ _id: id, site });
   if (!data) {
@@ -212,7 +218,7 @@ module.exports.importJournalTransaction = async (file, site) => {
 };
 
 module.exports.findJournalTransactionById = async (id) => {
-  const journalF = await JournalTransaction.findOne({ _id: id});
+  const journalF = await JournalTransaction.findOne({ _id: id });
 
-  return journalF
+  return journalF;
 };

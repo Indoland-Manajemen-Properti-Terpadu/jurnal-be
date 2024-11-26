@@ -225,6 +225,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/journal-entry"
+    },
+    {
+        "method": "GET",
         "path": "/docs"
     },
     {
