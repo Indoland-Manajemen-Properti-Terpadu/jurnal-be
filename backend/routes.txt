@@ -164,10 +164,6 @@
         "path": "/access-role/:id"
     },
     {
-        "method": "GET",
-        "path": "/access-role/:id"
-    },
-    {
         "method": "PATCH",
         "path": "/access-role/:id"
     },
@@ -222,6 +218,10 @@
     {
         "method": "POST",
         "path": "/reconciliation/reconcile"
+    },
+    {
+        "method": "POST",
+        "path": "/reconciliation/reconcile/:journalTransactionId"
     },
     {
         "method": "GET",

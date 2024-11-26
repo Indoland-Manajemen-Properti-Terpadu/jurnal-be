@@ -44,6 +44,13 @@ module.exports.getReconciliation = async (param, filter, options) => {
   return data;
 };
 
-module.exports.reconcile = async (data) => {
-  return data;
+module.exports.reconcile = async (journalTransactionId, bankStatementId) => {
+  const journalF = await journal.service.findJournalTransactionById(journalTransactionId);
+  const bankStatementF = await bankStatement.service.findBankStatementById(bankStatementId)
+
+  bankStatementF.reconciled = true
+  bankStatementF.journalTransaction = journalF.id
+  await bankStatementF.save()
+
+  return bankStatementF ;
 };

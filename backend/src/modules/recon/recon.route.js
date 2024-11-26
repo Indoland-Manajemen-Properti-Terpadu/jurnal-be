@@ -15,5 +15,6 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 
 router.route('/:accountId').get(accessMiddleware(reconController.getReconciliation).read)
 router.route('/reconcile').post(accessMiddleware(reconController.reconcile).create)
+router.route('/reconcile/:journalTransactionId').post(accessMiddleware(reconController.reconcile).create)
 
 module.exports = router

@@ -17,8 +17,10 @@ module.exports.getReconciliation = catchAsync(async (req, res) => {
 })
 
 module.exports.reconcile = catchAsync(async (req,res) => {
-  const data = req.body
-  const reconcile = await reconService.reconcile(data)
+  const journalTransactionId = req.params.journalTransactionId
+  const bankStatementId = req.body.bankStatementId
 
-  res.status(httpStatus.CREATED).send(reconcile)
+  const reconcile = await reconService.reconcile(journalTransactionId, bankStatementId)
+
+  res.status(httpStatus.OK).send(reconcile)
 })

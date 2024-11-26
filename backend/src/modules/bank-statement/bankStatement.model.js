@@ -36,6 +36,11 @@ const bankStatementSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    journalTransaction: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      autopopulate: true,
+    }
   },
   {
     timestamps: true,

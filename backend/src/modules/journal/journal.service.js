@@ -54,9 +54,9 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
         .value();
       obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() ?? 0;
       obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() ?? 0;
-      if(account.invertedBalance){
+      if (account.invertedBalance) {
         obj.balance = obj.credit - obj.debit ?? 0;
-      }else{
+      } else {
         obj.balance = obj.debit - obj.credit ?? 0;
       }
       return obj;
@@ -209,4 +209,10 @@ module.exports.importJournalTransaction = async (file, site) => {
     removeFile(file.path);
     throw new ApiError(httpStatus.BAD_REQUEST, err);
   }
+};
+
+module.exports.findJournalTransactionById = async (id) => {
+  const journalF = await JournalTransaction.findOne({ _id: id});
+
+  return journalF
 };

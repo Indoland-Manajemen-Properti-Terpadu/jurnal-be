@@ -181,3 +181,9 @@ module.exports.getBankStatement = async (accountId, query, site) => {
   }
   return datas;
 };
+
+module.exports.findBankStatementById = async (id) => {
+  const bankStatemendF = await BankStatement.findOne({ _id: id });
+
+  return bankStatemendF
+};
