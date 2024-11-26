@@ -123,28 +123,28 @@ userSchema.pre('update', preUpdate);
 // Custom method to merge menuAccessRolePermissions
 userSchema.methods.mergeMenuAccessRolePermissions = function () {
   const mergedPermissions = {};
-
   this.accessRole.forEach((role) => {
-    role.menuAccessRolePermission.forEach((perm) => {
-      if (perm && perm.menu) {
-        const { menuId } = perm.menu;
-
-        if (!mergedPermissions[menuId]) {
-          mergedPermissions[menuId] = {
-            menu: perm.menu,
-            create: perm.create,
-            read: perm.read,
-            update: perm.update,
-            delete: perm.delete,
-          };
-        } else {
-          mergedPermissions[menuId].create = mergedPermissions[menuId].create || perm.create;
-          mergedPermissions[menuId].read = mergedPermissions[menuId].read || perm.read;
-          mergedPermissions[menuId].update = mergedPermissions[menuId].update || perm.update;
-          mergedPermissions[menuId].delete = mergedPermissions[menuId].delete || perm.delete;
+    if (role.menuAccessRolePermission) {
+      role.menuAccessRolePermission.forEach((perm) => {
+        if (perm && perm.menu) {
+          const { menuId } = perm.menu;
+          if (!mergedPermissions[menuId]) {
+            mergedPermissions[menuId] = {
+              menu: perm.menu,
+              create: perm.create,
+              read: perm.read,
+              update: perm.update,
+              delete: perm.delete,
+            };
+          } else {
+            mergedPermissions[menuId].create = mergedPermissions[menuId].create || perm.create;
+            mergedPermissions[menuId].read = mergedPermissions[menuId].read || perm.read;
+            mergedPermissions[menuId].update = mergedPermissions[menuId].update || perm.update;
+            mergedPermissions[menuId].delete = mergedPermissions[menuId].delete || perm.delete;
+          }
         }
-      }
-    });
+      });
+    }
   });
 
   return Object.values(mergedPermissions);
