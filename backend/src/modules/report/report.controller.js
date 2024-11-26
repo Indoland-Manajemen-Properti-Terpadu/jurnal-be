@@ -4,7 +4,28 @@ const catchAsync = require('../../utils/catchAsync');
 
 module.exports.getReportJournalEntry = catchAsync(async (req, res) => {
   const filter = { site: req.site.id };
-  const data = await reportService.getReportJournalEntry(filter);
+  // Add date range filtering
+  if (req.query.fromDate || req.query.toDate) {
+    filter.transactionDate = {};
+
+    if (req.query.fromDate) {
+      filter.transactionDate.$gte = new Date(req.query.fromDate);
+    }
+
+    if (req.query.toDate) {
+      filter.transactionDate.$lte = new Date(req.query.toDate);
+    }
+  }
+
+  const options = {
+    page: req.query.page || 1,
+    limit: req.query.limit || 10,
+    populate: [
+      { path: 'transactionDetail' },
+    ],
+  };
+
+  const data = await reportService.getReportJournalEntry(filter, options);
 
   res.status(httpStatus.OK).send(data);
 });

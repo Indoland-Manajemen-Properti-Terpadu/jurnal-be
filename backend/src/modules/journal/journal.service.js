@@ -16,8 +16,8 @@ const AccountModule = require('../account');
 
 const { Account } = AccountModule.model;
 
-module.exports.getJournalTransaction = async (filter) => {
-  const data = await JournalTransaction.find(filter);
+module.exports.getJournalTransaction = async (filter, options) => {
+  const data = await JournalTransaction.paginate(filter, options);
 
   return data;
 };
