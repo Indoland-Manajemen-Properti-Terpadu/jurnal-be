@@ -43,7 +43,7 @@ const updateAdditionalRole = {
 
 const getAccessRoles = {
   query: Joi.object().keys({
-    isDefault: Joi.bool(),
+    isDefault: Joi.bool().optional(),
   }),
 };
 

@@ -10,7 +10,17 @@ const ApiError = require('../utils/ApiError');
 
 const getAccessRoles = catchAsync(async (req, res) => {
   const filter = pick(req.query, ['isDefault']);
-  if (!filter.isDefault) filter.site = req.site.id;
+  if (filter.isDefault === false) filter.site = req.site.id;
+  if (filter.isDefault === undefined) {
+    filter.$or = [
+      {
+        site: req.site.id,
+      },
+      {
+        isDefault: true,
+      },
+    ];
+  }
   const result = await accessRoleService.getAccessRoles(filter);
   res.send(result);
 });
