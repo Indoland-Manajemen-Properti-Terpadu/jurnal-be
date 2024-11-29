@@ -351,6 +351,7 @@ module.exports.commitCashAccount = async (data, site) => {
     const accountModel = account;
     accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
     accountModel.credit = draftAmount[accountModel.id].credit ? draftAmount[accountModel.id].credit : 0;
+    accountModel.amount = accountModel.debit - accountModel.credit;
     accountModel.isPublished = true;
     await accountModel.save();
   });
