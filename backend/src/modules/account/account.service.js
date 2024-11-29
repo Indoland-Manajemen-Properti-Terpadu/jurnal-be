@@ -362,3 +362,15 @@ module.exports.commitCashAccount = async (data, site) => {
 
   return accounts;
 };
+
+module.exports.journalUpdateAmountAccount = async (transactionDetail) => {
+  transactionDetail.map(async (trans) => {
+    const accF = await this.getAccountById(trans.account);
+    if (trans.debit) {
+      accF.amount += trans.debit;
+    } else if (trans.credit) {
+      accF.amount -= trans.credit;
+    }
+    await accF.save();
+  });
+};

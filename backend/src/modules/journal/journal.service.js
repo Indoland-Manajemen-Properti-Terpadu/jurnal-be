@@ -5,6 +5,7 @@ const moment = require('moment');
 const { JournalTransaction } = require('./journal.model');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
+
 const MediasModule = require('../medias');
 const { multer } = require('../../utils/multer');
 const validateCsv = require('../../middlewares/validateCsv');
@@ -13,6 +14,7 @@ const { csvHasError } = require('../../utils/csvHasError');
 const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
+const { journalUpdateAmountAccount } = require('../account/account.service');
 
 const { Account } = AccountModule.model;
 
@@ -81,6 +83,7 @@ module.exports.createJournalTransaction = async (data) => {
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
   } else {
+    updateAmountAcc = await journalUpdateAmountAccount(data.transactionDetail);
     transactionDetails = await createJournalTransactionDetail(data.transactionDetail, data.site);
   }
   const transactionData = {
@@ -88,7 +91,7 @@ module.exports.createJournalTransaction = async (data) => {
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
   };
-  return JournalTransaction.create(transactionData);
+  // return JournalTransaction.create(transactionData);
 };
 
 module.exports.deleteJournalTransaction = async (journalId) => {
