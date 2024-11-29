@@ -228,10 +228,6 @@
         "path": "/report/journal-entry"
     },
     {
-        "method": "GET",
-        "path": "/docs"
-    },
-    {
         "method": "POST",
         "path": "/accounts"
     }
