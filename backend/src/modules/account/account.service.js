@@ -11,16 +11,12 @@ const XLSX = require('xlsx');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
+const { result, orderBy } = require('lodash');
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
-
-  const options = {
-    page: req.query.page || 1, // Current page, default is 1
-    limit: req.query.limit || 10, // Number of accounts per page, default is 10
-  };
-  const accounts = await Account.paginate(
-    {
+  const accounts = {
+    results: await Account.find({
       $and: [
         filter, // Apply any additional filters
         {
@@ -31,19 +27,8 @@ module.exports.getAccounts = async (filter, req) => {
           ],
         },
       ],
-    },
-    {
-      ...options,
-      populate: [
-        { path: 'site' },
-        { path: 'category' },
-        {
-          path: 'subAccount',
-          match: { isDeleted: { $ne: false } }, // Exclude soft-deleted subAccounts
-        },
-      ],
-    }
-  );
+    }).sort({ accountNumber: 1 }),
+  };
 
   return accounts;
 };
@@ -160,10 +145,10 @@ const createSubAccount = async (createAccount, body) => {
 module.exports.deleteAccountByIds = async (accountIds, site) => {
   const accountDraftF = await AccountDraft.findOne({ site });
   if (accountDraftF) {
-    const filteredData = accountDraftF.accounts.filter(item => !accountIds.includes(item.account._id.toString()));
+    const filteredData = accountDraftF.accounts.filter((item) => !accountIds.includes(item.account._id.toString()));
     const newAccList = accountDraftF;
-    newAccList.accounts = filteredData
-    await newAccList.save()
+    newAccList.accounts = filteredData;
+    await newAccList.save();
   }
   const accounts = await Account.delete({ _id: { $in: accountIds } });
   return accounts;
