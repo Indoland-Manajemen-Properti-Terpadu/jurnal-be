@@ -293,10 +293,13 @@ module.exports.migrateAccount = async (site) => {
   try {
     const subAccountAccNumber = accountList.filter((val) => val.subAccount);
     const deletedSubAccount = await removeSubAccountKey(accountList);
-    const newAccountList = deletedSubAccount.map((acc) => ({
-      ...acc,
-      site: site,
-    }));
+    const newAccountList = await Promise.all(
+      deletedSubAccount.map(async (acc) => ({
+        ...acc,
+        site: site,
+        category: (await categoryAccountService.findByCategoryID(acc.categoryId)).id,
+      }))
+    );
 
     await Account.create(newAccountList);
 

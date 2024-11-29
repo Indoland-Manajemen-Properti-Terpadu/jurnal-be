@@ -12,6 +12,11 @@ const categoryAccountSchema = mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+    },
+    isDebit: {
+      type: Boolean,
+      required: true,
+      trim: true,
     }
   },
   {
