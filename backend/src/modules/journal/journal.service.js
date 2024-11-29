@@ -91,7 +91,7 @@ module.exports.createJournalTransaction = async (data) => {
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
   };
-  // return JournalTransaction.create(transactionData);
+  return JournalTransaction.create(transactionData);
 };
 
 module.exports.deleteJournalTransaction = async (journalId) => {
