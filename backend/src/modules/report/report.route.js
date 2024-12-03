@@ -14,5 +14,7 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 });
 
 router.route('/journal-entry').get(accessMiddleware(reportController.getReportJournalEntry).read)
+router.route('/balance').get(accessMiddleware(reportController.getReportBalance).read)
+
 
 module.exports = router
