@@ -229,6 +229,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/balance"
+    },
+    {
+        "method": "GET",
         "path": "/docs"
     },
     {

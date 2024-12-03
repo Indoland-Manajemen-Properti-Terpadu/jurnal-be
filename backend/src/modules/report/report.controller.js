@@ -29,3 +29,11 @@ module.exports.getReportJournalEntry = catchAsync(async (req, res) => {
 
   res.status(httpStatus.OK).send(data);
 });
+
+module.exports.getReportBalance = catchAsync(async (req, res) => {
+  const site = req.site.id;
+
+  reports = await reportService.getReportBalance(site);
+
+  res.status(httpStatus.OK).send(reports)
+})
