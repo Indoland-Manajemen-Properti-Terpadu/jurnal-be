@@ -8,6 +8,10 @@ const journalTransactionDetailSchema = mongoose.Schema(
       ref: 'Account',
       autopopulate: true,
     },
+    transactionDate: {
+      type: Date,
+      trim: true,
+    },
     description: {
       type: String,
       trim: true,

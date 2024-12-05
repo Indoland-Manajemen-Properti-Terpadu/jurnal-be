@@ -4,10 +4,17 @@
 const journal = require('../journal');
 const account = require('../account');
 const categoryAccount = require('../categoryAccount');
+const config = require('../config');
 const { idMap } = require('../../utils/arrayMap');
+const { pick, groupBy, sortBy } = require('lodash');
+const { TAX_RATE } = require('../../constant/config');
 
 const { Account } = account.model;
 const { CategoryAccount } = categoryAccount.model;
+const {
+  modelDetail: { JournalTransactionDetail },
+} = journal;
+const { getConfigSiteByName } = config.service;
 
 module.exports.getReportJournalEntry = async (filter) => {
   const data = await journal.service.getJournalTransaction(filter);
@@ -100,9 +107,14 @@ module.exports.findJournalTransaction = (transactions, amount, accountId) => {
 };
 
 module.exports.getIncomeStatement = async (filter) => {
+  const { fromDate, toDate, site } = filter;
+
+  const taxRateConfig = await getConfigSiteByName(site, TAX_RATE.name);
+
+  const categoryIDs = ['OI', 'CGS', 'OPE', 'NOPE', 'NOI'];
   const categories = await CategoryAccount.find({
     categoryID: {
-      $in: ['OI', 'CAOI', 'CGS', 'OPE', 'CAOPE', 'NOPE', 'NOI'],
+      $in: categoryIDs,
     },
   });
   const accounts = (
@@ -113,16 +125,147 @@ module.exports.getIncomeStatement = async (filter) => {
       },
     })
   ).map((e) => ({
-    ...pick(e, ['id', 'accountNumber', 'name', 'category', 'credit', 'debit']),
+    ...pick(e, ['id', 'accountNumber', 'name', 'category', 'isContra']),
   }));
 
-  const [accountsOI, accountsCGS, accountsOPE, accountsNOPE, accountsNOI] = [
-    accounts.filter((acc) => ['OI', 'CAOI'].includes(acc.category.categoryID)),
-    accounts.filter((acc) => ['CGS'].includes(acc.category.categoryID)),
-    accounts.filter((acc) => ['OPE', 'CAOPE'].includes(acc.category.categoryID)),
-    accounts.filter((acc) => ['NOPE'].includes(acc.category.categoryID)),
-    accounts.filter((acc) => ['NOI'].includes(acc.category.categoryID)),
-  ];
+  const datas = groupBy(
+    await JournalTransactionDetail.find({
+      account: {
+        $in: accounts.map(idMap),
+      },
+      transactionDate: {
+        $gte: new Date(fromDate),
+        $lte: new Date(toDate),
+      },
+      site,
+    }),
+    'account.id'
+  );
 
-  return accountsOI;
+  const accountGroupCategory = groupBy(accounts, 'category.id');
+
+  const output = sortBy(
+    categories.map((category) => ({
+      ...category.toJSON(),
+      accounts: accountGroupCategory[category.id].map((_account) => {
+        const transaction = (datas[_account.id] || []).map((g) => pick(g, ['id', 'debit', 'credit', 'transactionDate']));
+        const totalCredit = transaction.reduce((a, b) => a + b.credit || 0, 0);
+        const totalDebit = transaction.reduce((a, b) => a + b.debit || 0, 0);
+
+        let totalAmount = 0;
+
+        if (category.isDebit) {
+          totalAmount += _account.isContra ? totalCredit - totalDebit : totalDebit - totalCredit;
+        } else {
+          totalAmount += _account.isContra ? totalDebit - totalCredit : totalCredit - totalDebit;
+        }
+
+        return {
+          ...pick(_account, ['name']),
+          totalAmount,
+        };
+      }),
+    })),
+    (item) => categoryIDs.indexOf(item.categoryID)
+  )
+    .map((_cat) => ({ [_cat.categoryID]: pick(_cat, ['name', 'accounts']) }))
+    .reduce((a, b) => ({ ...a, ...b }), {});
+
+  // #region [totalOperatingIncome]
+  const totalOperatingIncome = {
+    isBold: true,
+    name: 'Total Operating Income',
+    totalAmount: output.OI.accounts.reduce((a, b) => a + b.totalAmount, 0),
+  };
+  output.OI.accounts.push(totalOperatingIncome);
+  // #region
+
+  // #region [totalCostOfGoodSold]
+  const totalCostOfGoodSold = {
+    isBold: true,
+    name: 'Total Cost of Good Sold',
+    totalAmount: output.CGS.accounts.reduce((a, b) => a + b.totalAmount, 0),
+  };
+  output.CGS.accounts.push(totalCostOfGoodSold);
+  // #region
+
+  // #region [grossProfit]
+  const grossProfit = {
+    isBold: true,
+    name: 'Gross Profit',
+    totalAmount: totalOperatingIncome.totalAmount - totalCostOfGoodSold.totalAmount,
+  };
+  output.CGS.accounts.push(grossProfit);
+  // #region
+
+  // #region [totalOperatingExpenses]
+  const totalOperatingExpenses = {
+    isBold: true,
+    name: 'Total Operating Expenses',
+    totalAmount: output.OPE.accounts.reduce((a, b) => a + b.totalAmount, 0),
+  };
+  output.OPE.accounts.push(totalOperatingExpenses);
+  // #region
+
+  // #region [operatingProfit]
+  const operatingProfit = {
+    isBold: true,
+    name: 'Total Operating Profit',
+    totalAmount: grossProfit.totalAmount - totalOperatingExpenses.totalAmount,
+  };
+  output.CGS.accounts.push(operatingProfit);
+  // #region
+
+  // #region [totalNonOperatingExpenses]
+  const totalNonOperatingExpenses = {
+    isBold: true,
+    name: 'Total Non-Operating Expenses',
+    totalAmount: output.NOPE.accounts.reduce((a, b) => a + b.totalAmount, 0),
+  };
+  output.NOPE.accounts.push(totalNonOperatingExpenses);
+  // #region
+
+  // #region [totalNonOperatingIncome]
+  const totalNonOperatingIncome = {
+    isBold: true,
+    name: 'Total Non-Operating Income',
+    totalAmount: output.NOI.accounts.reduce((a, b) => a + b.totalAmount, 0),
+  };
+  output.NOI.accounts.push(totalNonOperatingIncome);
+  // #region
+
+  // #region [totalNonOperatingExpenseIncome]
+  const totalNonOperatingExpenseIncome = {
+    isBold: true,
+    name: 'Total Non-Operating Expenses & Income',
+    totalAmount: totalNonOperatingExpenses.totalAmount + totalNonOperatingIncome.totalAmount,
+  };
+  output.NOI.accounts.push(totalNonOperatingExpenseIncome);
+  // #region
+
+  // #region [PNT]
+  const profitBeforeTax = {
+    name: 'Profit Before Tax',
+    totalAmount: operatingProfit.totalAmount + totalNonOperatingIncome.totalAmount - totalNonOperatingExpenses.totalAmount,
+  };
+  const incomeTax = {
+    name: 'Income Tax',
+    totalAmount: (profitBeforeTax.totalAmount * parseFloat(taxRateConfig.value)) / 100,
+  };
+  output.PNT = {
+    categoryID: 'PNT',
+    name: 'Profit & Tax',
+    accounts: [
+      profitBeforeTax,
+      incomeTax,
+      {
+        isBold: true,
+        name: 'Total Net Income',
+        totalAmount: profitBeforeTax.totalAmount - incomeTax.totalAmount,
+      },
+    ],
+  };
+  // #region
+
+  return output;
 };

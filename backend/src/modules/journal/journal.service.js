@@ -20,7 +20,6 @@ const { Account } = AccountModule.model;
 
 module.exports.getJournalTransaction = async (filter) => {
   const data = await JournalTransaction.find(filter);
-
   return data;
 };
 
@@ -84,7 +83,10 @@ module.exports.createJournalTransaction = async (data) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
   } else {
     updateAmountAcc = await journalUpdateAmountAccount(data.transactionDetail);
-    transactionDetails = await createJournalTransactionDetail(data.transactionDetail, data.site);
+    transactionDetails = await createJournalTransactionDetail(
+      data.transactionDetail.map((e) => ({ ...e, transactionDate: moment(data.transactionDate).format('YYYY-MM-DD') })),
+      data.site
+    );
   }
 
   const transactionData = {

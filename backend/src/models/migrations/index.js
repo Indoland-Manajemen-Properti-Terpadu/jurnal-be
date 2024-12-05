@@ -5,6 +5,7 @@ const { validate } = require('./migration.model');
 // const testUserRoleMigration = require('./testUserRole.migration');
 const categoryAccount = require('./category_account.migration');
 const contraAccount = require('./contraAccount.migration');
+const configM = require('./config.migration');
 
 const startMigration = validate(async () => {
   // dummyMigration();
@@ -18,6 +19,8 @@ const startMigration = validate(async () => {
   await categoryAccount.migrate();
 
   await contraAccount.migrate();
+
+  await configM.migrate();
 });
 
 startMigration();
