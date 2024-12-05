@@ -1,3 +1,6 @@
+/* eslint-disable no-console */
+/* eslint-disable no-await-in-loop */
+/* eslint-disable no-restricted-syntax */
 const config = require('../../config/config');
 const { CategoryAccount } = require('../../modules/categoryAccount/categoryAccount.model');
 
@@ -7,11 +10,11 @@ const dataCategoryAccount = [
     name: 'Current Assets',
     isDebit: true,
   },
-  {
-    categoryID: 'CACA',
-    name: 'Contra Account: Current Assets',
-    isDebit: false,
-  },
+  // {
+  //   categoryID: 'CACA',
+  //   name: 'Contra Account : Current Assets',
+  //   isDebit: false,
+  // },
   {
     categoryID: 'OCA',
     name: 'Other Current Assets',
@@ -22,21 +25,21 @@ const dataCategoryAccount = [
     name: 'Fixed Assets',
     isDebit: true,
   },
-  {
-    categoryID: 'CAFA',
-    name: 'Contra Account: Fixed Assets',
-    isDebit: false,
-  },
+  // {
+  //   categoryID: 'CAFA',
+  //   name: 'Contra Account : Fixed Assets',
+  //   isDebit: false,
+  // },
   {
     categoryID: 'IA',
     name: 'Intangible Assets',
     isDebit: true,
   },
-  {
-    categoryID: 'CAIA',
-    name: 'Contra Account: Intangible Assets',
-    isDebit: false,
-  },
+  // {
+  //   categoryID: 'CAIA',
+  //   name: 'Contra Account: Intangible Assets',
+  //   isDebit: false,
+  // },
   {
     categoryID: 'LTI',
     name: 'Long-Term Investments',
@@ -52,11 +55,11 @@ const dataCategoryAccount = [
     name: 'Current Liabilities',
     isDebit: false,
   },
-  {
-    categoryID: 'CACL',
-    name: 'Contra Account: Current Liabilities',
-    isDebit: true,
-  },
+  // {
+  //   categoryID: 'CACL',
+  //   name: 'Contra Account: Current Liabilities',
+  //   isDebit: true,
+  // },
   {
     categoryID: 'NCL',
     name: 'Non-Current Liabilities',
@@ -67,21 +70,21 @@ const dataCategoryAccount = [
     name: 'Owners Equity',
     isDebit: false,
   },
-  {
-    categoryID: 'CAOWE',
-    name: "Contra Account: Owner's Equity",
-    isDebit: true,
-  },
+  // {
+  //   categoryID: 'CAOWE',
+  //   name: 'Contra Account: Owner’s Equity',
+  //   isDebit: true,
+  // },
   {
     categoryID: 'OI',
     name: 'Operating Income',
     isDebit: false,
   },
-  {
-    categoryID: 'CAOI',
-    name: 'Contra Account: Operating Income',
-    isDebit: true,
-  },
+  // {
+  //   categoryID: 'CAOI',
+  //   name: 'Contra Account : Operating Income',
+  //   isDebit: true,
+  // },
   {
     categoryID: 'NOI',
     name: 'Non-Operating Income',
@@ -92,11 +95,11 @@ const dataCategoryAccount = [
     name: 'Operating Expenses',
     isDebit: true,
   },
-  {
-    categoryID: 'CAOPE',
-    name: 'Contra Account: Operating Expenses',
-    isDebit: false,
-  },
+  // {
+  //   categoryID: 'CAOPE',
+  //   name: 'Contra Account : Operating Expenses',
+  //   isDebit: false,
+  // },
   {
     categoryID: 'NOPE',
     name: 'Non-Operating Expenses',
@@ -110,8 +113,6 @@ const dataCategoryAccount = [
 ];
 
 const migrate = async () => {
-  console.log('Start migration category account');
-
   try {
     for (const dt of dataCategoryAccount) {
       const f = { categoryID: dt.categoryID };

@@ -13,6 +13,7 @@ const createAccount = {
     isAllRole: Joi.bool(),
     allowedRoles: Joi.array().items(Joi.string().hex().length(24)).optional(),
     isBankAndCash: Joi.bool().default(false),
+    isContra: Joi.bool().default(false),
   }),
 };
 
@@ -33,6 +34,7 @@ const updateAccount = {
     headAccount: Joi.custom(objectId),
     subAccount: Joi.array().items(Joi.string().hex().length(24)).optional(),
     isBankAndCash: Joi.bool().default(false),
+    isContra: Joi.bool().default(false),
   }),
 };
 
