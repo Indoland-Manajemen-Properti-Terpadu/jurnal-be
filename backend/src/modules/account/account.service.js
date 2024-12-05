@@ -12,6 +12,7 @@ const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
 const { result, orderBy } = require('lodash');
+const { default: mongoose } = require('mongoose');
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
@@ -304,8 +305,8 @@ module.exports.migrateAccount = async (site) => {
   }
 };
 
-module.exports.getDraftCashAccount = async (site) => {
-  const accountDraftExist = await AccountDraft.findOne({ site, deleted: false });
+module.exports.getDraftCashAccount = async (filter) => {
+  const accountDraftExist = await AccountDraft.findOne(filter);
   return accountDraftExist;
 };
 
@@ -373,4 +374,29 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail) => {
     }
     await accF.save();
   });
+};
+
+module.exports.sumAmountByType = async (site, type) => {
+  console.log('site : ', site);
+  console.log('type : ', type);
+  try {
+    const result = await Account.aggregate([
+      {
+        $match: {
+          site: new mongoose.Types.ObjectId(site), // Replace with the userId you want to filter by
+          type: type, // Replace with your condition (e.g., type === 'income')
+        },
+      },
+      {
+        $group: {
+          _id: null, // Group all matching documents
+          totalAmount: { $sum: '$amount' }, // Sum the `amount` field
+        },
+      },
+    ]);
+    return result.length > 0 ? result[0].totalAmount : 0;
+  } catch (err) {
+    console.error('Error calculating sum:', err);
+    throw err;
+  }
 };
