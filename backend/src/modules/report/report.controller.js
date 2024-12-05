@@ -17,23 +17,32 @@ module.exports.getReportJournalEntry = catchAsync(async (req, res) => {
     }
   }
 
-  const options = {
-    page: req.query.page || 1,
-    limit: req.query.limit || 10,
-    populate: [
-      { path: 'transactionDetail' },
-    ],
-  };
-
-  const data = await reportService.getReportJournalEntry(filter, options);
+  const data = await reportService.getReportJournalEntry(filter);
 
   res.status(httpStatus.OK).send(data);
 });
 
 module.exports.getReportBalance = catchAsync(async (req, res) => {
-  const site = req.site.id;
+  const filter2 = { site: req.site.id };
+  const filter1 = { site: req.site.id };
 
-  reports = await reportService.getReportBalance(site);
+  // Add date range filtering
+  if (req.query.fromDate || req.query.toDate) {
+    filter1.period = {};
+    filter2.transactionDate = {};
 
-  res.status(httpStatus.OK).send(reports)
-})
+    if (req.query.fromDate) {
+      filter1.period.$gte = new Date(req.query.fromDate);
+      filter2.transactionDate.$gte = new Date(req.query.fromDate);
+    }
+
+    if (req.query.toDate) {
+      filter1.period.$lte = new Date(req.query.toDate);
+      filter2.transactionDate.$lte = new Date(req.query.toDate);
+    }
+  }
+
+  reports = await reportService.getReportBalance(filter1, filter2);
+
+  res.status(httpStatus.OK).send(reports);
+});

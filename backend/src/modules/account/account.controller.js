@@ -34,19 +34,20 @@ module.exports.deleteAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.importAccount = catchAsync(async (req, res) => {
-  const accounts = await accountService.importAccount(req.file, req.site.id)
+  const accounts = await accountService.importAccount(req.file, req.site.id);
 
-  res.status(httpStatus.OK).send(accounts)
-})
+  res.status(httpStatus.OK).send(accounts);
+});
 
 module.exports.confirmImportAccount = catchAsync(async (req, res) => {
-  const createAccounts = await accountService.confirmImportAccount(req.body.correctData, req.site.id)
+  const createAccounts = await accountService.confirmImportAccount(req.body.correctData, req.site.id);
 
-  res.status(httpStatus.OK).send(createAccounts)
-})
+  res.status(httpStatus.OK).send(createAccounts);
+});
 
 module.exports.getDraftCashAccount = catchAsync(async (req, res) => {
-  const draftAccount = await accountService.getDraftCashAccount(req.site.id);
+  const filter = { site: req.site.id };
+  const draftAccount = await accountService.getDraftCashAccount(filter);
   res.status(httpStatus.OK).send(
     draftAccount || {
       status: false,

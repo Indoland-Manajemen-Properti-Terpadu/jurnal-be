@@ -305,8 +305,8 @@ module.exports.migrateAccount = async (site) => {
   }
 };
 
-module.exports.getDraftCashAccount = async (site) => {
-  const accountDraftExist = await AccountDraft.findOne({ site, deleted: false });
+module.exports.getDraftCashAccount = async (filter) => {
+  const accountDraftExist = await AccountDraft.findOne(filter);
   return accountDraftExist;
 };
 

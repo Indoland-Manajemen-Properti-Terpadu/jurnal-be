@@ -18,8 +18,8 @@ const { journalUpdateAmountAccount } = require('../account/account.service');
 
 const { Account } = AccountModule.model;
 
-module.exports.getJournalTransaction = async (filter, options) => {
-  const data = await JournalTransaction.paginate(filter, options);
+module.exports.getJournalTransaction = async (filter) => {
+  const data = await JournalTransaction.find(filter);
 
   return data;
 };
