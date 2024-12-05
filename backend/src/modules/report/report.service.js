@@ -13,9 +13,10 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
   const initCash = await account.service.getDraftCashAccount(filter1);
   const journalEntry = await journal.service.getJournalTransaction(filter2);
   const accounts = await account.service.getAccounts(filter1, req);
-  // console.log(filter1, req)
+
   if (initCash) {
     const result = initCash.accounts.reduce((acc, item) => {
+      // console.log(item)
       const categoryName = item.account.category.name;
 
       // Find if the category already exists in the result
@@ -29,10 +30,11 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
 
       // Add the account to the category group
       categoryGroup.account.push({
+        id: item.account.id,
         type: item.account.type,
         name: item.account.name,
         accountNumber: item.account.accountNumber,
-        amount: this.findJournalTransaction(journalEntry, item.account.amount, item.account.id).amount,
+        amount: this.findJournalTransaction(journalEntry, item.debit ? item.debit : item.credit, item.account.id).amount,
       });
 
       categoryGroup.total_amount = categoryGroup.account.reduce((total, account) => total + account.amount, 0);
@@ -72,17 +74,17 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
 
       return acc;
     }, []);
-    console.log(accounts.results)
+
     return result;
   }
 };
 
 module.exports.findJournalTransaction = (transactions, amount, accountId) => {
   const transactionDetail = transactions.flatMap((item) => item.transactionDetail);
-
   const foundAccount = transactionDetail.filter((detail) => detail.account.id === accountId);
 
   foundAccount.map((acc) => {
+    console.log(`name : ${acc.account.name} ,credit : ${acc.credit}, Debit : ${acc.debit}, ${amount}`)
     acc.credit ? (amount -= acc.credit) : (amount += acc.debit);
   });
 

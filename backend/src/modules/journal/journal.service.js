@@ -86,8 +86,10 @@ module.exports.createJournalTransaction = async (data) => {
     updateAmountAcc = await journalUpdateAmountAccount(data.transactionDetail);
     transactionDetails = await createJournalTransactionDetail(data.transactionDetail, data.site);
   }
+
   const transactionData = {
     ...data,
+    transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
   };
