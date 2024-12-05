@@ -9,7 +9,7 @@ const { AppRoute } = require('./models');
 let server;
 mongoose.set('debug', config.mongoose.debug);
 mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => {
-  logger.info('Connected to MongoDB');
+  logger.info(`Connected to MongoDB ${config.mongoose.url}`);
 
   // registering routes to db
   const routes = listRoutes(app);

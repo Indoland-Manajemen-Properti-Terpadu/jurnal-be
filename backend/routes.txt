@@ -229,6 +229,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/income-statement"
+    },
+    {
+        "method": "GET",
         "path": "/docs"
     },
     {

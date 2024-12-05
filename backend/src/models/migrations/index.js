@@ -2,7 +2,7 @@ const { validate } = require('./migration.model');
 // const dummyMigration = require('./dummy.migration');
 const menuMigration = require('./menu.migration');
 const menuAccessRolePermissionMigration = require('./menuAccessRolePermission.migration');
-const testUserRoleMigration = require('./testUserRole.migration');
+// const testUserRoleMigration = require('./testUserRole.migration');
 const categoryAccount = require('./category_account.migration');
 
 const startMigration = validate(async () => {
@@ -12,9 +12,9 @@ const startMigration = validate(async () => {
   // MenuAccessRolePermission, AccessRole
   await menuAccessRolePermissionMigration.migrate();
   // User
-  await testUserRoleMigration.migrate();
+  // await testUserRoleMigration.migrate();
   // Category account
-  await categoryAccount.migrate()
+  await categoryAccount.migrate();
 });
 
 startMigration();

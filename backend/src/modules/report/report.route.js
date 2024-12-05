@@ -1,5 +1,6 @@
-const express = require('express')
-const router = express.Router()
+const express = require('express');
+
+const router = express.Router();
 
 const reportController = require('./report.controller');
 const auth = require('../../middlewares/auth');
@@ -13,6 +14,8 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   delete: [auth(), menuAccess(MENU.REPORT, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
-router.route('/journal-entry').get(accessMiddleware(reportController.getReportJournalEntry).read)
+router.route('/journal-entry').get(accessMiddleware(reportController.getReportJournalEntry).read);
 
-module.exports = router
+router.route('/income-statement').get(accessMiddleware(reportController.getIncomeStatement).read);
+
+module.exports = router;

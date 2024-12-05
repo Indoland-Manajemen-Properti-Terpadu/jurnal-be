@@ -9,104 +9,104 @@ const dataCategoryAccount = [
   },
   {
     categoryID: 'CACA',
-    name: 'Contra Account : Current Assets',
+    name: 'Contra Account: Current Assets',
     isDebit: false,
   },
   {
     categoryID: 'OCA',
     name: 'Other Current Assets',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'FA',
     name: 'Fixed Assets',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'CAFA',
-    name: 'Contra Account : Fixed Assets',
-    isDebit: false
+    name: 'Contra Account: Fixed Assets',
+    isDebit: false,
   },
   {
     categoryID: 'IA',
     name: 'Intangible Assets',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'CAIA',
     name: 'Contra Account: Intangible Assets',
-    isDebit: false
+    isDebit: false,
   },
   {
     categoryID: 'LTI',
     name: 'Long-Term Investments',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'ONCA',
     name: 'Other Non-Current Assets',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'CL',
     name: 'Current Liabilities',
-    isDebit: false
+    isDebit: false,
   },
   {
     categoryID: 'CACL',
     name: 'Contra Account: Current Liabilities',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'NCL',
     name: 'Non-Current Liabilities',
-    isDebit: false
+    isDebit: false,
   },
   {
     categoryID: 'OWE',
     name: 'Owners Equity',
-    isDebit: false
+    isDebit: false,
   },
   {
     categoryID: 'CAOWE',
-    name: 'Contra Account: Owner’s Equity',
-    isDebit: true
+    name: "Contra Account: Owner's Equity",
+    isDebit: true,
   },
   {
     categoryID: 'OI',
     name: 'Operating Income',
-    isDebit: false
+    isDebit: false,
   },
   {
     categoryID: 'CAOI',
-    name: 'Contra Account : Operating Income',
-    isDebit: true
+    name: 'Contra Account: Operating Income',
+    isDebit: true,
   },
   {
     categoryID: 'NOI',
     name: 'Non-Operating Income',
-    isDebit: false
+    isDebit: false,
   },
   {
     categoryID: 'OPE',
     name: 'Operating Expenses',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'CAOPE',
-    name: 'Contra Account : Operating Expenses',
-    isDebit: false
+    name: 'Contra Account: Operating Expenses',
+    isDebit: false,
   },
   {
     categoryID: 'NOPE',
     name: 'Non-Operating Expenses',
-    isDebit: true
+    isDebit: true,
   },
   {
     categoryID: 'CGS',
     name: 'Cost of Goods Sold',
-    isDebit: true
-  }
+    isDebit: true,
+  },
 ];
 
 const migrate = async () => {
