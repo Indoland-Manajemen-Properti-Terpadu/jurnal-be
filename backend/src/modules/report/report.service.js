@@ -213,7 +213,7 @@ module.exports.getIncomeStatement = async (filter) => {
     name: 'Total Operating Profit',
     totalAmount: grossProfit.totalAmount - totalOperatingExpenses.totalAmount,
   };
-  output.CGS.accounts.push(operatingProfit);
+  output.OPE.accounts.push(operatingProfit);
   // #region
 
   // #region [totalNonOperatingExpenses]
