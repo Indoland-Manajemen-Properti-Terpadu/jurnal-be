@@ -161,7 +161,7 @@ module.exports.getIncomeStatement = async (filter) => {
         }
 
         return {
-          ...pick(_account, ['name']),
+          ...pick(_account, ['name', 'accountNumber']),
           totalAmount,
         };
       }),
@@ -253,7 +253,6 @@ module.exports.getIncomeStatement = async (filter) => {
     totalAmount: (profitBeforeTax.totalAmount * parseFloat(taxRateConfig.value)) / 100,
   };
   output.PNT = {
-    categoryID: 'PNT',
     name: 'Profit & Tax',
     accounts: [
       profitBeforeTax,
