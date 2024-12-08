@@ -237,6 +237,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/income-statement/download"
+    },
+    {
+        "method": "GET",
         "path": "/docs"
     },
     {

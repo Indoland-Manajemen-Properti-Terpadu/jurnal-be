@@ -6,6 +6,8 @@ const reportController = require('./report.controller');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const reportValidation = require('./report.validation');
+const validate = require('../../middlewares/validate');
 
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess(MENU.REPORT, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
@@ -17,6 +19,11 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 router.route('/journal-entry').get(accessMiddleware(reportController.getReportJournalEntry).read);
 router.route('/balance').get(accessMiddleware(reportController.getReportBalance).read);
 
-router.route('/income-statement').get(accessMiddleware(reportController.getIncomeStatement).read);
+router
+  .route('/income-statement')
+  .get(accessMiddleware(validate(reportValidation.getIncomeStatement), reportController.getIncomeStatement).read);
+router
+  .route('/income-statement/download')
+  .get(accessMiddleware(validate(reportValidation.downloadIncomeStatement), reportController.downloadIncomeStatement).read);
 
 module.exports = router;

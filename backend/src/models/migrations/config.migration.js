@@ -1,7 +1,7 @@
 /* eslint-disable no-console */
 /* eslint-disable no-await-in-loop */
 /* eslint-disable no-restricted-syntax */
-const config = require('../../config/config');
+// const config = require('../../config/config');
 const { Site } = require('../site.model');
 const { Config } = require('../../modules/config').model;
 
