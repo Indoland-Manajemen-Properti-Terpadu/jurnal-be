@@ -352,34 +352,34 @@ module.exports.commitCashAccount = async (data, site) => {
       await journal.service.createInitCashTransaction(dataPayload);
   });
 
-  // let accountDraftList = data || [];
-  // let accountIds = (data.accounts || []).map((acc) => acc.account);
+  let accountDraftList = data || [];
+  let accountIds = (data.accounts || []).map((acc) => acc.account);
 
-  // const accounts = await Account.find({ _id: { $in: accountIds }, site });
+  const accounts = await Account.find({ _id: { $in: accountIds }, site });
 
-  // if (accounts.length !== accountIds.length) {
-  //   throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
-  // }
+  if (accounts.length !== accountIds.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
+  }
 
-  // let acountDraftF = await AccountDraft.findOne({ site, deleted: false });
-  // if (!acountDraftF) {
-  //   acountDraftF = await this.draftCashAccount(data, site);
-  // }
-  // const draftAmount = ld.keyBy(accountDraftList.accounts, 'account');
-  // accounts.forEach(async (account) => {
-  //   const accountModel = account;
-  //   accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
-  //   accountModel.credit = draftAmount[accountModel.id].credit ? draftAmount[accountModel.id].credit : 0;
-  //   accountModel.amount = accountModel.debit - accountModel.credit;
-  //   accountModel.isPublished = true;
-  //   await accountModel.save();
-  // });
+  let acountDraftF = await AccountDraft.findOne({ site, deleted: false });
+  if (!acountDraftF) {
+    acountDraftF = await this.draftCashAccount(data, site);
+  }
+  const draftAmount = ld.keyBy(accountDraftList.accounts, 'account');
+  accounts.forEach(async (account) => {
+    const accountModel = account;
+    accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
+    accountModel.credit = draftAmount[accountModel.id].credit ? draftAmount[accountModel.id].credit : 0;
+    accountModel.amount = accountModel.debit - accountModel.credit;
+    accountModel.isPublished = true;
+    await accountModel.save();
+  });
 
-  // acountDraftF.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
-  // acountDraftF.accounts = data.accounts;
-  // await acountDraftF.save();
+  acountDraftF.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
+  acountDraftF.accounts = data.accounts;
+  await acountDraftF.save();
 
-  // return accounts;
+  return accounts;
 };
 
 module.exports.journalUpdateAmountAccount = async (transactionDetail) => {
