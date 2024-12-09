@@ -24,6 +24,10 @@ const journalTransactionDetailSchema = mongoose.Schema(
       type: Number,
       trim: true,
     },
+    isOpeningBalance: {
+      type: Boolean,
+      trim: true,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',

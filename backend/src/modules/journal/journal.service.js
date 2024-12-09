@@ -15,6 +15,9 @@ const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
 const { journalUpdateAmountAccount } = require('../account/account.service');
+const account = require('../account');
+const mongoose = require('mongoose');
+const ObjectId = mongoose.Types.ObjectId;
 
 const { Account } = AccountModule.model;
 
@@ -79,6 +82,7 @@ module.exports.createJournalTransaction = async (data) => {
   if (data.attachments) {
     attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
   }
+
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
   } else {
@@ -96,6 +100,29 @@ module.exports.createJournalTransaction = async (data) => {
     attachments: attachments.map((e) => e._id),
   };
   return JournalTransaction.create(transactionData);
+};
+
+module.exports.createInitCashTransaction = async (data) => {
+  const journalDetailF = await JournalTransactionDetail.findOne({
+    isOpeningBalance: true,
+    account: data.transactionDetail[0].account,
+  });
+
+  if (journalDetailF) {
+    if (data.transactionDetail[0].debit !== undefined) {
+      journalDetailF.debit = data.transactionDetail[0].debit;
+    }
+    if (data.transactionDetail[0].credit !== undefined) {
+      journalDetailF.credit = data.transactionDetail[0].credit;
+    }
+    console.log('Data:', data); // Check what `data` contains
+    console.log('Debit:', data.debit, 'Credit:', data.credit);
+    await journalDetailF.save();
+  } else {
+    await this.createJournalTransaction(data);
+  }
+
+  return;
 };
 
 module.exports.deleteJournalTransaction = async (journalId) => {

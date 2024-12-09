@@ -13,6 +13,7 @@ const categoryAccountService = require('../categoryAccount/categoryAccount.servi
 const accountList = require('../../models/migrations/account_migrations_data.json');
 const { result, orderBy } = require('lodash');
 const { default: mongoose } = require('mongoose');
+const journal = require('../journal');
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
@@ -335,10 +336,28 @@ module.exports.resetDraftCashAccount = async (data, site) => {
 };
 
 module.exports.commitCashAccount = async (data, site) => {
+  data.accounts.map(async (acc) => {
+    const dataPayload = {
+        transactionNumber: 0,
+        transactionDate: data.period,
+        transactionDetail: [{
+          account: acc.account,
+          description: 'Opening balance',
+          ...(acc.debit && { debit: acc.debit }),
+          ...(acc.credit && { credit: acc.credit }),
+          isOpeningBalance: true
+        }],
+        site
+      };
+      const F = await journal.service.createInitCashTransaction(dataPayload);
+      console.log(F)
+  });
+
   let accountDraftList = data || [];
   let accountIds = (data.accounts || []).map((acc) => acc.account);
 
   const accounts = await Account.find({ _id: { $in: accountIds }, site });
+
   if (accounts.length !== accountIds.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
   }
