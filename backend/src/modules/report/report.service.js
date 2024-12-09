@@ -49,7 +49,7 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
         type: item.account.type,
         name: item.account.name,
         accountNumber: item.account.accountNumber,
-        amount: this.findJournalTransaction(journalEntry, item.debit ? item.debit : item.credit, item.account.id).amount,
+        amount: this.findJournalTransaction(journalEntry, item.account.id),
       });
 
       categoryGroup.total_amount = categoryGroup.account.reduce((total, account) => total + account.amount, 0);
@@ -94,16 +94,15 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
   return result;
 };
 
-module.exports.findJournalTransaction = (transactions, amount, accountId) => {
+module.exports.findJournalTransaction = (transactions, accountId) => {
   const transactionDetail = transactions.flatMap((item) => item.transactionDetail);
   const foundAccount = transactionDetail.filter((detail) => detail.account.id === accountId);
-
+  let amount = 0;
   foundAccount.map((acc) => {
-    console.log(`name : ${acc.account.name} ,credit : ${acc.credit}, Debit : ${acc.debit}, ${amount}`);
     acc.credit ? (amount -= acc.credit) : (amount += acc.debit);
   });
 
-  return { amount };
+  return amount;
 };
 
 module.exports.getIncomeStatement = async (filter) => {
