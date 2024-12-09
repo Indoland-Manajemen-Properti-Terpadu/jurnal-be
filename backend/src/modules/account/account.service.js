@@ -395,8 +395,6 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail) => {
 };
 
 module.exports.sumAmountByType = async (site, type) => {
-  console.log('site : ', site);
-  console.log('type : ', type);
   try {
     const result = await Account.aggregate([
       {

@@ -115,8 +115,7 @@ module.exports.createInitCashTransaction = async (data) => {
     if (data.transactionDetail[0].credit !== undefined) {
       journalDetailF.credit = data.transactionDetail[0].credit;
     }
-    console.log('Data:', data); // Check what `data` contains
-    console.log('Debit:', data.debit, 'Credit:', data.credit);
+
     await journalDetailF.save();
   } else {
     await this.createJournalTransaction(data);
