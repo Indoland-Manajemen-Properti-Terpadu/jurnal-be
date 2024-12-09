@@ -1,6 +1,7 @@
 /* eslint-disable no-unused-expressions */
 /* eslint-disable no-console */
 /* eslint-disable array-callback-return */
+const moment = require('moment');
 const journal = require('../journal');
 const account = require('../account');
 const categoryAccount = require('../categoryAccount');
@@ -134,8 +135,8 @@ module.exports.getIncomeStatement = async (filter) => {
         $in: accounts.map(idMap),
       },
       transactionDate: {
-        $gte: new Date(fromDate),
-        $lte: new Date(toDate),
+        $gte: moment(fromDate).startOf('day').toDate(),
+        $lte: moment(toDate).endOf('day').toDate(),
       },
       site,
     }),
