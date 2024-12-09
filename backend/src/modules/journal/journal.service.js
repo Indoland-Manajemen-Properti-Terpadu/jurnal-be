@@ -86,7 +86,7 @@ module.exports.createJournalTransaction = async (data) => {
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
   } else {
-    updateAmountAcc = await journalUpdateAmountAccount(data.transactionDetail);
+    updateAmountAcc = await account.service.journalUpdateAmountAccount(data.transactionDetail);
     transactionDetails = await createJournalTransactionDetail(
       data.transactionDetail.map((e) => ({ ...e, transactionDate: moment(data.transactionDate).format('YYYY-MM-DD') })),
       data.site
