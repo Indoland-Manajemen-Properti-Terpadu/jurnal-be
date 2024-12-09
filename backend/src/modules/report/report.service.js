@@ -96,7 +96,9 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
 
 module.exports.findJournalTransaction = (transactions, accountId) => {
   const transactionDetail = transactions.flatMap((item) => item.transactionDetail);
-  const foundAccount = transactionDetail.filter((detail) => detail.account.id === accountId);
+  const foundAccount = transactionDetail.filter(
+    (detail) => detail.account && detail.account.id === accountId
+  );
 
   let amount = 0;
 
