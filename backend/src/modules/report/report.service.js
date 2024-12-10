@@ -58,7 +58,13 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
       return acc;
     }, []);
 
-    return result;
+    const total = result.reduce((total, group) => total + group.total_amount, 0);
+
+    const data = {
+      total: total,
+      data: result
+    }
+    return data;
   }
 
   const result = accounts.results.reduce((acc, item) => {

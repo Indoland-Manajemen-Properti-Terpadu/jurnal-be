@@ -240,6 +240,10 @@
         "path": "/report/income-statement/download"
     },
     {
+        "method": "GET",
+        "path": "/docs"
+    },
+    {
         "method": "POST",
         "path": "/accounts"
     }
