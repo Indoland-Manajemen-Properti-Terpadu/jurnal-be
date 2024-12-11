@@ -97,9 +97,7 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
 
 module.exports.findJournalTransaction = (transactions, accountId) => {
   const transactionDetail = transactions.flatMap((item) => item.transactionDetail);
-  const foundAccount = transactionDetail.filter(
-    (detail) => detail.account && detail.account.id === accountId
-  );
+  const foundAccount = transactionDetail.filter((detail) => detail.account && detail.account.id === accountId);
 
   let amount = 0;
 
@@ -144,6 +142,7 @@ module.exports.getIncomeStatement = async (filter) => {
         $lte: moment(toDate).endOf('day').toDate(),
       },
       site,
+      deleted: false,
     }),
     'account.id'
   );

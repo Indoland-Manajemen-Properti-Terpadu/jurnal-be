@@ -127,10 +127,11 @@ module.exports.createInitCashTransaction = async (data) => {
 module.exports.deleteJournalTransaction = async (journalId) => {
   try {
     const journal = await JournalTransaction.findOne({ _id: journalId });
-    journal.transactionDetail.forEach((detail) => {
-      detail.delete();
+    const jouralDetails = await JournalTransactionDetail.find({ _id: { $in: journal.transactionDetail } });
+    jouralDetails.forEach(async (jd) => {
+      await jd.delete();
     });
-    journal.delete();
+    await journal.delete();
     return journal;
   } catch (err) {
     throw new ApiError(httpStatus.BAD_REQUEST, err);

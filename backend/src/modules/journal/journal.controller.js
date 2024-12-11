@@ -13,9 +13,9 @@ module.exports.createJournalTransaction = catchAsync(async (req, res) => {
 });
 
 module.exports.deleteJournalTransaction = catchAsync(async (req, res) => {
-  const journalId = req.params.journalId
+  const { journalId } = pick(req.params, ['journalId']);
   await journalTransactionService.deleteJournalTransaction(journalId);
-  res.status(httpStatus.NO_CONTENT).send();
+  res.status(httpStatus.OK).send({ status: true });
 });
 
 module.exports.importJournalTransaction = catchAsync(async (req, res) => {
