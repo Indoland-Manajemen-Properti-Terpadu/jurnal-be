@@ -35,6 +35,21 @@ const createJournalTransactionDetail = async (datas = [], site) => {
   throw new ApiError(httpStatus.BAD_REQUEST, 'No data provided');
 };
 
+const sumJournalTransactionDetailByAccType = async (filter, accountId, type) => {
+  const journalDetailF = await JournalTransactionDetail.find({
+    isOpeningBalance: false,
+    account: accountId,
+    [type]: {$gt : 0},
+    site: filter.site,
+    transactionDate: filter.transactionDate
+  })
+
+  const sumAll = journalDetailF.reduce((total, acc) => total + acc[type], 0);
+
+  return isNaN(sumAll) ? 0 : sumAll
+}
+
 module.exports = {
   createJournalTransactionDetail,
+  sumJournalTransactionDetailByAccType
 };

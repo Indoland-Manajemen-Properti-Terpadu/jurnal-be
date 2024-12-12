@@ -2,13 +2,13 @@ const httpStatus = require('http-status');
 const moment = require('moment');
 const pdf = require('html-pdf');
 const { format } = require('@fast-csv/format');
-const { pick, values } = require('lodash');
+const { pick, values, filter } = require('lodash');
 const reportService = require('./report.service');
 const catchAsync = require('../../utils/catchAsync');
 
 module.exports.getReportJournalEntry = catchAsync(async (req, res) => {
-  const filter = { site: req.site.id };
-  // Add date range filtering
+  const filter = { site: req.site.id, transactionNumber: { $ne: 0 } };
+
   if (req.query.fromDate || req.query.toDate) {
     filter.transactionDate = {};
 
@@ -169,4 +169,28 @@ module.exports.downloadIncomeStatement = catchAsync(async (req, res) => {
       res.send(buffer);
     });
   }
+});
+
+module.exports.getTrialBalanceReport = catchAsync(async (req, res) => {
+  const filter1 = { site: req.site.id };
+  const filter2 = { site: req.site.id };
+
+  if (req.query.fromDate || req.query.toDate) {
+    filter1.period = {};
+    filter2.transactionDate = {};
+
+    if (req.query.fromDate) {
+      filter1.period.$gte = new Date(req.query.fromDate);
+      filter2.transactionDate.$gte = new Date(req.query.fromDate);
+    }
+
+    if (req.query.toDate) {
+      filter1.period.$lte = new Date(req.query.toDate);
+      filter2.transactionDate.$lte = new Date(req.query.toDate);
+    }
+  }
+
+  const reports = await reportService.getTrialBalanceReport(filter1, filter2, req);
+
+  res.status(httpStatus.OK).send(reports);
 });

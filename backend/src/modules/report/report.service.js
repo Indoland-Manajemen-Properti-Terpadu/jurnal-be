@@ -25,14 +25,50 @@ module.exports.getReportJournalEntry = async (filter) => {
 
 module.exports.splitTheAccount = async () => {};
 
+module.exports.groupingAccountByCategory = async (filter1, req) => {
+  const accounts = await account.service.getAccounts(filter1, req);
+
+  const result = accounts.results.reduce((acc, item) => {
+    const categoryName = item.category.name;
+
+    // Find if the category already exists in the result
+    let categoryGroup = acc.find((group) => group.category === categoryName);
+
+    // If not, create a new category group
+    if (!categoryGroup) {
+      categoryGroup = { category: categoryName, account: [] };
+      acc.push(categoryGroup);
+    }
+
+    // Add the account to the category group
+    categoryGroup.account.push({
+      id: item.id,
+      type: item.type,
+      name: item.name,
+      accountNumber: item.accountNumber,
+      isDebit: item.category.isDebit,
+      amount: item.amount,
+    });
+
+    const typeSums = accounts.results.reduce((acc, account) => {
+      acc[account.type] = (acc[account.type] || 0) + account.amount;
+      return acc;
+    }, {});
+
+    categoryGroup.total_amount = typeSums[item.type];
+
+    return acc;
+  }, []);
+
+  return result;
+};
+
 module.exports.getReportBalance = async (filter1, filter2, req) => {
   const initCash = await account.service.getDraftCashAccount(filter1);
   const journalEntry = await journal.service.getJournalTransaction(filter2);
-  const accounts = await account.service.getAccounts(filter1, req);
 
   if (initCash) {
     const result = initCash.accounts.reduce((acc, item) => {
-      // console.log(item)
       const categoryName = item.account.category.name;
 
       // Find if the category already exists in the result
@@ -62,41 +98,12 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
 
     const data = {
       total: total,
-      data: result
-    }
+      data: result,
+    };
     return data;
   }
 
-  const result = accounts.results.reduce((acc, item) => {
-    const categoryName = item.category.name;
-
-    // Find if the category already exists in the result
-    let categoryGroup = acc.find((group) => group.category === categoryName);
-
-    // If not, create a new category group
-    if (!categoryGroup) {
-      categoryGroup = { category: categoryName, account: [] };
-      acc.push(categoryGroup);
-    }
-
-    // Add the account to the category group
-    categoryGroup.account.push({
-      id: item.id,
-      type: item.type,
-      name: item.name,
-      accountNumber: item.accountNumber,
-      amount: item.amount,
-    });
-
-    const typeSums = accounts.results.reduce((acc, account) => {
-      acc[account.type] = (acc[account.type] || 0) + account.amount;
-      return acc;
-    }, {});
-
-    categoryGroup.total_amount = typeSums[item.type];
-
-    return acc;
-  }, []);
+  const result = await this.groupingAccountByCategory(filter1, req);
 
   return result;
 };
@@ -278,4 +285,100 @@ module.exports.getIncomeStatement = async (filter) => {
   // #region
 
   return output;
+};
+
+module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
+  const initCash = await account.service.getDraftCashAccount(filter1);
+  console.log(initCash);
+  if (initCash) {
+    const result = await Promise.all(
+      initCash.accounts.map(async (item) => {
+        const categoryName = item.account.category.name;
+        const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
+          filter2,
+          item.account.id,
+          'debit'
+        );
+        const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
+          filter2,
+          item.account.id,
+          'credit'
+        );
+
+        return {
+          category: categoryName,
+          account: {
+            id: item.account.id,
+            type: item.account.type,
+            name: item.account.name,
+            accountNumber: item.account.accountNumber,
+            beginningBalance: {
+              debit: item.debit,
+              credit: item.credit,
+            },
+            changes: {
+              debit: changeDebit,
+              credit: changeCredit,
+            },
+            endingBalance: {
+              debit: item.account.category.isDebit ? item.debit + changeDebit - changeCredit : 0,
+              credit: !item.account.category.isDebit ? item.credit + changeCredit - changeDebit : 0,
+            },
+          },
+        };
+      })
+    );
+
+    const total = result.reduce((total, group) => total + group.total_amount, 0);
+
+    const data = {
+      total: total,
+      data: result,
+    };
+    return data;
+  }
+  const { period, ...filterWithoutPeriod } = filter1;
+  const result = await this.groupingAccountByCategory(filterWithoutPeriod, req);
+  const updatedResult = await Promise.all(
+    result.map(async (category) => {
+      const updatedAccounts = await Promise.all(
+        category.account.map(async ({ amount, ...rest }) => {
+          console.log(rest)
+          const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
+            filter2,
+            rest.id,
+            'debit'
+          );
+          const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
+            filter2,
+            rest.id,
+            'credit'
+          );
+
+          return {
+            ...rest,
+            beginningBalance: {
+              debit: 0,
+              credit: 0,
+            },
+            changes: {
+              debit: changeDebit ?? 0,
+              credit: changeCredit ?? 0,
+            },
+            endingBalance: {
+              debit: rest.isDebit ? 0 + changeDebit - changeCredit : 0,
+              credit: !rest.isDebit ? 0 + changeCredit - changeDebit : 0,
+            },
+          };
+        })
+      );
+
+      return {
+        ...category,
+        account: updatedAccounts,
+      };
+    })
+  );
+
+  return updatedResult;
 };

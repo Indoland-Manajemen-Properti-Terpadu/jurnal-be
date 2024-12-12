@@ -90,7 +90,7 @@ module.exports.createJournalTransaction = async (data) => {
   } else {
     updateAmountAcc = await account.service.journalUpdateAmountAccount(data.transactionDetail);
     transactionDetails = await createJournalTransactionDetail(
-      data.transactionDetail.map((e) => ({ ...e, transactionDate: moment(data.transactionDate).format('YYYY-MM-DD') })),
+      data.transactionDetail.map((e) => ({ ...e, transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'), isOpeningBalance: false })),
       data.site
     );
   }

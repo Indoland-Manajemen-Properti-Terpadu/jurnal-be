@@ -233,6 +233,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/trial-balance"
+    },
+    {
+        "method": "GET",
         "path": "/report/income-statement"
     },
     {
