@@ -22,12 +22,12 @@ const ObjectId = mongoose.Types.ObjectId;
 const { Account } = AccountModule.model;
 
 module.exports.getJournalTransaction = async (filter) => {
-  const data = await JournalTransaction.find(filter);
+  const data = await JournalTransaction.find({ ...filter, deleted: false });
   return data;
 };
 
 module.exports.getJournalTransactionDetail = async (id, site) => {
-  const data = await JournalTransaction.findOne({ _id: id, site });
+  const data = await JournalTransaction.findOne({ _id: id, site, deleted: false });
   if (!data) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data journal detail tidak ditemukan');
   }
@@ -43,6 +43,7 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
       await JournalTransactionDetail.find(transactionDetail, {}, { autopopulate: false }).populate({
         path: 'account',
         match: { _id: transactionDetail.account },
+        deleted: false,
       })
     )
     .map((e) => e.toJSON())
@@ -51,6 +52,7 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
   const filterTransaction = {
     ...others,
     transactionDetail: { $in: ld.keys(dataDetail) },
+    deleted: false,
   };
   const data = await JournalTransaction.paginate(filterTransaction, { ...options, autopopulate: false });
   data.results = ld
