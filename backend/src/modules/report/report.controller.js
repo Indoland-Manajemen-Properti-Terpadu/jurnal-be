@@ -1,10 +1,11 @@
 const httpStatus = require('http-status');
 const moment = require('moment');
 const pdf = require('html-pdf');
+const { pick, values } = require('lodash');
 const { format } = require('@fast-csv/format');
-const { pick, values, filter } = require('lodash');
 const reportService = require('./report.service');
 const catchAsync = require('../../utils/catchAsync');
+const { templateHtmlPdf } = require('./report.template');
 
 module.exports.getReportJournalEntry = catchAsync(async (req, res) => {
   const filter = { site: req.site.id, transactionNumber: { $ne: 0 } };
@@ -85,50 +86,13 @@ module.exports.downloadIncomeStatement = catchAsync(async (req, res) => {
     res.setHeader('Content-Type', 'application/pdf');
     // -------- html-pdf ---------
     const dataValues = values(datas);
-    const html = `
-    <html>
-    <head>
-        <style>
-        body { font-family: Arial, sans-serif; }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 20px 0;
-            page-break-inside: auto;
-        }
-        th, td {
-            border: 1px solid #ddd;
-            padding: 8px;
-        }
-        th {
-            background-color: #f4f4f4;
-        }
-        .category-header {
-            font-weight: bold;
-            background-color: #cccccc;
-            page-break-before: always;
-        }
-        .total-row {
-            font-weight: bold;
-            background-color: #f9f9f9;
-        }
-        .total-cell {
-            text-align: right;
-        }
-        @media print {
-            tr {
-                page-break-inside: avoid;
-            }
-        }
-        </style>
-    </head>
-    <body>
-        <h1>Report Income Statement</h1>
-        <table>
-            ${dataValues
-              .map(
-                (section) =>
-                  `
+    const html = templateHtmlPdf({
+      title: 'Report Income Statement',
+      tbody: () =>
+        dataValues
+          .map(
+            (section) =>
+              `
                 <tr class="category-header">
                     <td colspan="2">${section.name}</td>
                 </tr>
@@ -142,18 +106,15 @@ module.exports.downloadIncomeStatement = catchAsync(async (req, res) => {
 
                     return `
                     <tr ${account.isBold ? 'class="total-row"' : ''}>
-                        <td>${account.accountNumber ? `${account.accountNumber} - ${account.name}` : account.name}</td>
+                        <td>${account.accountNumber ? `${account.name} (${account.accountNumber})` : account.name}</td>
                         <td class="total-cell">${total}</td>
                     </tr>
                 `;
                   })
                   .join('')}`
-              )
-              .join('')}
-        </table>
-    </body>
-    </html>
-    `;
+          )
+          .join(''),
+    });
 
     const options = {
       format: 'A4',
