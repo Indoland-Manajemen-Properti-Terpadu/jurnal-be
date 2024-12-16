@@ -67,10 +67,22 @@ module.exports.groupingAccountByCategory = async (filter1, req) => {
 module.exports.getReportBalance = async (filter1, filter2, req) => {
   const initCash = await account.service.getDraftCashAccount(filter1);
   const journalEntry = await journal.service.getJournalTransaction(filter2);
+  const excludedCategories = [
+    'Operating Income',
+    'Non-Operating Income',
+    'Operating Expenses',
+    'Non-Operating Expenses',
+    'Cost of Goods Sold',
+  ];
 
   if (initCash) {
     const result = initCash.accounts.reduce((acc, item) => {
       const categoryName = item.account.category.name;
+
+      // Skip accounts with excluded categories
+      if (excludedCategories.includes(categoryName)) {
+        return acc;
+      }
 
       // Find if the category already exists in the result
       let categoryGroup = acc.find((group) => group.category === categoryName);
@@ -95,10 +107,24 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
       return acc;
     }, []);
 
-    const total = result.reduce((total, group) => total + group.total_amount, 0);
+    const liabilitiesVar = ['Liabilities', 'Non Liabilities'];
+    const ownersEquityVar = ['Owners Equity'];
+
+    const totalLiabilities = result
+      .filter((item) => liabilitiesVar.includes(item.category))
+      .reduce((sum, item) => sum + item.total_amount, 0);
+
+    const totalOwnersEquity = result
+      .filter((item) => ownersEquityVar.includes(item.category))
+      .reduce((sum, item) => sum + item.total_amount, 0);
 
     const data = {
-      total: total,
+      total: {
+        totalAssets: result.reduce((total, group) => total + group.total_amount, 0),
+        totalLiabilities: totalLiabilities,
+        totalOwnersEquity: totalOwnersEquity,
+        totalLiabilitieAndOE: totalLiabilities + totalOwnersEquity,
+      },
       data: result,
     };
     return data;
@@ -373,23 +399,23 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
       })
     );
 
-    const data_total = {
+    const dataTotal = {
       totalDebitBeginningBalance: 0,
       totalCreditBeginningBalance: 0,
       totalDebitChanges: 0,
-      total_credit_changes: 0,
-      total_debit_ending_balance: 0,
-      total_credit_ending_balance: 0,
+      totalCreditChanges: 0,
+      totalDebitEndingBalance: 0,
+      totalCreditEndingBalance: 0,
     };
 
     updatedResult.forEach((category) => {
       category.account.forEach((account) => {
-        data_total.totalDebitBeginningBalance += account.beginningBalance.debit;
-        data_total.totalCreditBeginningBalance += account.beginningBalance.credit;
-        data_total.totalDebitChanges += account.changes.debit;
-        data_total.total_credit_changes += account.changes.credit;
-        data_total.total_debit_ending_balance += account.endingBalance.debit;
-        data_total.total_credit_ending_balance += account.endingBalance.credit;
+        dataTotal.totalDebitBeginningBalance += account.beginningBalance.debit;
+        dataTotal.totalCreditBeginningBalance += account.beginningBalance.credit;
+        dataTotal.totalDebitChanges += account.changes.debit;
+        dataTotal.totalCreditChanges += account.changes.credit;
+        dataTotal.totalDebitEndingBalance += account.endingBalance.debit;
+        dataTotal.totalCreditEndingBalance += account.endingBalance.credit;
       });
     });
 
@@ -439,12 +465,12 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
 
   const report = {
     total: {
-      total_debit_beginning_balance: 0,
-      total_credit_beginning_balance: 0,
-      total_debit_changes: 0,
-      total_credit_changes: 0,
-      total_debit_ending_balance: 0,
-      total_credit_ending_balance: 0,
+      totalDebitBeginningBalance: 0,
+      totalCreditBeginningBalance: 0,
+      totalDebitChanges: 0,
+      totalCreditChanges: 0,
+      totalDebitEndingBalance: 0,
+      totalCreditEndingBalance: 0,
     },
     data: updatedResult,
   };
