@@ -6,29 +6,32 @@ const createJournalTransactionDetail = async (datas = [], site) => {
   if (datas.length > 0) {
     const updatedDatas = await Promise.all(
       datas.map(async (data) => {
-        const filter = {
-          account: data.account,
-          site: site,
-          description: data.description,
-        };
-        const detailF = await JournalTransactionDetail.findOne(filter);
+        if (data.description === "Opening Balance") {
+          const filter = {
+            account: data.account,
+            site: site,
+            description: data.description,
+          };
+          const detailF = await JournalTransactionDetail.findOne(filter);
 
-        if (detailF) {
-          if (data.debit !== undefined) {
-            detailF.debit = data.debit; // Update debit only if it's defined
+          if (detailF) {
+            if (data.debit !== undefined) {
+              detailF.debit = data.debit; // Update debit only if it's defined
+            }
+
+            if (data.credit !== undefined) {
+              detailF.credit = data.credit; // Update credit only if it's defined
+            }
+
+            return null; // Return null to indicate that this `data` should be removed
           }
-
-          if (data.credit !== undefined) {
-            detailF.credit = data.credit; // Update credit only if it's defined
-          }
-
-          return null; // Return null to indicate that this `data` should be removed
         }
 
         return data; // Return the `data` to keep it in the updated list
       })
     );
     const datasToInsert = updatedDatas.filter((data) => data !== null);
+    console.log(datasToInsert)
 
     return JournalTransactionDetail.insertMany(datasToInsert.map((data) => ({ ...data, site })));
   }

@@ -304,61 +304,111 @@ module.exports.getIncomeStatement = async (filter) => {
 
 module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
   const initCash = await account.service.getDraftCashAccount(filter1);
-  console.log(initCash);
+  const journalEntry = await journal.service.getJournalTransaction(filter2);
+
   if (initCash) {
-    const result = await Promise.all(
-      initCash.accounts.map(async (item) => {
-        const categoryName = item.account.category.name;
-        const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
-          filter2,
-          item.account.id,
-          'debit'
-        );
-        const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
-          filter2,
-          item.account.id,
-          'credit'
+    const result = initCash.accounts.reduce((acc, item) => {
+      const categoryName = item.account.category.name;
+
+      // Find if the category already exists in the result
+      let categoryGroup = acc.find((group) => group.category === categoryName);
+
+      // If not, create a new category group
+      if (!categoryGroup) {
+        categoryGroup = { category: categoryName, account: [] };
+        acc.push(categoryGroup);
+      }
+      console.log(item);
+      // Add the account to the category group
+      categoryGroup.account.push({
+        id: item.account.id,
+        type: item.account.type,
+        name: item.account.name,
+        accountNumber: item.account.accountNumber,
+        amount: this.findJournalTransaction(journalEntry, item.account.id),
+        isDebit: item.account.category.isDebit,
+        debit: item.account.debit,
+        credit: item.account.credit,
+      });
+
+      categoryGroup.total_amount = categoryGroup.account.reduce((total, account) => total + account.amount, 0);
+
+      return acc;
+    }, []);
+
+    const updatedResult = await Promise.all(
+      result.map(async (category) => {
+        const updatedAccounts = await Promise.all(
+          category.account.map(async ({ amount, ...rest }) => {
+            console.log(rest);
+            const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
+            const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
+              filter2,
+              rest.id,
+              'credit'
+            );
+
+            return {
+              ...rest,
+              beginningBalance: {
+                debit: (await account.service.getAccountById(rest.id)).debit,
+                credit: (await account.service.getAccountById(rest.id)).credit,
+              },
+              changes: {
+                debit: changeDebit ?? 0,
+                credit: changeCredit ?? 0,
+              },
+              endingBalance: {
+                debit: rest.isDebit ? rest.debit + changeDebit - changeCredit : 0,
+                credit: !rest.isDebit ? rest.credit + changeCredit - changeDebit : 0,
+              },
+            };
+          })
         );
 
         return {
-          category: categoryName,
-          account: {
-            id: item.account.id,
-            type: item.account.type,
-            name: item.account.name,
-            accountNumber: item.account.accountNumber,
-            beginningBalance: {
-              debit: item.debit,
-              credit: item.credit,
-            },
-            changes: {
-              debit: changeDebit,
-              credit: changeCredit,
-            },
-            endingBalance: {
-              debit: item.account.category.isDebit ? item.debit + changeDebit - changeCredit : 0,
-              credit: !item.account.category.isDebit ? item.credit + changeCredit - changeDebit : 0,
-            },
-          },
+          ...category,
+          account: updatedAccounts,
         };
       })
     );
 
-    const total = result.reduce((total, group) => total + group.total_amount, 0);
+    const data_total = {
+      totalDebitBeginningBalance: 0,
+      totalCreditBeginningBalance: 0,
+      totalDebitChanges: 0,
+      total_credit_changes: 0,
+      total_debit_ending_balance: 0,
+      total_credit_ending_balance: 0,
+    };
+
+    updatedResult.forEach((category) => {
+      category.account.forEach((account) => {
+        data_total.totalDebitBeginningBalance += account.beginningBalance.debit;
+        data_total.totalCreditBeginningBalance += account.beginningBalance.credit;
+        data_total.totalDebitChanges += account.changes.debit;
+        data_total.total_credit_changes += account.changes.credit;
+        data_total.total_debit_ending_balance += account.endingBalance.debit;
+        data_total.total_credit_ending_balance += account.endingBalance.credit;
+      });
+    });
 
     const data = {
-      total: total,
-      data: result,
+      total: data_total,
+      data: updatedResult,
     };
+
+    console.log(result);
     return data;
   }
+
+  // Doesn't have init cash
   const { period, ...filterWithoutPeriod } = filter1;
   const result = await this.groupingAccountByCategory(filterWithoutPeriod, req);
   const updatedResult = await Promise.all(
     result.map(async (category) => {
       const updatedAccounts = await Promise.all(
         category.account.map(async ({ amount, ...rest }) => {
-          console.log(rest);
           const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
           const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'credit');
 
@@ -387,5 +437,17 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
     })
   );
 
-  return updatedResult;
+  const report = {
+    total: {
+      total_debit_beginning_balance: 0,
+      total_credit_beginning_balance: 0,
+      total_debit_changes: 0,
+      total_credit_changes: 0,
+      total_debit_ending_balance: 0,
+      total_credit_ending_balance: 0,
+    },
+    data: updatedResult,
+  };
+
+  return report;
 };
