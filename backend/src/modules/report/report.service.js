@@ -399,23 +399,23 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
       })
     );
 
-    const data_total = {
+    const dataTotal = {
       totalDebitBeginningBalance: 0,
       totalCreditBeginningBalance: 0,
       totalDebitChanges: 0,
-      total_credit_changes: 0,
-      total_debit_ending_balance: 0,
-      total_credit_ending_balance: 0,
+      totalCreditChanges: 0,
+      totalDebitEndingBalance: 0,
+      totalCreditEndingBalance: 0,
     };
 
     updatedResult.forEach((category) => {
       category.account.forEach((account) => {
-        data_total.totalDebitBeginningBalance += account.beginningBalance.debit;
-        data_total.totalCreditBeginningBalance += account.beginningBalance.credit;
-        data_total.totalDebitChanges += account.changes.debit;
-        data_total.total_credit_changes += account.changes.credit;
-        data_total.total_debit_ending_balance += account.endingBalance.debit;
-        data_total.total_credit_ending_balance += account.endingBalance.credit;
+        dataTotal.totalDebitBeginningBalance += account.beginningBalance.debit;
+        dataTotal.totalCreditBeginningBalance += account.beginningBalance.credit;
+        dataTotal.totalDebitChanges += account.changes.debit;
+        dataTotal.totalCreditChanges += account.changes.credit;
+        dataTotal.totalDebitEndingBalance += account.endingBalance.debit;
+        dataTotal.totalCreditEndingBalance += account.endingBalance.credit;
       });
     });
 
@@ -465,12 +465,12 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
 
   const report = {
     total: {
-      total_debit_beginning_balance: 0,
-      total_credit_beginning_balance: 0,
-      total_debit_changes: 0,
-      total_credit_changes: 0,
-      total_debit_ending_balance: 0,
-      total_credit_ending_balance: 0,
+      totalDebitBeginningBalance: 0,
+      totalCreditBeginningBalance: 0,
+      totalDebitChanges: 0,
+      totalCreditChanges: 0,
+      totalDebitEndingBalance: 0,
+      totalCreditEndingBalance: 0,
     },
     data: updatedResult,
   };
