@@ -67,10 +67,22 @@ module.exports.groupingAccountByCategory = async (filter1, req) => {
 module.exports.getReportBalance = async (filter1, filter2, req) => {
   const initCash = await account.service.getDraftCashAccount(filter1);
   const journalEntry = await journal.service.getJournalTransaction(filter2);
+  const excludedCategories = [
+    'Operating Income',
+    'Non-Operating Income',
+    'Operating Expenses',
+    'Non-Operating Expenses',
+    'Cost of Goods Sold',
+  ];
 
   if (initCash) {
     const result = initCash.accounts.reduce((acc, item) => {
       const categoryName = item.account.category.name;
+
+      // Skip accounts with excluded categories
+      if (excludedCategories.includes(categoryName)) {
+        return acc;
+      }
 
       // Find if the category already exists in the result
       let categoryGroup = acc.find((group) => group.category === categoryName);
@@ -95,10 +107,24 @@ module.exports.getReportBalance = async (filter1, filter2, req) => {
       return acc;
     }, []);
 
-    const total = result.reduce((total, group) => total + group.total_amount, 0);
+    const liabilitiesVar = ['Liabilities', 'Non Liabilities'];
+    const ownersEquityVar = ['Owners Equity'];
+
+    const totalLiabilities = result
+      .filter((item) => liabilitiesVar.includes(item.category))
+      .reduce((sum, item) => sum + item.total_amount, 0);
+
+    const totalOwnersEquity = result
+      .filter((item) => ownersEquityVar.includes(item.category))
+      .reduce((sum, item) => sum + item.total_amount, 0);
 
     const data = {
-      total: total,
+      total: {
+        totalAssets: result.reduce((total, group) => total + group.total_amount, 0),
+        totalLiabilities: totalLiabilities,
+        totalOwnersEquity: totalOwnersEquity,
+        totalLiabilitieAndOE: totalLiabilities + totalOwnersEquity,
+      },
       data: result,
     };
     return data;
