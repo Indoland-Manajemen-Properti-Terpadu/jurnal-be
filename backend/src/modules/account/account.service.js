@@ -338,18 +338,20 @@ module.exports.resetDraftCashAccount = async (data, site) => {
 module.exports.commitCashAccount = async (data, site) => {
   data.accounts.map(async (acc) => {
     const dataPayload = {
-        transactionNumber: 0,
-        transactionDate: data.period,
-        transactionDetail: [{
+      transactionNumber: 0,
+      transactionDate: data.period,
+      transactionDetail: [
+        {
           account: acc.account,
           description: 'Opening balance',
           ...(acc.debit && { debit: acc.debit }),
           ...(acc.credit && { credit: acc.credit }),
-          isOpeningBalance: true
-        }],
-        site
-      };
-      await journal.service.createInitCashTransaction(dataPayload);
+          isOpeningBalance: true,
+        },
+      ],
+      site,
+    };
+    await journal.service.createInitCashTransaction(dataPayload);
   });
 
   let accountDraftList = data || [];
