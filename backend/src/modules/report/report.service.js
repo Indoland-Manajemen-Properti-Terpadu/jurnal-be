@@ -13,6 +13,7 @@ const { TAX_RATE } = require('../../constant/config');
 const { Account } = account.model;
 const { CategoryAccount } = categoryAccount.model;
 const {
+  model: { JournalTransaction },
   modelDetail: { JournalTransactionDetail },
 } = journal;
 const { getConfigSiteByName } = config.service;
@@ -145,20 +146,34 @@ module.exports.getIncomeStatement = async (filter) => {
     ...pick(e, ['id', 'accountNumber', 'name', 'category', 'isContra']),
   }));
 
-  const datas = groupBy(
-    await JournalTransactionDetail.find({
-      account: {
-        $in: accounts.map(idMap),
-      },
+  const jt0ids = (
+    (await JournalTransaction.find({
+      transactionNumber: 0,
       transactionDate: {
         $gte: moment(fromDate).startOf('day').toDate(),
         $lte: moment(toDate).endOf('day').toDate(),
       },
       site,
       deleted: false,
-    }),
-    'account.id'
-  );
+    })) || []
+  ).reduce((a, b) => [...a, ...b.transactionDetail.map(idMap)], []);
+
+  const jtd = await JournalTransactionDetail.find({
+    _id: {
+      $nin: jt0ids,
+    },
+    account: {
+      $in: accounts.map(idMap),
+    },
+    transactionDate: {
+      $gte: moment(fromDate).startOf('day').toDate(),
+      $lte: moment(toDate).endOf('day').toDate(),
+    },
+    site,
+    deleted: false,
+  });
+
+  const datas = groupBy(jtd, 'account.id');
 
   const accountGroupCategory = groupBy(accounts, 'category.id');
 
@@ -343,17 +358,9 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
     result.map(async (category) => {
       const updatedAccounts = await Promise.all(
         category.account.map(async ({ amount, ...rest }) => {
-          console.log(rest)
-          const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
-            filter2,
-            rest.id,
-            'debit'
-          );
-          const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
-            filter2,
-            rest.id,
-            'credit'
-          );
+          console.log(rest);
+          const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
+          const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'credit');
 
           return {
             ...rest,

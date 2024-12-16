@@ -64,12 +64,12 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
         .filter((f) => dataDetail[`${f}`])
         .map((f) => dataDetail[`${f}`])
         .value();
-      obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() ?? 0;
-      obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() ?? 0;
-      if (account.invertedBalance) {
-        obj.balance = obj.credit - obj.debit ?? 0;
+      obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() || 0;
+      obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() || 0;
+      if (!account.category.isDebit) {
+        obj.balance = account.isContra ? obj.credit - obj.debit || 0 : obj.debit - obj.credit || 0;
       } else {
-        obj.balance = obj.debit - obj.credit ?? 0;
+        obj.balance = account.isContra ? obj.debit - obj.credit || 0 : obj.credit - obj.debit || 0;
       }
       return obj;
     })
@@ -90,7 +90,11 @@ module.exports.createJournalTransaction = async (data) => {
   } else {
     updateAmountAcc = await account.service.journalUpdateAmountAccount(data.transactionDetail);
     transactionDetails = await createJournalTransactionDetail(
-      data.transactionDetail.map((e) => ({ ...e, transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'), isOpeningBalance: false })),
+      data.transactionDetail.map((e) => ({
+        ...e,
+        transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
+        isOpeningBalance: false,
+      })),
       data.site
     );
   }
