@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const accountService = require('./account.service');
 const pick = require('../../utils/pick');
+const ApiError = require('../../utils/ApiError');
 
 module.exports.getAccounts = catchAsync(async (req, res) => {
   const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };

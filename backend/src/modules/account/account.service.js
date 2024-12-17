@@ -11,9 +11,11 @@ const XLSX = require('xlsx');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
-const { result, orderBy } = require('lodash');
+const { result, orderBy, groupBy } = require('lodash');
 const { default: mongoose } = require('mongoose');
 const journal = require('../journal');
+
+const { JournalTransactionDetail } = journal.modelDetail;
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
@@ -31,6 +33,42 @@ module.exports.getAccounts = async (filter, req) => {
       ],
     }).sort({ accountNumber: 1 }),
   };
+
+  const results = [...accounts.results];
+
+  if (results.length > 0) {
+    const transactions = groupBy(
+      await JournalTransactionDetail.find({
+        account: { $in: results.map(idMap) },
+      }),
+      'account.id'
+    );
+
+    if (Object.keys(transactions).length > 0) {
+      return {
+        results: results.map((account) => {
+          const trans = transactions[account.id];
+          const { credit, debit } = trans.reduce(
+            (a, b) => ({
+              credit: a.credit + b.credit || 0,
+              debit: a.debit + b.debit || 0,
+            }),
+            { credit: 0, debit: 0 }
+          );
+          let amount = 0;
+          if (account.category.isDebit) {
+            amount += account.isContra ? credit - debit : debit - credit;
+          } else {
+            amount += account.isContra ? debit - credit : credit - debit;
+          }
+          return {
+            ...account.toJSON(),
+            amount,
+          };
+        }),
+      };
+    }
+  }
 
   return accounts;
 };
