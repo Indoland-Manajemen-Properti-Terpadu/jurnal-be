@@ -11,7 +11,7 @@ const XLSX = require('xlsx');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
-const { result, orderBy, groupBy } = require('lodash');
+const { result, orderBy, groupBy, nth } = require('lodash');
 const { default: mongoose } = require('mongoose');
 const journal = require('../journal');
 
@@ -48,18 +48,14 @@ module.exports.getAccounts = async (filter, req) => {
       return {
         results: results.map((account) => {
           const trans = transactions[account.id];
-          const { credit, debit } = trans.reduce(
-            (a, b) => ({
-              credit: a.credit + b.credit || 0,
-              debit: a.debit + b.debit || 0,
-            }),
-            { credit: 0, debit: 0 }
-          );
+          const { credit, debit } = trans
+            .map((e) => ({ credit: e.credit || 0, debit: e.debit || 0 }))
+            .reduce((a, b) => ({ credit: a.credit + b.credit, debit: a.debit + b.debit }), { credit: 0, debit: 0 });
           let amount = 0;
           if (account.category.isDebit) {
-            amount += account.isContra ? credit - debit : debit - credit;
+            amount = account.isContra ? credit - debit : debit - credit;
           } else {
-            amount += account.isContra ? debit - credit : credit - debit;
+            amount = account.isContra ? debit - credit : credit - debit;
           }
           return {
             ...account.toJSON(),
