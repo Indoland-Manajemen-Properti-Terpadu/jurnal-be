@@ -7,7 +7,7 @@ const account = require('../account');
 const categoryAccount = require('../categoryAccount');
 const config = require('../config');
 const { idMap } = require('../../utils/arrayMap');
-const { pick, groupBy, sortBy } = require('lodash');
+const { pick, groupBy, sortBy, values } = require('lodash');
 const { TAX_RATE } = require('../../constant/config');
 
 const { Account } = account.model;
@@ -64,73 +64,110 @@ module.exports.groupingAccountByCategory = async (filter1, req) => {
   return result;
 };
 
-module.exports.getReportBalance = async (filter1, filter2, req) => {
-  const initCash = await account.service.getDraftCashAccount(filter1);
-  const journalEntry = await journal.service.getJournalTransaction(filter2);
-  const excludedCategories = [
-    'Operating Income',
-    'Non-Operating Income',
-    'Operating Expenses',
-    'Non-Operating Expenses',
-    'Cost of Goods Sold',
-  ];
+module.exports.getReportBalance = async (filter) => {
+  const { fromDate, toDate, site } = filter;
 
-  if (initCash) {
-    const result = initCash.accounts.reduce((acc, item) => {
-      const categoryName = item.account.category.name;
-
-      // Skip accounts with excluded categories
-      if (excludedCategories.includes(categoryName)) {
-        return acc;
-      }
-
-      // Find if the category already exists in the result
-      let categoryGroup = acc.find((group) => group.category === categoryName);
-
-      // If not, create a new category group
-      if (!categoryGroup) {
-        categoryGroup = { category: categoryName, account: [] };
-        acc.push(categoryGroup);
-      }
-
-      // Add the account to the category group
-      categoryGroup.account.push({
-        id: item.account.id,
-        type: item.account.type,
-        name: item.account.name,
-        accountNumber: item.account.accountNumber,
-        amount: this.findJournalTransaction(journalEntry, item.account.id),
-      });
-
-      categoryGroup.total_amount = categoryGroup.account.reduce((total, account) => total + account.amount, 0);
-
-      return acc;
-    }, []);
-
-    const liabilitiesVar = ['Liabilities', 'Non Liabilities'];
-    const ownersEquityVar = ['Owners Equity'];
-
-    const totalLiabilities = result
-      .filter((item) => liabilitiesVar.includes(item.category))
-      .reduce((sum, item) => sum + item.total_amount, 0);
-
-    const totalOwnersEquity = result
-      .filter((item) => ownersEquityVar.includes(item.category))
-      .reduce((sum, item) => sum + item.total_amount, 0);
-
-    const data = {
-      total: {
-        totalAssets: result.reduce((total, group) => total + group.total_amount, 0),
-        totalLiabilities: totalLiabilities,
-        totalOwnersEquity: totalOwnersEquity,
-        totalLiabilitieAndOE: totalLiabilities + totalOwnersEquity,
+  const categoryIDs = ['CA', 'OCA', 'FA', 'IA', 'LTI', 'ONCA', 'CL', 'NCL', 'OWE'];
+  const categories = await CategoryAccount.find({
+    categoryID: {
+      $in: categoryIDs,
+    },
+  });
+  const accounts = (
+    await Account.find({
+      site: filter.site,
+      category: {
+        $in: categories.map(idMap),
       },
-      data: result,
-    };
-    return data;
-  }
+    })
+  ).map((e) => ({
+    ...pick(e, ['id', 'accountNumber', 'name', 'category', 'isContra']),
+  }));
 
-  const result = await this.groupingAccountByCategory(filter1, req);
+  const jtd = await JournalTransactionDetail.find({
+    account: {
+      $in: accounts.map(idMap),
+    },
+    transactionDate: {
+      $gte: moment(fromDate).startOf('day').toDate(),
+      $lte: moment(toDate).endOf('day').toDate(),
+    },
+    site,
+    deleted: false,
+  });
+
+  const datas = groupBy(jtd, 'account.id');
+  const accountGroupCategory = groupBy(accounts, 'category.id');
+
+  console.log(categories);
+
+  const output = sortBy(
+    categories.map((category) => {
+      const accounts = accountGroupCategory[category.id].map((_account) => {
+        const transaction = (datas[_account.id] || []).map((g) => pick(g, ['id', 'debit', 'credit', 'transactionDate']));
+        const totalCredit = transaction.reduce((a, b) => a + b.credit || 0, 0);
+        const totalDebit = transaction.reduce((a, b) => a + b.debit || 0, 0);
+
+        let totalAmount = 0;
+
+        if (category.isDebit) {
+          totalAmount += _account.isContra ? totalCredit - totalDebit : totalDebit - totalCredit;
+        } else {
+          totalAmount += _account.isContra ? totalDebit - totalCredit : totalCredit - totalDebit;
+        }
+
+        return {
+          ...pick(_account, ['name', 'accountNumber']),
+          totalAmount,
+        };
+      });
+      return {
+        ...category.toJSON(),
+        accounts: [
+          ...accounts,
+          {
+            isBold: true,
+            name: 'Total ' + category.name,
+            totalAmount: accounts.reduce((a, b) => a + b.totalAmount, 0),
+          },
+        ],
+      };
+    }),
+    (item) => categoryIDs.indexOf(item.categoryID)
+  )
+    .map((_cat) => ({ [_cat.categoryID]: pick(_cat, ['name', 'accounts']) }))
+    .reduce((a, b) => ({ ...a, ...b }), {});
+
+  const codeTotalAssets = ['CA', 'OCA', 'FA', 'IA', 'LTI', 'ONCA'];
+  const totalAssets = codeTotalAssets.reduce((sum, code) => {
+    const accounts = output[code]?.accounts || [];
+    const subtotal = accounts.filter((account) => account.isBold).reduce((acc, account) => acc + account.totalAmount, 0);
+    return sum + subtotal;
+  }, 0);
+
+  const codeCurrentLiabilities = ['CL', 'NCL'];
+  const totalCurrentLiabilities = codeCurrentLiabilities.reduce((sum, code) => {
+    const accounts = output[code]?.accounts || [];
+    const subtotal = accounts.filter((account) => account.isBold).reduce((acc, account) => acc + account.totalAmount, 0);
+    return sum + subtotal;
+  }, 0);
+
+  const codeOwe = ['OWE'];
+  const totalOwe = codeOwe.reduce((sum, code) => {
+    const accounts = output[code]?.accounts || [];
+    const subtotal = accounts.filter((account) => account.isBold).reduce((acc, account) => acc + account.totalAmount, 0);
+    return sum + subtotal;
+  }, 0);
+
+  const result = {
+    total: {
+      totalAssets,
+      totalCurrentLiabilities,
+      totalOwe,
+      totalLiabilitiesAndOwe: totalOwe + totalCurrentLiabilities,
+    },
+    account: values(output),
+  };
 
   return result;
 };
@@ -325,7 +362,7 @@ module.exports.getIncomeStatement = async (filter) => {
   };
   // #region
 
-  return output;
+  return values(output);
 };
 
 module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
