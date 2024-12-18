@@ -420,7 +420,7 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
     });
 
     const data = {
-      total: data_total,
+      total: dataTotal,
       data: updatedResult,
     };
 
