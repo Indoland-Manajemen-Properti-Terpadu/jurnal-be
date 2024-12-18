@@ -125,6 +125,7 @@ module.exports.downloadIncomeStatement = catchAsync(async (req, res) => {
       if (err) {
         return res.status(500).send('Error generating PDF');
       }
+      res.header('Access-Control-Expose-Headers', 'Content-Disposition');
       res.setHeader('Content-Disposition', `attachment; filename="${$filename}.pdf"`);
       res.setHeader('Content-Type', 'application/pdf');
       res.send(buffer);
