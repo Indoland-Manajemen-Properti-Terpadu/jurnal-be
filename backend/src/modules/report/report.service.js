@@ -159,6 +159,30 @@ module.exports.getReportBalance = async (filter) => {
     return sum + subtotal;
   }, 0);
 
+  const summary = {
+    name: 'Balance Sheet Summary',
+    accounts: [
+      {
+        name: 'Total Assets',
+        totalAmount: totalAssets,
+      },
+      {
+        name: 'Total Liabilities',
+        totalAmount: totalCurrentLiabilities,
+      },
+      {
+        name: "Total Owner's Equity",
+        totalAmount: totalOwe,
+      },
+      {
+        isBold: true,
+        name: "Total Liabilities & Owner's Equity",
+        totalAmount: totalOwe + totalCurrentLiabilities,
+      },
+    ],
+  };
+  output.SUM = summary;
+
   const result = {
     total: {
       totalAssets,
