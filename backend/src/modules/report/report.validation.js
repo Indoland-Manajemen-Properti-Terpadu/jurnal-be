@@ -7,7 +7,7 @@ module.exports.getIncomeStatement = {
   }),
 };
 
-module.exports.downloadIncomeStatement = {
+module.exports.download = {
   query: Joi.object().keys({
     fromDate: Joi.date().format('YYYY-MM-DD').required(),
     toDate: Joi.date().format('YYYY-MM-DD').required(),

@@ -18,6 +18,10 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 
 router.route('/journal-entry').get(accessMiddleware(reportController.getReportJournalEntry).read);
 router.route('/balance').get(accessMiddleware(reportController.getReportBalance).read);
+router
+  .route('/balance/download')
+  .get(accessMiddleware(validate(reportValidation.download), reportController.downloadBalanceSheet).read);
+
 router.route('/trial-balance').get(accessMiddleware(reportController.getTrialBalanceReport).read);
 
 router
@@ -25,6 +29,6 @@ router
   .get(accessMiddleware(validate(reportValidation.getIncomeStatement), reportController.getIncomeStatement).read);
 router
   .route('/income-statement/download')
-  .get(accessMiddleware(validate(reportValidation.downloadIncomeStatement), reportController.downloadIncomeStatement).read);
+  .get(accessMiddleware(validate(reportValidation.download), reportController.downloadIncomeStatement).read);
 
 module.exports = router;
