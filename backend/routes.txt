@@ -237,6 +237,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/equity-changes"
+    },
+    {
+        "method": "GET",
         "path": "/report/income-statement"
     },
     {

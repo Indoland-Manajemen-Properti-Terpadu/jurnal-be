@@ -28,21 +28,6 @@ module.exports.getReportJournalEntry = catchAsync(async (req, res) => {
 });
 
 module.exports.getReportBalance = catchAsync(async (req, res) => {
-  // const filter2 = { site: req.site.id };
-  // const filter1 = { site: req.site.id, deleted: false };
-
-  // // Add date range filtering
-  // if (req.query.fromDate || req.query.toDate) {
-  //   filter2.transactionDate = {};
-
-  //   if (req.query.fromDate) {
-  //     filter2.transactionDate.$gte = new Date(req.query.fromDate);
-  //   }
-
-  //   if (req.query.toDate) {
-  //     filter2.transactionDate.$lte = new Date(req.query.toDate);
-  //   }
-  // }
   const filter = { site: req.site.id, ...pick(req.query, ['fromDate', 'toDate']) };
 
   const reports = await reportService.getReportBalance(filter);
@@ -177,4 +162,12 @@ module.exports.getTrialBalanceReport = catchAsync(async (req, res) => {
   const reports = await reportService.getTrialBalanceReport(filter1, filter2, req);
 
   res.status(httpStatus.OK).send(reports);
+});
+
+module.exports.getEquityChangesReport = catchAsync(async (req, res) => {
+  const filter = { site: req.site.id, ...pick(req.query, ['fromDate', 'toDate']) };
+
+  const result = await reportService.getEquityChangesReport(filter);
+
+  res.status(httpStatus.OK).send(result);
 });
