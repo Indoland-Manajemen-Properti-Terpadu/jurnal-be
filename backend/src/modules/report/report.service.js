@@ -489,6 +489,14 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
     return data;
   }
 
+  const total = {
+    totalDebitBeginningBalance: 0,
+    totalCreditBeginningBalance: 0,
+    totalDebitChanges: 0,
+    totalCreditChanges: 0,
+    totalDebitEndingBalance: 0,
+    totalCreditEndingBalance: 0,
+  };
   // Doesn't have init cash
   const { period, ...filterWithoutPeriod } = filter1;
   const result = await this.groupingAccountByCategory(filterWithoutPeriod, req);
@@ -498,7 +506,14 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
         category.account.map(async ({ amount, ...rest }) => {
           const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
           const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'credit');
-
+          const endingBalanceDebit = rest.isDebit ? 0 + changeDebit - changeCredit : 0;
+          const endingBalanceCredit = !rest.isDebit ? 0 + changeCredit - changeDebit : 0;
+          total.totalDebitBeginningBalance += 0;
+          total.totalCreditBeginningBalance += 0;
+          total.totalDebitChanges += changeDebit;
+          total.totalCreditChanges += changeCredit;
+          total.totalDebitEndingBalance += endingBalanceDebit;
+          total.totalCreditEndingBalance += endingBalanceCredit;
           return {
             ...rest,
             beginningBalance: {
@@ -510,8 +525,8 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
               credit: changeCredit ?? 0,
             },
             endingBalance: {
-              debit: rest.isDebit ? 0 + changeDebit - changeCredit : 0,
-              credit: !rest.isDebit ? 0 + changeCredit - changeDebit : 0,
+              debit: endingBalanceDebit,
+              credit: endingBalanceCredit,
             },
           };
         })
@@ -525,14 +540,7 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
   );
 
   const report = {
-    total: {
-      totalDebitBeginningBalance: 0,
-      totalCreditBeginningBalance: 0,
-      totalDebitChanges: 0,
-      totalCreditChanges: 0,
-      totalDebitEndingBalance: 0,
-      totalCreditEndingBalance: 0,
-    },
+    total,
     data: updatedResult,
   };
 
