@@ -582,10 +582,10 @@ module.exports.getEquityChangesReport = async (filter) => {
         const beginningBalance = filter.reduce((a, b) => a + b.credit || a + b.debit, 0);
         const changesDebit = jtd
           .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
-          .reduce((a, b) => a + a + b.debit || 0, 0);
+          .reduce((a, b) => a + b.debit || 0, 0);
         const changesCredit = jtd
           .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
-          .reduce((a, b) => a + a + b.credit || 0, 0);
+          .reduce((a, b) => a + b.credit || 0, 0);
 
         if (!_account.isContra) {
           endingBalance = beginningBalance + changesCredit - changesDebit;
