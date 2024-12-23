@@ -27,6 +27,8 @@ router
   .route('/trial-balance/download')
   .get(accessMiddleware(validate(reportValidation.download), reportController.downloadTrialBalanceReport).read);
 
+router.route('/equity-changes').get(accessMiddleware(reportController.getEquityChangesReport).read);
+
 router
   .route('/income-statement')
   .get(accessMiddleware(validate(reportValidation.getIncomeStatement), reportController.getIncomeStatement).read);

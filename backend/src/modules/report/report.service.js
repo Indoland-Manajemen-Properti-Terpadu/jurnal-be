@@ -99,8 +99,6 @@ module.exports.getReportBalance = async (filter) => {
   const datas = groupBy(jtd, 'account.id');
   const accountGroupCategory = groupBy(accounts, 'category.id');
 
-  console.log(categories);
-
   const output = sortBy(
     categories.map((category) => {
       const accounts = accountGroupCategory[category.id].map((_account) => {
@@ -545,4 +543,95 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
   };
 
   return report;
+};
+
+module.exports.getEquityChangesReport = async (filter) => {
+  const { fromDate, toDate, site } = filter;
+  const categoryIDs = ['OWE'];
+
+  const categories = await CategoryAccount.find({
+    categoryID: {
+      $in: categoryIDs,
+    },
+  });
+
+  const accounts = (
+    await Account.find({
+      site: filter.site,
+      category: {
+        $in: categories.map(idMap),
+      },
+    })
+  ).map((e) => ({
+    ...pick(e, ['id', 'accountNumber', 'name', 'category', 'isContra']),
+  }));
+
+  const jtd = await JournalTransactionDetail.find({
+    account: {
+      $in: accounts.map(idMap),
+    },
+    transactionDate: {
+      $gte: moment(fromDate).startOf('day').toDate(),
+      $lte: moment(toDate).endOf('day').toDate(),
+    },
+    site,
+    deleted: false,
+  });
+
+  const accountGroupCategory = groupBy(accounts, 'category.id');
+
+  const output = sortBy(
+    categories.map((category) => {
+      const accounts = accountGroupCategory[category.id].map((_account) => {
+        let endingBalance = 0;
+
+        const filter = jtd.filter((d) => d.isOpeningBalance && _account.id === d.account.id);
+
+        const beginningBalance = filter.reduce((a, b) => a + b.credit || a + b.debit, 0);
+        const changesDebit = jtd
+          .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
+          .reduce((a, b) => a + b.debit || 0, 0);
+        const changesCredit = jtd
+          .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
+          .reduce((a, b) => a + b.credit || 0, 0);
+
+        if (!_account.isContra) {
+          endingBalance = beginningBalance + changesCredit - changesDebit;
+        } else {
+          endingBalance = beginningBalance + changesDebit - changesCredit;
+        }
+
+        return {
+          isBold: false,
+          ...pick(_account, ['name', 'accountNumber']),
+          beginningBalance: beginningBalance,
+          changesDebit: changesDebit,
+          changesCredit: changesCredit,
+          endingBalance: endingBalance,
+        };
+      });
+      return {
+        ...category.toJSON(),
+        accounts: [
+          ...accounts,
+          {
+            isBold: true,
+            name: 'Total',
+            accountNumber: '',
+            beginningBalance: accounts.reduce((a, b) => a + b.beginningBalance, 0),
+            changesDebit: accounts.reduce((a, b) => a + b.changesDebit, 0),
+            changesCredit: accounts.reduce((a, b) => a + b.changesCredit, 0),
+            endingBalance: accounts.reduce((a, b) => a + b.endingBalance, 0),
+          },
+        ],
+      };
+    })
+  )
+    .map((category) => {
+      const { id, isDebit, deleted, createdAt, updatedAt, ...rest } = category;
+      return rest;
+    })
+    .reduce((a, b) => ({ ...a, ...b }), {});
+
+  return output;
 };

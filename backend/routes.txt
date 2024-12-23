@@ -233,7 +233,15 @@
     },
     {
         "method": "GET",
+        "path": "/report/balance/download"
+    },
+    {
+        "method": "GET",
         "path": "/report/trial-balance"
+    },
+    {
+        "method": "GET",
+        "path": "/report/equity-changes"
     },
     {
         "method": "GET",
