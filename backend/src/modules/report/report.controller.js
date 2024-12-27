@@ -319,3 +319,11 @@ module.exports.getEquityChangesReport = catchAsync(async (req, res) => {
 
   res.status(httpStatus.OK).send(result);
 });
+
+module.exports.getGeneralLedgerReport = catchAsync(async (req, res) => {
+  const filter = { site: req.site.id, ...pick(req.query, ['fromDate', 'toDate']) };
+
+  const result = await reportService.getGeneralLedgerReport(filter);
+
+  res.status(httpStatus.OK).send(result);
+});

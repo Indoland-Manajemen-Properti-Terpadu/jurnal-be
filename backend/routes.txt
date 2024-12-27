@@ -245,6 +245,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/general-journal"
+    },
+    {
+        "method": "GET",
         "path": "/report/income-statement"
     },
     {

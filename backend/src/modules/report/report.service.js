@@ -635,3 +635,78 @@ module.exports.getEquityChangesReport = async (filter) => {
 
   return output;
 };
+
+module.exports.getGeneralLedgerReport = async (filter) => {
+  const { fromDate, toDate, site } = filter;
+
+  const transactions = await JournalTransaction.find({
+    site,
+    transactionDate: {
+      $gte: moment(fromDate).startOf('day').toDate(),
+      $lte: moment(toDate).endOf('day').toDate(),
+    },
+  }).populate({
+    path: 'transactionDetail',
+    populate: {
+      path: 'account',
+      model: 'Account',
+    },
+  });
+
+  const groupedTransactions = {};
+
+  transactions.map((transaction) => {
+    transaction.transactionDetail.map((detail) => {
+      let isDebit = detail.account.category.isDebit;
+
+      if (detail.account.isContra) {
+        isDebit = !isDebit;
+      }
+
+      let total = 0;
+      const accountName = detail.account.name;
+      const debit = detail.debit ? detail.debit : 0;
+      const credit = detail.credit ? detail.credit : 0;
+
+      if (isDebit) {
+        total = debit - credit;
+      } else {
+        total = credit - debit;
+      }
+
+      if (!groupedTransactions[accountName]) {
+        groupedTransactions[accountName] = [];
+      }
+
+      groupedTransactions[accountName].push({
+        isBold: transaction.transactionNumber === 0 ? true : false,
+        transactionDate: transaction.transactionDate,
+        accountNumber: detail.account.accountNumber,
+        transactionName:
+          transaction.transactionNumber === 0 ? `Beginning Balance` : `Journal Entry #${transaction.transactionNumber}`,
+        debit: debit,
+        credit: credit,
+        total: total,
+      });
+    });
+  });
+
+  Object.keys(groupedTransactions).map((accountName) => {
+    const transactionsArray = groupedTransactions[accountName];
+
+    // Calculate the total (you can customize this as needed)
+    const total = transactionsArray.length; // or calculate based on your logic
+
+    // Add the "ending balance" object at the end of the transactions array
+    transactionsArray.push({
+      isBold: true,
+      transactionDate: null,
+      transactionName: 'Ending Balance',
+      debit: transactionsArray.reduce((a, b) => a + b.debit, 0),
+      credit: transactionsArray.reduce((a, b) => a + b.credit, 0),
+      total: transactionsArray.reduce((a, b) => a + b.total, 0),
+    });
+  });
+
+  return groupedTransactions;
+};
