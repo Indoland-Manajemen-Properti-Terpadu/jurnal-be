@@ -23,6 +23,12 @@ router
   .get(accessMiddleware(validate(reportValidation.download), reportController.downloadBalanceSheet).read);
 
 router.route('/trial-balance').get(accessMiddleware(reportController.getTrialBalanceReport).read);
+router
+  .route('/trial-balance/download')
+  .get(accessMiddleware(validate(reportValidation.download), reportController.downloadTrialBalanceReport).read);
+
+router.route('/equity-changes').get(accessMiddleware(reportController.getEquityChangesReport).read);
+router.route('/general-journal').get(accessMiddleware(reportController.getGeneralLedgerReport).read);
 
 router
   .route('/income-statement')

@@ -99,8 +99,6 @@ module.exports.getReportBalance = async (filter) => {
   const datas = groupBy(jtd, 'account.id');
   const accountGroupCategory = groupBy(accounts, 'category.id');
 
-  console.log(categories);
-
   const output = sortBy(
     categories.map((category) => {
       const accounts = accountGroupCategory[category.id].map((_account) => {
@@ -405,7 +403,7 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
         categoryGroup = { category: categoryName, account: [] };
         acc.push(categoryGroup);
       }
-      console.log(item);
+
       // Add the account to the category group
       categoryGroup.account.push({
         id: item.account.id,
@@ -427,7 +425,6 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
       result.map(async (category) => {
         const updatedAccounts = await Promise.all(
           category.account.map(async ({ amount, ...rest }) => {
-            console.log(rest);
             const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
             const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
               filter2,
@@ -485,10 +482,17 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
       data: updatedResult,
     };
 
-    console.log(result);
     return data;
   }
 
+  const total = {
+    totalDebitBeginningBalance: 0,
+    totalCreditBeginningBalance: 0,
+    totalDebitChanges: 0,
+    totalCreditChanges: 0,
+    totalDebitEndingBalance: 0,
+    totalCreditEndingBalance: 0,
+  };
   // Doesn't have init cash
   const { period, ...filterWithoutPeriod } = filter1;
   const result = await this.groupingAccountByCategory(filterWithoutPeriod, req);
@@ -498,7 +502,14 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
         category.account.map(async ({ amount, ...rest }) => {
           const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
           const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'credit');
-
+          const endingBalanceDebit = rest.isDebit ? 0 + changeDebit - changeCredit : 0;
+          const endingBalanceCredit = !rest.isDebit ? 0 + changeCredit - changeDebit : 0;
+          total.totalDebitBeginningBalance += 0;
+          total.totalCreditBeginningBalance += 0;
+          total.totalDebitChanges += changeDebit;
+          total.totalCreditChanges += changeCredit;
+          total.totalDebitEndingBalance += endingBalanceDebit;
+          total.totalCreditEndingBalance += endingBalanceCredit;
           return {
             ...rest,
             beginningBalance: {
@@ -510,8 +521,8 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
               credit: changeCredit ?? 0,
             },
             endingBalance: {
-              debit: rest.isDebit ? 0 + changeDebit - changeCredit : 0,
-              credit: !rest.isDebit ? 0 + changeCredit - changeDebit : 0,
+              debit: endingBalanceDebit,
+              credit: endingBalanceCredit,
             },
           };
         })
@@ -525,16 +536,197 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
   );
 
   const report = {
-    total: {
-      totalDebitBeginningBalance: 0,
-      totalCreditBeginningBalance: 0,
-      totalDebitChanges: 0,
-      totalCreditChanges: 0,
-      totalDebitEndingBalance: 0,
-      totalCreditEndingBalance: 0,
-    },
+    total,
     data: updatedResult,
   };
 
   return report;
+};
+
+module.exports.getEquityChangesReport = async (filter) => {
+  const { fromDate, toDate, site } = filter;
+  const categoryIDs = ['OWE'];
+
+  const categories = await CategoryAccount.find({
+    categoryID: {
+      $in: categoryIDs,
+    },
+  });
+
+  const accounts = (
+    await Account.find({
+      site: filter.site,
+      category: {
+        $in: categories.map(idMap),
+      },
+    })
+  ).map((e) => ({
+    ...pick(e, ['id', 'accountNumber', 'name', 'category', 'isContra']),
+  }));
+
+  const jtd = await JournalTransactionDetail.find({
+    account: {
+      $in: accounts.map(idMap),
+    },
+    transactionDate: {
+      $gte: moment(fromDate).startOf('day').toDate(),
+      $lte: moment(toDate).endOf('day').toDate(),
+    },
+    site,
+    deleted: false,
+  });
+
+  const accountGroupCategory = groupBy(accounts, 'category.id');
+
+  const output = sortBy(
+    categories.map((category) => {
+      const accounts = accountGroupCategory[category.id].map((_account) => {
+        let endingBalance = 0;
+
+        const filter = jtd.filter((d) => d.isOpeningBalance && _account.id === d.account.id);
+
+        const beginningBalance = filter.reduce((a, b) => a + b.credit || a + b.debit, 0);
+        const changesDebit = jtd
+          .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
+          .reduce((a, b) => a + b.debit || 0, 0);
+        const changesCredit = jtd
+          .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
+          .reduce((a, b) => a + b.credit || 0, 0);
+
+        if (!_account.isContra) {
+          endingBalance = beginningBalance + changesCredit - changesDebit;
+        } else {
+          endingBalance = beginningBalance + changesDebit - changesCredit;
+        }
+
+        return {
+          isBold: false,
+          ...pick(_account, ['name', 'accountNumber']),
+          beginningBalance: beginningBalance,
+          changesDebit: changesDebit,
+          changesCredit: changesCredit,
+          endingBalance: endingBalance,
+        };
+      });
+      return {
+        ...category.toJSON(),
+        accounts: [
+          ...accounts,
+          {
+            isBold: true,
+            name: 'Total',
+            accountNumber: '',
+            beginningBalance: accounts.reduce((a, b) => a + b.beginningBalance, 0),
+            changesDebit: accounts.reduce((a, b) => a + b.changesDebit, 0),
+            changesCredit: accounts.reduce((a, b) => a + b.changesCredit, 0),
+            endingBalance: accounts.reduce((a, b) => a + b.endingBalance, 0),
+          },
+        ],
+      };
+    })
+  )
+    .map((category) => {
+      const { id, isDebit, deleted, createdAt, updatedAt, ...rest } = category;
+      return rest;
+    })
+    .reduce((a, b) => ({ ...a, ...b }), {});
+
+  return output;
+};
+
+module.exports.getGeneralLedgerReport = async (filter) => {
+  const { fromDate, toDate, site } = filter;
+
+  const transactions = await JournalTransaction.find({
+    site,
+    transactionDate: {
+      $gte: moment(fromDate).startOf('day').toDate(),
+      $lte: moment(toDate).endOf('day').toDate(),
+    },
+  }).populate({
+    path: 'transactionDetail',
+    populate: {
+      path: 'account',
+      model: 'Account',
+    },
+  });
+
+  const groupedTransactions = {};
+
+  // Group transactions by account name
+  transactions.map((transaction) => {
+    transaction.transactionDetail.map((detail) => {
+      let isDebit = detail.account.category.isDebit;
+
+      if (detail.account.isContra) {
+        isDebit = !isDebit;
+      }
+
+      let total = 0;
+      const accountName = detail.account.name;
+      const accountNumber = detail.account.accountNumber;
+      const debit = detail.debit ? detail.debit : 0;
+      const credit = detail.credit ? detail.credit : 0;
+
+      if (isDebit) {
+        total = debit - credit;
+      } else {
+        total = credit - debit;
+      }
+
+      if (!groupedTransactions[accountName]) {
+        groupedTransactions[accountName] = {
+          accountNumber,
+          transactions: [],
+        };
+      }
+
+      if (transaction.transactionNumber !== 0) {
+        groupedTransactions[accountName].transactions.push({
+          transactionDate: transaction.transactionDate,
+          transactionName: `Journal Entry #${transaction.transactionNumber}`,
+          debit: debit,
+          credit: credit,
+          total: total,
+        });
+      } else {
+        groupedTransactions[accountName].beginningBalance = {
+          transactionDate: transaction.transactionDate,
+          transactionName: 'Beginning Balance',
+          debit: debit,
+          credit: credit,
+          total: total,
+        };
+      }
+    });
+  });
+
+  // Add "Ending Balance" to each group
+  Object.keys(groupedTransactions).map((accountName) => {
+    const group = groupedTransactions[accountName];
+    const transactionsArray = group.transactions;
+    group.endingBalance = {
+      transactionDate: null,
+      transactionName: 'Ending Balance',
+      debit: transactionsArray.reduce((a, b) => a + b.debit, 0) + group.beginningBalance.debit,
+      credit: transactionsArray.reduce((a, b) => a + b.credit, 0) + group.beginningBalance.credit,
+      total: transactionsArray.reduce((a, b) => a + b.total, 0) + group.beginningBalance.total,
+    };
+  });
+
+  // Convert groupedTransactions object to array
+  const result = Object.keys(groupedTransactions)
+    .map((accountName) => {
+      const group = groupedTransactions[accountName];
+      return {
+        name: accountName,
+        accountNumber: group.accountNumber,
+        beginningBalance: group.beginningBalance,
+        transactions: group.transactions,
+        endingBalance: group.endingBalance,
+      };
+    })
+    .sort((a, b) => a.accountNumber.localeCompare(b.accountNumber));
+
+  return result;
 };
