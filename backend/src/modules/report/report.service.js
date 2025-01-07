@@ -711,14 +711,16 @@ module.exports.getGeneralLedgerReport = async (filter) => {
   });
 
   // Convert groupedTransactions object to array
-  const result = Object.keys(groupedTransactions).map((accountName) => {
-    const group = groupedTransactions[accountName];
-    return {
-      name: accountName,
-      accountNumber: group.accountNumber,
-      transactions: group.transactions,
-    };
-  });
+  const result = Object.keys(groupedTransactions)
+    .map((accountName) => {
+      const group = groupedTransactions[accountName];
+      return {
+        name: accountName,
+        accountNumber: group.accountNumber,
+        transactions: group.transactions,
+      };
+    })
+    .sort((a, b) => a.accountNumber.localeCompare(b.accountNumber));
 
   return result;
 };
