@@ -45,3 +45,19 @@ module.exports.getJournalTransactionDetail = catchAsync(async (req, res) => {
   const data = await journalTransactionService.getJournalTransactionDetail(req.params.id, req.site.id);
   res.status(httpStatus.OK).send({ data });
 });
+
+module.exports.getJournalTransactionByAccountReconcile = catchAsync(async (req, res) => {
+  const ldQuery = ld.chain(req.params).pick(['account']);
+  const filter = {
+    site: req.site.id,
+    ...pick(req.query, ['startDate', 'endDate', 'expenditure', 'query']),
+  };
+  const options = pick(req.query, ['sortBy', 'limit', 'page', 'query']);
+  options.autopopulate = false;
+
+  if (!ldQuery.isEmpty().value()) {
+    filter.transactionDetail = ldQuery.value();
+  }
+  const data = await journalTransactionService.getJournalTransactionByAccountReconcile(filter, options);
+  res.status(httpStatus.OK).send({ data });
+});

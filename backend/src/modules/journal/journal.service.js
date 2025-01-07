@@ -15,9 +15,7 @@ const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
 const { journalUpdateAmountAccount } = require('../account/account.service');
-const account = require('../account');
-const mongoose = require('mongoose');
-const ObjectId = mongoose.Types.ObjectId;
+const accountModule = require('../account');
 
 const { Account } = AccountModule.model;
 
@@ -92,7 +90,7 @@ module.exports.createJournalTransaction = async (data) => {
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
   } else {
-    updateAmountAcc = await account.service.journalUpdateAmountAccount(data.transactionDetail);
+    updateAmountAcc = await accountModule.service.journalUpdateAmountAccount(data.transactionDetail);
     transactionDetails = await createJournalTransactionDetail(
       data.transactionDetail.map((e) => ({
         ...e,
@@ -265,4 +263,65 @@ module.exports.findJournalTransactionById = async (id) => {
   const journalF = await JournalTransaction.findOne({ _id: id });
 
   return journalF;
+};
+
+module.exports.getJournalTransactionByAccountReconcile = async (filter, options) => {
+  const { transactionDetail, startDate, endDate, expenditure, query, ...others } = filter;
+  const filterDetail = {
+    account: transactionDetail.account,
+    debit: { $gte: 0 },
+  };
+  if (startDate && endDate) {
+    filterDetail.transactionDate = {
+      $gte: moment(startDate).startOf('day').toDate(),
+      $lte: moment(endDate).endOf('day').toDate(),
+    };
+  }
+  if (expenditure) {
+    filterDetail.credit = { $gte: 0 };
+  }
+  const account = await Account.findOne({ _id: transactionDetail.account, site: filter.site });
+
+  const dataDetail = ld
+    .chain(await JournalTransactionDetail.find(filterDetail))
+    .map((e) => e.toJSON())
+    .keyBy('id')
+    .value();
+  const filterTransaction = {
+    ...others,
+    transactionDetail: { $in: ld.keys(dataDetail) },
+    deleted: false,
+  };
+  if (startDate && endDate) {
+    filterTransaction.transactionDate = {
+      $gte: moment(startDate).startOf('day').toDate(),
+      $lte: moment(endDate).endOf('day').toDate(),
+    };
+  }
+  const data = await JournalTransaction.paginate(filterTransaction, { ...options, autopopulate: false });
+  data.results = ld
+    .chain(data.results)
+    .map((e) => {
+      const obj = e.toJSON();
+      obj.transactionDetail = ld
+        .chain(obj.transactionDetail)
+        .filter((f) => dataDetail[`${f}`])
+        .map((f) => dataDetail[`${f}`])
+        .value();
+      obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() || 0;
+      obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() || 0;
+      if (!account.category.isDebit) {
+        // default = credit - debit
+        // contra = debit - credit
+        obj.balance = account.isContra ? obj.debit - obj.credit || 0 : obj.credit - obj.debit || 0;
+      } else {
+        // default = debit - credit
+        // contra = credit - debit
+        obj.balance = account.isContra ? obj.credit - obj.debit || 0 : obj.debit - obj.credit || 0;
+      }
+      return obj;
+    })
+    .value();
+
+  return data;
 };

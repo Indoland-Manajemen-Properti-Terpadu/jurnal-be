@@ -37,15 +37,22 @@ router
   );
 
 router
+  .route('/account/:account/reconcile')
+  .get(
+    accessMiddleware(
+      validate(journalValidation.getJournalByAccountReconcile),
+      journalTransactionController.getJournalTransactionByAccountReconcile
+    ).read
+  );
+
+router
   .route('/detail/:id')
   .get(
     accessMiddleware(validate(journalValidation.getJournalDetail), journalTransactionController.getJournalTransactionDetail)
       .read
   );
 
-router
-  .route('/:journalId')
-  .delete(accessMiddleware(journalTransactionController.deleteJournalTransaction).delete);
+router.route('/:journalId').delete(accessMiddleware(journalTransactionController.deleteJournalTransaction).delete);
 
 router
   .route('/import')

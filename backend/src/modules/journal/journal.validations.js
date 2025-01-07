@@ -20,6 +20,21 @@ module.exports.getJournalByAccount = {
   }),
 };
 
+module.exports.getJournalByAccountReconcile = {
+  query: Joi.object().keys({
+    sortBy: Joi.string(),
+    limit: Joi.number().integer(),
+    page: Joi.number().integer(),
+    startDate: Joi.date().format('YYYY-MM-DD'),
+    endDate: Joi.date().format('YYYY-MM-DD'),
+    query: Joi.string(),
+    expenditure: Joi.boolean(),
+  }),
+  params: Joi.object().keys({
+    account: Joi.string().required().custom(objectId),
+  }),
+};
+
 module.exports.createJournal = {
   body: Joi.object().keys({
     transactionNumber: Joi.number(),
