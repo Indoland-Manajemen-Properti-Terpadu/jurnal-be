@@ -655,6 +655,7 @@ module.exports.getGeneralLedgerReport = async (filter) => {
 
   const groupedTransactions = {};
 
+  // Group transactions by account name
   transactions.map((transaction) => {
     transaction.transactionDetail.map((detail) => {
       let isDebit = detail.account.category.isDebit;
@@ -665,6 +666,7 @@ module.exports.getGeneralLedgerReport = async (filter) => {
 
       let total = 0;
       const accountName = detail.account.name;
+      const accountNumber = detail.account.accountNumber;
       const debit = detail.debit ? detail.debit : 0;
       const credit = detail.credit ? detail.credit : 0;
 
@@ -675,15 +677,17 @@ module.exports.getGeneralLedgerReport = async (filter) => {
       }
 
       if (!groupedTransactions[accountName]) {
-        groupedTransactions[accountName] = [];
+        groupedTransactions[accountName] = {
+          accountNumber,
+          transactions: [],
+        };
       }
 
-      groupedTransactions[accountName].push({
-        isBold: transaction.transactionNumber === 0 ? true : false,
+      groupedTransactions[accountName].transactions.push({
+        isBold: transaction.transactionNumber === 0,
         transactionDate: transaction.transactionDate,
-        accountNumber: detail.account.accountNumber,
         transactionName:
-          transaction.transactionNumber === 0 ? `Beginning Balance` : `Journal Entry #${transaction.transactionNumber}`,
+          transaction.transactionNumber === 0 ? 'Beginning Balance' : `Journal Entry #${transaction.transactionNumber}`,
         debit: debit,
         credit: credit,
         total: total,
@@ -691,11 +695,12 @@ module.exports.getGeneralLedgerReport = async (filter) => {
     });
   });
 
+  // Add "Ending Balance" to each group
   Object.keys(groupedTransactions).map((accountName) => {
-    const transactionsArray = groupedTransactions[accountName];
+    const group = groupedTransactions[accountName];
+    const transactionsArray = group.transactions;
 
-    // Add the "ending balance" object at the end of the transactions array
-    transactionsArray.push({
+    group.transactions.push({
       isBold: true,
       transactionDate: null,
       transactionName: 'Ending Balance',
@@ -705,10 +710,15 @@ module.exports.getGeneralLedgerReport = async (filter) => {
     });
   });
 
-  const formattedResponse = Object.keys(groupedTransactions).map((accountName) => ({
-    name: accountName,
-    transactions: groupedTransactions[accountName],
-  }));
+  // Convert groupedTransactions object to array
+  const result = Object.keys(groupedTransactions).map((accountName) => {
+    const group = groupedTransactions[accountName];
+    return {
+      name: accountName,
+      accountNumber: group.accountNumber,
+      transactions: group.transactions,
+    };
+  });
 
-  return formattedResponse;
+  return result;
 };
