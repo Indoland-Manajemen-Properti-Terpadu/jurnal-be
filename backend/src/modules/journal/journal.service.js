@@ -36,6 +36,7 @@ module.exports.getJournalTransactionDetail = async (id, site) => {
 
 module.exports.getJournalTransactionByAccount = async (filter, options) => {
   const { transactionDetail, ...others } = filter;
+
   const account = await Account.findOne({ _id: transactionDetail.account, site: filter.site });
 
   const dataDetail = ld
@@ -54,7 +55,7 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
     transactionDetail: { $in: ld.keys(dataDetail) },
     deleted: false,
   };
-  const data = await JournalTransaction.paginate(filterTransaction, { ...options, autopopulate: false });
+  const data = await JournalTransaction.find(filterTransaction);
   data.results = ld
     .chain(data.results)
     .map((e) => {

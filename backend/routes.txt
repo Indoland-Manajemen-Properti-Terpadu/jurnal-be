@@ -241,6 +241,10 @@
     },
     {
         "method": "GET",
+        "path": "/report/trial-balance/download"
+    },
+    {
+        "method": "GET",
         "path": "/report/equity-changes"
     },
     {
