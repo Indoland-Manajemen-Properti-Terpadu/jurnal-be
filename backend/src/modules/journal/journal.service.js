@@ -55,7 +55,7 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
     transactionDetail: { $in: ld.keys(dataDetail) },
     deleted: false,
   };
-  const data = await JournalTransaction.find(filterTransaction);
+  const data = await JournalTransaction.find(filterTransaction).sort({ transactionNumber: 1 });
   data.results = ld
     .chain(data.results)
     .map((e) => {
