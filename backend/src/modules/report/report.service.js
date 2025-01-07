@@ -694,9 +694,6 @@ module.exports.getGeneralLedgerReport = async (filter) => {
   Object.keys(groupedTransactions).map((accountName) => {
     const transactionsArray = groupedTransactions[accountName];
 
-    // Calculate the total (you can customize this as needed)
-    const total = transactionsArray.length; // or calculate based on your logic
-
     // Add the "ending balance" object at the end of the transactions array
     transactionsArray.push({
       isBold: true,
@@ -708,5 +705,10 @@ module.exports.getGeneralLedgerReport = async (filter) => {
     });
   });
 
-  return groupedTransactions;
+  const formattedResponse = Object.keys(groupedTransactions).map((accountName) => ({
+    name: accountName,
+    transactions: groupedTransactions[accountName],
+  }));
+
+  return formattedResponse;
 };
