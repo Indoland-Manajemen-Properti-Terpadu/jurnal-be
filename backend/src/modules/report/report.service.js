@@ -403,7 +403,7 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
         categoryGroup = { category: categoryName, account: [] };
         acc.push(categoryGroup);
       }
-      console.log(item);
+
       // Add the account to the category group
       categoryGroup.account.push({
         id: item.account.id,
@@ -425,7 +425,6 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
       result.map(async (category) => {
         const updatedAccounts = await Promise.all(
           category.account.map(async ({ amount, ...rest }) => {
-            console.log(rest);
             const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
             const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
               filter2,
@@ -483,7 +482,6 @@ module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
       data: updatedResult,
     };
 
-    console.log(result);
     return data;
   }
 
@@ -683,15 +681,23 @@ module.exports.getGeneralLedgerReport = async (filter) => {
         };
       }
 
-      groupedTransactions[accountName].transactions.push({
-        isBold: transaction.transactionNumber === 0,
-        transactionDate: transaction.transactionDate,
-        transactionName:
-          transaction.transactionNumber === 0 ? 'Beginning Balance' : `Journal Entry #${transaction.transactionNumber}`,
-        debit: debit,
-        credit: credit,
-        total: total,
-      });
+      if (transaction.transactionNumber !== 0) {
+        groupedTransactions[accountName].transactions.push({
+          transactionDate: transaction.transactionDate,
+          transactionName: `Journal Entry #${transaction.transactionNumber}`,
+          debit: debit,
+          credit: credit,
+          total: total,
+        });
+      } else {
+        groupedTransactions[accountName].beginningBalance = {
+          transactionDate: transaction.transactionDate,
+          transactionName: 'Beginning Balance',
+          debit: debit,
+          credit: credit,
+          total: total,
+        };
+      }
     });
   });
 
@@ -699,15 +705,13 @@ module.exports.getGeneralLedgerReport = async (filter) => {
   Object.keys(groupedTransactions).map((accountName) => {
     const group = groupedTransactions[accountName];
     const transactionsArray = group.transactions;
-
-    group.transactions.push({
-      isBold: true,
+    group.endingBalance = {
       transactionDate: null,
       transactionName: 'Ending Balance',
       debit: transactionsArray.reduce((a, b) => a + b.debit, 0),
       credit: transactionsArray.reduce((a, b) => a + b.credit, 0),
       total: transactionsArray.reduce((a, b) => a + b.total, 0),
-    });
+    };
   });
 
   // Convert groupedTransactions object to array
@@ -717,7 +721,9 @@ module.exports.getGeneralLedgerReport = async (filter) => {
       return {
         name: accountName,
         accountNumber: group.accountNumber,
+        beginningBalance: group.beginningBalance,
         transactions: group.transactions,
+        endingBalance: group.endingBalance,
       };
     })
     .sort((a, b) => a.accountNumber.localeCompare(b.accountNumber));
