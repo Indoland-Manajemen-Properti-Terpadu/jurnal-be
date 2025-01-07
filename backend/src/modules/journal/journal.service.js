@@ -83,11 +83,45 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
   return data;
 };
 
+module.exports.generateTransactionNumber = async (site) => {
+  try {
+    // Fetch all transaction numbers for the given site
+    const journalTransactions = await JournalTransaction.find({ site }).select('transactionNumber');
+
+    // Extract and sort transaction numbers in ascending order
+    const transactionNumbers = journalTransactions.map((item) => item.transactionNumber).sort((a, b) => a - b);
+
+    // Find the next available transaction number
+    let nextTransactionNumber = 1;
+
+    for (let i = 0; i < transactionNumbers.length; i++) {
+      if (transactionNumbers[i] !== nextTransactionNumber) {
+        break; // Stop when there's a gap
+      }
+      nextTransactionNumber++;
+    }
+
+    return nextTransactionNumber;
+  } catch (error) {
+    console.error('Error calculating next transaction number:', error);
+    throw error;
+  }
+};
+
 module.exports.createJournalTransaction = async (data) => {
   let transactionDetails;
   let attachments = [];
   if (data.attachments) {
     attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
+  }
+
+  const journalF = await JournalTransaction.findOne({
+    transactionNumber: data.transactionNumber,
+    deleted: false,
+  });
+
+  if (journalF) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
   }
 
   if (data.transactionDetail.length === 0) {
@@ -104,6 +138,10 @@ module.exports.createJournalTransaction = async (data) => {
     );
   }
 
+  if (!data.transactionNumber) {
+    data.transactionNumber = await this.generateTransactionNumber(data.site);
+  }
+
   const transactionData = {
     ...data,
     transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
@@ -111,6 +149,8 @@ module.exports.createJournalTransaction = async (data) => {
     attachments: attachments.map((e) => e._id),
   };
   return JournalTransaction.create(transactionData);
+
+  return transactionData;
 };
 
 module.exports.createInitCashTransaction = async (data) => {

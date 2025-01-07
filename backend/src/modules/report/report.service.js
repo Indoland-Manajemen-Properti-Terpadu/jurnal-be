@@ -708,9 +708,9 @@ module.exports.getGeneralLedgerReport = async (filter) => {
     group.endingBalance = {
       transactionDate: null,
       transactionName: 'Ending Balance',
-      debit: transactionsArray.reduce((a, b) => a + b.debit, 0),
-      credit: transactionsArray.reduce((a, b) => a + b.credit, 0),
-      total: transactionsArray.reduce((a, b) => a + b.total, 0),
+      debit: transactionsArray.reduce((a, b) => a + b.debit, 0) + group.beginningBalance.debit,
+      credit: transactionsArray.reduce((a, b) => a + b.credit, 0) + group.beginningBalance.credit,
+      total: transactionsArray.reduce((a, b) => a + b.total, 0) + group.beginningBalance.total,
     };
   });
 
