@@ -123,8 +123,8 @@ module.exports.downloadIncomeStatement = catchAsync(async (req, res) => {
     res,
     filter,
     datas: await reportService.getIncomeStatement(filter),
-    $filename: `income-statement-${moment(filter.fromDate).format('YYYY-MM-DD')}-${moment(filter.toDate).format(
-      'YYYY-MM-DD'
+    $filename: `income_statement_${moment(filter.fromDate).format('DD-MM-YYYY')}_${moment(filter.toDate).format(
+      'DD-MM-YYYY'
     )}`,
   });
 });
@@ -137,7 +137,7 @@ module.exports.downloadBalanceSheet = catchAsync(async (req, res) => {
     res,
     filter,
     datas: (await reportService.getReportBalance(filter)).account,
-    $filename: `balance-sheet-${moment(filter.fromDate).format('YYYY-MM-DD')}-${moment(filter.toDate).format('YYYY-MM-DD')}`,
+    $filename: `balance_sheet_${moment(filter.fromDate).format('DD-MM-YYYY')}_${moment(filter.toDate).format('DD-MM-YYYY')}`,
   });
 });
 
@@ -170,8 +170,8 @@ module.exports.downloadTrialBalanceReport = catchAsync(async (req, res) => {
   const filter1 = { site: req.site.id };
   const filter2 = { site: req.site.id };
 
-  const $filename = `income-statement-${moment(filter.fromDate).format('YYYY-MM-DD')}-${moment(filter.toDate).format(
-    'YYYY-MM-DD'
+  const $filename = `trial_balance-${moment(filter.fromDate).format('DD-MM-YYYY')}_${moment(filter.toDate).format(
+    'DD-MM-YYYY'
   )}`;
 
   if (req.query.fromDate || req.query.toDate) {
