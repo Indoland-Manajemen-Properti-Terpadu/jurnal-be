@@ -7,7 +7,7 @@ const getDateOnly = (dateString) => {
 };
 
 module.exports.getReconciliation = async (param, filter, options) => {
-  const getTransaction = (await journal.service.getJournalTransactionByAccount(filter, options)).results;
+  const getTransaction = (await journal.service.getJournalTransactionByAccount(filter, options)).results || [];
   const resultTransactions = getTransaction.map(({ id, transactionDate, transactionNumber, credit, debit }) => ({
     id,
     transactionDate,
@@ -46,11 +46,11 @@ module.exports.getReconciliation = async (param, filter, options) => {
 
 module.exports.reconcile = async (journalTransactionId, bankStatementId) => {
   const journalF = await journal.service.findJournalTransactionById(journalTransactionId);
-  const bankStatementF = await bankStatement.service.findBankStatementById(bankStatementId)
+  const bankStatementF = await bankStatement.service.findBankStatementById(bankStatementId);
 
-  bankStatementF.reconciled = true
-  bankStatementF.journalTransaction = journalF.id
-  await bankStatementF.save()
+  bankStatementF.reconciled = true;
+  bankStatementF.journalTransaction = journalF.id;
+  await bankStatementF.save();
 
-  return bankStatementF ;
+  return bankStatementF;
 };
