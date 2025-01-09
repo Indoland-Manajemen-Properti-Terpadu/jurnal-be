@@ -38,6 +38,7 @@ module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {
     filter.transactionDetail = ldQuery.value();
   }
   const data = await journalTransactionService.getJournalTransactionByAccount(filter, options);
+
   res.status(httpStatus.OK).send({ data });
 });
 

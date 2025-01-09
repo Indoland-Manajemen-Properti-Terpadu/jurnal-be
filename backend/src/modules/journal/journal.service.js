@@ -48,37 +48,37 @@ module.exports.getJournalTransactionByAccount = async (filter, options) => {
     .map((e) => e.toJSON())
     .keyBy('id')
     .value();
+
   const filterTransaction = {
     ...others,
     transactionDetail: { $in: ld.keys(dataDetail) },
     deleted: false,
   };
-  const data = await JournalTransaction.find(filterTransaction).sort({ transactionNumber: 1 });
-  data.results = ld
-    .chain(data.results)
+
+  const data = await JournalTransaction.find(filterTransaction).sort({ transactionNumber: 1 }).exec();
+  const dataResults = ld
+    .chain(data)
     .map((e) => {
       const obj = e.toJSON();
       obj.transactionDetail = ld
         .chain(obj.transactionDetail)
-        .filter((f) => dataDetail[`${f}`])
-        .map((f) => dataDetail[`${f}`])
+        .filter((f) => dataDetail[`${f.id}`])
+        .map((f) => dataDetail[`${f.id}`])
         .value();
+
       obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() || 0;
       obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() || 0;
+
       if (!account.category.isDebit) {
-        // default = credit - debit
-        // contra = debit - credit
         obj.balance = account.isContra ? obj.debit - obj.credit || 0 : obj.credit - obj.debit || 0;
       } else {
-        // default = debit - credit
-        // contra = credit - debit
         obj.balance = account.isContra ? obj.credit - obj.debit || 0 : obj.debit - obj.credit || 0;
       }
       return obj;
     })
     .value();
 
-  return data;
+  return dataResults;
 };
 
 module.exports.generateTransactionNumber = async (site) => {
@@ -147,8 +147,6 @@ module.exports.createJournalTransaction = async (data) => {
     attachments: attachments.map((e) => e._id),
   };
   return JournalTransaction.create(transactionData);
-
-  return transactionData;
 };
 
 module.exports.createInitCashTransaction = async (data) => {
