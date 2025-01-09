@@ -201,6 +201,10 @@
     },
     {
         "method": "GET",
+        "path": "/journal/account/:account/reconcile"
+    },
+    {
+        "method": "GET",
         "path": "/journal/detail/:id"
     },
     {
