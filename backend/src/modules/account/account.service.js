@@ -47,7 +47,7 @@ module.exports.getAccounts = async (filter, req) => {
     if (Object.keys(transactions).length > 0) {
       return {
         results: results.map((account) => {
-          const trans = transactions[account.id];
+          const trans = transactions[account.id] || [];
           const { credit, debit } = trans
             .map((e) => ({ credit: e.credit || 0, debit: e.debit || 0 }))
             .reduce((a, b) => ({ credit: a.credit + b.credit, debit: a.debit + b.debit }), { credit: 0, debit: 0 });
