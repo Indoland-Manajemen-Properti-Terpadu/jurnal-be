@@ -366,6 +366,7 @@ module.exports.getDraftCashAccount = async (filter) => {
   const result = {
     id: draftAccount.id,
     period: draftAccount.period,
+    publishedDate: draftAccount.publishedDate,
     totalDebit: totalDebit,
     totalCredit: totalCredit,
     accounts: dataAccounts,
