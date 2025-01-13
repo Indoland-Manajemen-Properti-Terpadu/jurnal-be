@@ -9,6 +9,15 @@ const config = require('../config');
 const { idMap } = require('../../utils/arrayMap');
 const { pick, groupBy, sortBy, values } = require('lodash');
 const { TAX_RATE } = require('../../constant/config');
+const { ld } = require('../../utils/lodash');
+const {
+  beginningBalanceDebit,
+  beginningBalanceCredit,
+  changesBalanceDebit,
+  changesBalanceCredit,
+  endingBalanceDebit,
+  endingBalanceCredit,
+} = require('../../utils/trialBalanceReport');
 
 const { Account } = account.model;
 const { CategoryAccount } = categoryAccount.model;
@@ -387,157 +396,95 @@ module.exports.getIncomeStatement = async (filter) => {
   return values(output);
 };
 
-module.exports.getTrialBalanceReport = async (filter1, filter2, req) => {
-  const initCash = await account.service.getDraftCashAccount(filter1);
-  const journalEntry = await journal.service.getJournalTransaction(filter2);
+module.exports.getTrialBalanceReport = async (filter) => {
+  const { fromDate, toDate, site } = filter;
 
-  if (initCash) {
-    const result = initCash.accounts.reduce((acc, item) => {
-      const categoryName = item.account.category.name;
-
-      // Find if the category already exists in the result
-      let categoryGroup = acc.find((group) => group.category === categoryName);
-
-      // If not, create a new category group
-      if (!categoryGroup) {
-        categoryGroup = { category: categoryName, account: [] };
-        acc.push(categoryGroup);
-      }
-
-      // Add the account to the category group
-      categoryGroup.account.push({
-        id: item.account.id,
-        type: item.account.type,
-        name: item.account.name,
-        accountNumber: item.account.accountNumber,
-        amount: this.findJournalTransaction(journalEntry, item.account.id),
-        isDebit: item.account.category.isDebit,
-        debit: item.account.debit,
-        credit: item.account.credit,
-      });
-
-      categoryGroup.total_amount = categoryGroup.account.reduce((total, account) => total + account.amount, 0);
-
-      return acc;
-    }, []);
-
-    const updatedResult = await Promise.all(
-      result.map(async (category) => {
-        const updatedAccounts = await Promise.all(
-          category.account.map(async ({ amount, ...rest }) => {
-            const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
-            const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(
-              filter2,
-              rest.id,
-              'credit'
-            );
-
-            return {
-              ...rest,
-              beginningBalance: {
-                debit: (await account.service.getAccountById(rest.id)).debit,
-                credit: (await account.service.getAccountById(rest.id)).credit,
-              },
-              changes: {
-                debit: changeDebit ?? 0,
-                credit: changeCredit ?? 0,
-              },
-              endingBalance: {
-                debit: rest.isDebit ? rest.debit + changeDebit - changeCredit : 0,
-                credit: !rest.isDebit ? rest.credit + changeCredit - changeDebit : 0,
-              },
-            };
-          })
-        );
-
-        return {
-          ...category,
-          account: updatedAccounts,
-        };
-      })
-    );
-
-    const dataTotal = {
-      totalDebitBeginningBalance: 0,
-      totalCreditBeginningBalance: 0,
-      totalDebitChanges: 0,
-      totalCreditChanges: 0,
-      totalDebitEndingBalance: 0,
-      totalCreditEndingBalance: 0,
-    };
-
-    updatedResult.forEach((category) => {
-      category.account.forEach((account) => {
-        dataTotal.totalDebitBeginningBalance += account.beginningBalance.debit;
-        dataTotal.totalCreditBeginningBalance += account.beginningBalance.credit;
-        dataTotal.totalDebitChanges += account.changes.debit;
-        dataTotal.totalCreditChanges += account.changes.credit;
-        dataTotal.totalDebitEndingBalance += account.endingBalance.debit;
-        dataTotal.totalCreditEndingBalance += account.endingBalance.credit;
-      });
-    });
-
-    const data = {
-      total: dataTotal,
-      data: updatedResult,
-    };
-
-    return data;
-  }
-
-  const total = {
-    totalDebitBeginningBalance: 0,
-    totalCreditBeginningBalance: 0,
-    totalDebitChanges: 0,
-    totalCreditChanges: 0,
-    totalDebitEndingBalance: 0,
-    totalCreditEndingBalance: 0,
-  };
-  // Doesn't have init cash
-  const { period, ...filterWithoutPeriod } = filter1;
-  const result = await this.groupingAccountByCategory(filterWithoutPeriod, req);
-  const updatedResult = await Promise.all(
-    result.map(async (category) => {
-      const updatedAccounts = await Promise.all(
-        category.account.map(async ({ amount, ...rest }) => {
-          const changeDebit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'debit');
-          const changeCredit = await journal.serviceDetail.sumJournalTransactionDetailByAccType(filter2, rest.id, 'credit');
-          const endingBalanceDebit = rest.isDebit ? 0 + changeDebit - changeCredit : 0;
-          const endingBalanceCredit = !rest.isDebit ? 0 + changeCredit - changeDebit : 0;
-          total.totalDebitBeginningBalance += 0;
-          total.totalCreditBeginningBalance += 0;
-          total.totalDebitChanges += changeDebit;
-          total.totalCreditChanges += changeCredit;
-          total.totalDebitEndingBalance += endingBalanceDebit;
-          total.totalCreditEndingBalance += endingBalanceCredit;
-          return {
-            ...rest,
-            beginningBalance: {
-              debit: 0,
-              credit: 0,
-            },
-            changes: {
-              debit: changeDebit ?? 0,
-              credit: changeCredit ?? 0,
-            },
-            endingBalance: {
-              debit: endingBalanceDebit,
-              credit: endingBalanceCredit,
-            },
-          };
-        })
-      );
-
-      return {
-        ...category,
-        account: updatedAccounts,
-      };
+  const accounts = await Account.find({ site })
+    .setOptions({ autopopulate: false })
+    .populate({
+      path: 'category',
     })
-  );
+    .sort({ accountNumber: 1 });
+
+  const jtds = await JournalTransactionDetail.find({
+    account: {
+      $in: accounts.map(idMap),
+    },
+    transactionDate: {
+      $gte: moment(fromDate).startOf('day').toDate(),
+      $lte: moment(toDate).endOf('day').toDate(),
+    },
+    site,
+    deleted: false,
+  });
+
+  const modifyAccounts = accounts.map((acc) => {
+    const obj = acc.toJSON();
+    return {
+      ...obj,
+      beginningBalance: {
+        debit: beginningBalanceDebit(jtds, acc),
+        credit: beginningBalanceCredit(jtds, acc),
+      },
+      changes: {
+        debit: changesBalanceDebit(jtds, acc),
+        credit: changesBalanceCredit(jtds, acc),
+      },
+      endingBalance: {
+        debit: acc.category.isDebit
+          ? endingBalanceDebit(
+              beginningBalanceDebit(jtds, acc),
+              changesBalanceDebit(jtds, acc),
+              changesBalanceCredit(jtds, acc)
+            )
+          : endingBalanceCredit(
+              beginningBalanceDebit(jtds, acc),
+              changesBalanceDebit(jtds, acc),
+              changesBalanceCredit(jtds, acc)
+            ),
+        credit: acc.category.isDebit
+          ? endingBalanceCredit(
+              beginningBalanceCredit(jtds, acc),
+              changesBalanceDebit(jtds, acc),
+              changesBalanceCredit(jtds, acc)
+            )
+          : endingBalanceDebit(
+              beginningBalanceDebit(jtds, acc),
+              changesBalanceDebit(jtds, acc),
+              changesBalanceCredit(jtds, acc)
+            ),
+      },
+    };
+  });
+
+  const groupedAccounts = ld
+    .chain(modifyAccounts)
+    .groupBy('category.name')
+    .map((accounts, categoryName) => ({
+      category: categoryName,
+      account: accounts.map((account) => ({
+        id: account.id,
+        type: account.type,
+        name: account.name,
+        accountNumber: account.accountNumber,
+        isDebit: account.category.isDebit,
+        beginningBalance: account.beginningBalance,
+        changes: account.changes,
+        endingBalance: account.endingBalance,
+      })),
+    }))
+    .value();
 
   const report = {
-    total,
-    data: updatedResult,
+    total: {
+      totalDebitBeginningBalance: modifyAccounts.reduce((a, b) => a + b.beginningBalance.debit, 0),
+      totalCreditBeginningBalance: modifyAccounts.reduce((a, b) => a + b.beginningBalance.credit, 0),
+      totalDebitChanges: modifyAccounts.reduce((a, b) => a + b.changes.debit, 0),
+      totalCreditChanges: modifyAccounts.reduce((a, b) => a + b.changes.credit, 0),
+      totalDebitEndingBalance: modifyAccounts.reduce((a, b) => a + b.endingBalance.debit, 0),
+      totalCreditEndingBalance: modifyAccounts.reduce((a, b) => a + b.endingBalance.credit, 0),
+    },
+    data: groupedAccounts,
   };
 
   return report;
