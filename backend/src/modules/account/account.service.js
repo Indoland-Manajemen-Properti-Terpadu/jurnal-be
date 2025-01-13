@@ -342,6 +342,7 @@ module.exports.migrateAccount = async (site) => {
 };
 
 module.exports.getDraftCashAccount = async (filter) => {
+  const draftAccount = await AccountDraft.findOne({});
   const accounts = ld
     .chain(await Account.find(filter).sort({ accountNumber: 1 }))
     .map((e) => ({ id: e.id, accountNumber: e.accountNumber, name: e.name }))
@@ -349,7 +350,7 @@ module.exports.getDraftCashAccount = async (filter) => {
 
   const jtd = await JournalTransactionDetail.find(filter);
 
-  const dataResult = ld
+  const dataAccounts = ld
     .chain(accounts)
     .map((e) => {
       const transaction = jtd.filter((j) => j.account.id === e.id);
@@ -359,7 +360,13 @@ module.exports.getDraftCashAccount = async (filter) => {
     })
     .value();
 
-  return dataResult;
+  const result = {
+    id: draftAccount.id,
+    period: draftAccount.period,
+    accounts: dataAccounts,
+  };
+
+  return result;
 };
 
 module.exports.draftCashAccount = async (data, site) => {
