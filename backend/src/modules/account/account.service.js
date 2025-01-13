@@ -14,6 +14,7 @@ const accountList = require('../../models/migrations/account_migrations_data.jso
 const { result, orderBy, groupBy, nth } = require('lodash');
 const { default: mongoose } = require('mongoose');
 const journal = require('../journal');
+const { JournalTransaction } = require('../journal/journal.model');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 
@@ -341,8 +342,24 @@ module.exports.migrateAccount = async (site) => {
 };
 
 module.exports.getDraftCashAccount = async (filter) => {
-  const accountDraftExist = await AccountDraft.findOne(filter);
-  return accountDraftExist;
+  const accounts = ld
+    .chain(await Account.find(filter).sort({ accountNumber: 1 }))
+    .map((e) => ({ id: e.id, accountNumber: e.accountNumber, name: e.name }))
+    .value();
+
+  const jtd = await JournalTransactionDetail.find(filter);
+
+  const dataResult = ld
+    .chain(accounts)
+    .map((e) => {
+      const transaction = jtd.filter((j) => j.account.id === e.id);
+      e.debit = transaction.reduce((a, b) => (b.debit ? a + b.debit : a + 0), 0);
+      e.credit = transaction.reduce((a, b) => (b.credit ? a + b.credit : a + 0), 0);
+      return e;
+    })
+    .value();
+
+  return dataResult;
 };
 
 module.exports.draftCashAccount = async (data, site) => {
