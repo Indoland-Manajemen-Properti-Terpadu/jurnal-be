@@ -131,13 +131,19 @@ module.exports.downloadIncomeStatement = catchAsync(async (req, res) => {
 
 module.exports.downloadBalanceSheet = catchAsync(async (req, res) => {
   const filter = { site: req.site.id, ...pick(req.query, ['fromDate', 'toDate', 'type']) };
+  let filename = '';
 
+  if (moment(filter.fromDate).format('DD-MM-YYYY') === moment(filter.toDate).format('DD-MM-YYYY')) {
+    filename = `balance_sheet_${moment(filter.fromDate).format('DD-MM-YYYY')}`;
+  } else {
+    filename = `balance_sheet_${moment(filter.fromDate).format('DD-MM-YYYY')}_${moment(filter.toDate).format('DD-MM-YYYY')}`;
+  }
   return download({
     title: 'Report Balance Sheet',
     res,
     filter,
     datas: (await reportService.getReportBalance(filter)).account,
-    $filename: `balance_sheet_${moment(filter.fromDate).format('DD-MM-YYYY')}_${moment(filter.toDate).format('DD-MM-YYYY')}`,
+    $filename: filename,
   });
 });
 
