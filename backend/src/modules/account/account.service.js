@@ -360,9 +360,14 @@ module.exports.getDraftCashAccount = async (filter) => {
     })
     .value();
 
+  const totalDebit = dataAccounts.reduce((a, b) => a + b.debit, 0);
+  const totalCredit = dataAccounts.reduce((a, b) => a + b.credit, 0);
+
   const result = {
     id: draftAccount.id,
     period: draftAccount.period,
+    totalDebit: totalDebit,
+    totalCredit: totalCredit,
     accounts: dataAccounts,
   };
 
