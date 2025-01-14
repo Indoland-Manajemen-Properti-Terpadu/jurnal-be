@@ -165,29 +165,12 @@ module.exports.getTrialBalanceReport = catchAsync(async (req, res) => {
 
 module.exports.downloadTrialBalanceReport = catchAsync(async (req, res) => {
   const filter = { site: req.site.id, ...pick(req.query, ['fromDate', 'toDate', 'type']) };
-  const filter1 = { site: req.site.id };
-  const filter2 = { site: req.site.id };
 
   const $filename = `trial_balance-${moment(filter.fromDate).format('DD-MM-YYYY')}_${moment(filter.toDate).format(
     'DD-MM-YYYY'
   )}`;
 
-  if (req.query.fromDate || req.query.toDate) {
-    filter1.period = {};
-    filter2.transactionDate = {};
-
-    if (req.query.fromDate) {
-      filter1.period.$gte = new Date(req.query.fromDate);
-      filter2.transactionDate.$gte = new Date(req.query.fromDate);
-    }
-
-    if (req.query.toDate) {
-      filter1.period.$lte = new Date(req.query.toDate);
-      filter2.transactionDate.$lte = new Date(req.query.toDate);
-    }
-  }
-
-  const reports = await reportService.getTrialBalanceReport(filter1, filter2, req);
+  const reports = await reportService.getTrialBalanceReport(filter, req);
 
   res.setHeader('Content-Disposition', `attachment; filename="${$filename}.pdf"`);
   res.setHeader('Content-Type', 'application/pdf');
