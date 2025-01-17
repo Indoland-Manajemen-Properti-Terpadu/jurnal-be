@@ -6,6 +6,7 @@ const testUserRoleMigration = require('./testUserRole.migration');
 const categoryAccount = require('./category_account.migration');
 const contraAccount = require('./contraAccount.migration');
 const configM = require('./config.migration');
+const { MenuAccessRolePermission } = require('../roleMenus');
 
 const startMigration = validate(async () => {
   dummyMigration();
