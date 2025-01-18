@@ -30,6 +30,6 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: ./backend
-          file: ./backend/Dockerfile.auth-service  # Specify the custom Dockerfile name
+          file: ./backend/Dockerfile  # Specify the custom Dockerfile name
           push: true
           tags: ghcr.io/${{ github.repository }}:latest
