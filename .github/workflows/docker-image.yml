@@ -29,7 +29,7 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./backend
-          file: ./backend/Dockerfile  # Specify the custom Dockerfile name
+          context: .
+          file: Dockerfile  # Specify the custom Dockerfile name
           push: true
           tags: ghcr.io/${{ github.repository }}:latest

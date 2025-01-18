@@ -1,8 +1,8 @@
 FROM node:alpine
 
-RUN mkdir -p /usr/src/node-app && chown -R node:node /usr/src/node-app
+RUN mkdir -p /usr/src/jurnal-be && chown -R node:node /usr/src/jurnal-be
 
-WORKDIR /usr/src/node-app
+WORKDIR /usr/src/jurnal-be
 
 COPY package.json yarn.lock ./
 
