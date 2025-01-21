@@ -377,7 +377,7 @@ module.exports.getIncomeStatement = async (filter) => {
   };
   const incomeTax = {
     name: 'Income Tax',
-    totalAmount: (profitBeforeTax.totalAmount * parseFloat(taxRateConfig.value)) / 100,
+    totalAmount: (profitBeforeTax.totalAmount * parseFloat(taxRateConfig?.value ?? 0)) / 100,
   };
   output.PNT = {
     name: 'Profit & Tax',
