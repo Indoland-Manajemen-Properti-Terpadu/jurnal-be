@@ -1,5 +1,6 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
+const { FILE_UPLOAD_FIELD } = require('./bankStatement.constant');
 
 const baseBankStatement = {
   params: Joi.object().keys({
@@ -38,4 +39,22 @@ module.exports.submitBankStatement = {
         })
       ),
   }),
+};
+
+module.exports.importBankStatement = {
+  params: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+  }),
+  file: Joi.object()
+    .required()
+    .keys({
+      fieldname: Joi.string().required().valid(FILE_UPLOAD_FIELD),
+      originalname: Joi.string().required(),
+      encoding: Joi.string(),
+      mimetype: Joi.string().required().valid('text/csv'),
+      destination: Joi.string(),
+      filename: Joi.string(),
+      path: Joi.string().required(),
+      size: Joi.number().required().max(5000000),
+    }),
 };
