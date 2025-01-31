@@ -2,11 +2,16 @@ const { pick } = require('lodash');
 const bankStatement = require('../bank-statement');
 const journal = require('../journal');
 const moment = require('moment');
+const ApiError = require('../../utils/ApiError');
+const httpStatus = require('http-status');
 
 const {
-  model: { JournalTransaction },
   modelDetail: { JournalTransactionDetail },
 } = journal;
+
+const {
+  model: { BankStatement },
+} = bankStatement;
 
 const getDateOnly = (dateString) => {
   const date = new Date(dateString);
@@ -48,12 +53,19 @@ module.exports.getReconciliation = async (param, filter, options) => {
 };
 
 module.exports.reconcile = async (journalTransactionId, bankStatementId) => {
-  const journalF = await journal.service.findJournalTransactionById(journalTransactionId);
-  const bankStatementF = await bankStatement.service.findBankStatementById(bankStatementId);
+  const journalF = await JournalTransactionDetail.findOne({ _id: journalTransactionId });
+  const bankStatementF = await BankStatement.findOne({ _id: bankStatementId });
+  if (!journalF) throw new ApiError(httpStatus.BAD_REQUEST, 'Journal Transaction not found');
+  if (!bankStatementF) throw new ApiError(httpStatus.BAD_REQUEST, 'Bank Statement not found');
 
   bankStatementF.reconciled = true;
   bankStatementF.journalTransaction = journalF.id;
+  journalF.reconciled = bankStatementF.id;
   await bankStatementF.save();
+  await journalF.save();
 
-  return bankStatementF;
+  return {
+    bankStatement: bankStatementF,
+    journalTransactionDetail: journalF,
+  };
 };

@@ -1,4 +1,5 @@
 const express = require('express');
+
 const router = express.Router();
 const reconController = require('./recon.controller');
 const menuAccess = require('../../middlewares/menuAccess');
@@ -14,7 +15,6 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 });
 
 router.route('/:accountId').get(accessMiddleware(reconController.getReconciliation).read);
-router.route('/reconcile').post(accessMiddleware(reconController.reconcile).create);
 router.route('/reconcile/:journalTransactionId').post(accessMiddleware(reconController.reconcile).create);
 
 module.exports = router;
