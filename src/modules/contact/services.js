@@ -35,7 +35,13 @@ module.exports.createContact = async (body) => {
   return contact;
 };
 
-module.exports.getContacts = async (filter, options) => {
-  const contacts = await Contact.paginate(filter, options);
+module.exports.getContacts = async (filter) => {
+  const contacts = await Contact.find(filter);
   return contacts;
+};
+
+module.exports.getContact = async (id) => {
+  const contact = await Contact.findById(id);
+  if (!contact) throw new Error('Contact not found');
+  return contact;
 };

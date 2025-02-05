@@ -1,7 +1,6 @@
-const { pick } = require('lodash');
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
-const { createContact, getMasterData, getContacts } = require('./services');
+const { createContact, getMasterData, getContacts, getContact } = require('./services');
 
 module.exports.getMasterData = catchAsync(async (req, res) => {
   const masterData = await getMasterData();
@@ -16,8 +15,14 @@ module.exports.createContact = catchAsync(async (req, res) => {
 
 module.exports.getContacts = catchAsync(async (req, res) => {
   const filter = { site: req.site.id };
-  const options = pick(req.query, ['sortBy', 'limit', 'page']);
 
-  const contacts = await getContacts(filter, options);
+  const contacts = await getContacts(filter);
   res.status(httpStatus.OK).send(contacts);
+});
+
+module.exports.getDetailContact = catchAsync(async (req, res) => {
+  const { contactId } = req.params;
+
+  const contact = await getContact(contactId);
+  res.status(httpStatus.OK).send(contact);
 });

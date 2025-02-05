@@ -4,7 +4,7 @@ const validate = require('../../middlewares/validate');
 const menuAccess = require('../../middlewares/menuAccess');
 const auth = require('../../middlewares/auth');
 const { validateCreateContact } = require('./validation');
-const { createContact, getMasterData, getContacts } = require('./controller');
+const { createContact, getMasterData, getContacts, getDetailContact } = require('./controller');
 
 const router = express.Router();
 
@@ -21,6 +21,7 @@ router
   .route('/')
   .post(accessMiddleware(validate(validateCreateContact), createContact).create)
   .get(accessMiddleware(getContacts).read);
-//   .get(accessMiddleware(validate(validateContact.getContact), getContact).read);
+
+router.route('/:contactId').get(accessMiddleware(getDetailContact).read);
 
 module.exports = router;
