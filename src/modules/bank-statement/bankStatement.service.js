@@ -27,9 +27,9 @@ const importDraftBankStatementAction = async (account, data, site) => {
     const _mDate = moment(_v[1], 'DD/MM/YYYY');
     const _validDate = _mDate.isValid();
     const _mDebit = parseInt(_v[2].replace(/\D/g, ''), 10);
-    const _validDebit = !Number.isNaN(_mDebit) && isDebit && _mDebit >= 0;
+    const _validDebit = !Number.isNaN(_mDebit) && (isDebit ? _mDebit > 0 : true);
     const _mCredit = parseInt(_v[3].replace(/\D/g, ''), 10);
-    const _validCredit = !Number.isNaN(_mCredit) && !isDebit && _mCredit >= 0;
+    const _validCredit = !Number.isNaN(_mCredit) && (!isDebit ? _mCredit > 0 : true);
 
     if (!_validDate) errors.push('transactionDate');
     if (!_validDebit) errors.push('debit');
