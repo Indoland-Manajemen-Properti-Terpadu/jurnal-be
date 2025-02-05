@@ -34,8 +34,8 @@ module.exports.submitBankStatement = {
         Joi.object().keys({
           transactionName: Joi.string(),
           transactionDate: Joi.date().format('DD/MM/YYYY').required(),
-          debit: Joi.number(),
-          credit: Joi.number(),
+          debit: Joi.number().default(0),
+          credit: Joi.number().default(0),
         })
       ),
   }),
