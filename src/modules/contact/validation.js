@@ -50,6 +50,9 @@ module.exports.validateCreateContact = {
         accountNumber: Joi.string().required(),
       })
     ),
+    accountPayable: Joi.string().required().custom(objectId),
+    accountReceivable: Joi.string().required().custom(objectId),
+    paymentTerms: Joi.string().required().custom(objectId),
   }),
 };
 
