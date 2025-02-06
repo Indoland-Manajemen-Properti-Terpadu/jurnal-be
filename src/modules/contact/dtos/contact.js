@@ -65,23 +65,23 @@ const contactSchema = mongoose.Schema(
     },
     billingAddress: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'Contact',
+      ref: 'Addresses',
       autopopulate: true,
     },
     shippingAddress: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'Contact',
+      ref: 'Addresses',
       autopopulate: true,
     },
     accountReceivable: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
-      autopopulate: true,
+      autopopulate: { maxDepth: 2 },
     },
     accountPayable: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
-      autopopulate: true,
+      autopopulate: { maxDepth: 2 },
     },
     paymentTerms: {
       type: mongoose.Schema.Types.ObjectId,
