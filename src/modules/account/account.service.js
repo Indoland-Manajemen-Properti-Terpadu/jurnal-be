@@ -411,6 +411,7 @@ module.exports.commitCashAccount = async (data, site) => {
           ...(acc.debit && { debit: acc.debit }),
           ...(acc.credit && { credit: acc.credit }),
           isOpeningBalance: true,
+          transactionType: 'OPENING_BALANCE',
         },
       ],
       site,

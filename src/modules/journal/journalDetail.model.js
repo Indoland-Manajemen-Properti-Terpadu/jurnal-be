@@ -8,6 +8,12 @@ const journalTransactionDetailSchema = mongoose.Schema(
       ref: 'Account',
       autopopulate: true,
     },
+    transactionType: {
+      type: String,
+      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE'],
+      trim: true,
+      default: 'DEFAULT',
+    },
     transactionDate: {
       type: Date,
       trim: true,
@@ -27,6 +33,7 @@ const journalTransactionDetailSchema = mongoose.Schema(
     isOpeningBalance: {
       type: Boolean,
       trim: true,
+      default: false,
     },
     reconciled: {
       type: mongoose.Schema.Types.ObjectId,

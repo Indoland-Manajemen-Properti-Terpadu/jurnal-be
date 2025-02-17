@@ -11,6 +11,12 @@ const journalTransactionSchema = mongoose.Schema(
       type: Date,
       trim: true,
     },
+    transactionType: {
+      type: String,
+      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE'],
+      trim: true,
+      default: 'DEFAULT',
+    },
     transactionDetail: [
       {
         type: mongoose.Schema.Types.ObjectId,

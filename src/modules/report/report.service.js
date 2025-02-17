@@ -530,14 +530,14 @@ module.exports.getEquityChangesReport = async (filter) => {
       const accounts = accountGroupCategory[category.id].map((_account) => {
         let endingBalance = 0;
 
-        const filter = jtd.filter((d) => d.isOpeningBalance && _account.id === d.account.id);
+        const filter = jtd.filter((d) => d.transactionType === 'OPENING_BALANCE' && _account.id === d.account.id);
 
         const beginningBalance = filter.reduce((a, b) => a + b.credit || a + b.debit, 0);
         const changesDebit = jtd
-          .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
+          .filter((d) => !d.transactionType === 'OPENING_BALANCE' && _account.id === d.account.id)
           .reduce((a, b) => a + b.debit || 0, 0);
         const changesCredit = jtd
-          .filter((d) => !d.isOpeningBalance && _account.id === d.account.id)
+          .filter((d) => !d.transactionType === 'OPENING_BALANCE' && _account.id === d.account.id)
           .reduce((a, b) => a + b.credit || 0, 0);
 
         if (!_account.isContra) {

@@ -7,7 +7,7 @@ const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
 
 const MediasModule = require('../medias');
-const { multer } = require('../../utils/multer');
+const { multer, removeFile } = require('../../utils/multer');
 const validateCsv = require('../../middlewares/validateCsv');
 const { importJournal } = require('./journal.validations');
 const { csvHasError } = require('../../utils/csvHasError');
@@ -152,6 +152,7 @@ module.exports.createJournalTransaction = async (data) => {
 module.exports.createInitCashTransaction = async (data) => {
   const journalDetailF = await JournalTransactionDetail.findOne({
     isOpeningBalance: true,
+    transactionType: 'OPENING_BALANCE',
     account: data.transactionDetail[0].account,
   });
 

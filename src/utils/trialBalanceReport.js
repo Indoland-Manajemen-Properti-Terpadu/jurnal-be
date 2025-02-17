@@ -1,6 +1,6 @@
 const beginningBalanceDebit = (jtds, acc) => {
   const debit = jtds
-    .filter((d) => d.account.id === acc.id && d.isOpeningBalance)
+    .filter((d) => d.account.id === acc.id && d.transactionType === 'OPENING_BALANCE')
     .reduce((a, b) => {
       a = 0;
       let type = b.account.category.isDebit;
@@ -21,7 +21,7 @@ const beginningBalanceDebit = (jtds, acc) => {
 
 const beginningBalanceCredit = (jtds, acc) => {
   const credit = jtds
-    .filter((d) => d.account.id === acc.id && d.isOpeningBalance)
+    .filter((d) => d.account.id === acc.id && d.transactionType === 'OPENING_BALANCE')
     .reduce((a, b) => {
       a = 0;
       let type = !b.account.category.isDebit;
@@ -42,14 +42,14 @@ const beginningBalanceCredit = (jtds, acc) => {
 
 const changesBalanceDebit = (jtds, acc) => {
   const debit = jtds
-    .filter((d) => d.account.id === acc.id && !d.isOpeningBalance && d.debit)
+    .filter((d) => d.account.id === acc.id && !d.transactionType === 'OPENING_BALANCE' && d.debit)
     .reduce((a, b) => a + b.debit || 0, 0);
   return debit;
 };
 
 const changesBalanceCredit = (jtds, acc) => {
   const credit = jtds
-    .filter((d) => d.account.id === acc.id && !d.isOpeningBalance && d.credit)
+    .filter((d) => d.account.id === acc.id && !d.transactionType === 'OPENING_BALANCE' && d.credit)
     .reduce((a, b) => a + b.credit || 0, 0);
   return credit;
 };

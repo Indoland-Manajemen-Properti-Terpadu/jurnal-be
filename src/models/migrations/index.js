@@ -7,6 +7,7 @@ const { validate } = require('./migration.model');
 // const contraAccount = require('./contraAccount.migration');
 // const configM = require('./config.migration');
 // const contactM = require('../../modules/contact/dtos/migrations/migrate.masterData');
+// const trxUpdateM = require('./transactionUpdate.migration');
 
 const startMigration = validate(async () => {
   // dummyMigration();
@@ -21,6 +22,7 @@ const startMigration = validate(async () => {
   // await contraAccount.migrate();
   // await configM.migrate();
   // await contactM.migrate();
+  // await trxUpdateM.migrate();
 });
 
 startMigration();
