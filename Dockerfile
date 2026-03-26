@@ -1,17 +1,25 @@
-FROM node:alpine
+FROM node:20-alpine AS builder
 
-RUN mkdir -p /usr/src/jurnal-be && chown -R node:node /usr/src/jurnal-be
-
-WORKDIR /usr/src/jurnal-be
+WORKDIR /app
 
 COPY package.json yarn.lock ./
+RUN yarn install --production
+
+FROM node:20-alpine
+
+RUN apk add --no-cache tini
+
+WORKDIR /app
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY . .
+
+# Create uploads directory
+RUN mkdir -p /app/src/uploads && chown -R node:node /app
 
 USER node
 
-RUN yarn install --pure-lockfile
-
-COPY --chown=node:node . .
-
 EXPOSE 3000
 
-CMD [ "yarn", "start" ]
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "src/index.js"]
