@@ -1,4 +1,8 @@
 const { validate } = require('./migration.model');
+const mongoose = require('mongoose');
+const config = require('../../config/config');
+const logger = require('../../config/logger');
+
 // const dummyMigration = require('./dummy.migration');
 const menuMigration = require('./menu.migration');
 const menuAccessRolePermissionMigration = require('./menuAccessRolePermission.migration');
@@ -11,6 +15,8 @@ const contactM = require('../../modules/contact/dtos/migrations/migrate.masterDa
 const trxUpdateM = require('./transactionUpdate.migration');
 
 const startMigration = validate(async () => {
+  console.log('--- Running Migrations ---');
+
   // dummyMigration();
   // Menu
   await menuMigration.migrate();
@@ -26,6 +32,16 @@ const startMigration = validate(async () => {
   await configM.migrate();
   await contactM.migrate();
   await trxUpdateM.migrate();
+
+  console.log('--- All Migrations Finished ---');
+  process.exit(0); // Keluar dari proses setelah selesai
 });
 
-startMigration();
+// Lakukan koneksi ke MongoDB sebelum menjalankan migrasi
+mongoose.connect(config.mongoose.url, config.mongoose.options).then(() => {
+  logger.info('Connected to MongoDB for Migration');
+  startMigration();
+}).catch((err) => {
+  logger.error('Could not connect to MongoDB:', err);
+  process.exit(1);
+});
