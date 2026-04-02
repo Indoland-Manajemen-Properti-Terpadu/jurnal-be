@@ -5,7 +5,8 @@ const pick = require('../../utils/pick');
 const ApiError = require('../../utils/ApiError');
 
 module.exports.getAccounts = catchAsync(async (req, res) => {
-  const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };
+  // const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };
+  const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id };
   const accounts = await accountService.getAccounts(filter, req);
   res.status(httpStatus.OK).send(accounts);
 });
