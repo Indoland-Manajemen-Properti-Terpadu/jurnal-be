@@ -25,23 +25,27 @@ const startMigration = validate(async () => {
   // User
   await testUserRoleMigration.migrate();
   // Category account
-  // await categoryAccount.migrate();
+  await categoryAccount.migrate();
   // await contraAccount.migrate();
   // COA - Category Account & Account dari COA.csv
-  await coaMigration.migrate();
+  // await coaMigration.migrate();
   await configM.migrate();
   await contactM.migrate();
   await trxUpdateM.migrate();
 
   console.log('--- All Migrations Finished ---');
-  process.exit(0); // Keluar dari proses setelah selesai
 });
 
-// Lakukan koneksi ke MongoDB sebelum menjalankan migrasi
-mongoose.connect(config.mongoose.url, config.mongoose.options).then(() => {
-  logger.info('Connected to MongoDB for Migration');
+if (require.main === module) {
+  // Lakukan koneksi ke MongoDB sebelum menjalankan migrasi
+  mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => {
+    logger.info('Connected to MongoDB for Migration');
+    await startMigration();
+    process.exit(0); // Keluar dari proses setelah selesai
+  }).catch((err) => {
+    logger.error('Could not connect to MongoDB:', err);
+    process.exit(1);
+  });
+} else {
   startMigration();
-}).catch((err) => {
-  logger.error('Could not connect to MongoDB:', err);
-  process.exit(1);
-});
+}

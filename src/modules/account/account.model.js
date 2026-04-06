@@ -20,6 +20,7 @@ const accountSchema = mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      unique: true,
     },
     category: {
       type: mongoose.Schema.Types.ObjectId,
@@ -38,9 +39,10 @@ const accountSchema = mongoose.Schema(
         autopopulate: true,
       },
     ],
-    Desc: {
+    desc: {
       type: String,
       trim: true,
+      default: null
     },
     amount: {
       type: Number,
