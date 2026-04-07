@@ -15,6 +15,7 @@ const { result, orderBy, groupBy, nth } = require('lodash');
 const { default: mongoose } = require('mongoose');
 const journal = require('../journal');
 const { JournalTransaction } = require('../journal/journal.model');
+const logger = require('../../config/logger');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 
@@ -112,7 +113,7 @@ module.exports.createAccount = async (requestBody) => {
   }
 
   if (requestBody.subAccountId) {
-    return await createheadAccount(requestBody);
+    return await createHeadAccount(requestBody);
   }
 
   const createdAccount = await Account.create(requestBody);
@@ -133,27 +134,39 @@ module.exports.createAccount = async (requestBody) => {
   return createdAccount;
 };
 
-const createheadAccount = async (createdAccount, body) => {
-  // Update the slave
-  const findAccount = await Account.findById(body.subAccountId);
-
-  if (findAccount.headAccount) {
-    const filter = { _id: body.subAccountId };
-    const update = { level: 'slave' };
-    await Account.findOneAndUpdate(filter, update);
+const createHeadAccount = async (requestBody) => {
+  const subAccount = await Account.findById(requestBody.subAccountId);
+  if (!subAccount) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Sub Account not found');
   }
 
-  createdAccount.level = 'slave';
-  createdAccount.headAccount = body.subAccountId;
-  createdAccount.save();
-  // Update the master
-  await insertIntoSubAccountMaster(createdAccount.id, body.subAccountId);
+  // Make sure sub account id is not in any master account subAccount
+  const masterAccount = await Account.findOne({ subAccount: requestBody.subAccountId });
+  if (masterAccount) {
+    masterAccount.subAccount = masterAccount.subAccount.filter((id) => id.toString() !== requestBody.subAccountId);
+    await masterAccount.save();
 
-  return true;
+    logger.info(`Sub account ${requestBody.subAccountId} removed from master account ${masterAccount.id}`);
+  }
+
+  const createdAccount = await Account.create({
+    ...requestBody,
+    level: 'master',
+    subAccount: [requestBody.subAccountId],
+  });
+
+  // Make sure sub account level is sub
+  await Account.findOneAndUpdate({ _id: requestBody.subAccountId }, { level: 'sub' });
+
+  return createdAccount;
 };
 
-// Fungsi untuk menambahkan Account yang baru dibuat untuk dimasukan
-// kedalam subaccount di masternya
+/**
+ * Insert sub account into master account
+ * @param {ObjectId} subAccountId 
+ * @param {ObjectId} masterId 
+ * @returns {Promise<Account>}
+ */
 const insertIntoSubAccountMaster = async (subAccountId, masterId) => {
   const masterAccount = await Account.findById(masterId);
   const subAccount = [...masterAccount.subAccount, subAccountId];
