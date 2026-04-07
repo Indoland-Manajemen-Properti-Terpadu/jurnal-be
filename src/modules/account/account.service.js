@@ -304,38 +304,47 @@ module.exports.confirmImportAccount = async (data, site) => {
   return data;
 };
 
-const removeSubAccountKey = async (accounts) => {
-  return accounts.map((account) => {
-    let { subAccount, ...rest } = account;
-    return rest;
-  });
-};
-
 module.exports.migrateAccount = async (site) => {
   try {
-    const subAccountAccNumber = accountList.filter((val) => val.subAccount);
-    const deletedSubAccount = await removeSubAccountKey(accountList);
-    const newAccountList = await Promise.all(
-      deletedSubAccount.map(async (acc) => ({
-        ...acc,
+    const subAccounts = accountList.filter((account) => {
+      return account.level === 'sub';
+    })
+
+    const newSubAccounts = await Promise.all(
+      subAccounts.map(async (account) => ({
+        ...account,
         site: site,
-        category: (await categoryAccountService.findByCategoryID(acc.categoryId)).id,
+        category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
       }))
     );
 
-    await Account.create(newAccountList);
+    await Account.create(newSubAccounts);
 
-    subAccountAccNumber.map(async (master) => {
-      master.subAccount.map(async (sub) => {
-        const accountSlaveF = await Account.findOne({ accountNumber: sub });
-        const accountMasterF = await Account.findOneAndUpdate(
-          { accountNumber: master.accountNumber },
-          { $addToSet: { subAccount: accountSlaveF.id } },
-          { new: true }
+    const masterAccounts = accountList.filter((account) => {
+      return account.level === 'master';
+    })
+
+    const newMasterAccounts = await Promise.all(
+      masterAccounts.map(async (account) => {
+        const subAccounts = await Promise.all(
+          newSubAccounts.filter((sub) => sub.parentAccountNumber === account.accountNumber)
         );
-      });
-    });
-    return newAccountList;
+
+        const subAccountData = await Account.find({ accountNumber: { $in: subAccounts.map((sub) => sub.accountNumber) } });
+        console.log(subAccountData);
+
+        return {
+          ...account,
+          site: site,
+          category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
+          subAccount: subAccountData.map((sub) => sub._id),
+        };
+      })
+    );
+
+    await Account.create(newMasterAccounts);
+
+    return masterAccounts;
   } catch (error) {
     throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, error);
   }

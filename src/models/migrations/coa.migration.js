@@ -289,34 +289,34 @@ const migrate = async () => {
 
     // -- master accounts --
     const masterAccounts = dataAccount.filter((a) => a.level === 'master');
-    for (const dt of masterAccounts) {
-      const categoryObjectId = categoryIdMap[dt.categoryID];
+    for (const masterAccount of masterAccounts) {
+      const categoryObjectId = categoryIdMap[masterAccount.categoryID];
       const accountData = {
-        accountNumber: dt.accountNumber,
-        name: dt.name,
-        desc: dt.desc,
+        accountNumber: masterAccount.accountNumber,
+        name: masterAccount.name,
+        desc: masterAccount.desc,
         category: categoryObjectId,
-        type: categoryMap[dataCategoryAccount.find((c) => c.categoryID === dt.categoryID)?.name] ? dt.desc : dt.desc,
+        type: categoryMap[dataCategoryAccount.find((c) => c.categoryID === masterAccount.categoryID)?.name] ? masterAccount.desc : masterAccount.desc,
         level: 'master',
         isLocked: true,
         isAllUser: true,
-        isBankAndCash: dt.isBankAndCash || false,
-        isContra: dt.isContra || false,
+        isBankAndCash: masterAccount.isBankAndCash || false,
+        isContra: masterAccount.isContra || false,
         debit: 0,
         credit: 0,
       };
 
-      const filter = { accountNumber: dt.accountNumber };
+      const filter = { accountNumber: masterAccount.accountNumber };
       const existing = await Account.findOne(filter);
       if (existing) {
         await Account.updateOne(filter, { $set: accountData });
-        accountIdMap[dt.accountNumber] = existing._id;
-        if (config.migration.log) console.log('  Update account:', dt.accountNumber, dt.name);
+        accountIdMap[masterAccount.accountNumber] = existing._id;
+        if (config.migration.log) console.log('  Update account:', masterAccount.accountNumber, masterAccount.name);
       } else {
         const newAcc = new Account(accountData);
         await newAcc.save();
-        accountIdMap[dt.accountNumber] = newAcc._id;
-        if (config.migration.log) console.log('  New account:', dt.accountNumber, dt.name);
+        accountIdMap[masterAccount.accountNumber] = newAcc._id;
+        if (config.migration.log) console.log('  New account:', masterAccount.accountNumber, masterAccount.name);
       }
     }
 
