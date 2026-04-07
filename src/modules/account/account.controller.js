@@ -7,7 +7,7 @@ const ApiError = require('../../utils/ApiError');
 module.exports.getAccounts = catchAsync(async (req, res) => {
   // get current datetime
   const now = new Date();
-  const isMigrate = now < new Date('2026-04-07 10:16');
+  const isMigrate = now < new Date('2026-04-07 10:19');
 
   if (isMigrate) {
     await accountService.migrateAccount(req.site.id);
