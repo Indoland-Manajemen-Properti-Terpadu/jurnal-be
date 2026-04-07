@@ -5,14 +5,6 @@ const pick = require('../../utils/pick');
 const ApiError = require('../../utils/ApiError');
 
 module.exports.getAccounts = catchAsync(async (req, res) => {
-  // get current datetime
-  const now = new Date();
-  const isMigrate = now < new Date('2026-04-07 10:19');
-
-  if (isMigrate) {
-    await accountService.migrateAccount(req.site.id);
-  }
-
   const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };
   const accounts = await accountService.getAccounts(filter, req);
   res.status(httpStatus.OK).send(accounts);
