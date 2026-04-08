@@ -24,6 +24,10 @@ router
   .delete(accessMiddleware(validate(accountValidation.deleteAccount), accountController.deleteAccount).delete);
 
 router
+  .route('/coa')
+  .get(accessMiddleware(accountController.getCOA).read);
+
+router
   .route('/:accountId')
   .get(accessMiddleware(accountController.getAccount).read)
   .patch(accessMiddleware(validate(accountValidation.updateAccount), accountController.updateAccount).update);

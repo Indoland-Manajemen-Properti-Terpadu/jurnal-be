@@ -1,6 +1,47 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 
+module.exports.createAccount = {
+  body: Joi.object().keys({
+    name: Joi.string().required(),
+    accountNumber: Joi.string().required(),
+    category: Joi.string().custom(objectId),
+    isBankAndCash: Joi.boolean().default(false),
+    isContra: Joi.boolean().default(false),
+    taxType: Joi.string().allow('', null),
+    desc: Joi.string().allow('', null),
+    isAllUser: Joi.boolean().default(true),
+    allowedUsers: Joi.array().items(Joi.string().custom(objectId)),
+    allowedRoles: Joi.array().items(Joi.string().custom(objectId)),
+    headAccountId: Joi.string().custom(objectId).allow(null),
+    subAccountId: Joi.string().custom(objectId).allow(null),
+  }),
+};
+
+module.exports.updateAccount = {
+  params: Joi.object().keys({
+    accountId: Joi.string().custom(objectId).required(),
+  }),
+  body: Joi.object().keys({
+    name: Joi.string(),
+    accountNumber: Joi.string(),
+    category: Joi.string().custom(objectId),
+    isBankAndCash: Joi.boolean(),
+    isContra: Joi.boolean(),
+    taxType: Joi.string().allow('', null),
+    desc: Joi.string().allow('', null),
+    isAllUser: Joi.boolean(),
+    allowedUsers: Joi.array().items(Joi.string().custom(objectId)),
+    allowedRoles: Joi.array().items(Joi.string().custom(objectId)),
+  }),
+};
+
+module.exports.deleteAccount = {
+  body: Joi.object().keys({
+    accountIds: Joi.array().items(Joi.string().custom(objectId)).required(),
+  }),
+};
+
 module.exports.draftInitCashAccount = {
   body: Joi.object().keys({
     period: Joi.string().required(),

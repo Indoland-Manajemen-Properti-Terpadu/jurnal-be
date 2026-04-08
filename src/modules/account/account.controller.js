@@ -65,3 +65,14 @@ module.exports.commitCashAccount = catchAsync(async (req, res) => {
   const accounts = await accountService.commitCashAccount(req.body, req.site.id);
   res.status(httpStatus.OK).send(accounts);
 });
+
+module.exports.getCOA = catchAsync(async (req, res) => {
+  const userRoleIds = req.user.accessRole.map((role) => role.id);
+  const filter = {
+    site: req.site.id,
+    userId: req.user.id,
+    userRoleIds,
+  };
+  const groups = await accountService.getAccountsGroupedByCategory(filter);
+  res.status(httpStatus.OK).send(groups);
+});

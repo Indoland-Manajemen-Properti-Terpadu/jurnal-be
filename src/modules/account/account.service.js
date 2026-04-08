@@ -366,37 +366,25 @@ module.exports.migrateAccount = async (site) => {
 };
 
 module.exports.getDraftCashAccount = async (filter) => {
-  const draftAccount = await AccountDraft.findOne({});
-  const accounts = ld
-    .chain(await Account.find(filter).sort({ accountNumber: 1 }))
-    .map((e) => ({ id: e.id, accountNumber: e.accountNumber, name: e.name }))
-    .value();
+  const draftAccount = await AccountDraft.findOne(filter);
 
-  const jtd = await JournalTransactionDetail.find(filter);
+  if (!draftAccount) {
+    return { status: false };
+  }
 
-  const dataAccounts = ld
-    .chain(accounts)
-    .map((e) => {
-      const transaction = jtd.filter((j) => j.account.id === e.id);
-      e.debit = transaction.reduce((a, b) => (b.debit ? a + b.debit : a + 0), 0);
-      e.credit = transaction.reduce((a, b) => (b.credit ? a + b.credit : a + 0), 0);
-      return e;
-    })
-    .value();
+  const savedAccounts = draftAccount.accounts || [];
 
-  const totalDebit = dataAccounts.reduce((a, b) => a + b.debit, 0);
-  const totalCredit = dataAccounts.reduce((a, b) => a + b.credit, 0);
+  const totalDebit = savedAccounts.reduce((a, b) => a + (b.debit || 0), 0);
+  const totalCredit = savedAccounts.reduce((a, b) => a + (b.credit || 0), 0);
 
-  const result = {
+  return {
     id: draftAccount.id,
     period: draftAccount.period,
     publishedDate: draftAccount.publishedDate,
-    totalDebit: totalDebit,
-    totalCredit: totalCredit,
-    accounts: dataAccounts,
+    totalDebit,
+    totalCredit,
+    accounts: savedAccounts,
   };
-
-  return result;
 };
 
 module.exports.draftCashAccount = async (data, site) => {
@@ -507,3 +495,43 @@ module.exports.sumAmountByType = async (site, type) => {
     throw err;
   }
 };
+
+module.exports.getAccountsGroupedByCategory = async (filter) => {
+  const userRoleIds = filter.userRoleIds || [];
+  const userId = filter.userId;
+  const siteId = filter.site;
+
+  const accounts = await Account.find({
+    $and: [
+      { site: siteId },
+      {
+        $or: [
+          { isAllUser: true },
+          { allowedUsers: userId },
+          { allowedRoles: { $in: userRoleIds } },
+        ],
+      },
+    ],
+  }).sort({ accountNumber: 1 });
+
+  // Group by category
+  const grouped = {};
+  for (const account of accounts) {
+    const catKey = account.category?.id || 'uncategorized';
+    const catName = account.category?.name || 'Uncategorized';
+    const catIsDebit = account.category?.isDebit ?? null;
+
+    if (!grouped[catKey]) {
+      grouped[catKey] = {
+        categoryId: catKey,
+        categoryName: catName,
+        isDebit: catIsDebit,
+        accounts: [],
+      };
+    }
+    grouped[catKey].accounts.push(account.toJSON());
+  }
+
+  return Object.values(grouped);
+};
+
