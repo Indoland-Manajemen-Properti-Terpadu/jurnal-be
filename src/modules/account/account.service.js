@@ -369,10 +369,20 @@ module.exports.getDraftCashAccount = async (filter) => {
   const draftAccount = await AccountDraft.findOne(filter);
 
   if (!draftAccount) {
-    return { status: false };
+    throw new ApiError(httpStatus.NOT_FOUND, 'Draft account not found');
   }
 
   const savedAccounts = draftAccount.accounts || [];
+  const allAccounts = await Account.find({}, 'name accountNumber credit debit level').setOptions({ autopopulate: false }).lean();
+  const joinedAccounts = allAccounts.map((account) => {
+    const savedAccount = savedAccounts.find((saved) => saved.account._id.toString() === account._id.toString());
+
+    return {
+      ...account,
+      debit: savedAccount?.debit || 0,
+      credit: savedAccount?.credit || 0,
+    };
+  });
 
   const totalDebit = savedAccounts.reduce((a, b) => a + (b.debit || 0), 0);
   const totalCredit = savedAccounts.reduce((a, b) => a + (b.credit || 0), 0);
@@ -383,7 +393,7 @@ module.exports.getDraftCashAccount = async (filter) => {
     publishedDate: draftAccount.publishedDate,
     totalDebit,
     totalCredit,
-    accounts: savedAccounts,
+    accounts: joinedAccounts,
   };
 };
 
