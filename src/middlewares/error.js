@@ -28,10 +28,11 @@ const errorHandler = (err, req, res, next) => {
   const response = {
     code: statusCode,
     message,
+    ...(err.data && { data: err.data }),
     ...(config.env === 'development' && { stack: err.stack }),
   };
 
-  if (config.env === 'development') {
+  if (config.env === 'development' || !err.isOperational) {
     logger.error(err);
   }
 
