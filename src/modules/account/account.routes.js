@@ -23,9 +23,7 @@ router
   .post(accessMiddleware(validate(accountValidation.createAccount), accountController.createAccount).create)
   .delete(accessMiddleware(validate(accountValidation.deleteAccount), accountController.deleteAccount).delete);
 
-router
-  .route('/coa')
-  .get(accessMiddleware(accountController.getCOA).read);
+router.route('/coa').get(accessMiddleware(accountController.getCOA).read);
 
 router
   .route('/:accountId')

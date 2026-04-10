@@ -1,5 +1,9 @@
 const httpStatus = require('http-status');
 const moment = require('moment');
+const XLSX = require('xlsx');
+const { groupBy } = require('lodash');
+const { default: mongoose } = require('mongoose');
+
 const { Account } = require('./account.model');
 const ApiError = require('../../utils/ApiError');
 const { AccountDraft } = require('./accountDraft.model');
@@ -7,14 +11,10 @@ const { ld } = require('../../utils/lodash');
 const { idMap, accountMap } = require('../../utils/arrayMap');
 const generalLedgerAccountService = require('../../services/generalLedgerAccount.service');
 const generalLedgerService = require('../../services/generalLedger.service');
-const XLSX = require('xlsx');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
-const { result, orderBy, groupBy, nth } = require('lodash');
-const { default: mongoose } = require('mongoose');
 const journal = require('../journal');
-const { JournalTransaction } = require('../journal/journal.model');
 const logger = require('../../config/logger');
 
 const { JournalTransactionDetail } = journal.modelDetail;
@@ -103,34 +103,31 @@ module.exports.updateAccountById = async (accountId, updateBody) => {
   return account;
 };
 
-module.exports.createAccount = async (requestBody) => {
-  if (requestBody.accountNumber && (await Account.isAccountNumberExist(requestBody.accountNumber))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
+/**
+ * Insert sub account into master account
+ * @param {ObjectId} subAccountId
+ * @param {ObjectId} masterId
+ * @returns {Promise<Account>}
+ */
+const insertIntoSubAccountMaster = async (subAccountId, masterId) => {
+  const masterAccount = await Account.findById(masterId);
+  const subAccount = [...masterAccount.subAccount, subAccountId];
+  const updateMaster = await Account.findOneAndUpdate({ _id: masterId }, { subAccount });
+
+  return updateMaster;
+};
+
+const createSubAccount = async (requestBody) => {
+  const headAccount = await Account.findById(requestBody.headAccountId);
+  if (!headAccount) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Head Account not found');
   }
 
-  if (requestBody.headAccountId) {
-    return await createSubAccount(requestBody);
-  }
-
-  if (requestBody.subAccountId) {
-    return await createHeadAccount(requestBody);
-  }
-
-  const createdAccount = await Account.create(requestBody);
-
-  const accountDraftExist = await AccountDraft.findOne({ site: requestBody.site, deleted: false });
-  if (accountDraftExist) {
-    accountDraftExist.accounts = [
-      ...accountDraftExist.accounts,
-      {
-        account: createdAccount.id,
-        debit: 0,
-        credit: 0,
-      },
-    ];
-    accountDraftExist.save();
-  }
-
+  const createdAccount = await Account.create({
+    ...requestBody,
+    level: 'sub',
+  });
+  await insertIntoSubAccountMaster(createdAccount.id, requestBody.headAccountId);
   return createdAccount;
 };
 
@@ -161,31 +158,34 @@ const createHeadAccount = async (requestBody) => {
   return createdAccount;
 };
 
-/**
- * Insert sub account into master account
- * @param {ObjectId} subAccountId 
- * @param {ObjectId} masterId 
- * @returns {Promise<Account>}
- */
-const insertIntoSubAccountMaster = async (subAccountId, masterId) => {
-  const masterAccount = await Account.findById(masterId);
-  const subAccount = [...masterAccount.subAccount, subAccountId];
-  const updateMaster = await Account.findOneAndUpdate({ _id: masterId }, { subAccount });
-
-  return updateMaster;
-};
-
-const createSubAccount = async (requestBody) => {
-  const headAccount = await Account.findById(requestBody.headAccountId);
-  if (!headAccount) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Head Account not found');
+module.exports.createAccount = async (requestBody) => {
+  if (requestBody.accountNumber && (await Account.isAccountNumberExist(requestBody.accountNumber))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
   }
 
-  const createdAccount = await Account.create({
-    ...requestBody,
-    level: 'sub',
-  });
-  await insertIntoSubAccountMaster(createdAccount.id, requestBody.headAccountId);
+  if (requestBody.headAccountId) {
+    return createSubAccount(requestBody);
+  }
+
+  if (requestBody.subAccountId) {
+    return createHeadAccount(requestBody);
+  }
+
+  const createdAccount = await Account.create(requestBody);
+
+  const accountDraftExist = await AccountDraft.findOne({ site: requestBody.site, deleted: false });
+  if (accountDraftExist) {
+    accountDraftExist.accounts = [
+      ...accountDraftExist.accounts,
+      {
+        account: createdAccount.id,
+        debit: 0,
+        credit: 0,
+      },
+    ];
+    accountDraftExist.save();
+  }
+
   return createdAccount;
 };
 
@@ -207,15 +207,16 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
 };
 
 module.exports.importAccount = async (file, site) => {
-  let correctData = [];
-  let wrongData = [];
-  let data = [];
-  let wrongMessages = [];
+  const correctData = [];
+  const wrongData = [];
+  const data = [];
+  const wrongMessages = [];
 
   try {
     if (!file) {
-      throw new ApiError(httpStatus.BAD_REQUEST, error);
+      throw new ApiError(httpStatus.BAD_REQUEST, 'File is required', true);
     }
+
     const workbook = XLSX.readFile(file.path);
     const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
@@ -235,19 +236,17 @@ module.exports.importAccount = async (file, site) => {
 
     await Promise.all(
       transformedData.map(async (item, i) => {
-        let row = i + 1;
+        const row = i + 1;
         const findAccount = await Account.findOne({
-          $and: [{ site: site }, { $or: [{ accountNumber: item.accountNumber }, { name: item.name }] }],
+          $and: [{ site }, { $or: [{ accountNumber: item.accountNumber }, { name: item.name }] }],
         });
-
-        const findCategory = await categoryAccountService.findByCategoryID(item.categoryID);
 
         // Initialize index in wrongData
         const indexInWrongData = wrongData.findIndex((idx) => idx.id === item.id);
 
         // Initialize error messages array for the item
-        let errorMessages = [];
-        let errorItem = [];
+        const errorMessages = [];
+        const errorItem = [];
 
         // If account amount is 0, it's invalid, add error message
         if (item.amount <= 0) {
@@ -256,18 +255,18 @@ module.exports.importAccount = async (file, site) => {
         }
 
         // Check if the category is exist
+        const findCategory = await categoryAccountService.findByCategoryID(item.categoryID);
+        const categoryName = findCategory?.name || null;
+        const categoryId = findCategory?.id || null;
+
         if (!findCategory) {
           errorMessages.push(`Row ${row}, Category is not exist`);
           errorItem.push('categoryID');
-          item.category = null;
-        } else {
-          item.categoryName = findCategory.name;
-          item.category = findCategory.id;
         }
 
         // Check if the account already exists in the database
         if (findAccount) {
-          if (parseInt(findAccount.accountNumber) === item.accountNumber) {
+          if (Number(findAccount.accountNumber) === Number(item.accountNumber)) {
             errorMessages.push(`Row ${row}, Account number has been registered`);
             errorItem.push('accountNumber');
           }
@@ -285,7 +284,7 @@ module.exports.importAccount = async (file, site) => {
           } else {
             // Otherwise, add the item with its error messages to wrongData
             wrongData.push({
-              ...item,
+              item: { ...item, category: categoryId, categoryName },
               errorItem,
             });
           }
@@ -297,9 +296,9 @@ module.exports.importAccount = async (file, site) => {
       })
     );
     data.push({ totalData: transformedData });
-    data.push({ correctData: correctData });
-    data.push({ wrongData: wrongData });
-    data.push({ wrongMessages: wrongMessages });
+    data.push({ correctData });
+    data.push({ wrongData });
+    data.push({ wrongMessages });
 
     removeFile(file.path);
 
@@ -312,7 +311,7 @@ module.exports.importAccount = async (file, site) => {
 module.exports.confirmImportAccount = async (data, site) => {
   Promise.all(
     data.map(async (item) => {
-      const body = { ...item, site: site };
+      const body = { ...item, site };
       module.exports.createAccount(body);
     })
   );
@@ -323,12 +322,12 @@ module.exports.migrateAccount = async (site) => {
   try {
     const subAccounts = accountList.filter((account) => {
       return account.level === 'sub';
-    })
+    });
 
     const newSubAccounts = await Promise.all(
       subAccounts.map(async (account) => ({
         ...account,
-        site: site,
+        site,
         category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
       }))
     );
@@ -337,20 +336,22 @@ module.exports.migrateAccount = async (site) => {
 
     const masterAccounts = accountList.filter((account) => {
       return account.level === 'master';
-    })
+    });
 
     const newMasterAccounts = await Promise.all(
       masterAccounts.map(async (account) => {
-        const subAccounts = await Promise.all(
+        const masterSubAccounts = await Promise.all(
           newSubAccounts.filter((sub) => sub.parentAccountNumber === account.accountNumber)
         );
 
-        const subAccountData = await Account.find({ accountNumber: { $in: subAccounts.map((sub) => sub.accountNumber) } });
+        const subAccountData = await Account.find({
+          accountNumber: { $in: masterSubAccounts.map((sub) => sub.accountNumber) },
+        }).lean();
         console.log(subAccountData);
 
         return {
           ...account,
-          site: site,
+          site,
           category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
           subAccount: subAccountData.map((sub) => sub._id),
         };
@@ -373,7 +374,9 @@ module.exports.getDraftCashAccount = async (filter) => {
   }
 
   const savedAccounts = draftAccount.accounts || [];
-  const allAccounts = await Account.find({}, 'name accountNumber credit debit level').setOptions({ autopopulate: false }).lean();
+  const allAccounts = await Account.find({}, 'name accountNumber credit debit level')
+    .setOptions({ autopopulate: false })
+    .lean();
   const joinedAccounts = allAccounts.map((account) => {
     const savedAccount = savedAccounts.find((saved) => saved.account._id.toString() === account._id.toString());
 
@@ -398,7 +401,7 @@ module.exports.getDraftCashAccount = async (filter) => {
 };
 
 module.exports.draftCashAccount = async (data, site) => {
-  const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(accountMap) }, site });
+  const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(accountMap) }, site }, '_id').lean();
   if (checkAccounts.length !== data.accounts.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
   }
@@ -408,11 +411,10 @@ module.exports.draftCashAccount = async (data, site) => {
     const accountDraft = new AccountDraft({ ...data, site });
     await accountDraft.save();
     return accountDraft;
-  } else {
-    accountDraftF.accounts = data.accounts;
-    await accountDraftF.save();
-    return accountDraftF;
   }
+  accountDraftF.accounts = data.accounts;
+  await accountDraftF.save();
+  return accountDraftF;
 };
 
 module.exports.resetDraftCashAccount = async (data, site) => {
@@ -441,8 +443,8 @@ module.exports.commitCashAccount = async (data, site) => {
     await journal.service.createInitCashTransaction(dataPayload);
   });
 
-  let accountDraftList = data || [];
-  let accountIds = (data.accounts || []).map((acc) => acc.account);
+  const accountDraftList = data || [];
+  const accountIds = (data.accounts || []).map((acc) => acc.account);
 
   const accounts = await Account.find({ _id: { $in: accountIds }, site });
 
@@ -489,7 +491,7 @@ module.exports.sumAmountByType = async (site, type) => {
       {
         $match: {
           site: new mongoose.Types.ObjectId(site), // Replace with the userId you want to filter by
-          type: type, // Replace with your condition (e.g., type === 'income')
+          type, // Replace with your condition (e.g., type === 'income')
         },
       },
       {
@@ -507,25 +509,21 @@ module.exports.sumAmountByType = async (site, type) => {
 };
 
 module.exports.getAccountsGroupedByCategory = async (filter) => {
-  const userRoleIds = filter.userRoleIds || [];
-  const userId = filter.userId;
+  const { userId, userRoleIds } = filter;
   const siteId = filter.site;
 
   const accounts = await Account.find({
     $and: [
       { site: siteId },
       {
-        $or: [
-          { isAllUser: true },
-          { allowedUsers: userId },
-          { allowedRoles: { $in: userRoleIds } },
-        ],
+        $or: [{ isAllUser: true }, { allowedUsers: userId }, { allowedRoles: { $in: userRoleIds } }],
       },
     ],
   }).sort({ accountNumber: 1 });
 
   // Group by category
   const grouped = {};
+  // eslint-disable-next-line no-restricted-syntax
   for (const account of accounts) {
     const catKey = account.category?.id || 'uncategorized';
     const catName = account.category?.name || 'Uncategorized';
@@ -544,4 +542,3 @@ module.exports.getAccountsGroupedByCategory = async (filter) => {
 
   return Object.values(grouped);
 };
-
