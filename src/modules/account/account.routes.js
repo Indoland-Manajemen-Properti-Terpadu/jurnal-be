@@ -33,10 +33,13 @@ router
 router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), accountController.importAccount).create);
 router.route('/commit/import').post(accessMiddleware(accountController.confirmImportAccount).create);
 
+// Draft beggining balance
 router.route('/get/draft-start-amount').get(accessMiddleware(accountController.getDraftCashAccount).read);
 router
   .route('/set/draft-start-amount')
   .post(accessMiddleware(validate(accountValidation.draftInitCashAccount), accountController.draftCashAccount).create);
+
+// Publish beggining balance
 router
   .route('/set/save-start-amount')
   .post(accessMiddleware(validate(accountValidation.commitCashAccount), accountController.commitCashAccount).create);

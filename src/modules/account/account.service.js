@@ -400,21 +400,22 @@ module.exports.getDraftCashAccount = async (filter) => {
   };
 };
 
-module.exports.draftCashAccount = async (data, site) => {
-  const checkAccounts = await Account.find({ _id: { $in: data.accounts.map(accountMap) }, site }, '_id').lean();
-  if (checkAccounts.length !== data.accounts.length) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
+module.exports.draftCashAccount = async ({ balances, period }, site, session = null) => {
+  const currentAccounts = await Account.find({ _id: { $in: balances.map(accountMap) }, site }, '_id').lean();
+  if (currentAccounts.length !== balances.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid account data');
   }
 
-  const accountDraftF = await AccountDraft.findOne({ site });
-  if (!accountDraftF) {
-    const accountDraft = new AccountDraft({ ...data, site });
-    await accountDraft.save();
-    return accountDraft;
+  const accountDraft = await AccountDraft.findOne({ site }).session(session);
+  if (!accountDraft) {
+    const createdAccountDraft = new AccountDraft({ accounts: balances, period, site });
+    return createdAccountDraft.save({ session });
   }
-  accountDraftF.accounts = data.accounts;
-  await accountDraftF.save();
-  return accountDraftF;
+
+  accountDraft.accounts = balances;
+  accountDraft.period = period;
+  await accountDraft.save({ session });
+  return accountDraft;
 };
 
 module.exports.resetDraftCashAccount = async (data, site) => {
@@ -423,65 +424,98 @@ module.exports.resetDraftCashAccount = async (data, site) => {
   return deleteAccountDraft;
 };
 
-module.exports.commitCashAccount = async (data, site) => {
-  data.accounts.map(async (acc) => {
-    const dataPayload = {
-      transactionNumber: 0,
-      transactionDate: data.period,
-      transactionDetail: [
-        {
-          account: acc.account,
-          description: 'Opening balance',
-          ...(acc.debit && { debit: acc.debit }),
-          ...(acc.credit && { credit: acc.credit }),
-          isOpeningBalance: true,
+module.exports.commitCashAccount = async ({ balances, period }, site) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const accountIds = (balances || []).map((acc) => acc.account);
+    const accounts = await Account.find({ _id: { $in: accountIds }, site }).session(session);
+
+    if (accounts.length !== accountIds.length) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid account data');
+    }
+
+    // Update amount account
+    const balanceAmount = ld.keyBy(balances, 'account');
+    await Promise.all(
+      accounts.map(async (account) => {
+        const debitBalance = balanceAmount[account.id].debit ? balanceAmount[account.id].debit : 0;
+        const creditBalance = balanceAmount[account.id].credit ? balanceAmount[account.id].credit : 0;
+        const isDebitAccount = account.category?.isDebit;
+        if (isDebitAccount === undefined) {
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak memiliki tipe akun (debit/kredit)');
+        }
+
+        account.debit = debitBalance;
+        account.credit = creditBalance;
+        account.isPublished = true;
+        if (isDebitAccount) {
+          account.amount += debitBalance;
+          account.amount -= creditBalance;
+        } else {
+          account.amount -= creditBalance;
+          account.amount -= debitBalance;
+        }
+        await account.save({ session });
+      })
+    );
+
+    // Create opening balance journal transaction
+    await Promise.all(
+      balances.map(async (acc) => {
+        const dataPayload = {
+          transactionNumber: 0,
+          transactionDate: period,
           transactionType: 'OPENING_BALANCE',
-        },
-      ],
-      site,
-    };
-    await journal.service.createInitCashTransaction(dataPayload);
-  });
+          transactionDetail: {
+            account: acc.account,
+            description: 'Opening balance',
+            ...(acc.debit && { debit: acc.debit }),
+            ...(acc.credit && { credit: acc.credit }),
+            isOpeningBalance: true,
+            transactionType: 'OPENING_BALANCE',
+          },
+          site,
+        };
 
-  const accountDraftList = data || [];
-  const accountIds = (data.accounts || []).map((acc) => acc.account);
+        await journal.service.createInitCashTransaction(dataPayload, session);
+      })
+    );
 
-  const accounts = await Account.find({ _id: { $in: accountIds }, site });
+    // Update initial balance draft
+    let accountDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
+    if (!accountDraft) {
+      accountDraft = await this.draftCashAccount({ balances, period }, site, session);
+    }
 
-  if (accounts.length !== accountIds.length) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Data account salah');
+    accountDraft.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
+    accountDraft.accounts = [];
+    await accountDraft.save({ session });
+
+    await session.commitTransaction();
+    return accounts;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
   }
-
-  let acountDraftF = await AccountDraft.findOne({ site, deleted: false });
-  if (!acountDraftF) {
-    acountDraftF = await this.draftCashAccount(data, site);
-  }
-  const draftAmount = ld.keyBy(accountDraftList.accounts, 'account');
-  accounts.forEach(async (account) => {
-    const accountModel = account;
-    accountModel.debit = draftAmount[accountModel.id].debit ? draftAmount[accountModel.id].debit : 0;
-    accountModel.credit = draftAmount[accountModel.id].credit ? draftAmount[accountModel.id].credit : 0;
-    accountModel.amount = accountModel.debit - accountModel.credit;
-    accountModel.isPublished = true;
-    await accountModel.save();
-  });
-
-  acountDraftF.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
-  acountDraftF.accounts = data.accounts;
-  await acountDraftF.save();
-
-  return accounts;
 };
 
+/**
+ * Update amount account
+ * @param {Array<Object>} transactionDetail
+ * @returns {Promise<void>}
+ */
 module.exports.journalUpdateAmountAccount = async (transactionDetail) => {
   transactionDetail.map(async (trans) => {
-    const accF = await this.getAccountById(trans.account);
+    const account = await this.getAccountById(trans.account);
     if (trans.debit) {
-      accF.amount += trans.debit;
+      account.amount += trans.debit;
     } else if (trans.credit) {
-      accF.amount -= trans.credit;
+      account.amount -= trans.credit;
     }
-    await accF.save();
+    await account.save();
   });
 };
 

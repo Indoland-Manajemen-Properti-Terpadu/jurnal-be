@@ -2,7 +2,7 @@ const httpStatus = require('http-status');
 const { JournalTransactionDetail } = require('./journalDetail.model');
 const ApiError = require('../../utils/ApiError');
 
-const createJournalTransactionDetail = async (datas = [], site) => {
+const createJournalTransactionDetail = async (datas = [], site, session = null) => {
   if (datas.length > 0) {
     const updatedDatas = await Promise.all(
       datas.map(async (data) => {
@@ -12,7 +12,7 @@ const createJournalTransactionDetail = async (datas = [], site) => {
             site: site,
             description: data.description,
           };
-          const detailF = await JournalTransactionDetail.findOne(filter);
+          const detailF = await JournalTransactionDetail.findOne(filter).session(session);
 
           if (detailF) {
             if (data.debit !== undefined) {
@@ -23,6 +23,7 @@ const createJournalTransactionDetail = async (datas = [], site) => {
               detailF.credit = data.credit; // Update credit only if it's defined
             }
 
+            await detailF.save({ session });
             return null; // Return null to indicate that this `data` should be removed
           }
         }
@@ -31,9 +32,11 @@ const createJournalTransactionDetail = async (datas = [], site) => {
       })
     );
     const datasToInsert = updatedDatas.filter((data) => data !== null);
-    console.log(datasToInsert)
 
-    return JournalTransactionDetail.insertMany(datasToInsert.map((data) => ({ ...data, site })));
+    return JournalTransactionDetail.insertMany(
+        datasToInsert.map((data) => ({ ...data, site })),
+        { session }
+    );
   }
   throw new ApiError(httpStatus.BAD_REQUEST, 'No data provided');
 };

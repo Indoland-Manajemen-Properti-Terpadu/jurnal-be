@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const accountService = require('./account.service');
 const pick = require('../../utils/pick');
 const ApiError = require('../../utils/ApiError');
+const ApiResponse = require('../../utils/ApiResponse');
 
 module.exports.getAccounts = catchAsync(async (req, res) => {
   const filter = { ...pick(req.query, ['name', 'role']), site: req.site.id, level: 'master' };
@@ -57,13 +58,30 @@ module.exports.getDraftCashAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.draftCashAccount = catchAsync(async (req, res) => {
+  const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
+  const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
+
+  // Credit and debit must be equal
+  if (totalDebit !== totalCredit) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
+  }
+
   const accounts = await accountService.draftCashAccount(req.body, req.site.id);
   res.status(httpStatus.OK).send(accounts);
 });
 
 module.exports.commitCashAccount = catchAsync(async (req, res) => {
+  const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
+  const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
+
+  // Credit and debit must be equal
+  if (totalDebit !== totalCredit) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
+  }
+
   const accounts = await accountService.commitCashAccount(req.body, req.site.id);
-  res.status(httpStatus.OK).send(accounts);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Commit cash account success', accounts);
 });
 
 module.exports.getCOA = catchAsync(async (req, res) => {

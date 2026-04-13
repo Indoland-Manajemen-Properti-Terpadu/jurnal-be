@@ -106,7 +106,20 @@ module.exports.generateTransactionNumber = async (site) => {
   }
 };
 
-module.exports.createJournalTransaction = async (data) => {
+/**
+ * Create journal transaction
+ * @param {Object} data
+ * @param {Array<Object>} data.transactionDetail
+ * @param {Array<Object>} data.attachments
+ * @param {String} data.site
+ * @param {String} data.transactionNumber
+ * @param {String} data.transactionDate
+ * @param {String} data.description
+ * @param {Boolean} data.isOpeningBalance
+ * @param {Object} session
+ * @returns {Promise<JournalTransaction>}
+ */
+module.exports.createJournalTransaction = async (data, session = null) => {
   let transactionDetails;
   let attachments = [];
   if (data.attachments) {
@@ -116,7 +129,7 @@ module.exports.createJournalTransaction = async (data) => {
   const journalF = await JournalTransaction.findOne({
     transactionNumber: data.transactionNumber,
     deleted: false,
-  });
+  }).session(session);
 
   if (journalF) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
@@ -130,9 +143,10 @@ module.exports.createJournalTransaction = async (data) => {
       data.transactionDetail.map((e) => ({
         ...e,
         transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
-        isOpeningBalance: false,
+        isOpeningBalance: data.isOpeningBalance || false,
       })),
-      data.site
+      data.site,
+      session
     );
   }
 
@@ -146,27 +160,27 @@ module.exports.createJournalTransaction = async (data) => {
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
   };
-  return JournalTransaction.create(transactionData);
+  return JournalTransaction.create([transactionData], { session }).then(res => res[0]);
 };
 
-module.exports.createInitCashTransaction = async (data) => {
-  const journalDetailF = await JournalTransactionDetail.findOne({
+module.exports.createInitCashTransaction = async (data, session = null) => {
+  const journalDetail = await JournalTransactionDetail.findOne({
     isOpeningBalance: true,
     transactionType: 'OPENING_BALANCE',
-    account: data.transactionDetail[0].account,
-  });
+    account: data.transactionDetail.account,
+  }).session(session);
 
-  if (journalDetailF) {
-    if (data.transactionDetail[0].debit !== undefined) {
-      journalDetailF.debit = data.transactionDetail[0].debit;
+  if (journalDetail) {
+    if (data.transactionDetail.debit !== undefined) {
+      journalDetail.debit = data.transactionDetail.debit;
     }
-    if (data.transactionDetail[0].credit !== undefined) {
-      journalDetailF.credit = data.transactionDetail[0].credit;
+    if (data.transactionDetail.credit !== undefined) {
+      journalDetail.credit = data.transactionDetail.credit;
     }
 
-    await journalDetailF.save();
+    await journalDetail.save({ session });
   } else {
-    await this.createJournalTransaction(data);
+    await this.createJournalTransaction({ ...data, transactionDetail: [data.transactionDetail] }, session);
   }
 
   return;
