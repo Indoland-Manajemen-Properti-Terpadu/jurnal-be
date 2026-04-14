@@ -7,7 +7,7 @@ const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
 
 const MediasModule = require('../medias');
-const { multer, removeFile } = require('../../utils/multer');
+const { removeFile, readFile } = require('../../utils/multer');
 const validateCsv = require('../../middlewares/validateCsv');
 const { importJournal } = require('./journal.validations');
 const { csvHasError } = require('../../utils/csvHasError');
@@ -15,7 +15,6 @@ const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
 const { journalUpdateAmountAccount } = require('../account/account.service');
-const accountModule = require('../account');
 
 const { Account } = AccountModule.model;
 
@@ -32,7 +31,7 @@ module.exports.getJournalTransactionDetail = async (id, site) => {
   return data;
 };
 
-module.exports.getJournalTransactionByAccount = async (filter, options) => {
+module.exports.getJournalTransactionByAccount = async (filter) => {
   const { transactionDetail, ...others } = filter;
 
   const account = await Account.findOne({ _id: transactionDetail.account, site: filter.site });
@@ -138,7 +137,7 @@ module.exports.createJournalTransaction = async (data, session = null) => {
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
   } else {
-    updateAmountAcc = await accountModule.service.journalUpdateAmountAccount(data.transactionDetail);
+    await journalUpdateAmountAccount(data.transactionDetail);
     transactionDetails = await createJournalTransactionDetail(
       data.transactionDetail.map((e) => ({
         ...e,
@@ -150,17 +149,15 @@ module.exports.createJournalTransaction = async (data, session = null) => {
     );
   }
 
-  if (!data.transactionNumber) {
-    data.transactionNumber = await this.generateTransactionNumber(data.site);
-  }
-
+  const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site));
   const transactionData = {
     ...data,
+    transactionNumber,
     transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
   };
-  return JournalTransaction.create([transactionData], { session }).then(res => res[0]);
+  return JournalTransaction.create([transactionData], { session }).then((res) => res[0]);
 };
 
 module.exports.createInitCashTransaction = async (data, session = null) => {
@@ -182,8 +179,6 @@ module.exports.createInitCashTransaction = async (data, session = null) => {
   } else {
     await this.createJournalTransaction({ ...data, transactionDetail: [data.transactionDetail] }, session);
   }
-
-  return;
 };
 
 module.exports.deleteJournalTransaction = async (journalId) => {

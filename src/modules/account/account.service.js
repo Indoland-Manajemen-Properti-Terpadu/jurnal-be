@@ -1,3 +1,4 @@
+/* eslint-disable no-param-reassign */
 const httpStatus = require('http-status');
 const moment = require('moment');
 const XLSX = require('xlsx');
