@@ -15,6 +15,8 @@ module.exports.createAccount = {
     allowedRoles: Joi.array().items(Joi.string().custom(objectId)),
     headAccountId: Joi.string().custom(objectId).allow(null),
     subAccountId: Joi.string().custom(objectId).allow(null),
+    level: Joi.string().valid('master', 'sub', 'header'),
+    type: Joi.string().allow('', null),
   }),
 };
 
@@ -33,6 +35,7 @@ module.exports.updateAccount = {
     isAllUser: Joi.boolean(),
     allowedUsers: Joi.array().items(Joi.string().custom(objectId)),
     allowedRoles: Joi.array().items(Joi.string().custom(objectId)),
+    type: Joi.string().allow('', null),
   }),
 };
 
@@ -68,5 +71,14 @@ module.exports.commitCashAccount = {
         credit: Joi.number().default(0),
       })
     ),
+  }),
+};
+
+module.exports.getCategoryInfo = {
+  params: Joi.object().keys({
+    categoryId: Joi.string().custom(objectId).required(),
+  }),
+  query: Joi.object().keys({
+    excludeAccountId: Joi.string().custom(objectId).allow('', null),
   }),
 };

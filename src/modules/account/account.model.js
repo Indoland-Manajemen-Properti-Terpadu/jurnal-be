@@ -7,6 +7,10 @@ const accountSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isArchived: {
+      type: Boolean,
+      default: false,
+    },
     name: {
       type: String,
       required: true,
@@ -15,6 +19,11 @@ const accountSchema = mongoose.Schema(
     type: {
       type: String,
       trim: true,
+    },
+    taxType: {
+      type: String,
+      trim: true,
+      default: null,
     },
     accountNumber: {
       type: String,
@@ -42,7 +51,7 @@ const accountSchema = mongoose.Schema(
     desc: {
       type: String,
       trim: true,
-      default: null
+      default: null,
     },
     amount: {
       type: Number,
@@ -64,12 +73,25 @@ const accountSchema = mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    allowedUsers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+    allowedRoles: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Role',
+      },
+    ],
     isBankAndCash: {
       type: Boolean,
       default: false,
     },
     level: {
       type: String,
+      enum: ['master', 'sub', 'header'],
       default: 'master',
     },
     reconciliationDetail: [
@@ -107,11 +129,27 @@ accountSchema.plugin(mongooseDelete, {
 /**
  * Check if accountNumber is taken
  * @param {string} accountNumber
+ * @param {ObjectId} [accountId]
  * @returns {Promise<boolean>}
  */
 accountSchema.statics.isAccountNumberExist = async function (accountNumber, accountId = null) {
   const account = await this.findOne({ accountNumber, _id: { $ne: accountId } });
   return !!account;
+};
+
+/**
+ * Get the maximum account number for a given category and site
+ * @param {ObjectId} categoryId
+ * @param {ObjectId} siteId
+ * @returns {Promise<string|null>}
+ */
+accountSchema.statics.getMaxAccountNumber = async function (categoryId, siteId) {
+  const result = await this.findOne(
+    { category: categoryId, site: siteId },
+    { accountNumber: 1 },
+    { sort: { accountNumber: -1 } }
+  ).lean();
+  return result ? result.accountNumber : null;
 };
 
 // Automatically exclude soft-deleted documents from find queries

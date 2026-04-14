@@ -8,6 +8,7 @@ const { default: mongoose } = require('mongoose');
 const { Account } = require('./account.model');
 const ApiError = require('../../utils/ApiError');
 const { AccountDraft } = require('./accountDraft.model');
+const { AccountDraftLog } = require('./accountDraftLog.model');
 const { ld } = require('../../utils/lodash');
 const { idMap, accountMap } = require('../../utils/arrayMap');
 const generalLedgerAccountService = require('../../services/generalLedgerAccount.service');
@@ -22,16 +23,19 @@ const { JournalTransactionDetail } = journal.modelDetail;
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
+  const showArchived = req.query.showArchived === 'true';
+
+  const baseFilter = { ...filter };
+  if (!showArchived) {
+    baseFilter.isArchived = { $ne: true };
+  }
+
   const accounts = {
     results: await Account.find({
       $and: [
-        filter, // Apply any additional filters
+        baseFilter,
         {
-          $or: [
-            { isAllUser: true }, // Public accounts accessible by all
-            { allowedUsers: req.user.id }, // Private accounts accessible by this account
-            { allowedRoles: { $in: userRoleIds } }, // Private roles accessible by this account
-          ],
+          $or: [{ isAllUser: true }, { allowedUsers: req.user.id }, { allowedRoles: { $in: userRoleIds } }],
         },
       ],
     }).sort({ accountNumber: 1 }),
@@ -92,9 +96,12 @@ module.exports.getAccountById = async (id) => {
  * @returns {Promise<Account>}
  */
 module.exports.updateAccountById = async (accountId, updateBody) => {
-  const account = await module.exports.getAccountById(accountId);
+  const account = await Account.findById(accountId);
   if (!account) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+  }
+  if (account.isLocked) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat diubah');
   }
   if (updateBody.accountNumber && (await Account.isAccountNumberExist(updateBody.accountNumber, accountId))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Account number already taken');
@@ -191,20 +198,92 @@ module.exports.createAccount = async (requestBody) => {
 };
 
 /**
- * Delete user by id
+ * Delete accounts by ids
+ * - Accounts must not have journal transaction history
+ * - Accounts must not be locked
+ * - If a master/header account is deleted, all sub-accounts are deleted too
+ *   (unless a sub-account has journal history — in that case the whole operation is blocked)
  * @param {ObjectId[]} accountIds
- * @returns {Promise<Account>}
+ * @param {ObjectId} site
+ * @returns {Promise<void>}
  */
 module.exports.deleteAccountByIds = async (accountIds, site) => {
-  const accountDraftF = await AccountDraft.findOne({ site });
-  if (accountDraftF) {
-    const filteredData = accountDraftF.accounts.filter((item) => !accountIds.includes(item.account._id.toString()));
-    const newAccList = accountDraftF;
-    newAccList.accounts = filteredData;
-    await newAccList.save();
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const accounts = await Account.find({ _id: { $in: accountIds }, site }).session(session);
+
+    // Collect all IDs to delete (including sub-accounts of master accounts)
+    const allIdsToDelete = [...accountIds];
+
+    await Promise.all(
+      accounts.map(async (account) => {
+        if (account.isLocked) {
+          throw new ApiError(httpStatus.BAD_REQUEST, `Akun "${account.name}" ter-lock dan tidak dapat dihapus`);
+        }
+
+        // Check if this account has journal transaction history
+        const hasJournal = await JournalTransactionDetail.findOne({ account: account._id }).session(session);
+        if (hasJournal) {
+          throw new ApiError(
+            httpStatus.BAD_REQUEST,
+            `Akun "${account.name}" memiliki riwayat jurnal transaksi dan tidak dapat dihapus`
+          );
+        }
+
+        // Collect sub-accounts for master/header accounts
+        if (account.subAccount && account.subAccount.length > 0) {
+          const subIds = account.subAccount.map((s) => (s._id || s).toString());
+          await Promise.all(
+            subIds.map(async (subId) => {
+              const subAccount = await Account.findById(subId).session(session);
+              if (!subAccount) return;
+
+              if (subAccount.isLocked) {
+                throw new ApiError(
+                  httpStatus.BAD_REQUEST,
+                  `Sub-akun "${subAccount.name}" ter-lock sehingga akun induk tidak dapat dihapus`
+                );
+              }
+
+              const subHasJournal = await JournalTransactionDetail.findOne({ account: subAccount._id }).session(session);
+              if (subHasJournal) {
+                throw new ApiError(
+                  httpStatus.BAD_REQUEST,
+                  `Sub-akun "${subAccount.name}" memiliki riwayat jurnal transaksi sehingga akun induk tidak dapat dihapus`
+                );
+              }
+
+              if (!allIdsToDelete.includes(subId)) {
+                allIdsToDelete.push(subId);
+              }
+            })
+          );
+        }
+      })
+    );
+
+    // Remove from AccountDraft
+    const accountDraftF = await AccountDraft.findOne({ site }).session(session);
+    if (accountDraftF) {
+      accountDraftF.accounts = accountDraftF.accounts.filter(
+        (item) => !allIdsToDelete.includes(item.account._id.toString())
+      );
+      await accountDraftF.save({ session });
+    }
+
+    // Soft-delete all collected accounts (using updateMany to support session)
+    await Account.updateMany({ _id: { $in: allIdsToDelete } }, { deleted: true, deletedAt: new Date() }, { session });
+
+    logger.info('Accounts deleted', { accountIds: allIdsToDelete, site });
+
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
   }
-  const accounts = await Account.delete({ _id: { $in: accountIds } });
-  return accounts;
 };
 
 module.exports.importAccount = async (file, site) => {
@@ -310,20 +389,29 @@ module.exports.importAccount = async (file, site) => {
 };
 
 module.exports.confirmImportAccount = async (data, site) => {
-  Promise.all(
-    data.map(async (item) => {
-      const body = { ...item, site };
-      module.exports.createAccount(body);
-    })
-  );
-  return data;
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    await Promise.all(
+      data.map(async (item) => {
+        const body = { ...item, site };
+        return module.exports.createAccount(body);
+      })
+    );
+
+    await session.commitTransaction();
+    return data;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
 };
 
-module.exports.migrateAccount = async (site) => {
+module.exports.migrateAccount = async (site, session = null) => {
   try {
-    const subAccounts = accountList.filter((account) => {
-      return account.level === 'sub';
-    });
+    const subAccounts = accountList.filter((account) => account.level === 'sub');
 
     const newSubAccounts = await Promise.all(
       subAccounts.map(async (account) => ({
@@ -333,22 +421,19 @@ module.exports.migrateAccount = async (site) => {
       }))
     );
 
-    await Account.create(newSubAccounts);
+    await Account.create(newSubAccounts, { session });
 
-    const masterAccounts = accountList.filter((account) => {
-      return account.level === 'master';
-    });
+    const masterAccounts = accountList.filter((account) => account.level === 'master');
 
     const newMasterAccounts = await Promise.all(
       masterAccounts.map(async (account) => {
-        const masterSubAccounts = await Promise.all(
-          newSubAccounts.filter((sub) => sub.parentAccountNumber === account.accountNumber)
-        );
+        const masterSubAccounts = newSubAccounts.filter((sub) => sub.parentAccountNumber === account.accountNumber);
 
         const subAccountData = await Account.find({
           accountNumber: { $in: masterSubAccounts.map((sub) => sub.accountNumber) },
-        }).lean();
-        console.log(subAccountData);
+        })
+          .session(session)
+          .lean();
 
         return {
           ...account,
@@ -359,7 +444,7 @@ module.exports.migrateAccount = async (site) => {
       })
     );
 
-    await Account.create(newMasterAccounts);
+    await Account.create(newMasterAccounts, { session });
 
     return masterAccounts;
   } catch (error) {
@@ -375,12 +460,12 @@ module.exports.getDraftCashAccount = async (filter) => {
   }
 
   const savedAccounts = draftAccount.accounts || [];
-  const allAccounts = await Account.find({}, 'name accountNumber credit debit level')
+  const allAccounts = await Account.find({ site: filter.site }, 'name accountNumber credit debit level')
     .setOptions({ autopopulate: false })
     .lean();
+
   const joinedAccounts = allAccounts.map((account) => {
     const savedAccount = savedAccounts.find((saved) => saved.account._id.toString() === account._id.toString());
-
     return {
       ...account,
       debit: savedAccount?.debit || 0,
@@ -388,13 +473,15 @@ module.exports.getDraftCashAccount = async (filter) => {
     };
   });
 
-  const totalDebit = savedAccounts.reduce((a, b) => a + (b.debit || 0), 0);
-  const totalCredit = savedAccounts.reduce((a, b) => a + (b.credit || 0), 0);
+  // Total includes both draft-saved values and previously published account balances
+  const totalDebit = joinedAccounts.reduce((a, b) => a + (b.debit || 0), 0);
+  const totalCredit = joinedAccounts.reduce((a, b) => a + (b.credit || 0), 0);
 
   return {
     id: draftAccount.id,
     period: draftAccount.period,
     publishedDate: draftAccount.publishedDate,
+    isPublished: !!draftAccount.publishedDate,
     totalDebit,
     totalCredit,
     accounts: joinedAccounts,
@@ -402,21 +489,28 @@ module.exports.getDraftCashAccount = async (filter) => {
 };
 
 module.exports.draftCashAccount = async ({ balances, period }, site, session = null) => {
-  const currentAccounts = await Account.find({ _id: { $in: balances.map(accountMap) }, site }, '_id').lean();
+  // Prevent drafting if opening balance has already been published
+  const existingDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
+  if (existingDraft && existingDraft.publishedDate) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Saldo awal sudah dipublish dan tidak dapat di-draft ulang');
+  }
+
+  const currentAccounts = await Account.find({ _id: { $in: balances.map(accountMap) }, site }, '_id')
+    .session(session)
+    .lean();
   if (currentAccounts.length !== balances.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid account data');
   }
 
-  const accountDraft = await AccountDraft.findOne({ site }).session(session);
-  if (!accountDraft) {
+  if (!existingDraft) {
     const createdAccountDraft = new AccountDraft({ accounts: balances, period, site });
     return createdAccountDraft.save({ session });
   }
 
-  accountDraft.accounts = balances;
-  accountDraft.period = period;
-  await accountDraft.save({ session });
-  return accountDraft;
+  existingDraft.accounts = balances;
+  existingDraft.period = period;
+  await existingDraft.save({ session });
+  return existingDraft;
 };
 
 module.exports.resetDraftCashAccount = async (data, site) => {
@@ -425,10 +519,14 @@ module.exports.resetDraftCashAccount = async (data, site) => {
   return deleteAccountDraft;
 };
 
-module.exports.commitCashAccount = async ({ balances, period }, site) => {
+module.exports.commitCashAccount = async ({ balances, period }, site, userId = null) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
+    // Check if already published
+    const existingDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
+    const isUpdate = !!(existingDraft && existingDraft.publishedDate);
+
     const accountIds = (balances || []).map((acc) => acc.account);
     const accounts = await Account.find({ _id: { $in: accountIds }, site }).session(session);
 
@@ -449,7 +547,6 @@ module.exports.commitCashAccount = async ({ balances, period }, site) => {
 
         account.debit = debitBalance;
         account.credit = creditBalance;
-        account.isPublished = true;
         if (isDebitAccount) {
           account.amount += debitBalance;
           account.amount -= creditBalance;
@@ -483,15 +580,39 @@ module.exports.commitCashAccount = async ({ balances, period }, site) => {
       })
     );
 
-    // Update initial balance draft
-    let accountDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
+    // Update or create initial balance draft
+    let accountDraft = existingDraft;
     if (!accountDraft) {
-      accountDraft = await this.draftCashAccount({ balances, period }, site, session);
+      accountDraft = await module.exports.draftCashAccount({ balances, period }, site, session);
     }
 
-    accountDraft.publishedDate = moment().format('YYYY-MM-DD HH:mm:ss');
+    const publishedDate = moment().toDate();
+    accountDraft.publishedDate = publishedDate;
     accountDraft.accounts = [];
     await accountDraft.save({ session });
+
+    // Write audit log
+    const logAction = isUpdate ? 'UPDATE' : 'PUBLISH';
+    await AccountDraftLog.create(
+      [
+        {
+          action: logAction,
+          accountDraft: accountDraft._id,
+          period,
+          publishedDate,
+          performedBy: userId,
+          balances,
+          site,
+        },
+      ],
+      { session }
+    );
+
+    logger.info(`Opening balance ${logAction === 'PUBLISH' ? 'published' : 'updated'}`, {
+      site,
+      period,
+      performedBy: userId,
+    });
 
     await session.commitTransaction();
     return accounts;
@@ -503,21 +624,38 @@ module.exports.commitCashAccount = async ({ balances, period }, site) => {
   }
 };
 
+module.exports.getAccountDraftLogs = async (site) => {
+  return AccountDraftLog.find({ site })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'performedBy', select: 'name email' })
+    .populate({ path: 'balances.account', select: 'name accountNumber', options: { autopopulate: false } })
+    .sort({ createdAt: -1 });
+};
+
 /**
- * Update amount account
+ * Update amount account and lock it after journal transaction
  * @param {Array<Object>} transactionDetail
+ * @param {Object} [session]
  * @returns {Promise<void>}
  */
-module.exports.journalUpdateAmountAccount = async (transactionDetail) => {
-  transactionDetail.map(async (trans) => {
-    const account = await this.getAccountById(trans.account);
-    if (trans.debit) {
-      account.amount += trans.debit;
-    } else if (trans.credit) {
-      account.amount -= trans.credit;
-    }
-    await account.save();
-  });
+module.exports.journalUpdateAmountAccount = async (transactionDetail, session = null) => {
+  await Promise.all(
+    transactionDetail.map(async (trans) => {
+      const account = await Account.findById(trans.account).session(session);
+      if (!account) return;
+
+      if (trans.debit) {
+        account.amount += trans.debit;
+      } else if (trans.credit) {
+        account.amount -= trans.credit;
+      }
+
+      // Lock account once it has a journal transaction
+      account.isLocked = true;
+
+      await account.save({ session });
+    })
+  );
 };
 
 module.exports.sumAmountByType = async (site, type) => {
@@ -525,20 +663,20 @@ module.exports.sumAmountByType = async (site, type) => {
     const result = await Account.aggregate([
       {
         $match: {
-          site: new mongoose.Types.ObjectId(site), // Replace with the userId you want to filter by
-          type, // Replace with your condition (e.g., type === 'income')
+          site: new mongoose.Types.ObjectId(site),
+          type,
         },
       },
       {
         $group: {
-          _id: null, // Group all matching documents
-          totalAmount: { $sum: '$amount' }, // Sum the `amount` field
+          _id: null,
+          totalAmount: { $sum: '$amount' },
         },
       },
     ]);
     return result.length > 0 ? result[0].totalAmount : 0;
   } catch (err) {
-    console.error('Error calculating sum:', err);
+    logger.error('Error calculating sum:', err);
     throw err;
   }
 };
@@ -549,7 +687,7 @@ module.exports.getAccountsGroupedByCategory = async (filter) => {
 
   const accounts = await Account.find({
     $and: [
-      { site: siteId },
+      { site: siteId, isArchived: { $ne: true } },
       {
         $or: [{ isAllUser: true }, { allowedUsers: userId }, { allowedRoles: { $in: userRoleIds } }],
       },
@@ -576,4 +714,157 @@ module.exports.getAccountsGroupedByCategory = async (filter) => {
   }
 
   return Object.values(grouped);
+};
+
+/**
+ * Archive or unarchive an account
+ * @param {ObjectId} accountId
+ * @param {boolean} isArchived
+ * @returns {Promise<Account>}
+ */
+module.exports.archiveAccount = async (accountId) => {
+  const account = await Account.findById(accountId);
+  if (!account) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+  }
+  if (account.isLocked) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat di-archive');
+  }
+
+  account.isArchived = !account.isArchived;
+  await account.save();
+
+  logger.info(`Account ${account.isArchived ? 'archived' : 'unarchived'}`, { accountId });
+  return account;
+};
+
+/**
+ * Get category info: possible sub-accounts, possible head accounts, suggested account number
+ * @param {ObjectId} categoryId
+ * @param {ObjectId} siteId
+ * @param {ObjectId} [excludeAccountId] - account ID to exclude from results (for edit mode)
+ * @returns {Promise<Object>}
+ */
+module.exports.getCategoryInfo = async (categoryId, siteId, excludeAccountId = null) => {
+  const baseFilter = {
+    category: categoryId,
+    site: siteId,
+    isLocked: false,
+    deleted: false,
+  };
+
+  if (excludeAccountId) {
+    baseFilter._id = { $ne: excludeAccountId };
+  }
+
+  // Possible sub-accounts: same category, not locked, currently at master level
+  const possibleSubAccounts = await Account.find({
+    ...baseFilter,
+    level: 'master',
+  })
+    .setOptions({ autopopulate: false })
+    .select('name accountNumber level')
+    .sort({ accountNumber: 1 });
+
+  // Possible head accounts: same category, not locked, currently at master or header level
+  const possibleHeadAccounts = await Account.find({
+    ...baseFilter,
+    level: { $in: ['master', 'header'] },
+  })
+    .setOptions({ autopopulate: false })
+    .select('name accountNumber level')
+    .sort({ accountNumber: 1 });
+
+  // Suggested account number: max account number in category + 1
+  const maxAccountNumber = await Account.getMaxAccountNumber(categoryId, siteId);
+  let suggestedAccountNumber = '1';
+  if (maxAccountNumber) {
+    // example account number is "1-10099" or 1100099, we want to parse the last part as integer and add 1
+    const parsed = parseInt(maxAccountNumber.toString().split('-').slice(-1)[0], 10);
+    if (!Number.isNaN(parsed)) {
+      suggestedAccountNumber = (parsed + 1).toString();
+    } else {
+      suggestedAccountNumber = '1';
+    }
+
+    // If the max account number has a prefix (e.g. "1-10099"), we should keep the prefix in the suggested account number
+    const prefix = maxAccountNumber.toString().split('-').slice(0, -1).join('-');
+    if (prefix) {
+      suggestedAccountNumber = `${prefix}-${suggestedAccountNumber}`;
+    }
+  }
+
+  return {
+    suggestedAccountNumber,
+    possibleSubAccounts,
+    possibleHeadAccounts,
+  };
+};
+
+/**
+ * Export all accounts for a site as an XLSX buffer
+ * @param {ObjectId} siteId
+ * @returns {Promise<Buffer>}
+ */
+module.exports.exportAccounts = async (siteId) => {
+  const accounts = await Account.find({ site: siteId })
+    .setOptions({ autopopulate: false })
+    .populate('category', 'categoryID name')
+    .sort({ accountNumber: 1 })
+    .lean();
+
+  const rows = accounts.map((acc) => ({
+    accountNumber: acc.accountNumber,
+    name: acc.name,
+    categoryID: acc.category?.categoryID || '',
+    amount: acc.amount || 0,
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(rows, {
+    header: ['accountNumber', 'name', 'categoryID', 'amount'],
+  });
+
+  worksheet['!cols'] = [{ wch: 20 }, { wch: 40 }, { wch: 15 }, { wch: 15 }];
+
+  // Add header row labels
+  worksheet.A1 = { v: 'Account Number', t: 's' };
+  worksheet.B1 = { v: 'Account Name', t: 's' };
+  worksheet.C1 = { v: 'Category ID', t: 's' };
+  worksheet.D1 = { v: 'Amount', t: 's' };
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Accounts');
+
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+};
+
+/**
+ * Generate and return a download template for account import as an XLSX buffer
+ * @returns {Buffer}
+ */
+module.exports.downloadImportTemplate = () => {
+  const templateData = [
+    {
+      accountNumber: '1101',
+      name: 'Kas Besar',
+      categoryID: '1',
+      amount: 1000000,
+    },
+  ];
+
+  const worksheet = XLSX.utils.json_to_sheet(templateData, {
+    header: ['accountNumber', 'name', 'categoryID', 'amount'],
+  });
+
+  worksheet['!cols'] = [{ wch: 20 }, { wch: 40 }, { wch: 15 }, { wch: 15 }];
+
+  worksheet.A1 = { v: 'Account Number', t: 's' };
+  worksheet.B1 = { v: 'Account Name', t: 's' };
+  worksheet.C1 = { v: 'Category ID', t: 's' };
+  worksheet.D1 = { v: 'Amount', t: 's' };
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Template');
+
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 };

@@ -37,5 +37,4 @@ siteSchema.statics.isAccessKeyExist = async function (accessKey, excludeSiteId) 
  * @typedef Site
  */
 const Site = mongoose.model('Site', siteSchema);
-
 module.exports = { Site, siteSchema };

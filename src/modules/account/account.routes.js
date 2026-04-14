@@ -25,23 +25,37 @@ router
 
 router.route('/coa').get(accessMiddleware(accountController.getCOA).read);
 
-router
-  .route('/:accountId')
-  .get(accessMiddleware(accountController.getAccount).read)
-  .patch(accessMiddleware(validate(accountValidation.updateAccount), accountController.updateAccount).update);
+// Export & import template
+router.route('/export').get(accessMiddleware(accountController.exportAccounts).read);
+router.route('/import/template').get(accessMiddleware(accountController.downloadImportTemplate).read);
 
-router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), accountController.importAccount).create);
-router.route('/commit/import').post(accessMiddleware(accountController.confirmImportAccount).create);
-
-// Draft beggining balance
+// Draft beginning balance
 router.route('/get/draft-start-amount').get(accessMiddleware(accountController.getDraftCashAccount).read);
+router.route('/get/draft-start-amount/logs').get(accessMiddleware(accountController.getAccountDraftLogs).read);
 router
   .route('/set/draft-start-amount')
   .post(accessMiddleware(validate(accountValidation.draftInitCashAccount), accountController.draftCashAccount).create);
 
-// Publish beggining balance
+// Publish beginning balance
 router
   .route('/set/save-start-amount')
   .post(accessMiddleware(validate(accountValidation.commitCashAccount), accountController.commitCashAccount).create);
+
+// Import account
+router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), accountController.importAccount).create);
+router.route('/commit/import').post(accessMiddleware(accountController.confirmImportAccount).create);
+
+// Category info (possible sub, possible head, suggested account number) — call when user selects a category
+router
+  .route('/category-info/:categoryId')
+  .get(accessMiddleware(validate(accountValidation.getCategoryInfo), accountController.getCategoryInfo).read);
+
+// Archive / unarchive
+router.route('/:accountId/archive').patch(accessMiddleware(accountController.archiveAccount).update);
+
+router
+  .route('/:accountId')
+  .get(accessMiddleware(accountController.getAccount).read)
+  .patch(accessMiddleware(validate(accountValidation.updateAccount), accountController.updateAccount).update);
 
 module.exports = router;

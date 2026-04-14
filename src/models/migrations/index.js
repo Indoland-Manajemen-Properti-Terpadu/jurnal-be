@@ -1,5 +1,5 @@
-const { validate } = require('./migration.model');
 const mongoose = require('mongoose');
+const { validate } = require('./migration.model');
 const config = require('../../config/config');
 const logger = require('../../config/logger');
 
@@ -38,14 +38,17 @@ const startMigration = validate(async () => {
 
 if (require.main === module) {
   // Lakukan koneksi ke MongoDB sebelum menjalankan migrasi
-  mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => {
-    logger.info('Connected to MongoDB for Migration');
-    await startMigration();
-    process.exit(0); // Keluar dari proses setelah selesai
-  }).catch((err) => {
-    logger.error('Could not connect to MongoDB:', err);
-    process.exit(1);
-  });
+  mongoose
+    .connect(config.mongoose.url, config.mongoose.options)
+    .then(async () => {
+      logger.info('Connected to MongoDB for Migration');
+      await startMigration();
+      process.exit(0); // Keluar dari proses setelah selesai
+    })
+    .catch((err) => {
+      logger.error('Could not connect to MongoDB:', err);
+      process.exit(1);
+    });
 } else {
   // startMigration();
 }

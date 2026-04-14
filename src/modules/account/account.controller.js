@@ -16,72 +16,89 @@ module.exports.getAccount = catchAsync(async (req, res) => {
   if (!account) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
   }
-  res.send(account);
+  return ApiResponse.success(res, httpStatus.OK, 'Get account success', account);
 });
 
 module.exports.updateAccount = catchAsync(async (req, res) => {
   const account = await accountService.updateAccountById(req.params.accountId, req.body);
-  res.send(account);
+  return ApiResponse.success(res, httpStatus.OK, 'Account updated successfully', account);
 });
 
 module.exports.createAccount = catchAsync(async (req, res) => {
   const body = { ...req.body, site: req.site.id };
   const account = await accountService.createAccount(body);
-  res.status(httpStatus.CREATED).send(account);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Account created successfully', account);
 });
 
 module.exports.deleteAccount = catchAsync(async (req, res) => {
   await accountService.deleteAccountByIds(req.body.accountIds, req.site.id);
-  res.status(httpStatus.NO_CONTENT).send();
+  return ApiResponse.success(res, httpStatus.OK, 'Accounts deleted successfully');
 });
 
 module.exports.importAccount = catchAsync(async (req, res) => {
   const accounts = await accountService.importAccount(req.file, req.site.id);
-
-  res.status(httpStatus.OK).send(accounts);
+  return ApiResponse.success(res, httpStatus.OK, 'Import account preview', accounts);
 });
 
 module.exports.confirmImportAccount = catchAsync(async (req, res) => {
   const createAccounts = await accountService.confirmImportAccount(req.body.correctData, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Import account confirmed', createAccounts);
+});
 
-  res.status(httpStatus.OK).send(createAccounts);
+module.exports.downloadImportTemplate = catchAsync(async (req, res) => {
+  const buffer = accountService.downloadImportTemplate();
+  res.setHeader('Content-Disposition', 'attachment; filename="account-import-template.xlsx"');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return res.send(buffer);
+});
+
+module.exports.exportAccounts = catchAsync(async (req, res) => {
+  const buffer = await accountService.exportAccounts(req.site.id);
+  res.setHeader('Content-Disposition', 'attachment; filename="accounts-export.xlsx"');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return res.send(buffer);
 });
 
 module.exports.getDraftCashAccount = catchAsync(async (req, res) => {
   const filter = { site: req.site.id };
-  const draftAccount = await accountService.getDraftCashAccount(filter);
-  res.status(httpStatus.OK).send(
-    draftAccount || {
-      status: false,
+  try {
+    const draftAccount = await accountService.getDraftCashAccount(filter);
+    return ApiResponse.success(res, httpStatus.OK, 'Get draft account success', draftAccount);
+  } catch (err) {
+    if (err.statusCode === httpStatus.NOT_FOUND) {
+      return ApiResponse.success(res, httpStatus.OK, 'No draft found', { status: false });
     }
-  );
+    throw err;
+  }
+});
+
+module.exports.getAccountDraftLogs = catchAsync(async (req, res) => {
+  const logs = await accountService.getAccountDraftLogs(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get account draft logs success', logs);
 });
 
 module.exports.draftCashAccount = catchAsync(async (req, res) => {
   const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
   const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
 
-  // Credit and debit must be equal
   if (totalDebit !== totalCredit) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
   }
 
   const accounts = await accountService.draftCashAccount(req.body, req.site.id);
-  res.status(httpStatus.OK).send(accounts);
+  return ApiResponse.success(res, httpStatus.OK, 'Draft cash account saved', accounts);
 });
 
 module.exports.commitCashAccount = catchAsync(async (req, res) => {
   const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
   const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
 
-  // Credit and debit must be equal
   if (totalDebit !== totalCredit) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
   }
 
-  const accounts = await accountService.commitCashAccount(req.body, req.site.id);
-
-  return ApiResponse.success(res, httpStatus.OK, 'Commit cash account success', accounts);
+  const accounts = await accountService.commitCashAccount(req.body, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Opening balance published successfully', accounts);
 });
 
 module.exports.getCOA = catchAsync(async (req, res) => {
@@ -92,5 +109,18 @@ module.exports.getCOA = catchAsync(async (req, res) => {
     userRoleIds,
   };
   const groups = await accountService.getAccountsGroupedByCategory(filter);
-  res.status(httpStatus.OK).send(groups);
+  return ApiResponse.success(res, httpStatus.OK, 'Get COA success', groups);
+});
+
+module.exports.archiveAccount = catchAsync(async (req, res) => {
+  const account = await accountService.archiveAccount(req.params.accountId);
+  const message = account.isArchived ? 'Account archived successfully' : 'Account unarchived successfully';
+  return ApiResponse.success(res, httpStatus.OK, message, account);
+});
+
+module.exports.getCategoryInfo = catchAsync(async (req, res) => {
+  const { categoryId } = req.params;
+  const { excludeAccountId } = req.query;
+  const info = await accountService.getCategoryInfo(categoryId, req.site.id, excludeAccountId || null);
+  return ApiResponse.success(res, httpStatus.OK, 'Get category info success', info);
 });

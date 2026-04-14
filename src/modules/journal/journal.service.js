@@ -14,7 +14,6 @@ const { csvHasError } = require('../../utils/csvHasError');
 const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
-const { journalUpdateAmountAccount } = require('../account/account.service');
 
 const { Account } = AccountModule.model;
 
@@ -137,7 +136,7 @@ module.exports.createJournalTransaction = async (data, session = null) => {
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
   } else {
-    await journalUpdateAmountAccount(data.transactionDetail);
+    await AccountModule.service.journalUpdateAmountAccount(data.transactionDetail, session);
     transactionDetails = await createJournalTransactionDetail(
       data.transactionDetail.map((e) => ({
         ...e,

@@ -1,7 +1,7 @@
 [
   {
     "type": "Kas & Bank",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10000",
     "name": "Kas dan Setara Kas",
     "categoryId": "KB",
@@ -15,7 +15,7 @@
   },
   {
     "type": "Kas & Bank",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10001",
     "name": "Kas Kecil Badan Pengelola",
     "categoryId": "KB",
@@ -30,7 +30,7 @@
   },
   {
     "type": "Kas & Bank",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10002",
     "name": "Kas Kecil Kasir",
     "categoryId": "KB",
@@ -45,7 +45,7 @@
   },
   {
     "type": "Kas & Bank",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10003",
     "name": "Bank Mandiri A/C …....",
     "categoryId": "KB",
@@ -60,7 +60,7 @@
   },
   {
     "type": "Kas & Bank",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10004",
     "name": "BCA A/C ….....",
     "categoryId": "KB",
@@ -75,7 +75,7 @@
   },
   {
     "type": "Kas & Bank",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10005",
     "name": "Midtrans …..",
     "categoryId": "KB",
@@ -90,7 +90,7 @@
   },
   {
     "type": "Kas & Bank",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10099",
     "name": "Ayat Silang Bank",
     "categoryId": "KB",
@@ -105,7 +105,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10100",
     "name": "Accounts Receivable (A/R)",
     "categoryId": "AP",
@@ -119,7 +119,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10101",
     "name": "Piutang IPL (Service Charge)",
     "categoryId": "AP",
@@ -134,7 +134,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10102",
     "name": "Piutang DC (sinking Fund)",
     "categoryId": "AP",
@@ -149,7 +149,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10103",
     "name": "Piutang Air",
     "categoryId": "AP",
@@ -164,7 +164,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10104",
     "name": "Piutang Listrik",
     "categoryId": "AP",
@@ -179,7 +179,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10105",
     "name": "Piutang Denda",
     "categoryId": "AP",
@@ -194,7 +194,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10106",
     "name": "Piutang Parkir",
     "categoryId": "AP",
@@ -209,7 +209,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10107",
     "name": "Piutang Acces Card",
     "categoryId": "AP",
@@ -224,7 +224,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10108",
     "name": "Piutang Lainnya",
     "categoryId": "AP",
@@ -239,7 +239,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10109",
     "name": "Piutang Periode Sebelumnya",
     "categoryId": "AP",
@@ -254,7 +254,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10110",
     "name": "Piutang Lainnya (Cash Advance)",
     "categoryId": "AP",
@@ -269,7 +269,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10200",
     "name": "Piutang Belum Ditagih",
     "categoryId": "AP",
@@ -283,7 +283,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10201",
     "name": "Cadangan Kerugian Piutang",
     "categoryId": "AP",
@@ -298,7 +298,7 @@
   },
   {
     "type": "Akun Piutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10205",
     "name": "Piutang Karyawan",
     "categoryId": "AP",
@@ -312,7 +312,7 @@
   },
   {
     "type": "Persediaan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10300",
     "name": "Persediaan",
     "categoryId": "PSD",
@@ -326,7 +326,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10400",
     "name": "Biaya Dibayar Di Muka",
     "categoryId": "ALL",
@@ -340,7 +340,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10401",
     "name": "Asuransi DBM Gedung",
     "categoryId": "ALL",
@@ -355,7 +355,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10402",
     "name": "Sewa DBM Software",
     "categoryId": "ALL",
@@ -370,7 +370,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10403",
     "name": "Uang Muka Pembelian",
     "categoryId": "ALL",
@@ -385,7 +385,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10404",
     "name": "Pajak Dibayar Di Muka - PPh 22",
     "categoryId": "ALL",
@@ -400,7 +400,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10405",
     "name": "Pajak Dibayar Di Muka - PPh 23",
     "categoryId": "ALL",
@@ -415,7 +415,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10406",
     "name": "Pajak Dibayar Di Muka - PPh 25",
     "categoryId": "ALL",
@@ -430,7 +430,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10407",
     "name": "PPN Masukan",
     "categoryId": "ALL",
@@ -445,7 +445,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10408",
     "name": "Pajak Bumi dan Bangunan",
     "categoryId": "ALL",
@@ -460,7 +460,7 @@
   },
   {
     "type": "Aktiva Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-10409",
     "name": "Iuran P3SRSD ibayar Dimuka",
     "categoryId": "ALL",
@@ -475,7 +475,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20000",
     "name": "Aktiva Tetap",
     "categoryId": "AT",
@@ -489,7 +489,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20001",
     "name": "Building Improvement",
     "categoryId": "AT",
@@ -504,7 +504,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20002",
     "name": "Kendaraan",
     "categoryId": "AT",
@@ -519,7 +519,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20003",
     "name": "Mesin",
     "categoryId": "AT",
@@ -534,7 +534,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20004",
     "name": "Inventaris & Peralatan Kantor",
     "categoryId": "AT",
@@ -549,7 +549,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20005",
     "name": "Peralatan Engineering",
     "categoryId": "AT",
@@ -564,7 +564,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20006",
     "name": "Peralatan Safety",
     "categoryId": "AT",
@@ -579,7 +579,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20007",
     "name": "Peralatan Taman",
     "categoryId": "AT",
@@ -594,7 +594,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20008",
     "name": "Media Promosi",
     "categoryId": "AT",
@@ -609,7 +609,7 @@
   },
   {
     "type": "Aktiva Tetap",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20009",
     "name": "Software",
     "categoryId": "AT",
@@ -624,7 +624,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20100",
     "name": "Akumulasi Penyusutan & Amortisasi",
     "categoryId": "DA",
@@ -638,7 +638,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20101",
     "name": "Akum. Peny. Building Improvement",
     "categoryId": "DA",
@@ -653,7 +653,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20102",
     "name": "Akum. Peny. Kendaraan",
     "categoryId": "DA",
@@ -668,7 +668,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20103",
     "name": "Akum. Peny. Mesin",
     "categoryId": "DA",
@@ -683,7 +683,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20104",
     "name": "Akum. Peny. Inventaris & Peralatan Kantor",
     "categoryId": "DA",
@@ -698,7 +698,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20105",
     "name": "Akum. Peny. Peralatan Engineering",
     "categoryId": "DA",
@@ -713,7 +713,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20106",
     "name": "Akum. Peny. Peralatan Safety",
     "categoryId": "DA",
@@ -728,7 +728,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20107",
     "name": "Akum Peny, Peralatan Taman",
     "categoryId": "DA",
@@ -743,7 +743,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20108",
     "name": "Akum Peny. Media Promosi",
     "categoryId": "DA",
@@ -758,7 +758,7 @@
   },
   {
     "type": "Depresiasi & Amortisasi",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-20109",
     "name": "Akum Peny. Software",
     "categoryId": "DA",
@@ -773,7 +773,7 @@
   },
   {
     "type": "Aktiva Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-30000",
     "name": "Biaya Yang Ditangguhkan",
     "categoryId": "ALN",
@@ -787,7 +787,7 @@
   },
   {
     "type": "Aktiva Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "1-40000",
     "name": "Amortisasi Biaya Yang Ditangguhkan",
     "categoryId": "ALN",
@@ -801,7 +801,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10000",
     "name": "Accounts Payable (A/P)",
     "categoryId": "AH",
@@ -815,7 +815,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10001",
     "name": "Hutang Vendor Lift",
     "categoryId": "AH",
@@ -830,7 +830,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10002",
     "name": "Hutang Vendor Kebersihan",
     "categoryId": "AH",
@@ -845,7 +845,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10003",
     "name": "Hutang Vendor TV Cable",
     "categoryId": "AH",
@@ -860,7 +860,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10004",
     "name": "Hutang Vendor Management",
     "categoryId": "AH",
@@ -875,7 +875,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10005",
     "name": "Hutang Vendor Parkir",
     "categoryId": "AH",
@@ -890,7 +890,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10008",
     "name": "Hutang Vendor Pompa",
     "categoryId": "AH",
@@ -905,7 +905,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10009",
     "name": "Hutang Vendor HP",
     "categoryId": "AH",
@@ -920,7 +920,7 @@
   },
   {
     "type": "Akun Hutang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-10200",
     "name": "Hutang Lainnya",
     "categoryId": "AH",
@@ -935,7 +935,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-20000",
     "name": "Pendapatan DDM DC (Sinking Fund)",
     "categoryId": "KLL",
@@ -949,7 +949,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-20001",
     "name": "Pendapatan DDM Sewa Lahan / Ruang",
     "categoryId": "KLL",
@@ -963,7 +963,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30000",
     "name": "Deposit Tenant",
     "categoryId": "KLL",
@@ -977,7 +977,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30001",
     "name": "Deposit Fit Out",
     "categoryId": "KLL",
@@ -992,7 +992,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30002",
     "name": "Deposit IPL",
     "categoryId": "KLL",
@@ -1007,7 +1007,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30003",
     "name": "Deposit DC",
     "categoryId": "KLL",
@@ -1022,7 +1022,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30004",
     "name": "Deposit Utilities",
     "categoryId": "KLL",
@@ -1037,7 +1037,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30005",
     "name": "Deposit Lebih bayar VA",
     "categoryId": "KLL",
@@ -1052,7 +1052,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30006",
     "name": "Pendapatan Ditangguhkan (Unidentified)",
     "categoryId": "KLL",
@@ -1067,7 +1067,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30007",
     "name": "Pendapatan Ditangguhkan 2024",
     "categoryId": "KLL",
@@ -1082,7 +1082,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-30099",
     "name": "Ayat Silang Hutang Deposit Fit Out",
     "categoryId": "KLL",
@@ -1097,7 +1097,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-40000",
     "name": "Biaya YMH Dibayar",
     "categoryId": "KLL",
@@ -1111,7 +1111,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-40001",
     "name": "Biaya YMH Dibayar Listrik (PLN)",
     "categoryId": "KLL",
@@ -1126,7 +1126,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-40002",
     "name": "Biaya YMH Dibayar Air (PDAM)",
     "categoryId": "KLL",
@@ -1141,7 +1141,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-40003",
     "name": "Biaya YMH Dibayar Gaji",
     "categoryId": "KLL",
@@ -1156,7 +1156,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50000",
     "name": "Hutang Pajak",
     "categoryId": "KLL",
@@ -1170,7 +1170,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50001",
     "name": "Hutang PPh Pasal 21",
     "categoryId": "KLL",
@@ -1185,7 +1185,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50002",
     "name": "Hutang PPh Pasal 22",
     "categoryId": "KLL",
@@ -1200,7 +1200,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50003",
     "name": "Hutang PPh Pasal 23",
     "categoryId": "KLL",
@@ -1215,7 +1215,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50004",
     "name": "Hutang PPh Pasal 29",
     "categoryId": "KLL",
@@ -1230,7 +1230,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50005",
     "name": "Hutang PBB",
     "categoryId": "KLL",
@@ -1245,7 +1245,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50006",
     "name": "PPN Keluaran",
     "categoryId": "KLL",
@@ -1260,7 +1260,7 @@
   },
   {
     "type": "Kewajiban Lancar Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-50007",
     "name": "Pajak Reklame",
     "categoryId": "KLL",
@@ -1275,7 +1275,7 @@
   },
   {
     "type": "Kewajiban Jangka Panjang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-60000",
     "name": "Hutang Jangka Panjang",
     "categoryId": "KJP",
@@ -1289,7 +1289,7 @@
   },
   {
     "type": "Kewajiban Jangka Panjang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-60001",
     "name": "Hutang Claim Asuransi",
     "categoryId": "KJP",
@@ -1304,7 +1304,7 @@
   },
   {
     "type": "Kewajiban Jangka Panjang",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "2-60002",
     "name": "Hutang Akuisisi",
     "categoryId": "KJP",
@@ -1319,7 +1319,7 @@
   },
   {
     "type": "Ekuitas",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "3-10000",
     "name": "Ekuitas Saldo Awal",
     "categoryId": "EKU",
@@ -1333,7 +1333,7 @@
   },
   {
     "type": "Ekuitas",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "3-10001",
     "name": "Dana Cadangan",
     "categoryId": "EKU",
@@ -1347,7 +1347,7 @@
   },
   {
     "type": "Ekuitas",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "3-10002",
     "name": "Laba Ditahan",
     "categoryId": "EKU",
@@ -1361,7 +1361,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-10000",
     "name": "Pendapatan",
     "categoryId": "PEN",
@@ -1375,7 +1375,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-10001",
     "name": "Pend. IPL Ruang Apartemen - Town House",
     "categoryId": "PEN",
@@ -1390,7 +1390,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-10002",
     "name": "Pend. Listrik Unit Apartment - Town House",
     "categoryId": "PEN",
@@ -1405,7 +1405,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-10003",
     "name": "Pend. Air Unit Apartment - Town House",
     "categoryId": "PEN",
@@ -1420,7 +1420,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-10004",
     "name": "Pend. IPL Komersial Area",
     "categoryId": "PEN",
@@ -1435,7 +1435,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-10005",
     "name": "Pend. Listrik Komersial Area",
     "categoryId": "PEN",
@@ -1450,7 +1450,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-10006",
     "name": "Pend. Air Komersial Area",
     "categoryId": "PEN",
@@ -1465,7 +1465,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20000",
     "name": "Pend. Lainnya",
     "categoryId": "PEN",
@@ -1479,7 +1479,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20001",
     "name": "Pend. Fitt Out",
     "categoryId": "PEN",
@@ -1494,7 +1494,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20002",
     "name": "Pendapatan Asuransi",
     "categoryId": "PEN",
@@ -1509,7 +1509,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20003",
     "name": "Pend. TV, Brosur, Spanduk, Banner, Flyer",
     "categoryId": "PEN",
@@ -1524,7 +1524,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20004",
     "name": "Pend. Pekerjaan Tambah Daya",
     "categoryId": "PEN",
@@ -1539,7 +1539,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20005",
     "name": "Pend. Pekerjaan Work Order",
     "categoryId": "PEN",
@@ -1554,7 +1554,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20006",
     "name": "Pend. Access Card",
     "categoryId": "PEN",
@@ -1569,7 +1569,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20007",
     "name": "Pend. Parkir",
     "categoryId": "PEN",
@@ -1584,7 +1584,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20008",
     "name": "Pend. Aktivasi",
     "categoryId": "PEN",
@@ -1599,7 +1599,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20009",
     "name": "Pend. Kartu Parkir",
     "categoryId": "PEN",
@@ -1614,7 +1614,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20010",
     "name": "Pend. Kerjasama Internet",
     "categoryId": "PEN",
@@ -1629,7 +1629,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20011",
     "name": "Pend. Kerjasama TIKI/PAXEL",
     "categoryId": "PEN",
@@ -1644,7 +1644,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20012",
     "name": "Pend. Dana Cadangan",
     "categoryId": "PEN",
@@ -1659,7 +1659,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-20013",
     "name": "Pendapatan sewa",
     "categoryId": "PEN",
@@ -1673,7 +1673,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-30000",
     "name": "Diskon Penjualan",
     "categoryId": "PEN",
@@ -1688,7 +1688,7 @@
   },
   {
     "type": "Pendapatan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "4-30001",
     "name": "Retur Penjualan",
     "categoryId": "PEN",
@@ -1703,7 +1703,7 @@
   },
   {
     "type": "Harga Pokok Penjualan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "5-10000",
     "name": "Beban Langsung",
     "categoryId": "HPP",
@@ -1717,7 +1717,7 @@
   },
   {
     "type": "Harga Pokok Penjualan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "5-10001",
     "name": "Biaya Listrik - Termasuk Common Area",
     "categoryId": "HPP",
@@ -1732,7 +1732,7 @@
   },
   {
     "type": "Harga Pokok Penjualan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "5-10002",
     "name": "Biaya Air PAM - Termasuk Common Area",
     "categoryId": "HPP",
@@ -1747,7 +1747,7 @@
   },
   {
     "type": "Harga Pokok Penjualan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "5-10003",
     "name": "Diskon Pembelian",
     "categoryId": "HPP",
@@ -1762,7 +1762,7 @@
   },
   {
     "type": "Harga Pokok Penjualan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "5-10004",
     "name": "Retur Pembelian",
     "categoryId": "HPP",
@@ -1777,7 +1777,7 @@
   },
   {
     "type": "Harga Pokok Penjualan",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "5-10005",
     "name": "Pengiriman & Pengangkutan",
     "categoryId": "HPP",
@@ -1791,7 +1791,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10000",
     "name": "Beban Operasional",
     "categoryId": "BEB",
@@ -1805,7 +1805,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10001",
     "name": "Beban Karyawan",
     "categoryId": "BEB",
@@ -1820,7 +1820,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10002",
     "name": "Lembur",
     "categoryId": "BEB",
@@ -1835,7 +1835,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10003",
     "name": "Tunjangan PPh 21",
     "categoryId": "BEB",
@@ -1850,7 +1850,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10004",
     "name": "Tunjangan BPJS TK",
     "categoryId": "BEB",
@@ -1865,7 +1865,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10005",
     "name": "Tunjangan BPJS KESEHATAN",
     "categoryId": "BEB",
@@ -1880,7 +1880,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10006",
     "name": "Tunjangan Makan & Transportasi",
     "categoryId": "BEB",
@@ -1895,7 +1895,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10007",
     "name": "THR/ Bonus/ Insentif/ Pesangon",
     "categoryId": "BEB",
@@ -1910,7 +1910,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-10008",
     "name": "Pelatihan & Pengembangan",
     "categoryId": "BEB",
@@ -1925,7 +1925,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-20000",
     "name": "Donasi/ Sumbangan/ Tali Kasih",
     "categoryId": "BEB",
@@ -1940,7 +1940,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-20001",
     "name": "Fotocopy, Lightdruck, Stensil, Cetak",
     "categoryId": "BEB",
@@ -1955,7 +1955,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-20002",
     "name": "Pengiriman Surat, Dokumen & Materai",
     "categoryId": "BEB",
@@ -1970,7 +1970,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-20003",
     "name": "Telepon, Telex, Faxsimile, Pulsa, Internet",
     "categoryId": "BEB",
@@ -1985,7 +1985,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-20004",
     "name": "Biaya Pemeliharaan Kendaraan",
     "categoryId": "BEB",
@@ -2000,7 +2000,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-20005",
     "name": "Biaya Transport (BBM, Parkir, Tol)",
     "categoryId": "BEB",
@@ -2015,7 +2015,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-20006",
     "name": "Biaya Rumah Tangga Kantor & Konsumsi Rapat",
     "categoryId": "BEB",
@@ -2030,7 +2030,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30000",
     "name": "Biaya Repair & Maintenance AC",
     "categoryId": "BEB",
@@ -2045,7 +2045,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30001",
     "name": "Biaya Repair & Maintenance Lift",
     "categoryId": "BEB",
@@ -2060,7 +2060,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30002",
     "name": "Biaya Repair & Maintenance Lighting",
     "categoryId": "BEB",
@@ -2075,7 +2075,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30003",
     "name": "Biaya Repair & Maintenance Electrical",
     "categoryId": "BEB",
@@ -2090,7 +2090,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30004",
     "name": "Biaya Repair & Maintenance Electronik",
     "categoryId": "BEB",
@@ -2105,7 +2105,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30005",
     "name": "Biaya Repair & Maintenance Gondola",
     "categoryId": "BEB",
@@ -2120,7 +2120,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30006",
     "name": "Biaya Repair & Maintenance WO",
     "categoryId": "BEB",
@@ -2135,7 +2135,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30007",
     "name": "Biaya Maintenance Kolam Renang",
     "categoryId": "BEB",
@@ -2150,7 +2150,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30008",
     "name": "Biaya Repair & Maintenance Taman dan Jalan",
     "categoryId": "BEB",
@@ -2165,7 +2165,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30009",
     "name": "Biaya Repair & Maintenance Civil & Mechanical Plumbing (MP)",
     "categoryId": "BEB",
@@ -2180,7 +2180,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30010",
     "name": "Biaya Repair dan Maintenance STP",
     "categoryId": "BEB",
@@ -2195,7 +2195,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30011",
     "name": "Biaya Repair & Maintenance Genset",
     "categoryId": "BEB",
@@ -2210,7 +2210,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-30012",
     "name": "Biaya Repair & Mainteance Fasilitas Gedung Lainnya",
     "categoryId": "BEB",
@@ -2225,7 +2225,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40000",
     "name": "Biaya Engineering Dan Perlengkapan Engineering",
     "categoryId": "BEB",
@@ -2240,7 +2240,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40001",
     "name": "Biaya Cleaning Service & Chemical",
     "categoryId": "BEB",
@@ -2255,7 +2255,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40002",
     "name": "Biaya Security & Perlengkapan Security",
     "categoryId": "BEB",
@@ -2270,7 +2270,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40003",
     "name": "Biaya Hygine Service",
     "categoryId": "BEB",
@@ -2285,7 +2285,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40004",
     "name": "Biaya Pest Control",
     "categoryId": "BEB",
@@ -2300,7 +2300,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40005",
     "name": "Biaya Pembuangan Sampah",
     "categoryId": "BEB",
@@ -2315,7 +2315,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40006",
     "name": "Biaya Konsultan/ Notaris/ Perijinan",
     "categoryId": "BEB",
@@ -2330,7 +2330,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40007",
     "name": "Event - Seasonality Event",
     "categoryId": "BEB",
@@ -2345,7 +2345,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40008",
     "name": "WA Broadcast",
     "categoryId": "BEB",
@@ -2360,7 +2360,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40009",
     "name": "Management Fee (Building Management)",
     "categoryId": "BEB",
@@ -2375,7 +2375,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40010",
     "name": "Biaya Operasional Parkir",
     "categoryId": "BEB",
@@ -2390,7 +2390,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40011",
     "name": "Biaya Operasional P3SRS",
     "categoryId": "BEB",
@@ -2405,7 +2405,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40012",
     "name": "Asuransi Gedung (PAR)",
     "categoryId": "BEB",
@@ -2420,7 +2420,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-40013",
     "name": "Asuransi Gedung (Earthquake)",
     "categoryId": "BEB",
@@ -2435,7 +2435,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-50000",
     "name": "Biaya Peny. Building Improvement",
     "categoryId": "BEB",
@@ -2450,7 +2450,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-50001",
     "name": "Biaya Peny. Mesin",
     "categoryId": "BEB",
@@ -2465,7 +2465,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-50002",
     "name": "Biaya Peny. Inventaris & Peralatan Kantor",
     "categoryId": "BEB",
@@ -2480,7 +2480,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-50003",
     "name": "Biaya Peny. Peralatan Taman",
     "categoryId": "BEB",
@@ -2495,7 +2495,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-50004",
     "name": "Biaya Peny. Peralatan Safety",
     "categoryId": "BEB",
@@ -2510,7 +2510,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-50005",
     "name": "Biaya Peny. Peralatan Engineering",
     "categoryId": "BEB",
@@ -2525,7 +2525,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-50006",
     "name": "Biaya Amortisasi",
     "categoryId": "BEB",
@@ -2540,7 +2540,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-60000",
     "name": "Biaya Sewa Peralatan",
     "categoryId": "BEB",
@@ -2555,7 +2555,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-60001",
     "name": "Biaya Sewa Software",
     "categoryId": "BEB",
@@ -2570,7 +2570,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-60002",
     "name": "Biaya Koordinasi Lingkungan",
     "categoryId": "BEB",
@@ -2585,7 +2585,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-60003",
     "name": "Biaya Perlengkapan Kantor / ATK",
     "categoryId": "BEB",
@@ -2600,7 +2600,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-60004",
     "name": "Beban Pengembalian Deposit",
     "categoryId": "BEB",
@@ -2615,7 +2615,7 @@
   },
   {
     "type": "Beban",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "6-60005",
     "name": "Biaya Retribusi, Perijinan & Pajak Lainnya",
     "categoryId": "BEB",
@@ -2630,7 +2630,7 @@
   },
   {
     "type": "Pendapatan Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "7-10000",
     "name": "Pendapatan Lain - lain",
     "categoryId": "PLN",
@@ -2644,7 +2644,7 @@
   },
   {
     "type": "Pendapatan Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "7-10001",
     "name": "Pendapatan Jasa Giro",
     "categoryId": "PLN",
@@ -2659,7 +2659,7 @@
   },
   {
     "type": "Pendapatan Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "7-10002",
     "name": "Pend. Denda atas Keterlambatan",
     "categoryId": "PLN",
@@ -2674,7 +2674,7 @@
   },
   {
     "type": "Pendapatan Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "7-10003",
     "name": "Pendapatan Lainnya",
     "categoryId": "PLN",
@@ -2689,7 +2689,7 @@
   },
   {
     "type": "Pendapatan Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "7-10004",
     "name": "Pembulatan",
     "categoryId": "PLN",
@@ -2703,7 +2703,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-10000",
     "name": "Beban Lain-lain",
     "categoryId": "BLN",
@@ -2717,7 +2717,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-10001",
     "name": "Penyesuaian Persediaan",
     "categoryId": "BLN",
@@ -2732,7 +2732,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-10002",
     "name": "Biaya Administrasi Bank",
     "categoryId": "BLN",
@@ -2747,7 +2747,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-10003",
     "name": "Pajak Bunga Bank",
     "categoryId": "BLN",
@@ -2762,7 +2762,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-10004",
     "name": "Beban Selisih Pembayaran",
     "categoryId": "BLN",
@@ -2777,7 +2777,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-10005",
     "name": "(Laba)/ Rugi Pelepasan Aset Tetap",
     "categoryId": "BLN",
@@ -2792,7 +2792,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-20000",
     "name": "Biaya PPh Unifikasi",
     "categoryId": "BLN",
@@ -2807,7 +2807,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-20001",
     "name": "Beban Pajak Parkir",
     "categoryId": "BLN",
@@ -2822,7 +2822,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-20002",
     "name": "Beban Pajak Kini",
     "categoryId": "BLN",
@@ -2837,7 +2837,7 @@
   },
   {
     "type": "Beban Lainnya",
-    "isLocked": true,
+    "isLocked": false,
     "accountNumber": "8-20003",
     "name": "Beban Pajak Tangguhan",
     "categoryId": "BLN",
