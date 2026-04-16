@@ -59,11 +59,26 @@ const userSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    external_user_id: {
+      type: String,
+      trim: true,
+    },
+    // ID of the site in the external OAuth provider, mirrored from the user
+    // record returned by the provider.  Enables quick cross-reference without
+    // a separate Site lookup.
+    external_site_id: {
+      type: String,
+      trim: true,
+    },
   },
   {
     timestamps: true,
   }
 );
+
+// Ensure each external OAuth user is linked at most once per tenant/site.
+// Sparse keeps existing local-only users (without external_user_id) valid.
+userSchema.index({ external_user_id: 1, site: 1 }, { unique: true, sparse: true });
 
 // add plugin that converts mongoose to json
 userSchema.plugin(toJSON);

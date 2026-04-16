@@ -38,8 +38,13 @@ const getSiteByToken = async (accessKey) => {
   return Site.findOne({ accessKey }).exec();
 };
 
+const getSiteByExternalSiteId = async (externalSiteId) => {
+  return Site.findOne({ external_site_id: String(externalSiteId) }).exec();
+};
+
 module.exports = {
   createSite,
   getSiteById,
   getSiteByToken,
+  getSiteByExternalSiteId,
 };
