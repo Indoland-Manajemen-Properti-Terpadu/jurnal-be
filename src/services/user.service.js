@@ -99,7 +99,7 @@ const getUserByExternalUserIdAndSite = async (externalUserId, site) => {
  * @param {ObjectId|string} payload.site
  * @param {string} payload.name
  * @param {string} payload.email
- * @param {string} payload.password
+ * @param {string} payload.password - Auto-generated to satisfy local user schema requirements.
  * @returns {Promise<User>}
  */
 const upsertOAuthUser = async ({ externalUserId, site, name, email, password }) => {

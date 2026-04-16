@@ -4,11 +4,11 @@ const httpStatus = require('http-status');
 const config = require('../config/config');
 const tokenService = require('./token.service');
 const userService = require('./user.service');
-const { Token } = require('../models/token.model');
+const { Token } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { tokenTypes } = require('../config/tokens');
 
-const OAUTH_PASSWORD_COMPLEXITY_SUFFIX = 'A1';
+const OAUTH_PASSWORD_STRENGTH_SUFFIX = 'A1';
 
 const requestJson = ({ url, method = 'GET', headers = {}, body }) => {
   return new Promise((resolve, reject) => {
@@ -139,7 +139,10 @@ const oauthLoginWithCode = async ({ code, idSite }) => {
   }
 
   if (tokenResponse.statusCode >= 400 || !tokenResponse.body || !tokenResponse.body.access_token) {
-    throw new ApiError(httpStatus.UNAUTHORIZED, 'OAuth authorization code exchange failed');
+    throw new ApiError(
+      httpStatus.UNAUTHORIZED,
+      `OAuth authorization code exchange failed (${tokenResponse.statusCode || 'unknown'})`
+    );
   }
 
   let oauthUserResponse;
@@ -158,14 +161,14 @@ const oauthLoginWithCode = async ({ code, idSite }) => {
 
   const oauthUser = oauthUserResponse.body;
   if (oauthUserResponse.statusCode >= 400 || !oauthUser || !oauthUser.id) {
-    throw new ApiError(httpStatus.UNAUTHORIZED, 'Unable to fetch OAuth user');
+    throw new ApiError(httpStatus.UNAUTHORIZED, `Unable to fetch OAuth user (${oauthUserResponse.statusCode || 'unknown'})`);
   }
 
   if (String(oauthUser.id_site) !== String(idSite)) {
     throw new ApiError(httpStatus.FORBIDDEN, 'Invalid tenant');
   }
 
-  const generatedPassword = `${crypto.randomBytes(16).toString('hex')}${OAUTH_PASSWORD_COMPLEXITY_SUFFIX}`;
+  const generatedPassword = `${crypto.randomBytes(16).toString('hex')}${OAUTH_PASSWORD_STRENGTH_SUFFIX}`;
 
   return userService.upsertOAuthUser({
     externalUserId: String(oauthUser.id),
