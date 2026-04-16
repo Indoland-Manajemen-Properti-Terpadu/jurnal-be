@@ -4,6 +4,7 @@ const httpStatus = require('http-status');
 const config = require('../config/config');
 const tokenService = require('./token.service');
 const userService = require('./user.service');
+const siteService = require('./site.service');
 const { Token } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { tokenTypes } = require('../config/tokens');
@@ -109,7 +110,7 @@ const refreshAuth = async (refreshToken) => {
   }
 };
 
-const oauthLoginWithCode = async ({ code, idSite }) => {
+const oauthLoginWithCode = async ({ code, externalSiteId }) => {
   if (!config.oauth.clientId || !config.oauth.clientSecret || !config.oauth.redirectUri) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'OAuth configuration is missing');
   }
@@ -164,15 +165,25 @@ const oauthLoginWithCode = async ({ code, idSite }) => {
     throw new ApiError(httpStatus.UNAUTHORIZED, `Unable to fetch OAuth user (${oauthUserResponse.statusCode || 'unknown'})`);
   }
 
-  if (String(oauthUser.id_site) !== String(idSite)) {
+  // Validate tenant: the external id_site returned by the provider must match
+  // the external_site_id the client claims to belong to.
+  if (String(oauthUser.id_site) !== String(externalSiteId)) {
     throw new ApiError(httpStatus.FORBIDDEN, 'Invalid tenant');
+  }
+
+  // Resolve the local Site document via the external_site_id stored on the
+  // Site model, so that the local MongoDB ObjectId is used for user linkage.
+  const localSite = await siteService.getSiteByExternalSiteId(externalSiteId);
+  if (!localSite) {
+    throw new ApiError(httpStatus.FORBIDDEN, 'Site not registered');
   }
 
   const generatedPassword = `${crypto.randomBytes(16).toString('hex')}${OAUTH_PASSWORD_STRENGTH_SUFFIX}`;
 
   return userService.upsertOAuthUser({
     externalUserId: String(oauthUser.id),
-    site: idSite,
+    externalSiteId: String(oauthUser.id_site),
+    site: localSite.id,
     name: oauthUser.name,
     email: oauthUser.email,
     password: generatedPassword,

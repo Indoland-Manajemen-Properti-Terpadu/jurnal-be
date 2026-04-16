@@ -96,13 +96,14 @@ const getUserByExternalUserIdAndSite = async (externalUserId, site) => {
  * Create or update oauth user by external identity
  * @param {Object} payload
  * @param {string} payload.externalUserId
- * @param {ObjectId|string} payload.site
+ * @param {string} payload.externalSiteId - The external provider's site id, stored for reference.
+ * @param {ObjectId|string} payload.site - Local MongoDB ObjectId of the Site document.
  * @param {string} payload.name
  * @param {string} payload.email
  * @param {string} payload.password - Auto-generated to satisfy local user schema requirements.
  * @returns {Promise<User>}
  */
-const upsertOAuthUser = async ({ externalUserId, site, name, email, password }) => {
+const upsertOAuthUser = async ({ externalUserId, externalSiteId, site, name, email, password }) => {
   const externalId = String(externalUserId);
   const user = await getUserByExternalUserIdAndSite(externalId, site);
 
@@ -114,6 +115,7 @@ const upsertOAuthUser = async ({ externalUserId, site, name, email, password }) 
       site,
       role: 'user',
       external_user_id: externalId,
+      external_site_id: externalSiteId ? String(externalSiteId) : undefined,
     });
   }
 
@@ -123,6 +125,9 @@ const upsertOAuthUser = async ({ externalUserId, site, name, email, password }) 
   }
   if (email && user.email !== email) {
     updateBody.email = email;
+  }
+  if (externalSiteId && user.external_site_id !== String(externalSiteId)) {
+    updateBody.external_site_id = String(externalSiteId);
   }
 
   if (Object.keys(updateBody).length === 0) {

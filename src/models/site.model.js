@@ -13,6 +13,13 @@ const siteSchema = mongoose.Schema(
       trim: true,
       private: true,
     },
+    // ID of this site in the external OAuth provider (e.g. Laravel id_site).
+    // Used to map provider tenants to local Site documents without relying on
+    // MongoDB ObjectIds which differ between systems.
+    external_site_id: {
+      type: String,
+      trim: true,
+    },
   },
   {
     timestamps: true,
@@ -22,6 +29,9 @@ const siteSchema = mongoose.Schema(
 // add plugin that converts mongoose to json
 siteSchema.plugin(toJSON);
 siteSchema.plugin(paginate);
+
+// Sparse so existing sites without an external_site_id remain valid.
+siteSchema.index({ external_site_id: 1 }, { unique: true, sparse: true });
 
 /**
  * Check if accessKey is taken

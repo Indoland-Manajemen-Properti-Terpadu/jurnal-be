@@ -21,8 +21,8 @@ const login = catchAsync(async (req, res) => {
 });
 
 const oauthExchange = catchAsync(async (req, res) => {
-  const { code, id_site: idSite } = req.body;
-  const user = await authService.oauthLoginWithCode({ code, idSite });
+  const { code, external_site_id: externalSiteId } = req.body;
+  const user = await authService.oauthLoginWithCode({ code, externalSiteId });
   const tokens = await tokenService.generateAuthTokens(user);
   res.send({ user, tokens });
 });

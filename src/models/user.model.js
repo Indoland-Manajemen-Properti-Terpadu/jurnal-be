@@ -63,6 +63,13 @@ const userSchema = mongoose.Schema(
       type: String,
       trim: true,
     },
+    // ID of the site in the external OAuth provider, mirrored from the user
+    // record returned by the provider.  Enables quick cross-reference without
+    // a separate Site lookup.
+    external_site_id: {
+      type: String,
+      trim: true,
+    },
   },
   {
     timestamps: true,
