@@ -20,6 +20,13 @@ const login = catchAsync(async (req, res) => {
   res.send({ user, tokens });
 });
 
+const oauthExchange = catchAsync(async (req, res) => {
+  const { code, id_site: idSite } = req.body;
+  const user = await authService.oauthLoginWithCode({ code, idSite });
+  const tokens = await tokenService.generateAuthTokens(user);
+  res.send({ user, tokens });
+});
+
 const logout = catchAsync(async (req, res) => {
   await authService.logout(req.body.refreshToken);
   res.status(httpStatus.NO_CONTENT).send();
@@ -55,6 +62,7 @@ const verifyEmail = catchAsync(async (req, res) => {
 module.exports = {
   register,
   login,
+  oauthExchange,
   logout,
   refreshTokens,
   forgotPassword,

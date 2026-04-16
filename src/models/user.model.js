@@ -59,11 +59,17 @@ const userSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    external_user_id: {
+      type: String,
+      trim: true,
+    },
   },
   {
     timestamps: true,
   }
 );
+
+userSchema.index({ external_user_id: 1, site: 1 }, { unique: true, sparse: true });
 
 // add plugin that converts mongoose to json
 userSchema.plugin(toJSON);

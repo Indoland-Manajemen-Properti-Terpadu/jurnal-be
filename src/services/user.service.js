@@ -82,11 +82,63 @@ const deleteUserById = async (userId) => {
   return user;
 };
 
+/**
+ * Get user by external user id and site
+ * @param {string} externalUserId
+ * @param {ObjectId|string} site
+ * @returns {Promise<User>}
+ */
+const getUserByExternalUserIdAndSite = async (externalUserId, site) => {
+  return User.findOne({ external_user_id: externalUserId, site });
+};
+
+/**
+ * Create or update oauth user by external identity
+ * @param {Object} payload
+ * @param {string} payload.externalUserId
+ * @param {ObjectId|string} payload.site
+ * @param {string} payload.name
+ * @param {string} payload.email
+ * @param {string} payload.password
+ * @returns {Promise<User>}
+ */
+const upsertOAuthUser = async ({ externalUserId, site, name, email, password }) => {
+  const externalId = String(externalUserId);
+  const user = await getUserByExternalUserIdAndSite(externalId, site);
+
+  if (!user) {
+    return createUser({
+      name,
+      email,
+      password,
+      site,
+      role: 'user',
+      external_user_id: externalId,
+    });
+  }
+
+  const updateBody = {};
+  if (name && user.name !== name) {
+    updateBody.name = name;
+  }
+  if (email && user.email !== email) {
+    updateBody.email = email;
+  }
+
+  if (Object.keys(updateBody).length === 0) {
+    return user;
+  }
+
+  return updateUserById(user.id, updateBody);
+};
+
 module.exports = {
   createUser,
   queryUsers,
   getUserById,
   getUserByEmail,
+  getUserByExternalUserIdAndSite,
+  upsertOAuthUser,
   updateUserById,
-  deleteUserById
+  deleteUserById,
 };

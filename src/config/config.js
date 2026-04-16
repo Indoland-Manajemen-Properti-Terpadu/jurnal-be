@@ -26,6 +26,10 @@ const envVarsSchema = Joi.object()
     EMAIL_FROM: Joi.string().description('the from field in the emails sent by the app'),
     MIGRATION_VERSION: Joi.string().required().description('migration version'),
     MIGRATION_LOG: Joi.boolean().description('enable migration log'),
+    OAUTH_PROVIDER_URL: Joi.string().uri().default('https://proapps.id'),
+    OAUTH_CLIENT_ID: Joi.string().allow(''),
+    OAUTH_CLIENT_SECRET: Joi.string().allow(''),
+    OAUTH_REDIRECT_URI: Joi.string().uri().allow(''),
   })
   .unknown();
 
@@ -66,5 +70,11 @@ module.exports = {
   migration: {
     version: envVars.MIGRATION_VERSION,
     log: envVars.MIGRATION_LOG || false,
+  },
+  oauth: {
+    providerUrl: envVars.OAUTH_PROVIDER_URL,
+    clientId: envVars.OAUTH_CLIENT_ID,
+    clientSecret: envVars.OAUTH_CLIENT_SECRET,
+    redirectUri: envVars.OAUTH_REDIRECT_URI,
   },
 };

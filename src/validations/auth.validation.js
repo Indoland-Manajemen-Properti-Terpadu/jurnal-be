@@ -18,6 +18,13 @@ const login = {
   }),
 };
 
+const oauthExchange = {
+  body: Joi.object().keys({
+    code: Joi.string().required(),
+    id_site: Joi.string().required().custom(objectId),
+  }),
+};
+
 const logout = {
   body: Joi.object().keys({
     refreshToken: Joi.string().required(),
@@ -54,6 +61,7 @@ const verifyEmail = {
 module.exports = {
   register,
   login,
+  oauthExchange,
   logout,
   refreshTokens,
   forgotPassword,

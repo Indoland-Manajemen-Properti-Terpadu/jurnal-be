@@ -1,9 +1,60 @@
+const https = require('https');
+const crypto = require('crypto');
 const httpStatus = require('http-status');
+const config = require('../config/config');
 const tokenService = require('./token.service');
 const userService = require('./user.service');
-const Token = require('../models/token.model');
+const { Token } = require('../models/token.model');
 const ApiError = require('../utils/ApiError');
 const { tokenTypes } = require('../config/tokens');
+
+const requestJson = ({ url, method = 'GET', headers = {}, body }) => {
+  return new Promise((resolve, reject) => {
+    const parsedUrl = new URL(url);
+    const options = {
+      protocol: parsedUrl.protocol,
+      hostname: parsedUrl.hostname,
+      port: parsedUrl.port || (parsedUrl.protocol === 'https:' ? 443 : 80),
+      path: `${parsedUrl.pathname}${parsedUrl.search}`,
+      method,
+      headers,
+    };
+
+    const req = https.request(options, (res) => {
+      const chunks = [];
+
+      res.on('data', (chunk) => {
+        chunks.push(chunk);
+      });
+
+      res.on('end', () => {
+        const rawBody = Buffer.concat(chunks).toString('utf8');
+        let parsedBody = null;
+
+        if (rawBody) {
+          try {
+            parsedBody = JSON.parse(rawBody);
+          } catch (error) {
+            parsedBody = null;
+          }
+        }
+
+        resolve({
+          statusCode: res.statusCode,
+          body: parsedBody,
+        });
+      });
+    });
+
+    req.on('error', reject);
+
+    if (body) {
+      req.write(body);
+    }
+
+    req.end();
+  });
+};
 
 /**
  * Login with username and password
@@ -51,6 +102,73 @@ const refreshAuth = async (refreshToken) => {
   }
 };
 
+const oauthLoginWithCode = async ({ code, idSite }) => {
+  if (!config.oauth.clientId || !config.oauth.clientSecret || !config.oauth.redirectUri) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'OAuth configuration is missing');
+  }
+
+  const tokenUrl = `${config.oauth.providerUrl}/oauth/token`;
+  const tokenPayload = new URLSearchParams({
+    grant_type: 'authorization_code',
+    client_id: config.oauth.clientId,
+    client_secret: config.oauth.clientSecret,
+    redirect_uri: config.oauth.redirectUri,
+    code,
+  }).toString();
+
+  let tokenResponse;
+  try {
+    tokenResponse = await requestJson({
+      url: tokenUrl,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(tokenPayload),
+      },
+      body: tokenPayload,
+    });
+  } catch (error) {
+    throw new ApiError(httpStatus.BAD_GATEWAY, 'OAuth provider is unreachable');
+  }
+
+  if (tokenResponse.statusCode >= 400 || !tokenResponse.body || !tokenResponse.body.access_token) {
+    throw new ApiError(httpStatus.UNAUTHORIZED, 'OAuth authorization code exchange failed');
+  }
+
+  let oauthUserResponse;
+  try {
+    oauthUserResponse = await requestJson({
+      url: `${config.oauth.providerUrl}/api/user`,
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${tokenResponse.body.access_token}`,
+        Accept: 'application/json',
+      },
+    });
+  } catch (error) {
+    throw new ApiError(httpStatus.BAD_GATEWAY, 'OAuth provider is unreachable');
+  }
+
+  const oauthUser = oauthUserResponse.body;
+  if (oauthUserResponse.statusCode >= 400 || !oauthUser || !oauthUser.id) {
+    throw new ApiError(httpStatus.UNAUTHORIZED, 'Unable to fetch OAuth user');
+  }
+
+  if (String(oauthUser.id_site) !== String(idSite)) {
+    throw new ApiError(httpStatus.FORBIDDEN, 'Invalid tenant');
+  }
+
+  const generatedPassword = `${crypto.randomBytes(16).toString('hex')}A1`;
+
+  return userService.upsertOAuthUser({
+    externalUserId: String(oauthUser.id),
+    site: idSite,
+    name: oauthUser.name,
+    email: oauthUser.email,
+    password: generatedPassword,
+  });
+};
+
 /**
  * Reset password
  * @param {string} resetPasswordToken
@@ -94,6 +212,7 @@ module.exports = {
   loginUserWithEmailAndPassword,
   logout,
   refreshAuth,
+  oauthLoginWithCode,
   resetPassword,
   verifyEmail,
 };
