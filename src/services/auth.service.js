@@ -8,9 +8,16 @@ const { Token } = require('../models/token.model');
 const ApiError = require('../utils/ApiError');
 const { tokenTypes } = require('../config/tokens');
 
+const OAUTH_PASSWORD_COMPLEXITY_SUFFIX = 'A1';
+
 const requestJson = ({ url, method = 'GET', headers = {}, body }) => {
   return new Promise((resolve, reject) => {
     const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== 'https:') {
+      reject(new ApiError(httpStatus.BAD_REQUEST, 'OAuth provider URL must use HTTPS'));
+      return;
+    }
+
     const options = {
       protocol: parsedUrl.protocol,
       hostname: parsedUrl.hostname,
@@ -158,7 +165,7 @@ const oauthLoginWithCode = async ({ code, idSite }) => {
     throw new ApiError(httpStatus.FORBIDDEN, 'Invalid tenant');
   }
 
-  const generatedPassword = `${crypto.randomBytes(16).toString('hex')}A1`;
+  const generatedPassword = `${crypto.randomBytes(16).toString('hex')}${OAUTH_PASSWORD_COMPLEXITY_SUFFIX}`;
 
   return userService.upsertOAuthUser({
     externalUserId: String(oauthUser.id),

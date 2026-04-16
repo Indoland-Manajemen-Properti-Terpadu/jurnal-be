@@ -69,6 +69,8 @@ const userSchema = mongoose.Schema(
   }
 );
 
+// Ensure each external OAuth user is linked at most once per tenant/site.
+// Sparse keeps existing local-only users (without external_user_id) valid.
 userSchema.index({ external_user_id: 1, site: 1 }, { unique: true, sparse: true });
 
 // add plugin that converts mongoose to json
