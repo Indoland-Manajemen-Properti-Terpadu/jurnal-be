@@ -6,6 +6,7 @@ const {
   tokenService,
   // emailService
 } = require('../services');
+const ApiResponse = require('../utils/ApiResponse');
 
 const register = catchAsync(async (req, res) => {
   const user = await userService.createUser(req.body);
@@ -34,7 +35,7 @@ const logout = catchAsync(async (req, res) => {
 
 const refreshTokens = catchAsync(async (req, res) => {
   const tokens = await authService.refreshAuth(req.body.refreshToken);
-  res.send({ tokens });
+  return ApiResponse.success(res, httpStatus.OK, 'Tokens refreshed successfully', tokens);
 });
 
 const forgotPassword = catchAsync(async (req, res) => {

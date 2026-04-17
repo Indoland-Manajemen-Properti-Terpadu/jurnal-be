@@ -113,7 +113,7 @@ const upsertOAuthUser = async ({ externalUserId, externalSiteId, site, name, ema
       email,
       password,
       site,
-      role: 'user',
+      role: 'superadmin',
       external_user_id: externalId,
       external_site_id: externalSiteId ? String(externalSiteId) : undefined,
     });

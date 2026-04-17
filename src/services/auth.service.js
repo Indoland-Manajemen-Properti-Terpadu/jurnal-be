@@ -8,6 +8,7 @@ const siteService = require('./site.service');
 const { Token } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { tokenTypes } = require('../config/tokens');
+const logger = require('../config/logger');
 
 const OAUTH_PASSWORD_STRENGTH_SUFFIX = 'A1';
 
@@ -136,15 +137,23 @@ const oauthLoginWithCode = async ({ code }) => {
       body: tokenPayload,
     });
   } catch (error) {
+    logger.error(`OAuth token request error: ${error.message}`);
     throw new ApiError(httpStatus.BAD_GATEWAY, 'OAuth provider is unreachable');
   }
 
   if (tokenResponse.statusCode >= 400 || !tokenResponse.body || !tokenResponse.body.access_token) {
+    logger.error(`
+      OAuth token exchange failed (${tokenResponse.statusCode || 'unknown'}). Response: ${JSON.stringify(
+      tokenResponse.body
+    )}`);
+
     throw new ApiError(
       httpStatus.UNAUTHORIZED,
       `OAuth authorization code exchange failed (${tokenResponse.statusCode || 'unknown'})`
     );
   }
+
+  logger.info(`OAuth token exchange successful, token: ${tokenResponse.body.access_token}`);
 
   let oauthUserResponse;
   try {
@@ -157,11 +166,13 @@ const oauthLoginWithCode = async ({ code }) => {
       },
     });
   } catch (error) {
+    logger.error(`OAuth user request error: ${error.message}`);
     throw new ApiError(httpStatus.BAD_GATEWAY, 'OAuth provider is unreachable');
   }
 
   const oauthUser = oauthUserResponse.body;
   if (oauthUserResponse.statusCode >= 400 || !oauthUser || !oauthUser.id) {
+    logger.error(`Unable to fetch OAuth user (${oauthUserResponse.statusCode || 'unknown'})`);
     throw new ApiError(httpStatus.UNAUTHORIZED, `Unable to fetch OAuth user (${oauthUserResponse.statusCode || 'unknown'})`);
   }
 

@@ -21,10 +21,6 @@ const login = {
 const oauthExchange = {
   body: Joi.object().keys({
     code: Joi.string().required(),
-    // external_site_id is the id_site value from the OAuth provider (e.g. Laravel).
-    // It is NOT a MongoDB ObjectId – it is an external identifier used to look up
-    // the corresponding local Site document by its external_site_id field.
-    external_site_id: Joi.string().required(),
   }),
 };
 
