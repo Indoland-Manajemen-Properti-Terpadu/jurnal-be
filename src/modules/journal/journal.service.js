@@ -1,3 +1,4 @@
+/* eslint-disable prettier/prettier */
 const httpStatus = require('http-status');
 const _ = require('lodash');
 const csv = require('csv');
@@ -14,6 +15,7 @@ const { csvHasError } = require('../../utils/csvHasError');
 const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
+const logger = require('../../config/logger');
 
 const { Account } = AccountModule.model;
 
@@ -30,76 +32,91 @@ module.exports.getJournalTransactionDetail = async (id, site) => {
   return data;
 };
 
-module.exports.getJournalTransactionByAccount = async (filter) => {
-  const { transactionDetail, ...others } = filter;
+module.exports.getJournalTransactionByAccount = async (filter, options = {}) => {
+  const { transactionDetail, ...transactionFilterBase } = filter;
+  const accountId = transactionDetail.account;
 
-  const account = await Account.findOne({ _id: transactionDetail.account, site: filter.site });
+  const account = await Account.findOne({ _id: accountId, site: filter.site });
 
-  const dataDetail = ld
-    .chain(
-      await JournalTransactionDetail.find(transactionDetail, {}, { autopopulate: false }).populate({
-        path: 'account',
-        match: { _id: transactionDetail.account },
-        deleted: false,
-      })
-    )
-    .map((e) => e.toJSON())
-    .keyBy('id')
-    .value();
+  const transactionDateRange = options.transactionDate
+    ? {
+      $gte: moment(options.transactionDate).startOf('day').toDate(),
+      $lte: moment(options.transactionDate).endOf('day').toDate(),
+    }
+    : null;
 
-  const filterTransaction = {
-    ...others,
-    transactionDetail: { $in: ld.keys(dataDetail) },
+  const detailFilter = {
+    ...transactionDetail,
+    site: filter.site,
     deleted: false,
+    ...(transactionDateRange ? { transactionDate: transactionDateRange } : {}),
   };
 
-  const data = await JournalTransaction.find(filterTransaction).sort({ transactionNumber: 1 }).exec();
-  const dataResults = ld
-    .chain(data)
-    .map((e) => {
-      const obj = e.toJSON();
-      obj.transactionDetail = ld
-        .chain(obj.transactionDetail)
-        .filter((f) => dataDetail[`${f.id}`])
-        .map((f) => dataDetail[`${f.id}`])
-        .value();
+  const detailDocs = await JournalTransactionDetail.find(detailFilter, {}, { autopopulate: false })
+  // .populate({
+  //   path: 'account',
+  //   match: { _id: accountId },
+  //   deleted: false,
+  //   options: { autopopulate: false },
+  // });
 
-      obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() || 0;
-      obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() || 0;
+  const detailById = detailDocs.reduce((accumulator, detailDoc) => {
+    const detail = detailDoc.toJSON();
+    accumulator[detail.id] = detail;
+    return accumulator;
+  }, {});
 
-      if (!account.category.isDebit) {
-        obj.balance = account.isContra ? obj.debit - obj.credit || 0 : obj.credit - obj.debit || 0;
-      } else {
-        obj.balance = account.isContra ? obj.credit - obj.debit || 0 : obj.debit - obj.credit || 0;
-      }
-      return obj;
-    })
-    .value();
+  const journalFilter = {
+    ...transactionFilterBase,
+    transactionDetail: { $in: Object.keys(detailById) },
+    deleted: false,
+    ...(transactionDateRange ? { transactionDate: transactionDateRange } : {}),
+  };
 
-  return dataResults;
+  const paginateOptions = {
+    ...options,
+    sortBy: options.sortBy || 'transactionNumber:desc',
+    autopopulate: false,
+  };
+
+  const toBalance = (debit, credit) => {
+    if (!account.category.isDebit) {
+      return account.isContra ? debit - credit || 0 : credit - debit || 0;
+    }
+
+    return account.isContra ? credit - debit || 0 : debit - credit || 0;
+  };
+
+  const paginatedJournal = await JournalTransaction.paginate(journalFilter, paginateOptions);
+  paginatedJournal.results = (paginatedJournal.results || []).map((journalDoc) => {
+    const journal = journalDoc.toJSON();
+
+    const transactionDetails = (journal.transactionDetail || [])
+      .map((detailId) => detailById[detailId])
+      .filter((detailId) => Boolean(detailId));
+
+    const credit = _.sumBy(transactionDetails, 'credit') || 0;
+    const debit = _.sumBy(transactionDetails, 'debit') || 0;
+
+    return {
+      ...journal,
+      transactionDetail: transactionDetails,
+      credit,
+      debit,
+      balance: toBalance(debit, credit),
+    };
+  });
+
+  return paginatedJournal;
 };
 
 module.exports.generateTransactionNumber = async (site) => {
   try {
-    // Fetch all transaction numbers for the given site
-    const journalTransactions = await JournalTransaction.find({ site }).select('transactionNumber');
-
-    // Extract and sort transaction numbers in ascending order
-    const transactionNumbers = journalTransactions.map((item) => item.transactionNumber).sort((a, b) => a - b);
-
-    // Find the next available transaction number
-    let nextTransactionNumber = 1;
-
-    for (let i = 0; i < transactionNumbers.length; i++) {
-      if (transactionNumbers[i] !== nextTransactionNumber) {
-        break; // Stop when there's a gap
-      }
-      nextTransactionNumber++;
-    }
-
-    return nextTransactionNumber;
+    const lastTransaction = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 });
+    const lastNumber = lastTransaction ? parseInt(lastTransaction.transactionNumber, 10) : 0;
+    return lastNumber + 1;
   } catch (error) {
-    console.error('Error calculating next transaction number:', error);
+    logger.error('Error calculating next transaction number:', error);
     throw error;
   }
 };
@@ -118,35 +135,42 @@ module.exports.generateTransactionNumber = async (site) => {
  * @returns {Promise<JournalTransaction>}
  */
 module.exports.createJournalTransaction = async (data, session = null) => {
-  let transactionDetails;
   let attachments = [];
   if (data.attachments) {
     attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
   }
 
-  const journalF = await JournalTransaction.findOne({
+  const journalTransaction = await JournalTransaction.findOne({
     transactionNumber: data.transactionNumber,
     deleted: false,
   }).session(session);
 
-  if (journalF) {
+  if (journalTransaction) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
   }
 
   if (data.transactionDetail.length === 0) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Transaksi tidak boleh kosong');
-  } else {
-    await AccountModule.service.journalUpdateAmountAccount(data.transactionDetail, session);
-    transactionDetails = await createJournalTransactionDetail(
-      data.transactionDetail.map((e) => ({
-        ...e,
-        transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
-        isOpeningBalance: data.isOpeningBalance || false,
-      })),
-      data.site,
-      session
-    );
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction detail tidak boleh kosong');
   }
+
+  // get sum of debit and credit for each account, then make sure the transaction is balanced (total debit = total credit)
+  const totalDebit = data.transactionDetail.reduce((sum, item) => sum + (item.debit || 0), 0);
+  const totalCredit = data.transactionDetail.reduce((sum, item) => sum + (item.credit || 0), 0);
+  if (totalDebit !== totalCredit) {
+    logger.info(`Total debit: ${totalDebit}, Total credit: ${totalCredit}`);
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction is not balanced. Total debit must be equal to total credit');
+  }
+
+  await AccountModule.service.journalUpdateAmountAccount(data.transactionDetail, session);
+  const transactionDetails = await createJournalTransactionDetail(
+    data.transactionDetail.map((e) => ({
+      ...e,
+      transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
+      isOpeningBalance: data.isOpeningBalance || false,
+    })),
+    data.site,
+    session
+  );
 
   const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site));
   const transactionData = {

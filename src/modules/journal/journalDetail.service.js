@@ -34,8 +34,8 @@ const createJournalTransactionDetail = async (datas = [], site, session = null) 
     const datasToInsert = updatedDatas.filter((data) => data !== null);
 
     return JournalTransactionDetail.insertMany(
-        datasToInsert.map((data) => ({ ...data, site })),
-        { session }
+      datasToInsert.map((data) => ({ ...data, site })),
+      { session }
     );
   }
   throw new ApiError(httpStatus.BAD_REQUEST, 'No data provided');
@@ -45,7 +45,7 @@ const sumJournalTransactionDetailByAccType = async (filter, accountId, type) => 
   const journalDetailF = await JournalTransactionDetail.find({
     isOpeningBalance: false,
     account: accountId,
-    [type]: {$gt : 0},
+    [type]: { $gt: 0 },
     site: filter.site,
     transactionDate: filter.transactionDate
   })

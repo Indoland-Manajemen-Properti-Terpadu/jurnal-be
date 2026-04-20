@@ -4,18 +4,21 @@ const journalTransactionService = require('./journal.service');
 const { csvHasError } = require('../../utils/csvHasError');
 const pick = require('../../utils/pick');
 const { ld } = require('../../utils/lodash');
+const ApiResponse = require('../../utils/ApiResponse');
+const logger = require('../../config/logger');
 // const { csvHasError } = require('../../utils/csvHasError');
 
 module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   const body = { ...req.body, site: req.site.id, attachments: req.files };
   const data = await journalTransactionService.createJournalTransaction(body);
-  res.status(httpStatus.OK).send({ data });
+
+  return ApiResponse.success(res, httpStatus.CREATED, 'Journal transaction created successfully', data);
 });
 
 module.exports.deleteJournalTransaction = catchAsync(async (req, res) => {
   const { journalId } = pick(req.params, ['journalId']);
   await journalTransactionService.deleteJournalTransaction(journalId);
-  res.status(httpStatus.OK).send({ status: true });
+  return ApiResponse.success(res, httpStatus.OK, 'Journal transaction deleted successfully');
 });
 
 module.exports.importJournalTransaction = catchAsync(async (req, res) => {
@@ -31,7 +34,7 @@ module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {
   const filter = {
     site: req.site.id,
   };
-  const options = pick(req.query, ['sortBy', 'limit', 'page', 'transactionDate', 'query']);
+  const options = pick(req.query, ['sortBy', 'limit', 'page', 'transactionDate']);
   options.autopopulate = false;
 
   if (!ldQuery.isEmpty().value()) {
@@ -39,7 +42,7 @@ module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {
   }
   const data = await journalTransactionService.getJournalTransactionByAccount(filter, options);
 
-  res.status(httpStatus.OK).send({ data });
+  return ApiResponse.success(res, httpStatus.OK, 'Get journal transaction by account success', data);
 });
 
 module.exports.getJournalTransactionDetail = catchAsync(async (req, res) => {
