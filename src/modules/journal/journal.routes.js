@@ -46,7 +46,7 @@ router
   );
 
 router
-  .route('/detail/:id')
+  .route('/:id')
   .get(
     accessMiddleware(validate(journalValidation.getJournalDetail), journalTransactionController.getJournalTransactionDetail)
       .read

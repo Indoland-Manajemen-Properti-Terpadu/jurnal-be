@@ -5,7 +5,6 @@ const { csvHasError } = require('../../utils/csvHasError');
 const pick = require('../../utils/pick');
 const { ld } = require('../../utils/lodash');
 const ApiResponse = require('../../utils/ApiResponse');
-const logger = require('../../config/logger');
 // const { csvHasError } = require('../../utils/csvHasError');
 
 module.exports.createJournalTransaction = catchAsync(async (req, res) => {
@@ -47,7 +46,8 @@ module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {
 
 module.exports.getJournalTransactionDetail = catchAsync(async (req, res) => {
   const data = await journalTransactionService.getJournalTransactionDetail(req.params.id, req.site.id);
-  res.status(httpStatus.OK).send({ data });
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get journal transaction detail success', data);
 });
 
 module.exports.getJournalTransactionByAccountReconcile = catchAsync(async (req, res) => {

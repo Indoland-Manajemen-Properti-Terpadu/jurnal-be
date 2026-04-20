@@ -6,10 +6,10 @@ const createJournalTransactionDetail = async (datas = [], site, session = null) 
   if (datas.length > 0) {
     const updatedDatas = await Promise.all(
       datas.map(async (data) => {
-        if (data.description === "Opening Balance") {
+        if (data.description === 'Opening Balance') {
           const filter = {
             account: data.account,
-            site: site,
+            site,
             description: data.description,
           };
           const detailF = await JournalTransactionDetail.findOne(filter).session(session);
@@ -47,15 +47,15 @@ const sumJournalTransactionDetailByAccType = async (filter, accountId, type) => 
     account: accountId,
     [type]: { $gt: 0 },
     site: filter.site,
-    transactionDate: filter.transactionDate
-  })
+    transactionDate: filter.transactionDate,
+  });
 
   const sumAll = journalDetailF.reduce((total, acc) => total + acc[type], 0);
 
-  return isNaN(sumAll) ? 0 : sumAll
-}
+  return Number.isNaN(sumAll) ? 0 : sumAll;
+};
 
 module.exports = {
   createJournalTransactionDetail,
-  sumJournalTransactionDetailByAccType
+  sumJournalTransactionDetailByAccType,
 };
