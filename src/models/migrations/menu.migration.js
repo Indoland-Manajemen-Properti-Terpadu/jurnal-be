@@ -11,15 +11,6 @@ const { Menu } = require('../index');
 const allEnabled = ['c', 'r', 'u', 'd'];
 
 const data = [
-  { menuId: MENU.REPORT, name: 'REPORT', enabled: ['r'] },
-  { menuId: MENU.REPORT_BGR, name: 'REPORT-BGR', parentMenuId: MENU.REPORT, enabled: ['r'] },
-  { menuId: MENU.REPORT_SALES, name: 'REPORT-SALES', parentMenuId: MENU.REPORT, enabled: ['r'] },
-  { menuId: MENU.REPORT_PURCHASE, name: 'REPORT-PURCHASE', parentMenuId: MENU.REPORT, enabled: ['r'] },
-  { menuId: MENU.REPORT_PRODUCT, name: 'REPORT-PRODUCT', parentMenuId: MENU.REPORT, enabled: ['r'] },
-  { menuId: MENU.REPORT_ASSET, name: 'REPORT-ASSET', parentMenuId: MENU.REPORT, enabled: ['r'] },
-  { menuId: MENU.REPORT_EXCHANGE, name: 'REPORT-EXCHANGE', parentMenuId: MENU.REPORT, enabled: ['r'] },
-  { menuId: MENU.REPORT_BANK, name: 'REPORT-BANK', parentMenuId: MENU.REPORT, enabled: ['r'] },
-  { menuId: MENU.REPORT_TAX, name: 'REPORT-TAX', parentMenuId: MENU.REPORT, enabled: ['r'] },
   { menuId: MENU.BNC, name: 'BANK-N-CASH', enabled: allEnabled },
   { menuId: MENU.TRF_MONEY, name: 'TRANSFER-MONEY', parentMenuId: MENU.BNC, enabled: allEnabled },
   { menuId: MENU.RCV_MONEY, name: 'RECEIVE-MONEY', parentMenuId: MENU.BNC, enabled: allEnabled },

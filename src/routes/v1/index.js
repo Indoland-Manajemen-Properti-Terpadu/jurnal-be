@@ -9,7 +9,6 @@ const unitRoute = require('./unit.route');
 const menuRoute = require('./menu.route');
 const accessRoleRoute = require('./accessRole.route');
 const productRoute = require('./product.route');
-const generalLedger = require('./generalLedger.route');
 
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
@@ -18,7 +17,6 @@ const AccountModule = require('../../modules/account');
 const BankStatementModule = require('../../modules/bank-statement');
 const CatgoryAccountModule = require('../../modules/categoryAccount');
 const ReconModule = require('../../modules/recon');
-const ReportModule = require('../../modules/report')
 
 const router = express.Router();
 
@@ -76,20 +74,12 @@ const defaultRoutes = [
     route: productRoute,
   },
   {
-    path: '/journal-entries',
-    route: generalLedger,
-  },
-  {
     path: '/journal',
     route: JournalModule.routes,
   },
   {
     path: '/reconciliation',
     route: ReconModule.routes
-  },
-  {
-    path: '/report',
-    route: ReportModule.routes
   }
 ];
 

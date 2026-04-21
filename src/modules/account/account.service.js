@@ -11,8 +11,6 @@ const { AccountDraft } = require('./accountDraft.model');
 const { AccountDraftLog } = require('./accountDraftLog.model');
 const { ld } = require('../../utils/lodash');
 const { idMap, accountMap } = require('../../utils/arrayMap');
-const generalLedgerAccountService = require('../../services/generalLedgerAccount.service');
-const generalLedgerService = require('../../services/generalLedger.service');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
@@ -83,9 +81,6 @@ module.exports.getAccounts = async (filter, req) => {
  */
 module.exports.getAccountById = async (id) => {
   const account = await Account.findById(id);
-  const ga = await generalLedgerAccountService.getDataId(id);
-  const gl = await generalLedgerService.getGeneralLedger(ga);
-  account.journals = gl;
   return account;
 };
 

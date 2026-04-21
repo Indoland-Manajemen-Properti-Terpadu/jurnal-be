@@ -9,8 +9,6 @@ const { ReconciliationDetail } = require('./reconciliationDetail.model');
 const { Unit } = require('./unit.model');
 const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
 const { AppRoute } = require('./appRoutes.model');
-const { GeneralLedger } = require('./generalLedger.model');
-const { GeneralLedgerAccount } = require('./generalLedgerAccount.model');
 // const { Tenant } = require('./tenant.model');
 
 module.exports = {
@@ -27,8 +25,6 @@ module.exports = {
   UserAccessRole,
   Unit,
   AppRoute,
-  GeneralLedger,
-  GeneralLedgerAccount,
 };
 
 require('./migrations');

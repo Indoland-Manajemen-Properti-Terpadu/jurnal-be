@@ -43,11 +43,6 @@ const dataAccessRole = [
     isDefault: true,
   },
   {
-    // name: 'Report Viewer',
-    name: ACCESS_ROLE_DEFAULT.REPORT_VIEWER,
-    isDefault: true,
-  },
-  {
     // name: 'Banker',
     name: ACCESS_ROLE_DEFAULT.BANKER,
     isDefault: true,
@@ -82,27 +77,26 @@ const dataAccessRole = [
 
 const setCRUD =
   (array) =>
-  ({ menuId, parentMenuId }) => {
-    const found = array.findLast(
-      ({ menuId: _m, parentMenuId: _p }) => (!!_m && _m === menuId) || (!!_p && _p === parentMenuId)
-    );
-    if (found) {
-      const { menuId: _m, parentMenuId: _p, ...rest } = found;
+    ({ menuId, parentMenuId }) => {
+      const found = array.findLast(
+        ({ menuId: _m, parentMenuId: _p }) => (!!_m && _m === menuId) || (!!_p && _p === parentMenuId)
+      );
+      if (found) {
+        const { menuId: _m, parentMenuId: _p, ...rest } = found;
+        return {
+          menuId,
+          ...rest,
+        };
+      }
       return {
         menuId,
-        ...rest,
       };
-    }
-    return {
-      menuId,
     };
-  };
 
 const dataPermission = [
   // 0 - Super Admin
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT, parentMenuId: MENU.REPORT, read: tr },
       { menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue },
       { menuId: MENU.BUDGET, parentMenuId: MENU.BUDGET, create: tr, read: tr },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
@@ -124,7 +118,6 @@ const dataPermission = [
   // 2 - Accountant
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT, parentMenuId: MENU.REPORT, read: tr },
       { menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue },
       { menuId: MENU.BUDGET, parentMenuId: MENU.BUDGET, create: tr, read: tr },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
@@ -134,59 +127,47 @@ const dataPermission = [
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
     ])
   ),
-  // 3 - Report Viewer
-  menuMigration.data.map(setCRUD([{ menuId: MENU.REPORT, parentMenuId: MENU.REPORT, read: tr }])),
-  // 4 - Banker
+  // 3 - Banker
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT_BANK, read: tr },
       { menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue },
     ])
   ),
-  // 5 - Receivable Clerk
+  // 4 - Receivable Clerk
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT_SALES, read: tr },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
       { menuId: MENU.SALES_IF, create: tr },
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
     ])
   ),
-  // 6 - Payable Clerk
+  // 5 - Payable Clerk
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT_PURCHASE, read: tr },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.PURCHASE_IF, create: tr },
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
     ])
   ),
-  // 7 - Expenditure Clerk
+  // 6 - Expenditure Clerk
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT_BGR, read: tr },
-      { menuId: MENU.REPORT_SALES, read: tr },
-      { menuId: MENU.REPORT_PURCHASE, read: tr },
-      { menuId: MENU.REPORT_EXCHANGE, read: tr },
-      { menuId: MENU.REPORT_BANK, read: tr },
       { menuId: MENU.COST, parentMenuId: MENU.COST, ...allTrue },
       { menuId: MENU.COST_PB, create: tr, read: tr },
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
     ])
   ),
-  // 8 - Warehousing
+  // 7 - Warehousing
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT_PRODUCT, read: tr },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
     ])
   ),
-  // 9 - Production
+  // 8 - Production
   menuMigration.data.map(
     setCRUD([
-      { menuId: MENU.REPORT_PRODUCT, read: tr },
       { menuId: MENU.PRDCTN, parentMenuId: MENU.PRDCTN, ...allTrue },
     ])
   ),
