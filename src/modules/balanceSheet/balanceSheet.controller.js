@@ -5,11 +5,11 @@ const balanceSheetService = require('./balanceSheet.service');
 
 module.exports.getBalanceSheet = catchAsync(async (req, res) => {
   const { date, endDate } = req.query;
-  const cutoffDate = endDate || date;
+  const endDateParam = endDate || date;
 
   const data = await balanceSheetService.getBalanceSheet({
     site: req.site.id,
-    endDate: cutoffDate,
+    endDate: endDateParam,
   });
 
   return ApiResponse.success(res, httpStatus.OK, 'Get balance sheet success', data);

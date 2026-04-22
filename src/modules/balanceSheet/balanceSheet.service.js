@@ -212,7 +212,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     }
   });
 
-  const netIncome = revenueTotal - expenseTotal;
+  const netProfit = revenueTotal - expenseTotal;
 
   equity.push({
     accountId: null,
@@ -220,7 +220,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     accountName: RETAINED_EARNINGS_ACCOUNT_NAME,
     categoryId: RETAINED_EARNINGS_CATEGORY_ID,
     categoryName: RETAINED_EARNINGS_CATEGORY_NAME,
-    balance: netIncome,
+    balance: netProfit,
   });
 
   const totalAssets = assets.reduce((sum, item) => sum + item.balance, 0);
