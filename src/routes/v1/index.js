@@ -19,6 +19,7 @@ const CatgoryAccountModule = require('../../modules/categoryAccount');
 const ReconModule = require('../../modules/recon');
 const AccountingPeriodModule = require('../../modules/accountingPeriod');
 const GeneralLedgerModule = require('../../modules/generalLedger');
+const BalanceSheetModule = require('../../modules/balanceSheet');
 
 const router = express.Router();
 
@@ -90,6 +91,10 @@ const defaultRoutes = [
   {
     path: '/general-ledger',
     route: GeneralLedgerModule.routes,
+  },
+  {
+    path: '/reports',
+    route: BalanceSheetModule.routes,
   },
 ];
 
