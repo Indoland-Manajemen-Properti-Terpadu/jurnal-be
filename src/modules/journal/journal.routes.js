@@ -7,6 +7,8 @@ const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { upload } = require('../../utils/multer');
 const { LIMIT_FILE_UPLOAD, FILE_UPLOAD_FIELD } = require('./journal.constant');
+const checkPeriodLock = require('../../middlewares/checkPeriodLock');
+const { JournalTransaction } = require('./journal.model');
 
 const router = express.Router();
 
@@ -23,6 +25,7 @@ router
     accessMiddleware(
       upload.array(FILE_UPLOAD_FIELD, LIMIT_FILE_UPLOAD),
       validate(journalValidation.createJournal),
+      checkPeriodLock,
       journalTransactionController.createJournalTransaction
     ).create
   );
@@ -46,16 +49,47 @@ router
   );
 
 router
-  .route('/:id')
+  .route('/detail/:id')
   .get(
     accessMiddleware(validate(journalValidation.getJournalDetail), journalTransactionController.getJournalTransactionDetail)
       .read
   );
 
-router.route('/:journalId').delete(accessMiddleware(journalTransactionController.deleteJournalTransaction).delete);
+// Pre-fetch middleware to set req.journalDate before period lock check on DELETE
+const prefetchJournalDate = async (req, _, next) => {
+  try {
+    const journal = await JournalTransaction.findOne({ _id: req.params.journalId }).lean();
+    if (journal) req.journalDate = journal.transactionDate;
+    next();
+  } catch (e) {
+    next(e);
+  }
+};
+
+router.route('/:journalId').delete(
+  accessMiddleware(
+    prefetchJournalDate,
+    checkPeriodLock,
+    journalTransactionController.deleteJournalTransaction
+  ).delete
+);
 
 router
   .route('/import')
-  .post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), journalTransactionController.importJournalTransaction).create);
+  .post(
+    accessMiddleware(
+      upload.single(FILE_UPLOAD_FIELD),
+      checkPeriodLock,
+      journalTransactionController.importJournalTransaction
+    ).create
+  );
+
+router
+  .route('/audit-logs')
+  .get(accessMiddleware(journalTransactionController.getJournalAuditLogs).read);
+
+router
+  .route('/audit-logs/:id')
+  .get(accessMiddleware(journalTransactionController.getJournalAuditLogDetail).read);
 
 module.exports = router;

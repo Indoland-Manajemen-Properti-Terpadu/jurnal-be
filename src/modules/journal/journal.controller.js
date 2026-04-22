@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const journalTransactionService = require('./journal.service');
+const auditLogService = require('./journalAuditLog.service');
 const { csvHasError } = require('../../utils/csvHasError');
 const pick = require('../../utils/pick');
 const { ld } = require('../../utils/lodash');
@@ -9,14 +10,14 @@ const ApiResponse = require('../../utils/ApiResponse');
 
 module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   const body = { ...req.body, site: req.site.id, attachments: req.files };
-  const data = await journalTransactionService.createJournalTransaction(body);
+  const data = await journalTransactionService.createJournalTransaction(body, null, req.user.id);
 
   return ApiResponse.success(res, httpStatus.CREATED, 'Journal transaction created successfully', data);
 });
 
 module.exports.deleteJournalTransaction = catchAsync(async (req, res) => {
   const { journalId } = pick(req.params, ['journalId']);
-  await journalTransactionService.deleteJournalTransaction(journalId);
+  await journalTransactionService.deleteJournalTransaction(journalId, req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Journal transaction deleted successfully');
 });
 
@@ -64,4 +65,26 @@ module.exports.getJournalTransactionByAccountReconcile = catchAsync(async (req, 
   }
   const data = await journalTransactionService.getJournalTransactionByAccountReconcile(filter, options);
   res.status(httpStatus.OK).send({ data });
+});
+
+module.exports.getJournalAuditLogs = catchAsync(async (req, res) => {
+  const filter = { site: req.site.id };
+  const { action, journal, startDate, endDate } = req.query;
+  if (action) filter.action = action;
+  if (journal) filter.journal = journal;
+  if (startDate || endDate) {
+    filter.createdAt = {};
+    if (startDate) filter.createdAt.$gte = new Date(startDate);
+    if (endDate) filter.createdAt.$lte = new Date(`${endDate}T23:59:59.999Z`);
+  }
+  const options = pick(req.query, ['sortBy', 'limit', 'page']);
+  if (!options.sortBy) options.sortBy = 'createdAt:desc';
+
+  const data = await auditLogService.getAuditLogs(filter, options);
+  return ApiResponse.success(res, httpStatus.OK, 'Get journal audit logs success', data);
+});
+
+module.exports.getJournalAuditLogDetail = catchAsync(async (req, res) => {
+  const data = await auditLogService.getAuditLogDetail(req.params.id, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get journal audit log detail success', data);
 });

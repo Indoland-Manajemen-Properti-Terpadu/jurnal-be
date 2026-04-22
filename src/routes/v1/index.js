@@ -17,6 +17,8 @@ const AccountModule = require('../../modules/account');
 const BankStatementModule = require('../../modules/bank-statement');
 const CatgoryAccountModule = require('../../modules/categoryAccount');
 const ReconModule = require('../../modules/recon');
+const AccountingPeriodModule = require('../../modules/accountingPeriod');
+const GeneralLedgerModule = require('../../modules/generalLedger');
 
 const router = express.Router();
 
@@ -79,8 +81,16 @@ const defaultRoutes = [
   },
   {
     path: '/reconciliation',
-    route: ReconModule.routes
-  }
+    route: ReconModule.routes,
+  },
+  {
+    path: '/accounting-periods',
+    route: AccountingPeriodModule.routes,
+  },
+  {
+    path: '/general-ledger',
+    route: GeneralLedgerModule.routes,
+  },
 ];
 
 const devRoutes = [

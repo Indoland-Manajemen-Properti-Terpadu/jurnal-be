@@ -16,6 +16,7 @@ const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
 const logger = require('../../config/logger');
+const auditLogService = require('./journalAuditLog.service');
 
 const { Account } = AccountModule.model;
 
@@ -134,7 +135,7 @@ module.exports.generateTransactionNumber = async (site) => {
  * @param {Object} session
  * @returns {Promise<JournalTransaction>}
  */
-module.exports.createJournalTransaction = async (data, session = null) => {
+module.exports.createJournalTransaction = async (data, session = null, performedBy = null) => {
   let attachments = [];
   if (data.attachments) {
     attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
@@ -180,7 +181,18 @@ module.exports.createJournalTransaction = async (data, session = null) => {
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
   };
-  return JournalTransaction.create([transactionData], { session }).then((res) => res[0]);
+  const created = await JournalTransaction.create([transactionData], { session }).then((res) => res[0]);
+
+  // Write audit log (fire-and-forget — does not affect the main transaction)
+  auditLogService.writeAuditLog({
+    action: 'CREATE',
+    journal: created._id,
+    site: data.site,
+    performedBy,
+    snapshot: { transactionNumber: created.transactionNumber, transactionDate: created.transactionDate },
+  });
+
+  return created;
 };
 
 module.exports.createInitCashTransaction = async (data, session = null) => {
@@ -204,14 +216,29 @@ module.exports.createInitCashTransaction = async (data, session = null) => {
   }
 };
 
-module.exports.deleteJournalTransaction = async (journalId) => {
+module.exports.deleteJournalTransaction = async (journalId, performedBy = null) => {
   try {
     const journal = await JournalTransaction.findOne({ _id: journalId });
+    if (!journal) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Journal transaksi tidak ditemukan');
+    }
+    const snapshot = { transactionNumber: journal.transactionNumber, transactionDate: journal.transactionDate, site: journal.site };
+
     const jouralDetails = await JournalTransactionDetail.find({ _id: { $in: journal.transactionDetail } });
     jouralDetails.forEach(async (jd) => {
       await jd.delete();
     });
     await journal.delete();
+
+    // Write audit log (fire-and-forget)
+    auditLogService.writeAuditLog({
+      action: 'DELETE',
+      journal: journalId,
+      site: snapshot.site,
+      performedBy,
+      snapshot,
+    });
+
     return journal;
   } catch (err) {
     throw new ApiError(httpStatus.BAD_REQUEST, err);
@@ -322,6 +349,17 @@ module.exports.importJournalTransaction = async (file, site) => {
         })
         .value();
       const exec = await Promise.all(grouped);
+
+      // Write audit log for each imported journal (fire-and-forget)
+      exec.forEach((j) => {
+        auditLogService.writeAuditLog({
+          action: 'IMPORT',
+          journal: j._id,
+          site,
+          snapshot: { transactionNumber: j.transactionNumber, transactionDate: j.transactionDate },
+        });
+      });
+
       return exec;
     }
     return result;
