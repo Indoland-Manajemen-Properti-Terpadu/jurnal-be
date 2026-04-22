@@ -5,6 +5,9 @@ const ApiError = require('../../utils/ApiError');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 
 const ASSET_CATEGORY_IDS = ['KB', 'AP', 'PSD', 'ALL', 'AT', 'DA', 'ALN'];
+const CURRENT_ASSET_CATEGORY_IDS = ['KB', 'AP', 'PSD', 'ALL'];
+const NON_CURRENT_ASSET_CATEGORY_IDS = ['AT'];
+const DEPRECIATION_CATEGORY_IDS = ['DA', 'ALN'];
 const LIABILITY_CATEGORY_IDS = ['AH', 'KLL', 'KJP'];
 const EQUITY_CATEGORY_IDS = ['EKU'];
 const REVENUE_CATEGORY_IDS = ['PEN', 'PLN'];
@@ -169,7 +172,9 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     },
   ]);
 
-  const assets = [];
+  const currentAssets = [];
+  const nonCurrentAssets = [];
+  const depreciationAmortization = [];
   const liabilities = [];
   const equity = [];
   let revenueTotal = 0;
@@ -188,7 +193,15 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     };
 
     if (section === 'assets') {
-      assets.push(accountItem);
+      if (CURRENT_ASSET_CATEGORY_IDS.includes(normalizedCategoryId)) {
+        currentAssets.push(accountItem);
+      } else if (NON_CURRENT_ASSET_CATEGORY_IDS.includes(normalizedCategoryId)) {
+        nonCurrentAssets.push(accountItem);
+      } else if (DEPRECIATION_CATEGORY_IDS.includes(normalizedCategoryId)) {
+        depreciationAmortization.push(accountItem);
+      } else {
+        currentAssets.push(accountItem);
+      }
       return;
     }
 
@@ -223,13 +236,23 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     balance: netProfit,
   });
 
-  const totalAssets = assets.reduce((sum, item) => sum + item.balance, 0);
+  const totalCurrentAssets = currentAssets.reduce((sum, item) => sum + item.balance, 0);
+  const totalNonCurrentAssets = nonCurrentAssets.reduce((sum, item) => sum + item.balance, 0);
+  const totalDepreciationAmortization = depreciationAmortization.reduce((sum, item) => sum + item.balance, 0);
+  const totalAssets = totalCurrentAssets + totalNonCurrentAssets + totalDepreciationAmortization;
   const totalLiabilities = liabilities.reduce((sum, item) => sum + item.balance, 0);
   const totalEquity = equity.reduce((sum, item) => sum + item.balance, 0);
 
   return {
     endDate: moment(cutoffDate).format('YYYY-MM-DD'),
-    assets,
+    assets: {
+      currentAssets,
+      nonCurrentAssets,
+      depreciationAmortization,
+      totalCurrentAssets,
+      totalNonCurrentAssets,
+      totalDepreciationAmortization,
+    },
     liabilities,
     equity,
     totalAssets,
