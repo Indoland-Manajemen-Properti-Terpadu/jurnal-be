@@ -175,8 +175,8 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
   let expenseTotal = 0;
 
   accountBalances.forEach((item) => {
+    const { section } = item;
     const normalizedCategoryId = normalizeCategoryId(item.categoryId);
-    const section = item.section;
     const accountItem = {
       accountId: item.accountId,
       accountNumber: item.accountNumber,
