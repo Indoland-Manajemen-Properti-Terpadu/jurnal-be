@@ -13,8 +13,6 @@ const RETAINED_EARNINGS_CATEGORY_ID = 'EKU';
 const RETAINED_EARNINGS_CATEGORY_NAME = 'Ekuitas';
 const RETAINED_EARNINGS_ACCOUNT_NAME = 'Retained Earnings';
 
-const NON_BALANCE_SHEET_SECTIONS = ['revenue', 'expense'];
-
 const normalizeCategoryId = (value) => (value ? `${value}`.trim().toUpperCase() : null);
 
 module.exports.getBalanceSheet = async ({ site, endDate }) => {
@@ -211,12 +209,6 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
 
     if (section === 'expense') {
       expenseTotal += accountItem.balance;
-      return;
-    }
-
-    if (!NON_BALANCE_SHEET_SECTIONS.includes(section) && accountItem.balance !== 0) {
-      // Fallback for unknown categories: keep them in assets to avoid excluding balances from the statement.
-      assets.push(accountItem);
     }
   });
 
@@ -231,9 +223,9 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     balance: netIncome,
   });
 
-  const totalAssets = assets.reduce((sum, item) => sum + (item.balance || 0), 0);
-  const totalLiabilities = liabilities.reduce((sum, item) => sum + (item.balance || 0), 0);
-  const totalEquity = equity.reduce((sum, item) => sum + (item.balance || 0), 0);
+  const totalAssets = assets.reduce((sum, item) => sum + item.balance, 0);
+  const totalLiabilities = liabilities.reduce((sum, item) => sum + item.balance, 0);
+  const totalEquity = equity.reduce((sum, item) => sum + item.balance, 0);
 
   return {
     endDate: moment(cutoffDate).format('YYYY-MM-DD'),
