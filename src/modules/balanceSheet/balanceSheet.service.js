@@ -9,6 +9,9 @@ const LIABILITY_CATEGORY_IDS = ['AH', 'KLL', 'KJP'];
 const EQUITY_CATEGORY_IDS = ['EKU'];
 const REVENUE_CATEGORY_IDS = ['PEN', 'PLN'];
 const EXPENSE_CATEGORY_IDS = ['HPP', 'BEB', 'BLN'];
+const RETAINED_EARNINGS_CATEGORY_ID = 'EKU';
+const RETAINED_EARNINGS_CATEGORY_NAME = 'Ekuitas';
+const RETAINED_EARNINGS_ACCOUNT_NAME = 'Retained Earnings';
 
 const NON_BALANCE_SHEET_SECTIONS = ['revenue', 'expense'];
 
@@ -212,6 +215,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     }
 
     if (!NON_BALANCE_SHEET_SECTIONS.includes(section) && accountItem.balance !== 0) {
+      // Fallback for unknown categories: keep them in assets to avoid excluding balances from the statement.
       assets.push(accountItem);
     }
   });
@@ -221,9 +225,9 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
   equity.push({
     accountId: null,
     accountNumber: null,
-    accountName: 'Retained Earnings',
-    categoryId: 'EKU',
-    categoryName: 'Ekuitas',
+    accountName: RETAINED_EARNINGS_ACCOUNT_NAME,
+    categoryId: RETAINED_EARNINGS_CATEGORY_ID,
+    categoryName: RETAINED_EARNINGS_CATEGORY_NAME,
     balance: netIncome,
   });
 
