@@ -213,10 +213,11 @@ module.exports.getBankStatement = async (accountId, query, site) => {
 
   const { withTransaction, sortBy: sb, sortOrder: so, query: search, ...restOptions } = query;
   const sortBy = `${sb || 'transactionDate'}:${so || 'asc'}`;
+  const unreconciledFilter = { $or: [{ reconciled: false }, { isReconciled: false }] };
   const filter = {
     account: account.id,
     site,
-    $and: [{ $or: [{ reconciled: false }, { isReconciled: false }] }],
+    ...unreconciledFilter,
   };
   const options = {
     ...restOptions,
@@ -245,9 +246,13 @@ module.exports.getBankStatement = async (accountId, query, site) => {
         },
       },
     }));
-    filter.$and.push({
-      $or: [...$filterDate, ...$filterTrx, { transactionName: { $regex: search, $options: 'i' } }],
-    });
+    filter.$and = [
+      unreconciledFilter,
+      {
+        $or: [...$filterDate, ...$filterTrx, { transactionName: { $regex: search, $options: 'i' } }],
+      },
+    ];
+    delete filter.$or;
   }
 
   let datas = {};
