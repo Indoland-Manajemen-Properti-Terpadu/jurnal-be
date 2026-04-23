@@ -18,14 +18,6 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 });
 
 router
-  .route('/:accountId')
-  .get(accessMiddleware(validate(bankStatementValidation.getBankStatement), bankStatementController.getBankStatement).read)
-  .post(
-    accessMiddleware(validate(bankStatementValidation.submitBankStatement), bankStatementController.submitBankStatement)
-      .create
-  );
-
-router
   .route('/import/:accountId')
   .post(
     accessMiddleware(
@@ -33,6 +25,21 @@ router
       validate(bankStatementValidation.importBankStatement),
       bankStatementController.importBankStatement
     ).create
+  );
+
+router
+  .route('/import')
+  .post(
+    accessMiddleware(validate(bankStatementValidation.importBankStatements), bankStatementController.importBankStatements)
+      .create
+  );
+
+router
+  .route('/:accountId')
+  .get(accessMiddleware(validate(bankStatementValidation.getBankStatement), bankStatementController.getBankStatement).read)
+  .post(
+    accessMiddleware(validate(bankStatementValidation.submitBankStatement), bankStatementController.submitBankStatement)
+      .create
   );
 
 module.exports = router;

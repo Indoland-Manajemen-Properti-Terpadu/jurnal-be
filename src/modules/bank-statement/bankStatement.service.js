@@ -16,6 +16,55 @@ const {
   modelDetail: { JournalTransactionDetail },
 } = JournalModule;
 
+const normalizeStatementAmount = (statement) => {
+  if (typeof statement.amount === 'number' && !Number.isNaN(statement.amount)) return statement.amount;
+  return (statement.credit || 0) - (statement.debit || 0);
+};
+
+const normalizeDetailAmount = (detail) => (detail.debit || 0) - (detail.credit || 0);
+
+const getDateDiffInDays = (a, b) => {
+  const start = moment(a).startOf('day');
+  const end = moment(b).startOf('day');
+  return Math.abs(start.diff(end, 'days'));
+};
+
+const buildMatchCandidates = async (bankStatement, site) => {
+  const normalizedAmount = normalizeStatementAmount(bankStatement);
+  const matchDetails = await JournalTransactionDetail.find({
+    site,
+    account: bankStatement.account,
+    isOpeningBalance: false,
+    deleted: false,
+    reconciled: null,
+  });
+
+  return ld
+    .chain(matchDetails)
+    .filter((detail) => normalizeDetailAmount(detail) === normalizedAmount)
+    .map((detail) => {
+      const bankDate = bankStatement.date || bankStatement.transactionDate;
+      const journalDate = detail.transactionDate;
+      const dateDiffDays = getDateDiffInDays(bankDate, journalDate);
+      const isDateInWindow = dateDiffDays <= 3;
+      const fuzzyScore = isDateInWindow ? 100 - dateDiffDays * 10 : Math.max(0, 100 - dateDiffDays * 15);
+
+      return {
+        journalDetailId: detail.id,
+        transactionDate: journalDate,
+        description: detail.description,
+        debit: detail.debit || 0,
+        credit: detail.credit || 0,
+        amount: normalizeDetailAmount(detail),
+        dateDiffDays,
+        isDateInWindow,
+        fuzzyScore,
+      };
+    })
+    .orderBy(['fuzzyScore', 'dateDiffDays'], ['desc', 'asc'])
+    .value();
+};
+
 const importDraftBankStatementAction = async (account, data, site) => {
   const {
     category: { isDebit },
@@ -104,13 +153,62 @@ module.exports.submitBankStatement = async (accountId, data, site) => {
   return [...existBankStatements, ...newBankStatements];
 };
 
+module.exports.importBankStatements = async (payload, site) => {
+  const account = await Account.findOne({ _id: payload.accountId, site });
+  if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
+  if (!account.isBankAndCash) throw new ApiError(httpStatus.BAD_REQUEST, 'Account is not bank and cash');
+
+  const entries = payload.entries || [];
+  const createdStatements = await Promise.all(
+    entries.map(async (entry) => {
+      const amount = Number(entry.amount || 0);
+      const date = moment(entry.date).format('YYYY-MM-DD');
+      const statementData = {
+        account: account.id,
+        site,
+        date,
+        transactionDate: date,
+        description: entry.description || '',
+        transactionName: entry.description || '',
+        amount,
+        reference: entry.reference || '',
+        debit: amount < 0 ? Math.abs(amount) : 0,
+        credit: amount > 0 ? amount : 0,
+        reconciled: false,
+        isReconciled: false,
+      };
+
+      return BankStatement.create(statementData);
+    })
+  );
+
+  const withMatches = await Promise.all(
+    createdStatements.map(async (statement) => {
+      const matches = await buildMatchCandidates(statement, site);
+      return {
+        bankStatement: statement,
+        matches,
+      };
+    })
+  );
+
+  return {
+    account,
+    results: withMatches,
+  };
+};
+
 module.exports.getBankStatement = async (accountId, query, site) => {
   const account = await Account.findOne({ _id: accountId, site });
   if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
 
   const { withTransaction, sortBy: sb, sortOrder: so, query: search, ...restOptions } = query;
   const sortBy = `${sb || 'transactionDate'}:${so || 'asc'}`;
-  const filter = { account: account.id, site, reconciled: false };
+  const filter = {
+    account: account.id,
+    site,
+    $and: [{ $or: [{ reconciled: false }, { isReconciled: false }] }],
+  };
   const options = {
     ...restOptions,
     sortBy,
@@ -138,7 +236,9 @@ module.exports.getBankStatement = async (accountId, query, site) => {
         },
       },
     }));
-    filter.$or = [...$filterDate, ...$filterTrx, { transactionName: { $regex: search, $options: 'i' } }];
+    filter.$and.push({
+      $or: [...$filterDate, ...$filterTrx, { transactionName: { $regex: search, $options: 'i' } }],
+    });
   }
 
   let datas = {};
@@ -191,3 +291,5 @@ module.exports.findBankStatementById = async (id) => {
 
   return bankStatemendF;
 };
+
+module.exports.matchJournalCandidates = buildMatchCandidates;

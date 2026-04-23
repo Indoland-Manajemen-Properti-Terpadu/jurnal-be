@@ -58,3 +58,19 @@ module.exports.importBankStatement = {
       size: Joi.number().required().max(5000000),
     }),
 };
+
+module.exports.importBankStatements = {
+  body: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+    entries: Joi.array()
+      .required()
+      .items(
+        Joi.object().keys({
+          date: Joi.date().required(),
+          description: Joi.string().allow('').default(''),
+          amount: Joi.number().required(),
+          reference: Joi.string().allow('').default(''),
+        })
+      ),
+  }),
+};

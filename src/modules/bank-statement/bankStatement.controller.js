@@ -19,3 +19,8 @@ module.exports.getBankStatement = catchAsync(async (req, res) => {
   const datas = await bankStatementService.getBankStatement(...param);
   res.status(httpStatus.OK).send(datas);
 });
+
+module.exports.importBankStatements = catchAsync(async (req, res) => {
+  const datas = await bankStatementService.importBankStatements(req.body, req.site.id);
+  res.status(httpStatus.OK).send(datas);
+});
