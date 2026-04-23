@@ -18,6 +18,7 @@ const CatgoryAccountModule = require('../../modules/categoryAccount');
 const AccountingPeriodModule = require('../../modules/accountingPeriod');
 const GeneralLedgerModule = require('../../modules/generalLedger');
 const BalanceSheetModule = require('../../modules/balanceSheet');
+const BankReconciliationModule = require('../../modules/bankReconciliation');
 
 const router = express.Router();
 
@@ -85,6 +86,10 @@ const defaultRoutes = [
   {
     path: '/reports',
     route: BalanceSheetModule.routes,
+  },
+  {
+    path: '/',
+    route: BankReconciliationModule.routes,
   },
 ];
 
