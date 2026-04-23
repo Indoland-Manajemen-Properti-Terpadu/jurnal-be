@@ -35,12 +35,6 @@ const journalTransactionDetailSchema = mongoose.Schema(
       trim: true,
       default: false,
     },
-    reconciled: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'BankStatement',
-      autopopulate: false,
-      default: null,
-    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',

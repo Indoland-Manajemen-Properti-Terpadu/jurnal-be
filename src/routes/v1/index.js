@@ -14,9 +14,7 @@ const docsRoute = require('./docs.route');
 const config = require('../../config/config');
 const JournalModule = require('../../modules/journal');
 const AccountModule = require('../../modules/account');
-const BankStatementModule = require('../../modules/bank-statement');
 const CatgoryAccountModule = require('../../modules/categoryAccount');
-const ReconModule = require('../../modules/recon');
 const AccountingPeriodModule = require('../../modules/accountingPeriod');
 const GeneralLedgerModule = require('../../modules/generalLedger');
 const BalanceSheetModule = require('../../modules/balanceSheet');
@@ -53,10 +51,6 @@ const defaultRoutes = [
     route: bankAccountRoute,
   },
   {
-    path: '/bank-statement',
-    route: BankStatementModule.routes,
-  },
-  {
     path: '/tenants',
     route: tenantRoute,
   },
@@ -79,10 +73,6 @@ const defaultRoutes = [
   {
     path: '/journal',
     route: JournalModule.routes,
-  },
-  {
-    path: '/reconciliation',
-    route: ReconModule.routes,
   },
   {
     path: '/accounting-periods',
