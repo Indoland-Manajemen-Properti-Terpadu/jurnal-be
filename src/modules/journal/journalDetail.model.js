@@ -36,7 +36,6 @@ const journalTransactionDetailSchema = mongoose.Schema(
     },
     isOpeningBalance: {
       type: Boolean,
-      trim: true,
       default: false,
     },
     site: {

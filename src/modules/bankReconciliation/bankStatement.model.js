@@ -12,7 +12,6 @@ const bankStatementSchema = mongoose.Schema(
     date: {
       type: Date,
       required: true,
-      trim: true,
     },
     description: {
       type: String,

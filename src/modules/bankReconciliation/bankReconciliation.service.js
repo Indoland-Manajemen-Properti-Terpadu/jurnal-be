@@ -11,8 +11,21 @@ const { BankStatement } = require('./bankStatement.model');
 
 const DATE_INPUT_FORMATS = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', moment.ISO_8601];
 
+const toObjectId = (value, fieldName) => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `${fieldName} is invalid`);
+  }
+  return new mongoose.Types.ObjectId(value);
+};
+
 const ensureBankAccount = async (accountId, site, session = null) => {
-  const account = await Account.findOne({ _id: accountId, site, isBankAndCash: true, deleted: false }).session(session);
+  const accountObjectId = toObjectId(accountId, 'accountId');
+  const account = await Account.findOne({
+    _id: accountObjectId,
+    site,
+    isBankAndCash: true,
+    deleted: false,
+  }).session(session);
   if (!account) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Account is not eligible for bank reconciliation');
   }
@@ -151,7 +164,8 @@ const normalizeImportRows = (rows) => {
 };
 
 const importBankStatements = async ({ accountId, entries, file, site }) => {
-  await ensureBankAccount(accountId, site);
+  const accountObjectId = toObjectId(accountId, 'accountId');
+  await ensureBankAccount(accountObjectId, site);
 
   let parsedEntries = parseEntriesInput(entries);
 
@@ -170,7 +184,7 @@ const importBankStatements = async ({ accountId, entries, file, site }) => {
     const createdStatements = await BankStatement.insertMany(
       normalizedRows.map((entry) => ({
         ...entry,
-        account: accountId,
+        account: accountObjectId,
         site,
       }))
     );
@@ -197,12 +211,16 @@ const importBankStatements = async ({ accountId, entries, file, site }) => {
 };
 
 const getReconciliationData = async (accountId, site) => {
-  await ensureBankAccount(accountId, site);
+  const accountObjectId = toObjectId(accountId, 'accountId');
+  await ensureBankAccount(accountObjectId, site);
 
   const [bankStatements, journalDetails] = await Promise.all([
-    BankStatement.find({ account: accountId, site, isReconciled: false, deleted: false }).sort({ date: 1, createdAt: 1 }),
+    BankStatement.find({ account: accountObjectId, site, isReconciled: false, deleted: false }).sort({
+      date: 1,
+      createdAt: 1,
+    }),
     JournalTransactionDetail.find({
-      account: accountId,
+      account: accountObjectId,
       site,
       isReconciled: false,
       deleted: false,
@@ -220,9 +238,22 @@ const matchReconciliation = async ({ bankStatementId, journalDetailId, site }) =
   session.startTransaction();
 
   try {
+    const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
+    const journalDetailObjectId = toObjectId(journalDetailId, 'journalDetailId');
+
     const [bankStatement, journalDetail] = await Promise.all([
-      BankStatement.findOne({ _id: bankStatementId, site, isReconciled: false, deleted: false }).session(session),
-      JournalTransactionDetail.findOne({ _id: journalDetailId, site, isReconciled: false, deleted: false }).session(session),
+      BankStatement.findOne({
+        _id: bankStatementObjectId,
+        site,
+        isReconciled: false,
+        deleted: false,
+      }).session(session),
+      JournalTransactionDetail.findOne({
+        _id: journalDetailObjectId,
+        site,
+        isReconciled: false,
+        deleted: false,
+      }).session(session),
     ]);
 
     if (!bankStatement) {
@@ -273,8 +304,11 @@ const createReconciliationAdjustment = async (
   session.startTransaction();
 
   try {
+    const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
+    const adjustmentAccountObjectId = toObjectId(adjustmentAccountId, 'adjustmentAccountId');
+
     const bankStatement = await BankStatement.findOne({
-      _id: bankStatementId,
+      _id: bankStatementObjectId,
       site,
       isReconciled: false,
       deleted: false,
@@ -287,7 +321,7 @@ const createReconciliationAdjustment = async (
     await ensureBankAccount(bankStatement.account, site, session);
 
     const adjustmentAccount = await Account.findOne({
-      _id: adjustmentAccountId,
+      _id: adjustmentAccountObjectId,
       site,
       deleted: false,
     }).session(session);
@@ -298,7 +332,7 @@ const createReconciliationAdjustment = async (
 
     const amount = Math.abs(bankStatement.amount || 0);
     if (amount <= 0) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Bank statement amount must be greater than zero');
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Bank statement amount must be non-zero');
     }
 
     const detailDescription = description || bankStatement.description || 'Bank reconciliation adjustment';
