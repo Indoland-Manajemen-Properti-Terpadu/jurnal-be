@@ -1,4 +1,5 @@
 /* eslint-disable no-unused-vars */
+const mongoose = require('mongoose');
 const httpStatus = require('http-status');
 const moment = require('moment');
 const { readFile, removeFile } = require('../../utils/multer');
@@ -15,6 +16,13 @@ const {
   model: { JournalTransaction },
   modelDetail: { JournalTransactionDetail },
 } = JournalModule;
+
+const toObjectId = (value, message = 'Invalid id') => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, message);
+  }
+  return new mongoose.Types.ObjectId(value);
+};
 
 const normalizeStatementAmount = (statement) => {
   if (typeof statement.amount === 'number' && !Number.isNaN(statement.amount)) return statement.amount;
@@ -154,7 +162,8 @@ module.exports.submitBankStatement = async (accountId, data, site) => {
 };
 
 module.exports.importBankStatements = async (payload, site) => {
-  const account = await Account.findOne({ _id: payload.accountId, site });
+  const accountId = toObjectId(payload.accountId, 'Invalid account id');
+  const account = await Account.findOne({ _id: accountId, site });
   if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
   if (!account.isBankAndCash) throw new ApiError(httpStatus.BAD_REQUEST, 'Account is not bank and cash');
 

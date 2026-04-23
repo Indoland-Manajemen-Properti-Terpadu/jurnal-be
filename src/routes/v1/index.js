@@ -53,10 +53,6 @@ const defaultRoutes = [
     route: bankAccountRoute,
   },
   {
-    path: '/bank-statement',
-    route: BankStatementModule.routes,
-  },
-  {
     path: '/bank-statements',
     route: BankStatementModule.routes,
   },

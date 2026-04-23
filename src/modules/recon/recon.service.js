@@ -18,20 +18,28 @@ const {
   model: { Account },
 } = accountModule;
 
+const toObjectId = (value, message = 'Invalid id') => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, message);
+  }
+  return new mongoose.Types.ObjectId(value);
+};
+
 module.exports.getReconciliation = async (filter) => {
-  const account = await Account.findOne({ _id: filter.transactionDetail.account, site: filter.site });
+  const accountId = toObjectId(filter.transactionDetail.account, 'Invalid account id');
+  const account = await Account.findOne({ _id: accountId, site: filter.site });
   if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
   if (!account.isBankAndCash) throw new ApiError(httpStatus.BAD_REQUEST, 'Account is not bank and cash');
 
   return {
     unreconciledBankStatements: await BankStatement.find({
       site: filter.site,
-      account: filter.transactionDetail.account,
+      account: accountId,
       $or: [{ isReconciled: false }, { reconciled: false }],
     }).sort({ date: 1, transactionDate: 1 }),
     unreconciledJournalDetails: await JournalTransactionDetail.find({
       site: filter.site,
-      account: filter.transactionDetail.account,
+      account: accountId,
       isOpeningBalance: false,
       deleted: false,
       reconciled: null,
@@ -57,14 +65,16 @@ module.exports.matchReconciliation = async (bankStatementId, journalDetailId, si
   const session = await mongoose.startSession();
   try {
     session.startTransaction();
+    const bankStatementObjectId = toObjectId(bankStatementId, 'Invalid bank statement id');
+    const journalDetailObjectId = toObjectId(journalDetailId, 'Invalid journal detail id');
 
-    const bankStatementF = await BankStatement.findOne({ _id: bankStatementId, site }).session(session);
+    const bankStatementF = await BankStatement.findOne({ _id: bankStatementObjectId, site }).session(session);
     if (!bankStatementF) throw new ApiError(httpStatus.BAD_REQUEST, 'Bank Statement not found');
     if (bankStatementF.isReconciled || bankStatementF.reconciled) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Bank Statement already reconciled');
     }
 
-    const journalF = await JournalTransactionDetail.findOne({ _id: journalDetailId, site }).session(session);
+    const journalF = await JournalTransactionDetail.findOne({ _id: journalDetailObjectId, site }).session(session);
     if (!journalF) throw new ApiError(httpStatus.BAD_REQUEST, 'Journal Transaction not found');
     if (journalF.reconciled) throw new ApiError(httpStatus.BAD_REQUEST, 'Journal Transaction already reconciled');
 
@@ -102,15 +112,17 @@ module.exports.createAdjustment = async (payload, site, userId = null) => {
   const session = await mongoose.startSession();
   try {
     session.startTransaction();
+    const bankStatementObjectId = toObjectId(payload.bankStatementId, 'Invalid bank statement id');
+    const adjustmentAccountObjectId = toObjectId(payload.adjustmentAccountId, 'Invalid adjustment account id');
 
-    const bankStatementF = await BankStatement.findOne({ _id: payload.bankStatementId, site }).session(session);
+    const bankStatementF = await BankStatement.findOne({ _id: bankStatementObjectId, site }).session(session);
     if (!bankStatementF) throw new ApiError(httpStatus.BAD_REQUEST, 'Bank Statement not found');
     if (bankStatementF.isReconciled || bankStatementF.reconciled) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Bank Statement already reconciled');
     }
 
     const bankAccount = await validateBankAccount(bankStatementF.account, site, session);
-    const adjustmentAccount = await Account.findOne({ _id: payload.adjustmentAccountId, site }).session(session);
+    const adjustmentAccount = await Account.findOne({ _id: adjustmentAccountObjectId, site }).session(session);
     if (!adjustmentAccount) throw new ApiError(httpStatus.BAD_REQUEST, 'Adjustment account not found');
 
     const amount = Math.abs(resolveBankAmount(bankStatementF));
