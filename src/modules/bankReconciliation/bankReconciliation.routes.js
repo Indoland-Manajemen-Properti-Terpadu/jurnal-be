@@ -1,0 +1,82 @@
+const express = require('express');
+const validate = require('../../middlewares/validate');
+const auth = require('../../middlewares/auth');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { upload } = require('../../utils/multer');
+const bankReconciliationController = require('./bankReconciliation.controller');
+const bankReconciliationValidation = require('./bankReconciliation.validations');
+
+const router = express.Router();
+
+const accessMiddleware = (...additionalMiddlewares) => ({
+  create: [auth(), menuAccess(MENU.GENLEDGER, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
+  read: [auth(), menuAccess(MENU.GENLEDGER, ACCESS_METHOD.READ), ...additionalMiddlewares],
+  update: [auth(), menuAccess(MENU.GENLEDGER, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
+});
+
+router
+  .route('/bank-statements/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      validate(bankReconciliationValidation.importBankStatements),
+      bankReconciliationController.importBankStatements
+    ).create
+  );
+
+router
+  .route('/bank-statements/import/confirm')
+  .post(
+    accessMiddleware(
+      validate(bankReconciliationValidation.confirmImportBankStatements),
+      bankReconciliationController.confirmImportBankStatements
+    ).create
+  );
+
+router
+  .route('/bank-statements')
+  .get(
+    accessMiddleware(
+      validate(bankReconciliationValidation.getBankStatements),
+      bankReconciliationController.getBankStatements
+    ).read
+  );
+
+router
+  .route('/reconciliation/:accountId')
+  .get(
+    accessMiddleware(
+      validate(bankReconciliationValidation.getReconciliationData),
+      bankReconciliationController.getReconciliationData
+    ).read
+  );
+
+router
+  .route('/reconciliation/bank-statements/:bankStatementId/journal-details')
+  .get(
+    accessMiddleware(
+      validate(bankReconciliationValidation.getUnreconciledJournalDetailsByBankStatement),
+      bankReconciliationController.getUnreconciledJournalDetailsByBankStatement
+    ).read
+  );
+
+router
+  .route('/reconciliation/match')
+  .post(
+    accessMiddleware(
+      validate(bankReconciliationValidation.matchReconciliation),
+      bankReconciliationController.matchReconciliation
+    ).update
+  );
+
+router
+  .route('/reconciliation/create-adjustment')
+  .post(
+    accessMiddleware(
+      validate(bankReconciliationValidation.createReconciliationAdjustment),
+      bankReconciliationController.createReconciliationAdjustment
+    ).create
+  );
+
+module.exports = router;

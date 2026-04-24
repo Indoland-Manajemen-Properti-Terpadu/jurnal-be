@@ -1,0 +1,102 @@
+const httpStatus = require('http-status');
+const catchAsync = require('../../utils/catchAsync');
+const ApiResponse = require('../../utils/ApiResponse');
+const pick = require('../../utils/pick');
+const bankReconciliationService = require('./bankReconciliation.service');
+
+const importBankStatements = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.importBankStatements({
+    accountId: req.body.accountId,
+    entries: req.body.entries,
+    file: req.file,
+    site: req.site.id,
+  });
+
+  return ApiResponse.success(res, httpStatus.CREATED, 'Bank statements preview generated successfully', data);
+});
+
+const confirmImportBankStatements = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.confirmImportBankStatements({
+    accountId: req.body.accountId,
+    statements: req.body.statements,
+    site: req.site.id,
+  });
+
+  return ApiResponse.success(res, httpStatus.CREATED, 'Bank statements imported successfully', data);
+});
+
+const getBankStatements = catchAsync(async (req, res) => {
+  const filters = pick(req.query, [
+    'accountId',
+    'isReconciled',
+    'startDate',
+    'endDate',
+    'minAmount',
+    'maxAmount',
+    'direction',
+    'search',
+  ]);
+
+  const options = pick(req.query, ['sortBy', 'limit', 'page']);
+  options.autopopulate = false;
+  if (!options.sortBy) {
+    options.sortBy = 'date:desc,createdAt:desc';
+  }
+
+  const data = await bankReconciliationService.getBankStatements(filters, options, req.site.id);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get bank statements success', data);
+});
+
+const getReconciliationData = catchAsync(async (req, res) => {
+  const options = pick(req.query, ['recommendationLimit']);
+  const data = await bankReconciliationService.getReconciliationData(req.params.accountId, req.site.id, options);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get reconciliation data success', data);
+});
+
+const getUnreconciledJournalDetailsByBankStatement = catchAsync(async (req, res) => {
+  const options = pick(req.query, ['limit', 'page', 'search']);
+  const data = await bankReconciliationService.getUnreconciledJournalDetailsByBankStatement(
+    req.params.bankStatementId,
+    req.site.id,
+    options
+  );
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get unreconciled journal details success', data);
+});
+
+const matchReconciliation = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.matchReconciliation({
+    bankStatementId: req.body.bankStatementId,
+    journalDetailId: req.body.journalDetailId,
+    site: req.site.id,
+  });
+
+  return ApiResponse.success(res, httpStatus.OK, 'Bank statement matched successfully', data);
+});
+
+const createReconciliationAdjustment = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.createReconciliationAdjustment(
+    {
+      bankStatementId: req.body.bankStatementId,
+      adjustmentAccountId: req.body.adjustmentAccountId,
+      notes: req.body.notes,
+      description: req.body.description,
+    },
+    req.site.id,
+    req.user.id
+  );
+
+  return ApiResponse.success(res, httpStatus.CREATED, 'Reconciliation adjustment created successfully', data);
+});
+
+module.exports = {
+  importBankStatements,
+  confirmImportBankStatements,
+  getBankStatements,
+  getReconciliationData,
+  getUnreconciledJournalDetailsByBankStatement,
+  matchReconciliation,
+  createReconciliationAdjustment,
+};

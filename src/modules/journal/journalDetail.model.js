@@ -30,9 +30,12 @@ const journalTransactionDetailSchema = mongoose.Schema(
       type: Number,
       trim: true,
     },
+    isReconciled: {
+      type: Boolean,
+      default: false,
+    },
     isOpeningBalance: {
       type: Boolean,
-      trim: true,
       default: false,
     },
     site: {

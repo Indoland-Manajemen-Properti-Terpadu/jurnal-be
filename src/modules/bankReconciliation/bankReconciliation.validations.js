@@ -1,0 +1,89 @@
+const Joi = require('joi').extend(require('@joi/date'));
+const { objectId } = require('../../validations/custom.validation');
+
+module.exports.importBankStatements = {
+  body: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+    entries: Joi.alternatives().try(
+      Joi.array().items(
+        Joi.object().keys({
+          TransactionDate: Joi.alternatives().try(Joi.date().iso(), Joi.string()).required(),
+          Received: Joi.number().required(),
+          Spent: Joi.number().required(),
+          Description: Joi.string().allow('', null).required(),
+        })
+      ),
+      Joi.string()
+    ),
+  }),
+  file: Joi.any(),
+};
+
+module.exports.confirmImportBankStatements = {
+  body: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+    statements: Joi.array()
+      .items(
+        Joi.object().keys({
+          TransactionDate: Joi.alternatives().try(Joi.date().iso(), Joi.string()),
+          Received: Joi.number(),
+          Spent: Joi.number(),
+          Description: Joi.string().allow('', null),
+        })
+      )
+      .required()
+      .min(1),
+  }),
+};
+
+module.exports.getBankStatements = {
+  query: Joi.object().keys({
+    accountId: Joi.string().custom(objectId),
+    isReconciled: Joi.boolean(),
+    startDate: Joi.date().format('YYYY-MM-DD'),
+    endDate: Joi.date().format('YYYY-MM-DD'),
+    minAmount: Joi.number(),
+    maxAmount: Joi.number(),
+    direction: Joi.string().valid('inflow', 'outflow'),
+    search: Joi.string().allow('', null),
+    sortBy: Joi.string(),
+    limit: Joi.number().integer(),
+    page: Joi.number().integer(),
+  }),
+};
+
+module.exports.getReconciliationData = {
+  params: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+  }),
+  query: Joi.object().keys({
+    recommendationLimit: Joi.number().integer().min(1).max(20),
+  }),
+};
+
+module.exports.getUnreconciledJournalDetailsByBankStatement = {
+  params: Joi.object().keys({
+    bankStatementId: Joi.string().required().custom(objectId),
+  }),
+  query: Joi.object().keys({
+    limit: Joi.number().integer(),
+    page: Joi.number().integer(),
+    search: Joi.string().allow('', null),
+  }),
+};
+
+module.exports.matchReconciliation = {
+  body: Joi.object().keys({
+    bankStatementId: Joi.string().required().custom(objectId),
+    journalDetailId: Joi.string().required().custom(objectId),
+  }),
+};
+
+module.exports.createReconciliationAdjustment = {
+  body: Joi.object().keys({
+    bankStatementId: Joi.string().required().custom(objectId),
+    adjustmentAccountId: Joi.string().required().custom(objectId),
+    notes: Joi.string().allow('', null),
+    description: Joi.string().allow('', null),
+  }),
+};
