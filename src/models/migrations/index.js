@@ -11,7 +11,6 @@ const categoryAccount = require('./category_account.migration');
 const contraAccount = require('./contraAccount.migration');
 const coaMigration = require('./coa.migration');
 const configM = require('./config.migration');
-const contactM = require('../../modules/contact/dtos/migrations/migrate.masterData');
 const trxUpdateM = require('./transactionUpdate.migration');
 
 const startMigration = validate(async () => {
@@ -30,7 +29,6 @@ const startMigration = validate(async () => {
   // COA - Category Account & Account dari COA.csv
   // await coaMigration.migrate();
   await configM.migrate();
-  await contactM.migrate();
   await trxUpdateM.migrate();
 
   console.log('--- All Migrations Finished ---');
