@@ -506,20 +506,25 @@ const matchReconciliation = async ({ bankStatementId, journalDetailId, site }) =
     const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
     const journalDetailObjectId = toObjectId(journalDetailId, 'journalDetailId');
 
-    const [bankStatement, journalDetail] = await Promise.all([
-      BankStatement.findOne({
-        _id: bankStatementObjectId,
-        site,
-        isReconciled: false,
-        deleted: false,
-      }).session(session),
-      JournalTransactionDetail.findOne({
-        _id: journalDetailObjectId,
-        site,
-        isReconciled: false,
-        deleted: false,
-      }).session(session),
-    ]);
+    const bankStatement = await BankStatement.findOne({
+      _id: bankStatementObjectId,
+      site,
+      isReconciled: false,
+      deleted: false,
+    })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+      .session(session);
+
+    const journalDetail = await JournalTransactionDetail.findOne({
+      _id: journalDetailObjectId,
+      site,
+      isReconciled: false,
+      deleted: false,
+    })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+      .session(session);
 
     if (!bankStatement) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled bank statement not found');
@@ -536,7 +541,7 @@ const matchReconciliation = async ({ bankStatementId, journalDetailId, site }) =
     await ensureBankAccount(bankStatement.account, site, session);
 
     const detailAmount = (journalDetail.debit || 0) - (journalDetail.credit || 0);
-    if (detailAmount !== bankStatement.amount) {
+    if (detailAmount !== Math.abs(bankStatement.amount || 0)) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Amount mismatch between bank statement and journal detail');
     }
 
@@ -544,7 +549,8 @@ const matchReconciliation = async ({ bankStatementId, journalDetailId, site }) =
     bankStatement.matchedJournalDetail = journalDetail._id;
     journalDetail.isReconciled = true;
 
-    await Promise.all([bankStatement.save({ session }), journalDetail.save({ session })]);
+    await bankStatement.save({ session });
+    await journalDetail.save({ session });
 
     await session.commitTransaction();
 
@@ -577,7 +583,10 @@ const createReconciliationAdjustment = async (
       site,
       isReconciled: false,
       deleted: false,
-    }).session(session);
+    })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+      .session(session);
 
     if (!bankStatement) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled bank statement not found');
@@ -589,7 +598,10 @@ const createReconciliationAdjustment = async (
       _id: adjustmentAccountObjectId,
       site,
       deleted: false,
-    }).session(session);
+    })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+      .session(session);
 
     if (!adjustmentAccount) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Adjustment account not found');
@@ -643,7 +655,8 @@ const createReconciliationAdjustment = async (
     bankStatement.isReconciled = true;
     bankStatement.matchedJournalDetail = createdBankDetail._id;
 
-    await Promise.all([createdBankDetail.save({ session }), bankStatement.save({ session })]);
+    await createdBankDetail.save({ session });
+    await bankStatement.save({ session });
 
     await session.commitTransaction();
 
