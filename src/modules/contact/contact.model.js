@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 
 const addressDetailSchema = new mongoose.Schema(
@@ -108,18 +109,7 @@ contactSchema.path('contactGroups').validate((value) => !value || value.length <
 
 contactSchema.pre('validate', async function (next) {
   if (!this.contactNumber) {
-    let unique = false;
-    while (!unique) {
-      const generated = `CNT-${Date.now()}-${Math.floor(Math.random() * 10000)
-        .toString()
-        .padStart(4, '0')}`;
-      // eslint-disable-next-line no-await-in-loop
-      const exist = await this.constructor.findOne({ contactNumber: generated });
-      if (!exist) {
-        this.contactNumber = generated;
-        unique = true;
-      }
-    }
+    this.contactNumber = `CNT-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   }
   next();
 });

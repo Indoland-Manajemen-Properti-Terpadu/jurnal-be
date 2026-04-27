@@ -1,1 +1,1 @@
-module.exports.FILE_UPLOAD_FIELD = 'attachments';
+module.exports.FILE_UPLOAD_FIELD = 'file';

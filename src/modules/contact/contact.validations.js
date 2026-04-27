@@ -86,7 +86,6 @@ const contactBody = Joi.object().keys({
       defaultPaymentTerm: Joi.number().default(30),
     })
     .allow(null),
-  site: Joi.string().custom(objectId),
 });
 
 module.exports.createContact = {

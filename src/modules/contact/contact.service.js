@@ -7,6 +7,13 @@ const { Account } = require('../account/account.model');
 const ApiError = require('../../utils/ApiError');
 const { removeFile } = require('../../utils/multer');
 
+const toObjectId = (value, fieldName = 'id') => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
+  }
+  return new mongoose.Types.ObjectId(value);
+};
+
 const TEMPLATE_COLUMNS = [
   'Display Name',
   'Contact Type',
@@ -158,14 +165,14 @@ const createTemplateWorkbook = () => {
   const instructionSheet = workbook.addWorksheet('Instructions');
   instructionSheet.addRows([
     ['Instructions'],
-    ['1. Contact Type: pisahkan banyak nilai dengan koma (Pelanggan, Supplier, Karyawan, Lainnya).'],
-    ['2. Contact Groups: maksimal 3 nilai, pisahkan dengan koma.'],
-    ['3. Emails: pisahkan banyak email dengan koma.'],
-    ['4. AR Account Code / AP Account Code harus cocok dengan Account Number pada site yang sama.'],
-    ['5. Shipping Same As Billing: gunakan TRUE/FALSE atau 1/0.'],
-    ['6. Jika satu baris gagal validasi, seluruh import akan dibatalkan.'],
+    ['1. Contact Type: separate multiple values by comma (Pelanggan, Supplier, Karyawan, Lainnya).'],
+    ['2. Contact Groups: maximum 3 values, separated by comma.'],
+    ['3. Emails: separate multiple emails by comma.'],
+    ['4. AR Account Code / AP Account Code must match Account Number in the same site.'],
+    ['5. Shipping Same As Billing: use TRUE/FALSE or 1/0.'],
+    ['6. If one row fails validation, all rows will be canceled.'],
   ]);
-  instructionSheet.state = 'veryHidden';
+  instructionSheet.state = 'hidden';
 
   return workbook;
 };
@@ -284,7 +291,7 @@ const resolveAccountMapping = async (siteId, rows) => {
   if (accountCodes.size === 0) return {};
 
   const accounts = await Account.find({
-    site: siteId,
+    site: toObjectId(siteId, 'siteId'),
     accountNumber: { $in: [...accountCodes] },
     isArchived: { $ne: true },
   });
@@ -296,17 +303,20 @@ const resolveAccountMapping = async (siteId, rows) => {
 };
 
 module.exports.createContact = async (payload) => {
-  const contactPayload = normalizeContactPayload(payload);
+  const contactPayload = normalizeContactPayload({
+    ...payload,
+    site: toObjectId(payload.site, 'siteId'),
+  });
   const contact = await Contact.create(contactPayload);
   return contact;
 };
 
 module.exports.getContacts = async (siteId) => {
-  return Contact.find({ site: siteId }).sort({ createdAt: -1 });
+  return Contact.find({ site: toObjectId(siteId, 'siteId') }).sort({ createdAt: -1 });
 };
 
 module.exports.updateContactById = async (id, payload, siteId) => {
-  const contact = await Contact.findOne({ _id: id, site: siteId });
+  const contact = await Contact.findOne({ _id: toObjectId(id, 'contactId'), site: toObjectId(siteId, 'siteId') });
   if (!contact) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
   }
@@ -333,7 +343,8 @@ module.exports.importContacts = async (file, siteId) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'No valid rows found in import file');
     }
 
-    const accountByCode = await resolveAccountMapping(siteId, rows);
+    const parsedSiteId = toObjectId(siteId, 'siteId');
+    const accountByCode = await resolveAccountMapping(parsedSiteId, rows);
     const validationErrors = [];
     const docs = [];
 
@@ -359,7 +370,7 @@ module.exports.importContacts = async (file, siteId) => {
 
         const payload = normalizeContactPayload({
           ...row,
-          site: siteId,
+          site: parsedSiteId,
           bankAccounts: row.bankAccounts.filter(
             (bank) => bank.bankName || bank.branch || bank.accountHolder || bank.accountNumber
           ),
@@ -402,7 +413,7 @@ module.exports.importContacts = async (file, siteId) => {
 };
 
 module.exports.exportContacts = async (siteId) => {
-  const contacts = await Contact.find({ site: siteId }).sort({ createdAt: -1 });
+  const contacts = await Contact.find({ site: toObjectId(siteId, 'siteId') }).sort({ createdAt: -1 });
   const workbook = createTemplateWorkbook();
   const worksheet = workbook.getWorksheet('Contacts Template');
   worksheet.spliceRows(2, worksheet.rowCount - 1);

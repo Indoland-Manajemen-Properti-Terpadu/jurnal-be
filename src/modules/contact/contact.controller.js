@@ -6,7 +6,7 @@ const contactService = require('./contact.service');
 module.exports.createContact = catchAsync(async (req, res) => {
   const payload = {
     ...req.body,
-    site: req.body.site || req.site.id,
+    site: req.site.id,
   };
   const contact = await contactService.createContact(payload);
   return ApiResponse.success(res, httpStatus.CREATED, 'Contact created successfully', contact);
@@ -19,8 +19,7 @@ module.exports.getContacts = catchAsync(async (req, res) => {
 });
 
 module.exports.updateContact = catchAsync(async (req, res) => {
-  const siteId = req.body.site || req.site.id;
-  const contact = await contactService.updateContactById(req.params.contactId, req.body, siteId);
+  const contact = await contactService.updateContactById(req.params.contactId, req.body, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Contact updated successfully', contact);
 });
 
@@ -32,8 +31,7 @@ module.exports.downloadTemplate = catchAsync(async (req, res) => {
 });
 
 module.exports.importContacts = catchAsync(async (req, res) => {
-  const siteId = req.body.siteId || req.site.id;
-  const result = await contactService.importContacts(req.file, siteId);
+  const result = await contactService.importContacts(req.file, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Contacts imported successfully', result);
 });
 
