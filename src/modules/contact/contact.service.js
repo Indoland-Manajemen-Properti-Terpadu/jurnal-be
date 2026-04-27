@@ -351,8 +351,14 @@ module.exports.importContacts = async (file, siteId) => {
     rows.forEach((row, index) => {
       try {
         const mappingAccount = {
-          maxReceivable: row.mappingAccount.maxReceivable,
-          maxPayable: row.mappingAccount.maxPayable,
+          maxReceivable: {
+            isActive: toBoolean(row.mappingAccount?.maxReceivable?.isActive),
+            amount: toNumber(row.mappingAccount?.maxReceivable?.amount),
+          },
+          maxPayable: {
+            isActive: toBoolean(row.mappingAccount?.maxPayable?.isActive),
+            amount: toNumber(row.mappingAccount?.maxPayable?.amount),
+          },
           defaultPaymentTerm: row.mappingAccount.defaultPaymentTerm || 30,
         };
 
@@ -413,7 +419,9 @@ module.exports.importContacts = async (file, siteId) => {
 };
 
 module.exports.exportContacts = async (siteId) => {
-  const contacts = await Contact.find({ site: toObjectId(siteId, 'siteId') }).sort({ createdAt: -1 });
+  const contacts = await Contact.find({ site: toObjectId(siteId, 'siteId') })
+    .populate('mappingAccount.arAccount mappingAccount.apAccount')
+    .sort({ createdAt: -1 });
   const workbook = createTemplateWorkbook();
   const worksheet = workbook.getWorksheet('Contacts Template');
   worksheet.spliceRows(2, worksheet.rowCount - 1);
