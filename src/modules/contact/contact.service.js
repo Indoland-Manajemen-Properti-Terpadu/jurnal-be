@@ -359,7 +359,7 @@ module.exports.importContacts = async (file, siteId) => {
             isActive: toBoolean(row.mappingAccount?.maxPayable?.isActive),
             amount: toNumber(row.mappingAccount?.maxPayable?.amount),
           },
-          defaultPaymentTerm: row.mappingAccount.defaultPaymentTerm || 30,
+          defaultPaymentTerm: row.mappingAccount?.defaultPaymentTerm || 30,
         };
 
         if (row.mappingAccount.arAccountCode) {
