@@ -1,0 +1,113 @@
+const Joi = require('joi');
+const { objectId } = require('../../validations/custom.validation');
+
+const addressDetail = Joi.object().keys({
+  no: Joi.string().allow('', null),
+  rt: Joi.string().allow('', null),
+  rw: Joi.string().allow('', null),
+  zipCode: Joi.string().allow('', null),
+  kelurahan: Joi.string().allow('', null),
+  kecamatan: Joi.string().allow('', null),
+  city: Joi.string().allow('', null),
+  province: Joi.string().allow('', null),
+});
+
+const contactBody = Joi.object().keys({
+  displayName: Joi.string().required(),
+  contactType: Joi.array().items(Joi.string().valid('Pelanggan', 'Supplier', 'Karyawan', 'Lainnya')),
+  contactGroups: Joi.array().items(Joi.string()).max(3),
+  fullName: Joi.object()
+    .keys({
+      prefix: Joi.string().allow('', null),
+      firstName: Joi.string().allow('', null),
+      middleName: Joi.string().allow('', null),
+      lastName: Joi.string().allow('', null),
+    })
+    .allow(null),
+  identity: Joi.object()
+    .keys({
+      type: Joi.string().allow('', null),
+      number: Joi.string().allow('', null),
+    })
+    .allow(null),
+  emails: Joi.array().items(Joi.string().email()),
+  companyName: Joi.string().allow('', null),
+  phones: Joi.object()
+    .keys({
+      mobile: Joi.string().allow('', null),
+      telephone: Joi.string().allow('', null),
+      fax: Joi.string().allow('', null),
+    })
+    .allow(null),
+  npwp: Joi.string().allow('', null),
+  addresses: Joi.alternatives().try(
+    Joi.string().allow('', null),
+    Joi.object().keys({
+      billing: Joi.object()
+        .keys({
+          general: Joi.string().allow('', null),
+          detail: addressDetail,
+        })
+        .allow(null),
+      shipping: Joi.object()
+        .keys({
+          isSameAsBilling: Joi.boolean(),
+          general: Joi.string().allow('', null),
+          detail: addressDetail,
+        })
+        .allow(null),
+    })
+  ),
+  otherInfo: Joi.string().allow('', null),
+  bankAccounts: Joi.array().items(
+    Joi.object().keys({
+      bankName: Joi.string().allow('', null),
+      branch: Joi.string().allow('', null),
+      accountHolder: Joi.string().allow('', null),
+      accountNumber: Joi.string().allow('', null),
+    })
+  ),
+  mappingAccount: Joi.object()
+    .keys({
+      arAccount: Joi.string().custom(objectId).allow('', null),
+      apAccount: Joi.string().custom(objectId).allow('', null),
+      maxReceivable: Joi.object()
+        .keys({
+          isActive: Joi.boolean().default(false),
+          amount: Joi.number().default(0),
+        })
+        .allow(null),
+      maxPayable: Joi.object()
+        .keys({
+          isActive: Joi.boolean().default(false),
+          amount: Joi.number().default(0),
+        })
+        .allow(null),
+      defaultPaymentTerm: Joi.number().default(30),
+    })
+    .allow(null),
+  site: Joi.string().custom(objectId),
+});
+
+module.exports.createContact = {
+  body: contactBody,
+};
+
+module.exports.updateContact = {
+  params: Joi.object().keys({
+    contactId: Joi.string().custom(objectId).required(),
+  }),
+  body: contactBody.fork(['displayName'], (schema) => schema.optional()),
+};
+
+module.exports.getContacts = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+  }),
+};
+
+module.exports.exportContacts = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+  }),
+};

@@ -24,6 +24,9 @@ router
   .delete(accessMiddleware(validate(accountValidation.deleteAccount), accountController.deleteAccount).delete);
 
 router.route('/coa').get(accessMiddleware(accountController.getCOA).read);
+router
+  .route('/filtered')
+  .get(accessMiddleware(validate(accountValidation.getFilteredAccounts), accountController.getFilteredAccounts).read);
 
 // Export & import template
 router.route('/export').get(accessMiddleware(accountController.exportAccounts).read);
