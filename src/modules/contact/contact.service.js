@@ -587,16 +587,94 @@ module.exports.createContact = async (payload) => {
   return contact;
 };
 
-module.exports.getContacts = async (siteId) => {
-  return Contact.find({ site: toObjectId(siteId, 'siteId') })
+module.exports.getContacts = async (siteId, options = {}) => {
+  const { page = 1, limit = 10, search = '', contactType = '', sortBy = 'createdAt', sortOrder = 'desc' } = options;
+
+  const parsedSiteId = toObjectId(siteId, 'siteId');
+  const skip = (page - 1) * limit;
+
+  const query = { site: parsedSiteId };
+
+  // Search filter
+  if (search.trim()) {
+    const searchRegex = new RegExp(search.trim(), 'i');
+    query.$or = [
+      { displayName: searchRegex },
+      { companyName: searchRegex },
+      { contactNumber: searchRegex },
+      { 'fullName.firstName': searchRegex },
+      { 'fullName.lastName': searchRegex },
+      { emails: searchRegex },
+      { 'phones.mobile': searchRegex },
+    ];
+  }
+
+  // Contact type filter
+  if (contactType.trim()) {
+    query.contactType = contactType.trim();
+  }
+
+  const sortObject = {};
+  sortObject[sortBy] = sortOrder === 'asc' ? 1 : -1;
+
+  const [data, total] = await Promise.all([
+    Contact.find(query)
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'contactGroups', select: 'name', options: { autopopulate: false } })
+      .populate({
+        path: 'mappingAccount.arAccount mappingAccount.apAccount',
+        select: 'accountNumber name type',
+        options: { autopopulate: false },
+      })
+      .sort(sortObject)
+      .skip(skip)
+      .limit(limit),
+    Contact.countDocuments(query),
+  ]);
+
+  return {
+    data,
+    pagination: {
+      page,
+      limit,
+      total,
+      pages: Math.ceil(total / limit),
+    },
+  };
+};
+
+module.exports.getContactById = async (id, siteId) => {
+  const contact = await Contact.findOne({
+    _id: toObjectId(id, 'contactId'),
+    site: toObjectId(siteId, 'siteId'),
+  })
     .setOptions({ autopopulate: false })
     .populate({ path: 'contactGroups', select: 'name', options: { autopopulate: false } })
     .populate({
       path: 'mappingAccount.arAccount mappingAccount.apAccount',
       select: 'accountNumber name type',
       options: { autopopulate: false },
-    })
-    .sort({ createdAt: -1 });
+    });
+
+  if (!contact) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+  }
+
+  return contact;
+};
+
+module.exports.archiveContactById = async (id, siteId) => {
+  const contact = await Contact.findOne({
+    _id: toObjectId(id, 'contactId'),
+    site: toObjectId(siteId, 'siteId'),
+  });
+
+  if (!contact) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+  }
+
+  await contact.delete();
+  return contact;
 };
 
 module.exports.updateContactById = async (id, payload, siteId) => {

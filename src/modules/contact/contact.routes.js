@@ -17,10 +17,9 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   delete: [auth(), menuAccess(MENU.CONTACT, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
-router
-  .route('/')
-  .post(accessMiddleware(validate(contactValidation.createContact), contactController.createContact).create)
-  .get(accessMiddleware(validate(contactValidation.getContacts), contactController.getContacts).read);
+router.route('/template/download').get(accessMiddleware(contactController.downloadTemplate).read);
+router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), contactController.importContacts).create);
+router.route('/export').get(accessMiddleware(contactController.exportContacts).read);
 
 router
   .route('/groups')
@@ -32,12 +31,18 @@ router
   .put(accessMiddleware(validate(contactValidation.updateContactGroup), contactController.updateContactGroup).update)
   .delete(accessMiddleware(validate(contactValidation.deleteContactGroup), contactController.deleteContactGroup).delete);
 
-router.route('/template/download').get(accessMiddleware(contactController.downloadTemplate).read);
-router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), contactController.importContacts).create);
-router.route('/export').get(accessMiddleware(contactController.exportContacts).read);
+router
+  .route('/')
+  .post(accessMiddleware(validate(contactValidation.createContact), contactController.createContact).create)
+  .get(accessMiddleware(validate(contactValidation.getContacts), contactController.getContacts).read);
 
 router
   .route('/:contactId')
+  .get(accessMiddleware(validate(contactValidation.getContactDetail), contactController.getContactDetail).read)
   .put(accessMiddleware(validate(contactValidation.updateContact), contactController.updateContact).update);
+
+router
+  .route('/:contactId/archive')
+  .patch(accessMiddleware(validate(contactValidation.archiveContact), contactController.archiveContact).delete);
 
 module.exports = router;

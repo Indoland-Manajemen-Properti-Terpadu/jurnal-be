@@ -35,8 +35,26 @@ module.exports.createContact = catchAsync(async (req, res) => {
 
 module.exports.getContacts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const contacts = await contactService.getContacts(siteId);
-  return ApiResponse.success(res, httpStatus.OK, 'Get contacts success', contacts);
+  const { page, limit, search, contactType, sortBy, sortOrder } = req.query;
+  const result = await contactService.getContacts(siteId, {
+    page: parseInt(page, 10),
+    limit: parseInt(limit, 10),
+    search,
+    contactType,
+    sortBy,
+    sortOrder,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Get contacts success', result);
+});
+
+module.exports.getContactDetail = catchAsync(async (req, res) => {
+  const contact = await contactService.getContactById(req.params.contactId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get contact detail success', contact);
+});
+
+module.exports.archiveContact = catchAsync(async (req, res) => {
+  const contact = await contactService.archiveContactById(req.params.contactId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Contact archived successfully', contact);
 });
 
 module.exports.updateContact = catchAsync(async (req, res) => {

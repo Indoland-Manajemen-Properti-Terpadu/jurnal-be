@@ -90,6 +90,24 @@ module.exports.updateContact = {
 module.exports.getContacts = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(10),
+    search: Joi.string().trim().allow(''),
+    contactType: Joi.string().trim().allow(''),
+    sortBy: Joi.string().trim().default('createdAt'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
+  }),
+};
+
+module.exports.getContactDetail = {
+  params: Joi.object().keys({
+    contactId: Joi.string().custom(objectId).required(),
+  }),
+};
+
+module.exports.archiveContact = {
+  params: Joi.object().keys({
+    contactId: Joi.string().custom(objectId).required(),
   }),
 };
 
