@@ -82,3 +82,9 @@ module.exports.getCategoryInfo = {
     excludeAccountId: Joi.string().custom(objectId).allow('', null),
   }),
 };
+
+module.exports.getFilteredAccounts = {
+  query: Joi.object().keys({
+    category: Joi.string().valid('AR', 'AP').required(),
+  }),
+};

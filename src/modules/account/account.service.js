@@ -16,6 +16,7 @@ const categoryAccountService = require('../categoryAccount/categoryAccount.servi
 const accountList = require('../../models/migrations/account_migrations_data.json');
 const journal = require('../journal');
 const logger = require('../../config/logger');
+const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 
@@ -731,6 +732,36 @@ module.exports.archiveAccount = async (accountId) => {
 
   logger.info(`Account ${account.isArchived ? 'archived' : 'unarchived'}`, { accountId });
   return account;
+};
+
+module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) => {
+  const mapping = {
+    AR: 'AP',
+    AP: 'AH',
+  };
+
+  const categoryId = mapping[category];
+  if (!categoryId) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid category, use AR or AP');
+  }
+
+  const categoryDoc = await CategoryAccount.findOne({ categoryID: categoryId });
+  if (!categoryDoc) {
+    return [];
+  }
+
+  const accounts = await Account.find({
+    site: siteId,
+    category: categoryDoc.id,
+    isArchived: { $ne: true },
+  }).sort({ accountNumber: 1 });
+
+  return accounts.map((account) => ({
+    id: account.id,
+    accountNumber: account.accountNumber,
+    name: account.name,
+    category,
+  }));
 };
 
 /**

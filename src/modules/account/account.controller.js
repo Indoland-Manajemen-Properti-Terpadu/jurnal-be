@@ -11,6 +11,11 @@ module.exports.getAccounts = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send(accounts);
 });
 
+module.exports.getFilteredAccounts = catchAsync(async (req, res) => {
+  const accounts = await accountService.getAccountsFilteredByMappingCategory(req.site.id, req.query.category);
+  return ApiResponse.success(res, httpStatus.OK, 'Get filtered accounts success', accounts);
+});
+
 module.exports.getAccount = catchAsync(async (req, res) => {
   const account = await accountService.getAccountById(req.params.accountId);
   if (!account) {

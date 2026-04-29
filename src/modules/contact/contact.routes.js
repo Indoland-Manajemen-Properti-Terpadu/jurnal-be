@@ -1,0 +1,43 @@
+const express = require('express');
+const validate = require('../../middlewares/validate');
+const auth = require('../../middlewares/auth');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { upload } = require('../../utils/multer');
+const contactController = require('./contact.controller');
+const contactValidation = require('./contact.validations');
+const { FILE_UPLOAD_FIELD } = require('./contact.constant');
+
+const router = express.Router();
+
+const accessMiddleware = (...additionalMiddlewares) => ({
+  create: [auth(), menuAccess(MENU.CONTACT, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
+  read: [auth(), menuAccess(MENU.CONTACT, ACCESS_METHOD.READ), ...additionalMiddlewares],
+  update: [auth(), menuAccess(MENU.CONTACT, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
+  delete: [auth(), menuAccess(MENU.CONTACT, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
+});
+
+router
+  .route('/')
+  .post(accessMiddleware(validate(contactValidation.createContact), contactController.createContact).create)
+  .get(accessMiddleware(validate(contactValidation.getContacts), contactController.getContacts).read);
+
+router
+  .route('/groups')
+  .post(accessMiddleware(validate(contactValidation.createContactGroup), contactController.createContactGroup).create)
+  .get(accessMiddleware(validate(contactValidation.getContactGroups), contactController.getContactGroups).read);
+
+router
+  .route('/groups/:groupId')
+  .put(accessMiddleware(validate(contactValidation.updateContactGroup), contactController.updateContactGroup).update)
+  .delete(accessMiddleware(validate(contactValidation.deleteContactGroup), contactController.deleteContactGroup).delete);
+
+router.route('/template/download').get(accessMiddleware(contactController.downloadTemplate).read);
+router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), contactController.importContacts).create);
+router.route('/export').get(accessMiddleware(contactController.exportContacts).read);
+
+router
+  .route('/:contactId')
+  .put(accessMiddleware(validate(contactValidation.updateContact), contactController.updateContact).update);
+
+module.exports = router;
