@@ -14,6 +14,7 @@ const storage = multer.diskStorage({
 });
 
 module.exports = {
+  storage,
   upload: multer({ storage }),
   readFile: (filePath) => {
     return fs.readFileSync(filePath);

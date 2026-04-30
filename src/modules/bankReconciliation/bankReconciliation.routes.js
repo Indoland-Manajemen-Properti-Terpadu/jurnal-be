@@ -1,13 +1,18 @@
 const express = require('express');
+const multer = require('multer');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
-const { upload } = require('../../utils/multer');
+const { storage } = require('../../utils/multer');
 const bankReconciliationController = require('./bankReconciliation.controller');
 const bankReconciliationValidation = require('./bankReconciliation.validations');
 
 const router = express.Router();
+const importUpload = multer({
+  storage,
+  limits: { fileSize: 30 * 1024 * 1024 }, // 30MB file size limit
+});
 
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess(MENU.GENLEDGER, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
@@ -19,7 +24,7 @@ router
   .route('/bank-statements/import')
   .post(
     accessMiddleware(
-      upload.single('file'),
+      importUpload.single('file'),
       validate(bankReconciliationValidation.importBankStatements),
       bankReconciliationController.importBankStatements
     ).create
