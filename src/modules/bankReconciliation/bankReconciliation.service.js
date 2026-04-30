@@ -168,62 +168,87 @@ const getMatchCandidatesForStatement = async (statement, site, session = null) =
 };
 
 const buildImportPreviewRows = (rows) => {
-  return rows.map((row, index) => {
-    const errors = [];
-    const rowKeys = Object.keys(row || {});
-    const unexpectedFields = rowKeys.filter((key) => !IMPORT_ALLOWED_FIELDS.includes(key));
+  const allErrors = {};
 
-    const hasDateField = Object.prototype.hasOwnProperty.call(row, 'TransactionDate');
-    const hasReceivedField = Object.prototype.hasOwnProperty.call(row, 'Received');
-    const hasSpentField = Object.prototype.hasOwnProperty.call(row, 'Spent');
-    const hasDescriptionField = Object.prototype.hasOwnProperty.call(row, 'Description');
+  return {
+    rows: rows.map((row, index) => {
+      const errors = [];
+      const rowKeys = Object.keys(row || {});
+      const unexpectedFields = rowKeys.filter((key) => !IMPORT_ALLOWED_FIELDS.includes(key));
 
-    const date = parseDateFromRow(row);
-    const received = parseNumber(row.Received);
-    const spent = parseNumber(row.Spent);
-    const description = parseDescriptionFromRow(row);
-    const amount = parseAmountFromRow(row);
+      const hasDateField = Object.prototype.hasOwnProperty.call(row, 'TransactionDate');
+      const hasReceivedField = Object.prototype.hasOwnProperty.call(row, 'Received');
+      const hasSpentField = Object.prototype.hasOwnProperty.call(row, 'Spent');
+      const hasDescriptionField = Object.prototype.hasOwnProperty.call(row, 'Description');
 
-    const isDateValid = hasDateField && date !== null;
-    const isReceivedValid = hasReceivedField && received !== null && received >= 0;
-    const isSpentValid = hasSpentField && spent !== null && spent >= 0;
-    const isDescriptionValid = hasDescriptionField && description.length < 1000;
+      const date = parseDateFromRow(row);
+      const received = parseNumber(row.Received);
+      const spent = parseNumber(row.Spent);
+      const description = parseDescriptionFromRow(row);
+      const amount = parseAmountFromRow(row);
 
-    if (!isDateValid) {
-      errors.push('TransactionDate is required and must be a valid date');
-    }
-    if (!isReceivedValid) {
-      errors.push('Received is required and must be a number greater than or equal to 0');
-    }
-    if (!isSpentValid) {
-      errors.push('Spent is required and must be a number greater than or equal to 0');
-    }
-    if (!isDescriptionValid) {
-      errors.push('Description must be less than 1000 characters');
-    }
-    if (unexpectedFields.length > 0) {
-      errors.push(`Unexpected field(s): ${unexpectedFields.join(', ')}`);
-    }
+      const isDateValid = hasDateField && date !== null;
+      const isReceivedValid = hasReceivedField && received !== null && received >= 0;
+      const isSpentValid = hasSpentField && spent !== null && spent >= 0;
+      const isDescriptionValid = hasDescriptionField && description.length < 1000;
 
-    return {
-      rowIndex: index + 1,
-      TransactionDate: row.TransactionDate,
-      Received: row.Received,
-      Spent: row.Spent,
-      Description: row.Description,
-      date,
-      received,
-      spent,
-      amount,
-      description,
-      isDateValid,
-      isReceivedValid,
-      isSpentValid,
-      isDescriptionValid,
-      isValid: isDateValid && isReceivedValid && isSpentValid && isDescriptionValid && unexpectedFields.length === 0,
-      errors,
-    };
-  });
+      if (!isDateValid) {
+        errors.push('TransactionDate is required and must be a valid date');
+      }
+      if (!isReceivedValid) {
+        errors.push('Received is required and must be a number greater than or equal to 0');
+      }
+      if (!isSpentValid) {
+        errors.push('Spent is required and must be a number greater than or equal to 0');
+      }
+      if (!isDescriptionValid) {
+        errors.push('Description must be less than 1000 characters');
+      }
+      if (unexpectedFields.length > 0) {
+        errors.push(`Unexpected field(s): ${unexpectedFields.join(', ')}`);
+      }
+
+      // Only one of Received or Spent can be greater than 0, not both
+      const bothFilled = received > 0 && spent > 0;
+      const bothEmpty = received === 0 && spent === 0;
+      if (bothFilled) {
+        errors.push('Only one of Received or Spent can be greater than 0');
+      }
+      if (bothEmpty) {
+        errors.push('Either Received or Spent must be greater than 0');
+      }
+
+      if (errors.length > 0) {
+        allErrors[index + 1] = errors;
+      }
+
+      return {
+        rowIndex: index + 1,
+        TransactionDate: row.TransactionDate,
+        Received: row.Received,
+        Spent: row.Spent,
+        Description: row.Description,
+        date,
+        received,
+        spent,
+        amount,
+        description,
+        isDateValid,
+        isReceivedValid: isReceivedValid && !bothFilled && !bothEmpty,
+        isSpentValid: isSpentValid && !bothFilled && !bothEmpty,
+        isDescriptionValid,
+        isValid:
+          isDateValid &&
+          isReceivedValid &&
+          isSpentValid &&
+          isDescriptionValid &&
+          unexpectedFields.length === 0 &&
+          !(bothFilled || bothEmpty),
+        errors,
+      };
+    }),
+    allErrors,
+  };
 };
 
 const importBankStatements = async ({ accountId, entries, file, site }) => {
@@ -246,9 +271,10 @@ const importBankStatements = async ({ accountId, entries, file, site }) => {
 
     return {
       accountId,
-      preview,
-      totalRows: preview.length,
-      totalValid: preview.filter((row) => row.isValid).length,
+      preview: preview.rows,
+      errors: preview.allErrors,
+      totalRows: preview.rows.length,
+      totalValid: preview.rows.filter((row) => row.isValid).length,
     };
   } finally {
     if (file && file.path) {
