@@ -94,13 +94,6 @@ const accountSchema = mongoose.Schema(
       enum: ['master', 'sub', 'header'],
       default: 'master',
     },
-    reconciliationDetail: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'ReconciliationDetail',
-        autopopulate: true,
-      },
-    ],
     journals: [
       {
         type: mongoose.Schema.Types.Map,

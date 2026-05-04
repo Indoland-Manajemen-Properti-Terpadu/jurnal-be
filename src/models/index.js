@@ -3,7 +3,6 @@ const { Token } = require('./token.model');
 const { User } = require('./user.model');
 const { Site } = require('./site.model');
 // const { Account } = require('./account.model');
-const { ReconciliationDetail } = require('./reconciliationDetail.model');
 const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
 const { AppRoute } = require('./appRoutes.model');
 
@@ -14,7 +13,6 @@ module.exports = {
   AccessRole,
   Menu,
   // Account,
-  ReconciliationDetail,
   MenuAccessRolePermission,
   UserAccessRole,
   AppRoute,
