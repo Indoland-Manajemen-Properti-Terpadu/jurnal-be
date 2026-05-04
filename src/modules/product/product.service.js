@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const { Product } = require('./product.model');
 const ApiError = require('../../utils/ApiError');
 
+const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'productCode', 'sellPrice', 'buyPrice'];
+
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
@@ -32,11 +34,12 @@ const getProducts = async (
     filter.productType = productType;
   }
 
-  if (isActive !== undefined && isActive !== null) {
+  if (isActive !== undefined) {
     filter.isActive = isActive;
   }
 
-  const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
+  const safeSortBy = ALLOWED_SORT_FIELDS.includes(sortBy) ? sortBy : 'createdAt';
+  const sort = { [safeSortBy]: sortOrder === 'asc' ? 1 : -1 };
   const skip = (page - 1) * limit;
 
   const [data, total] = await Promise.all([

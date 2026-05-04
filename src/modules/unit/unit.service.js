@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const { Unit } = require('./unit.model');
 const ApiError = require('../../utils/ApiError');
 
+const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'symbol'];
+
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
@@ -11,7 +13,7 @@ const toObjectId = (value, fieldName = 'id') => {
 };
 
 const createUnit = async (payload) => {
-  const existing = await Unit.findOne({ site: payload.site, name: payload.name });
+  const existing = await Unit.findOne({ site: payload.site, name: String(payload.name) });
   if (existing) {
     throw new ApiError(httpStatus.CONFLICT, 'Unit with this name already exists');
   }
@@ -28,7 +30,8 @@ const getUnits = async (siteId, { page = 1, limit = 10, search, sortBy = 'create
     ];
   }
 
-  const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
+  const safeSortBy = ALLOWED_SORT_FIELDS.includes(sortBy) ? sortBy : 'createdAt';
+  const sort = { [safeSortBy]: sortOrder === 'asc' ? 1 : -1 };
   const skip = (page - 1) * limit;
 
   const [data, total] = await Promise.all([
@@ -59,7 +62,7 @@ const updateUnitById = async (unitId, payload, siteId) => {
   const unit = await getUnitById(unitId, siteId);
 
   if (payload.name && payload.name !== unit.name) {
-    const existing = await Unit.findOne({ site: toObjectId(siteId, 'siteId'), name: payload.name });
+    const existing = await Unit.findOne({ site: toObjectId(siteId, 'siteId'), name: String(payload.name) });
     if (existing) {
       throw new ApiError(httpStatus.CONFLICT, 'Unit with this name already exists');
     }

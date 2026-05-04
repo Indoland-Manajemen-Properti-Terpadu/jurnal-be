@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const { Tax } = require('./tax.model');
 const ApiError = require('../../utils/ApiError');
 
+const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'rate'];
+
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
@@ -24,7 +26,8 @@ const getTaxes = async (siteId, { page = 1, limit = 10, search, sortBy = 'create
     ];
   }
 
-  const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
+  const safeSortBy = ALLOWED_SORT_FIELDS.includes(sortBy) ? sortBy : 'createdAt';
+  const sort = { [safeSortBy]: sortOrder === 'asc' ? 1 : -1 };
   const skip = (page - 1) * limit;
 
   const [data, total] = await Promise.all([
