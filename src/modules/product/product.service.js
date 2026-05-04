@@ -5,6 +5,8 @@ const ApiError = require('../../utils/ApiError');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'productCode', 'sellPrice', 'buyPrice'];
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
@@ -24,9 +26,10 @@ const getProducts = async (
   const filter = { site: toObjectId(siteId, 'siteId') };
 
   if (search) {
+    const escapedSearch = escapeRegex(String(search));
     filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { productCode: { $regex: search, $options: 'i' } },
+      { name: { $regex: escapedSearch, $options: 'i' } },
+      { productCode: { $regex: escapedSearch, $options: 'i' } },
     ];
   }
 

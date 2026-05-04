@@ -5,6 +5,8 @@ const ApiError = require('../../utils/ApiError');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'symbol'];
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
@@ -13,7 +15,7 @@ const toObjectId = (value, fieldName = 'id') => {
 };
 
 const createUnit = async (payload) => {
-  const existing = await Unit.findOne({ site: payload.site, name: String(payload.name) });
+  const existing = await Unit.findOne({ site: payload.site, name: { $eq: String(payload.name) } });
   if (existing) {
     throw new ApiError(httpStatus.CONFLICT, 'Unit with this name already exists');
   }
@@ -24,9 +26,10 @@ const createUnit = async (payload) => {
 const getUnits = async (siteId, { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {
   const filter = { site: toObjectId(siteId, 'siteId') };
   if (search) {
+    const escapedSearch = escapeRegex(String(search));
     filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { symbol: { $regex: search, $options: 'i' } },
+      { name: { $regex: escapedSearch, $options: 'i' } },
+      { symbol: { $regex: escapedSearch, $options: 'i' } },
     ];
   }
 
@@ -62,7 +65,7 @@ const updateUnitById = async (unitId, payload, siteId) => {
   const unit = await getUnitById(unitId, siteId);
 
   if (payload.name && payload.name !== unit.name) {
-    const existing = await Unit.findOne({ site: toObjectId(siteId, 'siteId'), name: String(payload.name) });
+    const existing = await Unit.findOne({ site: toObjectId(siteId, 'siteId'), name: { $eq: String(payload.name) } });
     if (existing) {
       throw new ApiError(httpStatus.CONFLICT, 'Unit with this name already exists');
     }

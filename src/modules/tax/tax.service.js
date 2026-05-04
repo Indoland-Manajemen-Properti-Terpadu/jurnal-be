@@ -5,6 +5,8 @@ const ApiError = require('../../utils/ApiError');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'rate'];
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
@@ -20,9 +22,10 @@ const createTax = async (payload) => {
 const getTaxes = async (siteId, { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {
   const filter = { site: toObjectId(siteId, 'siteId') };
   if (search) {
+    const escapedSearch = escapeRegex(String(search));
     filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { taxCode: { $regex: search, $options: 'i' } },
+      { name: { $regex: escapedSearch, $options: 'i' } },
+      { taxCode: { $regex: escapedSearch, $options: 'i' } },
     ];
   }
 
