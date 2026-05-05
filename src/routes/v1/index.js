@@ -15,6 +15,10 @@ const GeneralLedgerModule = require('../../modules/generalLedger');
 const BalanceSheetModule = require('../../modules/balanceSheet');
 const BankReconciliationModule = require('../../modules/bankReconciliation');
 const ContactModule = require('../../modules/contact');
+const UnitModule = require('../../modules/unit');
+const TaxModule = require('../../modules/tax');
+const ProductCategoryModule = require('../../modules/productCategory');
+const ProductModule = require('../../modules/product');
 
 const router = express.Router();
 
@@ -50,6 +54,22 @@ const defaultRoutes = [
   {
     path: '/contacts',
     route: ContactModule.routes,
+  },
+  {
+    path: '/units',
+    route: UnitModule.routes,
+  },
+  {
+    path: '/taxes',
+    route: TaxModule.routes,
+  },
+  {
+    path: '/product-categories',
+    route: ProductCategoryModule.routes,
+  },
+  {
+    path: '/products',
+    route: ProductModule.routes,
   },
   {
     path: '/journal',

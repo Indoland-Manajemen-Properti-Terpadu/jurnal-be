@@ -1,0 +1,86 @@
+const httpStatus = require('http-status');
+const mongoose = require('mongoose');
+const { Product } = require('./product.model');
+const ApiError = require('../../utils/ApiError');
+
+const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'sku'];
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const toObjectId = (value, fieldName = 'id') => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
+  }
+  return new mongoose.Types.ObjectId(value);
+};
+
+const createProduct = async (payload) => {
+  const product = await Product.create(payload);
+  return product;
+};
+
+const getProducts = async (
+  siteId,
+  { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc' } = {}
+) => {
+  const filter = { site: toObjectId(siteId, 'siteId') };
+
+  if (search) {
+    const escapedSearch = escapeRegex(String(search));
+    filter.$or = [
+      { name: { $regex: escapedSearch, $options: 'i' } },
+      { sku: { $regex: escapedSearch, $options: 'i' } },
+    ];
+  }
+
+  const safeSortBy = ALLOWED_SORT_FIELDS.includes(sortBy) ? sortBy : 'createdAt';
+  const sort = { [safeSortBy]: sortOrder === 'asc' ? 1 : -1 };
+  const skip = (page - 1) * limit;
+
+  const [data, total] = await Promise.all([
+    Product.find(filter).sort(sort).skip(skip).limit(limit),
+    Product.countDocuments(filter),
+  ]);
+
+  return {
+    data,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+};
+
+const getProductById = async (productId, siteId) => {
+  const product = await Product.findOne({
+    _id: toObjectId(productId, 'productId'),
+    site: toObjectId(siteId, 'siteId'),
+  });
+  if (!product) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Product not found');
+  }
+  return product;
+};
+
+const updateProductById = async (productId, payload, siteId) => {
+  const product = await getProductById(productId, siteId);
+  Object.assign(product, payload);
+  await product.save();
+  return product;
+};
+
+const deleteProductById = async (productId, siteId) => {
+  const product = await getProductById(productId, siteId);
+  await product.delete();
+  return product;
+};
+
+module.exports = {
+  createProduct,
+  getProducts,
+  getProductById,
+  updateProductById,
+  deleteProductById,
+};

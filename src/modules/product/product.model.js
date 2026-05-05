@@ -1,0 +1,63 @@
+const mongoose = require('mongoose');
+const crypto = require('crypto');
+const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+
+const productSchema = mongoose.Schema(
+  {
+    site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    productCategory: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductCategory', autopopulate: true },
+    name: { type: String, required: true, trim: true },
+    sku: { type: String, unique: true },
+    image: { type: String },
+    buyingInfo: {
+      isPurchased: { type: Boolean, default: false },
+      unitPrice: { type: Number },
+      purchaseAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
+      purchaseTax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },
+    },
+    sellingInfo: {
+      isSold: { type: Boolean, default: false },
+      unitPrice: { type: Number },
+      salesAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
+      salesTax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },
+    },
+    inventoryInfo: {
+      isTracked: { type: Boolean, default: false },
+      inventoryAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
+      minStock: { type: Number, default: 0 },
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+productSchema.plugin(toJSON);
+productSchema.plugin(paginate);
+productSchema.plugin(autoPopulate);
+productSchema.plugin(mongooseDelete, {
+  deletedAt: true,
+});
+
+productSchema.pre('validate', async function (next) {
+  if (!this.sku) {
+    this.sku = `SKU-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  }
+  next();
+});
+
+productSchema.pre('find', function () {
+  this.where({ deleted: false });
+});
+
+productSchema.pre('findOne', function () {
+  this.where({ deleted: false });
+});
+
+productSchema.pre('findById', function () {
+  this.where({ deleted: false });
+});
+
+const Product = mongoose.model('Product', productSchema);
+
+module.exports = { Product, productSchema };

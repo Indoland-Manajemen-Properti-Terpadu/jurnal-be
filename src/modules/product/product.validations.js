@@ -1,0 +1,66 @@
+const Joi = require('joi');
+const { objectId } = require('../../validations/custom.validation');
+
+const productBody = Joi.object().keys({
+  productCategory: Joi.string().custom(objectId).allow('', null),
+  name: Joi.string().trim().required(),
+  sku: Joi.string().allow('', null),
+  image: Joi.string().allow('', null),
+  buyingInfo: Joi.object()
+    .keys({
+      isPurchased: Joi.boolean().default(false),
+      unitPrice: Joi.number().min(0).allow(null),
+      purchaseAccount: Joi.string().custom(objectId).allow('', null),
+      purchaseTax: Joi.string().custom(objectId).allow('', null),
+    })
+    .unknown(false),
+  sellingInfo: Joi.object()
+    .keys({
+      isSold: Joi.boolean().default(false),
+      unitPrice: Joi.number().min(0).allow(null),
+      salesAccount: Joi.string().custom(objectId).allow('', null),
+      salesTax: Joi.string().custom(objectId).allow('', null),
+    })
+    .unknown(false),
+  inventoryInfo: Joi.object()
+    .keys({
+      isTracked: Joi.boolean().default(false),
+      inventoryAccount: Joi.string().custom(objectId).allow('', null),
+      minStock: Joi.number().min(0).default(0),
+    })
+    .unknown(false),
+});
+
+module.exports.createProduct = {
+  body: productBody,
+};
+
+module.exports.updateProduct = {
+  params: Joi.object().keys({
+    productId: Joi.string().custom(objectId).required(),
+  }),
+  body: productBody.fork(['name'], (schema) => schema.optional()),
+};
+
+module.exports.getProducts = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(10),
+    search: Joi.string().trim().allow(''),
+    sortBy: Joi.string().trim().default('createdAt'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
+  }),
+};
+
+module.exports.getProductDetail = {
+  params: Joi.object().keys({
+    productId: Joi.string().custom(objectId).required(),
+  }),
+};
+
+module.exports.deleteProduct = {
+  params: Joi.object().keys({
+    productId: Joi.string().custom(objectId).required(),
+  }),
+};
