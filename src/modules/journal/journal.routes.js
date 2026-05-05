@@ -66,13 +66,11 @@ const prefetchJournalDate = async (req, _, next) => {
   }
 };
 
-router.route('/:journalId').delete(
-  accessMiddleware(
-    prefetchJournalDate,
-    checkPeriodLock,
-    journalTransactionController.deleteJournalTransaction
-  ).delete
-);
+router
+  .route('/:journalId')
+  .delete(
+    accessMiddleware(prefetchJournalDate, checkPeriodLock, journalTransactionController.deleteJournalTransaction).delete
+  );
 
 router
   .route('/import')
@@ -84,12 +82,8 @@ router
     ).create
   );
 
-router
-  .route('/audit-logs')
-  .get(accessMiddleware(journalTransactionController.getJournalAuditLogs).read);
+router.route('/audit-logs').get(accessMiddleware(journalTransactionController.getJournalAuditLogs).read);
 
-router
-  .route('/audit-logs/:id')
-  .get(accessMiddleware(journalTransactionController.getJournalAuditLogDetail).read);
+router.route('/audit-logs/:id').get(accessMiddleware(journalTransactionController.getJournalAuditLogDetail).read);
 
 module.exports = router;
