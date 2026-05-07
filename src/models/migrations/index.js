@@ -13,6 +13,8 @@ const coaMigration = require('./coa.migration');
 const configM = require('./config.migration');
 const trxUpdateM = require('./transactionUpdate.migration');
 const bankMasterMigration = require('./bankMaster.migration');
+const paymentTermMigration = require('./paymentTerm.migration');
+const accountMappingMigration = require('./accountMapping.migration');
 
 const startMigration = validate(async () => {
   console.log('--- Running Migrations ---');
@@ -32,6 +34,8 @@ const startMigration = validate(async () => {
   await configM.migrate();
   await trxUpdateM.migrate();
   await bankMasterMigration.runBankMigration();
+  await paymentTermMigration.migrate();
+  await accountMappingMigration.migrate();
 
   console.log('--- All Migrations Finished ---');
 });
