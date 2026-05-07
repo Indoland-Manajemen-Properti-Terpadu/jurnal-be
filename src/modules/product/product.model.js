@@ -7,7 +7,7 @@ const productSchema = mongoose.Schema(
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     productCategory: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductCategory', autopopulate: true },
     name: { type: String, required: true, trim: true },
-    sku: { type: String, unique: true },
+    sku: { type: String },
     image: { type: String },
     buyingInfo: {
       isPurchased: { type: Boolean, default: false },
@@ -31,6 +31,9 @@ const productSchema = mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Compound unique index: sku hanya unik per site, null values diabaikan
+productSchema.index({ site: 1, sku: 1 }, { unique: true, sparse: true, partialFilterExpression: { sku: { $ne: null } } });
 
 productSchema.plugin(toJSON);
 productSchema.plugin(paginate);
