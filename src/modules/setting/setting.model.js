@@ -1,0 +1,90 @@
+const mongoose = require('mongoose');
+const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+
+/**
+ * Number Format Schema — for invoice and transaction number formats
+ */
+const numberFormatSchema = mongoose.Schema(
+  {
+    site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    type: { type: String, enum: ['invoice', 'transaction'], required: true },
+    prefix: { type: String, trim: true, default: '' },
+    suffix: { type: String, trim: true, default: '' },
+    status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    startNumber: { type: Number, default: 1, min: 1 },
+    currentNumber: { type: Number, default: 1, min: 1 },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+numberFormatSchema.plugin(toJSON);
+numberFormatSchema.plugin(paginate);
+numberFormatSchema.plugin(autoPopulate);
+numberFormatSchema.plugin(mongooseDelete, { deletedAt: true });
+
+numberFormatSchema.pre('find', function () {
+  this.where({ deleted: false });
+});
+
+numberFormatSchema.pre('findOne', function () {
+  this.where({ deleted: false });
+});
+
+numberFormatSchema.pre('findById', function () {
+  this.where({ deleted: false });
+});
+
+/**
+ * Generate a formatted number string from the current state
+ * @returns {string}
+ */
+numberFormatSchema.methods.generateNumber = function () {
+  const paddedNumber = String(this.currentNumber).padStart(5, '0');
+  return `${this.prefix}${paddedNumber}${this.suffix}`;
+};
+
+const NumberFormat = mongoose.model('NumberFormat', numberFormatSchema);
+
+/**
+ * Account Mapping Schema — for automatic journal entry account defaults
+ */
+const accountMappingSchema = mongoose.Schema(
+  {
+    site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    key: { type: String, required: true, trim: true },
+    label: { type: String, required: true, trim: true },
+    group: {
+      type: String,
+      enum: ['sales', 'purchase', 'ar_ap', 'inventory', 'other'],
+      required: true,
+    },
+    account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: true, default: null },
+    isDebit: { type: Boolean, required: true },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+accountMappingSchema.plugin(toJSON);
+accountMappingSchema.plugin(paginate);
+accountMappingSchema.plugin(autoPopulate);
+accountMappingSchema.plugin(mongooseDelete, { deletedAt: true });
+
+accountMappingSchema.pre('find', function () {
+  this.where({ deleted: false });
+});
+
+accountMappingSchema.pre('findOne', function () {
+  this.where({ deleted: false });
+});
+
+accountMappingSchema.pre('findById', function () {
+  this.where({ deleted: false });
+});
+
+const AccountMapping = mongoose.model('AccountMapping', accountMappingSchema);
+
+module.exports = { NumberFormat, numberFormatSchema, AccountMapping, accountMappingSchema };

@@ -1,0 +1,60 @@
+const express = require('express');
+const validate = require('../../middlewares/validate');
+const auth = require('../../middlewares/auth');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const settingController = require('./setting.controller');
+const settingValidation = require('./setting.validations');
+
+const router = express.Router();
+
+const accessMiddleware = (...additionalMiddlewares) => ({
+  create: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
+  read: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.READ), ...additionalMiddlewares],
+  update: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
+  delete: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
+});
+
+// Number Format routes
+router
+  .route('/number-formats')
+  .post(
+    accessMiddleware(validate(settingValidation.createNumberFormat), settingController.createNumberFormat).create
+  )
+  .get(accessMiddleware(validate(settingValidation.getNumberFormats), settingController.getNumberFormats).read);
+
+router
+  .route('/number-formats/:numberFormatId')
+  .get(
+    accessMiddleware(validate(settingValidation.getNumberFormatDetail), settingController.getNumberFormatDetail).read
+  )
+  .put(
+    accessMiddleware(validate(settingValidation.updateNumberFormat), settingController.updateNumberFormat).update
+  )
+  .delete(
+    accessMiddleware(validate(settingValidation.deleteNumberFormat), settingController.deleteNumberFormat).delete
+  );
+
+// Account Mapping routes
+router
+  .route('/account-mappings')
+  .get(accessMiddleware(settingController.getAccountMappings).read);
+
+router
+  .route('/account-mappings/batch')
+  .put(
+    accessMiddleware(validate(settingValidation.batchUpdateAccountMappings), settingController.batchUpdateAccountMappings)
+      .update
+  );
+
+router
+  .route('/account-mappings/seed')
+  .post(accessMiddleware(settingController.seedAccountMappings).create);
+
+router
+  .route('/account-mappings/:mappingId')
+  .put(
+    accessMiddleware(validate(settingValidation.updateAccountMapping), settingController.updateAccountMapping).update
+  );
+
+module.exports = router;
