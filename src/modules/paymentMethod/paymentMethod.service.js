@@ -1,0 +1,102 @@
+const httpStatus = require('http-status');
+const mongoose = require('mongoose');
+const { PaymentMethod } = require('./paymentMethod.model');
+const ApiError = require('../../utils/ApiError');
+
+const toObjectId = (value, fieldName = 'id') => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
+  }
+  return new mongoose.Types.ObjectId(value);
+};
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Create a payment method
+ * @param {Object} payload
+ * @returns {Promise<PaymentMethod>}
+ */
+const createPaymentMethod = async (payload) => {
+  const pm = await PaymentMethod.create(payload);
+  return pm;
+};
+
+/**
+ * Get all payment methods by site
+ * @param {string} siteId
+ * @param {Object} options
+ * @returns {Promise<Object>}
+ */
+const getPaymentMethods = async (siteId, { page = 1, limit = 50, search, sortBy = 'createdAt', sortOrder = 'asc' } = {}) => {
+  const filter = { site: toObjectId(siteId, 'siteId') };
+
+  if (search) {
+    const escapedSearch = escapeRegex(String(search));
+    filter.name = { $regex: escapedSearch, $options: 'i' };
+  }
+
+  const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
+  const skip = (page - 1) * limit;
+
+  const [data, total] = await Promise.all([
+    PaymentMethod.find(filter).sort(sort).skip(skip).limit(limit),
+    PaymentMethod.countDocuments(filter),
+  ]);
+
+  return {
+    data,
+    pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+  };
+};
+
+/**
+ * Get payment method by id
+ * @param {string} paymentMethodId
+ * @param {string} siteId
+ * @returns {Promise<PaymentMethod>}
+ */
+const getPaymentMethodById = async (paymentMethodId, siteId) => {
+  const pm = await PaymentMethod.findOne({
+    _id: toObjectId(paymentMethodId, 'paymentMethodId'),
+    site: toObjectId(siteId, 'siteId'),
+  });
+  if (!pm) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Payment method not found');
+  }
+  return pm;
+};
+
+/**
+ * Update payment method by id
+ * @param {string} paymentMethodId
+ * @param {Object} payload
+ * @param {string} siteId
+ * @returns {Promise<PaymentMethod>}
+ */
+const updatePaymentMethodById = async (paymentMethodId, payload, siteId) => {
+  const pm = await getPaymentMethodById(paymentMethodId, siteId);
+  Object.assign(pm, payload);
+  await pm.save();
+  return pm;
+};
+
+/**
+ * Delete payment method by id
+ * @param {string} paymentMethodId
+ * @param {string} siteId
+ * @returns {Promise<PaymentMethod>}
+ */
+const deletePaymentMethodById = async (paymentMethodId, siteId) => {
+  const pm = await getPaymentMethodById(paymentMethodId, siteId);
+  await pm.delete();
+  return pm;
+};
+
+module.exports = {
+  createPaymentMethod,
+  getPaymentMethods,
+  getPaymentMethodById,
+  updatePaymentMethodById,
+  deletePaymentMethodById,
+};
