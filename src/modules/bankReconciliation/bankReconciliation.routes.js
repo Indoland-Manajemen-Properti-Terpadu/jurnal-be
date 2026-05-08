@@ -84,4 +84,13 @@ router
     ).create
   );
 
+router
+  .route('/bank-statements/:bankStatementId')
+  .delete(
+    accessMiddleware(
+      validate(bankReconciliationValidation.deleteBankStatement),
+      bankReconciliationController.deleteBankStatement
+    ).update
+  );
+
 module.exports = router;

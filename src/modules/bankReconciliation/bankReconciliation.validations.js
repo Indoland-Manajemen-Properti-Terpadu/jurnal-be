@@ -87,3 +87,9 @@ module.exports.createReconciliationAdjustment = {
     description: Joi.string().allow('', null),
   }),
 };
+
+module.exports.deleteBankStatement = {
+  params: Joi.object().keys({
+    bankStatementId: Joi.string().required().custom(objectId),
+  }),
+};

@@ -91,6 +91,12 @@ const createReconciliationAdjustment = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.CREATED, 'Reconciliation adjustment created successfully', data);
 });
 
+const deleteBankStatement = catchAsync(async (req, res) => {
+  await bankReconciliationService.deleteBankStatement(req.params.bankStatementId, req.site.id);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Bank statement deleted successfully');
+});
+
 module.exports = {
   importBankStatements,
   confirmImportBankStatements,
@@ -99,4 +105,5 @@ module.exports = {
   getUnreconciledJournalDetailsByBankStatement,
   matchReconciliation,
   createReconciliationAdjustment,
+  deleteBankStatement,
 };

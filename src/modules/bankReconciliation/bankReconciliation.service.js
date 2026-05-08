@@ -699,6 +699,26 @@ const createReconciliationAdjustment = async (
   }
 };
 
+const deleteBankStatement = async (bankStatementId, site) => {
+  const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
+
+  const bankStatement = await BankStatement.findOne({
+    _id: bankStatementObjectId,
+    site,
+    deleted: false,
+  });
+
+  if (!bankStatement) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Bank statement not found');
+  }
+
+  if (bankStatement.isReconciled) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot delete bank statement that has already been reconciled');
+  }
+
+  await BankStatement.deleteOne({ _id: bankStatementObjectId });
+};
+
 module.exports = {
   importBankStatements,
   confirmImportBankStatements,
@@ -708,4 +728,5 @@ module.exports = {
   getUnreconciledJournalDetailsByBankStatement,
   matchReconciliation,
   createReconciliationAdjustment,
+  deleteBankStatement,
 };
