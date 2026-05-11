@@ -417,7 +417,7 @@ module.exports.migrateAccount = async (site, session = null) => {
       }))
     );
 
-    await Account.create(newSubAccounts, { session });
+    await Account.create(newSubAccounts, { session, ordered: true });
 
     const masterAccounts = accountList.filter((account) => account.level === 'master');
 
@@ -440,7 +440,7 @@ module.exports.migrateAccount = async (site, session = null) => {
       })
     );
 
-    await Account.create(newMasterAccounts, { session });
+    await Account.create(newMasterAccounts, { session, ordered: true });
 
     return masterAccounts;
   } catch (error) {

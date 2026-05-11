@@ -4,6 +4,7 @@ const createSite = {
   body: Joi.object().keys({
     name: Joi.string().required(),
     accessKey: Joi.string(),
+    external_site_id: Joi.string(),
   }),
 };
 

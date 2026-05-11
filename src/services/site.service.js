@@ -16,8 +16,12 @@ const createSite = async (body) => {
 
   const session = await mongoose.startSession();
   session.startTransaction();
-  try {
-    const [site] = await Site.create([body], { session });
+  try {    
+    const [site] = await Site.create([{
+      name: body.name,
+      accessKey: body.accessKey,
+      external_site_id: body.external_site_id,
+    }], { session });
     await accountService.migrateAccount(site, session);
 
     await session.commitTransaction();
