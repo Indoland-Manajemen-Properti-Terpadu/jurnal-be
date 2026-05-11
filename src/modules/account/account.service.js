@@ -22,7 +22,7 @@ const { JournalTransactionDetail } = journal.modelDetail;
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
-  const showArchived = req.query.showArchived === 'true';
+  const showArchived = Boolean(req.query.showArchived);
 
   const baseFilter = { ...filter };
   if (!showArchived) {
