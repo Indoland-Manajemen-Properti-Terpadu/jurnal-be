@@ -40,7 +40,44 @@ module.exports.getAccounts = async (filter, req) => {
     }).sort({ accountNumber: 1 }),
   };
 
-  const results = [...accounts.results];
+  let results = [...accounts.results];
+
+  // Filter out archived sub-accounts if showArchived is false
+  if (!showArchived && results.length > 0) {
+    // Get all sub-account IDs from master accounts
+    const allSubAccountIds = results
+      .filter(acc => acc.subAccount && acc.subAccount.length > 0)
+      .flatMap(acc => acc.subAccount.map(sub => (sub._id || sub).toString()));
+
+    if (allSubAccountIds.length > 0) {
+      // Find archived sub-accounts
+      const archivedSubIds = (
+        await Account.find({
+          _id: { $in: allSubAccountIds },
+          isArchived: true,
+        }, '_id')
+      ).map(sub => sub._id.toString());
+
+      const archivedSubIdSet = new Set(archivedSubIds);
+
+      // Filter out archived sub-accounts from the subAccount arrays and also filter results
+      results = results.filter(account => {
+        // If this account is a sub-account and is archived, remove it from results
+        if (account.level === 'sub' && archivedSubIdSet.has(account._id.toString())) {
+          return false;
+        }
+        return true;
+      }).map(account => {
+        // If this is a master account, filter its sub-accounts
+        if (account.subAccount && account.subAccount.length > 0) {
+          account.subAccount = account.subAccount.filter(
+            sub => !archivedSubIdSet.has((sub._id || sub).toString())
+          );
+        }
+        return account;
+      });
+    }
+  }
 
   if (results.length > 0) {
     const transactions = groupBy(
@@ -72,7 +109,7 @@ module.exports.getAccounts = async (filter, req) => {
     }
   }
 
-  return accounts;
+  return { results };
 };
 
 /**
