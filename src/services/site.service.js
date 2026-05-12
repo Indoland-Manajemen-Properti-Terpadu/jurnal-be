@@ -1,6 +1,9 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
-const { Site } = require('../models');
+const { Site, User } = require('../models');
+const { Account } = require('../modules/account/account.model');
+const { Contact } = require('../modules/contact/contact.model');
+const { Sale } = require('../modules/sale/sale.model');
 const ApiError = require('../utils/ApiError');
 const accountService = require('../modules/account/account.service');
 
@@ -35,7 +38,60 @@ const createSite = async (body) => {
 };
 
 const getSiteById = async (id) => {
-  return Site.findById(id).exec();
+  const site = await Site.findById(id).exec();
+  if (!site) return site;
+
+  const [users, accounts, contacts, sales] = await Promise.all([
+    User.countDocuments({ site: id }),
+    Account.countDocuments({ site: id }),
+    Contact.countDocuments({ site: id }),
+    Sale.countDocuments({ site: id }),
+  ]);
+
+  return {
+    ...site.toJSON(),
+    summary: {
+      users,
+      accounts,
+      contacts,
+      sales,
+    },
+  };
+};
+
+/**
+ * Query for sites
+ * @param {Object} filter - Mongo filter
+ * @param {Object} options - Query options
+ * @returns {Promise<QueryResult>}
+ */
+const querySites = async (filter, options) => {
+  const sites = await Site.paginate(filter, options);
+  
+  if (sites && sites.results) {
+    sites.results = await Promise.all(
+      sites.results.map(async (site) => {
+        const [users, accounts, contacts, sales] = await Promise.all([
+          User.countDocuments({ site: site.id }),
+          Account.countDocuments({ site: site.id }),
+          Contact.countDocuments({ site: site.id }),
+          Sale.countDocuments({ site: site.id }),
+        ]);
+        
+        return {
+          ...site.toJSON(),
+          summary: {
+            users,
+            accounts,
+            contacts,
+            sales,
+          },
+        };
+      })
+    );
+  }
+  
+  return sites;
 };
 
 const getSiteByToken = async (accessKey) => {
@@ -51,4 +107,5 @@ module.exports = {
   getSiteById,
   getSiteByToken,
   getSiteByExternalSiteId,
+  querySites,
 };

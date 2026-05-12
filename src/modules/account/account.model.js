@@ -29,7 +29,6 @@ const accountSchema = mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      unique: true,
     },
     category: {
       type: mongoose.Schema.Types.ObjectId,
@@ -111,6 +110,11 @@ const accountSchema = mongoose.Schema(
   }
 );
 
+accountSchema.index(
+  { accountNumber: 1, site: 1 },
+  { unique: true, partialFilterExpression: { deleted: false } }
+);
+
 // add plugin that converts mongoose to json
 accountSchema.plugin(toJSON);
 accountSchema.plugin(paginate);
@@ -122,11 +126,12 @@ accountSchema.plugin(mongooseDelete, {
 /**
  * Check if accountNumber is taken
  * @param {string} accountNumber
+ * @param {ObjectId} siteId
  * @param {ObjectId} [accountId]
  * @returns {Promise<boolean>}
  */
-accountSchema.statics.isAccountNumberExist = async function (accountNumber, accountId = null) {
-  const account = await this.findOne({ accountNumber, _id: { $ne: accountId } });
+accountSchema.statics.isAccountNumberExist = async function (accountNumber, siteId, accountId = null) {
+  const account = await this.findOne({ accountNumber, site: siteId, _id: { $ne: accountId } });
   return !!account;
 };
 

@@ -30,6 +30,7 @@ const envVarsSchema = Joi.object()
     OAUTH_CLIENT_ID: Joi.string().allow(''),
     OAUTH_CLIENT_SECRET: Joi.string().allow(''),
     OAUTH_REDIRECT_URI: Joi.string().uri().allow(''),
+    API_TOKEN: Joi.string().description('Master API token for external app consumption'),
   })
   .unknown();
 
@@ -77,4 +78,5 @@ module.exports = {
     clientSecret: envVars.OAUTH_CLIENT_SECRET,
     redirectUri: envVars.OAUTH_REDIRECT_URI,
   },
+  apiToken: envVars.API_TOKEN,
 };

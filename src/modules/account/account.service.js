@@ -136,7 +136,7 @@ module.exports.updateAccountById = async (accountId, updateBody) => {
   if (account.isLocked) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat diubah');
   }
-  if (updateBody.accountNumber && (await Account.isAccountNumberExist(updateBody.accountNumber, accountId))) {
+  if (updateBody.accountNumber && (await Account.isAccountNumberExist(updateBody.accountNumber, account.site, accountId))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Account number already taken');
   }
   Object.assign(account, updateBody);
@@ -200,7 +200,7 @@ const createHeadAccount = async (requestBody) => {
 };
 
 module.exports.createAccount = async (requestBody) => {
-  if (requestBody.accountNumber && (await Account.isAccountNumberExist(requestBody.accountNumber))) {
+  if (requestBody.accountNumber && (await Account.isAccountNumberExist(requestBody.accountNumber, requestBody.site))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
   }
 
