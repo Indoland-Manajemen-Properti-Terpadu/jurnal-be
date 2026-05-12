@@ -30,7 +30,12 @@ const getSiteByToken = catchAsync(async (req, res) => {
   if (!site) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Site not found');
   }
-  res.send(site);
+  return ApiResponse.success(res, httpStatus.OK, "Berhasil mendapatkan data site", site);
+});
+
+const deleteSite = catchAsync(async (req, res) => {
+  await siteService.deleteSiteById(req.params.siteId);
+  return ApiResponse.success(res, httpStatus.OK, "Berhasil menghapus data site", null);
 });
 
 module.exports = {
@@ -38,4 +43,5 @@ module.exports = {
   getSites,
   getSiteById,
   getSiteByToken,
+  deleteSite,
 };

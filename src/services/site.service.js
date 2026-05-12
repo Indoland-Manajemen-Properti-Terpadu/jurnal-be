@@ -102,10 +102,64 @@ const getSiteByExternalSiteId = async (externalSiteId) => {
   return Site.findOne({ external_site_id: String(externalSiteId) }).exec();
 };
 
+const deleteSiteById = async (siteId) => {
+  const site = await Site.findById(siteId);
+  if (!site) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Site not found');
+  }
+
+  const hasUsers = await User.exists({ site: siteId });
+  if (hasUsers) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak dapat menghapus site karena masih ada user yang terdaftar');
+  }
+
+  // Use optional chaining/try-catch for journal import in case it's not registered
+  let hasJournals = false;
+  if (mongoose.models.JournalTransaction) {
+    hasJournals = await mongoose.models.JournalTransaction.exists({ site: siteId });
+  } else {
+    try {
+      const { JournalTransaction } = require('../modules/journal/journal.model');
+      hasJournals = await JournalTransaction.exists({ site: siteId });
+    } catch (e) {
+      // Ignored if journal module doesn't exist
+    }
+  }
+
+  if (hasJournals) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak dapat menghapus site karena masih memiliki riwayat transaksi jurnal');
+  }
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const models = Object.keys(mongoose.models);
+    for (const modelName of models) {
+      const model = mongoose.models[modelName];
+      if (model.schema.path('site') && modelName !== 'Site' && modelName !== 'User') {
+        await model.collection.deleteMany(
+          { site: new mongoose.Types.ObjectId(siteId) },
+          { session }
+        );
+      }
+    }
+
+    await Site.findByIdAndDelete(siteId).session(session);
+
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
 module.exports = {
   createSite,
   getSiteById,
   getSiteByToken,
   getSiteByExternalSiteId,
   querySites,
+  deleteSiteById,
 };

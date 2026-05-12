@@ -13,7 +13,11 @@ router
   .post(validate(siteValidation.createSite), siteController.createSite)
   .get(validate(siteValidation.getSites), siteController.getSites);
 
-router.route('/:siteId').get(siteController.getSiteById);
+router
+  .route('/:siteId')
+  .get(siteController.getSiteById)
+  .delete(validate(siteValidation.deleteSite), siteController.deleteSite);
+
 router.route('/get/by-token').get(siteController.getSiteByToken);
 
 module.exports = router;

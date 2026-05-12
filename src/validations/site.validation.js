@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { objectId } = require('./custom.validation');
 
 const createSite = {
   body: Joi.object().keys({
@@ -17,4 +18,10 @@ const getSites = {
   }),
 };
 
-module.exports = { createSite, getSites };
+const deleteSite = {
+  params: Joi.object().keys({
+    siteId: Joi.string().custom(objectId).required(),
+  }),
+};
+
+module.exports = { createSite, getSites, deleteSite };
