@@ -19,6 +19,12 @@ const UnitModule = require('../../modules/unit');
 const TaxModule = require('../../modules/tax');
 const ProductCategoryModule = require('../../modules/productCategory');
 const ProductModule = require('../../modules/product');
+const TagModule = require('../../modules/tag');
+const PaymentTermModule = require('../../modules/paymentTerm');
+const PaymentMethodModule = require('../../modules/paymentMethod');
+const SettingModule = require('../../modules/setting');
+const SaleModule = require('../../modules/sale');
+const SalePaymentModule = require('../../modules/salePayment');
 
 const router = express.Router();
 
@@ -86,6 +92,30 @@ const defaultRoutes = [
   {
     path: '/reports',
     route: BalanceSheetModule.routes,
+  },
+  {
+    path: '/tags',
+    route: TagModule.routes,
+  },
+  {
+    path: '/payment-terms',
+    route: PaymentTermModule.routes,
+  },
+  {
+    path: '/payment-methods',
+    route: PaymentMethodModule.routes,
+  },
+  {
+    path: '/settings',
+    route: SettingModule.routes,
+  },
+  {
+    path: '/sales',
+    route: SaleModule.routes,
+  },
+  {
+    path: '/sale-payments',
+    route: SalePaymentModule.routes,
   },
   {
     path: '/',

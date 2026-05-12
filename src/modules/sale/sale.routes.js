@@ -1,0 +1,98 @@
+const express = require('express');
+const validate = require('../../middlewares/validate');
+const auth = require('../../middlewares/auth');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { upload } = require('../../utils/multer');
+const saleController = require('./sale.controller');
+const saleValidation = require('./sale.validations');
+
+const router = express.Router();
+
+router
+  .route('/')
+  .post(
+    (req, res, next) => {
+      upload.array('attachments', 5)(req, res, (err) => {
+        if (err) {
+          if (err.code === 'LIMIT_FILE_SIZE') {
+            return res.status(400).json({ message: 'File terlalu besar. Maksimal 5MB per file.' });
+          }
+          if (err.code === 'LIMIT_FILE_COUNT') {
+            return res.status(400).json({ message: 'Terlalu banyak file. Maksimal 5 file.' });
+          }
+          if (err.field) {
+            return res.status(400).json({ message: `Field "${err.field}" tidak dikenali. Gunakan "attachments".` });
+          }
+          return res.status(400).json({ message: err.message });
+        }
+        next();
+      });
+    },
+    validate(saleValidation.createSale),
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+    saleController.createSale
+  )
+  .get(auth(), menuAccess(MENU.SALES, ACCESS_METHOD.READ), validate(saleValidation.getSales), saleController.getSales);
+
+// Public invoice link (no auth)
+router.route('/public/:linkToken').get(validate(saleValidation.getPublicInvoice), saleController.getPublicInvoice);
+
+router
+  .route('/:saleId')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.getSaleDetail),
+    saleController.getSaleDetail
+  )
+  .put(
+    (req, res, next) => {
+      upload.array('attachments', 5)(req, res, (err) => {
+        if (err) {
+          if (err.code === 'LIMIT_FILE_SIZE') {
+            return res.status(400).json({ message: 'File terlalu besar. Maksimal 5MB per file.' });
+          }
+          if (err.code === 'LIMIT_FILE_COUNT') {
+            return res.status(400).json({ message: 'Terlalu banyak file. Maksimal 5 file.' });
+          }
+          if (err.field) {
+            return res.status(400).json({ message: `Field "${err.field}" tidak dikenali. Gunakan "attachments".` });
+          }
+          return res.status(400).json({ message: err.message });
+        }
+        next();
+      });
+    },
+    validate(saleValidation.updateSale),
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
+    saleController.updateSale
+  )
+  .delete(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.DELETE),
+    validate(saleValidation.deleteSale),
+    saleController.deleteSale
+  );
+
+router
+  .route('/:saleId/print')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.printSalePdf),
+    saleController.printSalePdf
+  );
+
+router
+  .route('/:saleId/invoice-link')
+  .post(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+    validate(saleValidation.generateInvoiceLink),
+    saleController.generateInvoiceLink
+  );
+
+module.exports = router;

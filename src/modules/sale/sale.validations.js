@@ -1,0 +1,95 @@
+const Joi = require('joi');
+const { objectId } = require('../../validations/custom.validation');
+
+const saleItemSchema = Joi.object().keys({
+  product: Joi.string().custom(objectId).required(),
+  description: Joi.string().trim().allow('', null),
+  quantity: Joi.number().min(0.01).required(),
+  unitPrice: Joi.number().min(0).required(),
+  tax: Joi.string().custom(objectId).allow('', null),
+});
+
+module.exports.createSale = {
+  body: Joi.object().keys({
+    customer: Joi.string().custom(objectId).required(),
+    emails: Joi.array().items(Joi.string().email()).default([]),
+    billingAddress: Joi.string().trim().allow('', null),
+    transactionDate: Joi.date().required(),
+    transactionNumber: Joi.string().trim().allow('', null),
+    tags: Joi.array().items(Joi.string().custom(objectId)).default([]),
+    customerRefNumber: Joi.string().trim().allow('', null),
+    paymentTerm: Joi.string().custom(objectId).allow('', null),
+    dueDate: Joi.date().required(),
+    isPriceIncludeTax: Joi.boolean().default(false),
+    items: Joi.array().items(saleItemSchema).min(1).required(),
+    discountType: Joi.string().valid('percentage', 'nominal').allow(null),
+    discountValue: Joi.number().min(0).default(0),
+    withholdingType: Joi.string().valid('percentage', 'nominal').allow(null),
+    withholdingValue: Joi.number().min(0).default(0),
+    withholdingAccount: Joi.string().custom(objectId).allow('', null),
+    message: Joi.string().trim().allow('', null),
+    memo: Joi.string().trim().allow('', null),
+  }),
+};
+
+module.exports.updateSale = {
+  params: Joi.object().keys({
+    saleId: Joi.string().custom(objectId).required(),
+  }),
+  body: Joi.object().keys({
+    customer: Joi.string().custom(objectId),
+    emails: Joi.array().items(Joi.string().email()),
+    billingAddress: Joi.string().trim().allow('', null),
+    transactionDate: Joi.date(),
+    transactionNumber: Joi.string().trim().allow('', null),
+    tags: Joi.array().items(Joi.string().custom(objectId)),
+    customerRefNumber: Joi.string().trim().allow('', null),
+    paymentTerm: Joi.string().custom(objectId).allow('', null),
+    dueDate: Joi.date(),
+    isPriceIncludeTax: Joi.boolean(),
+    items: Joi.array().items(saleItemSchema).min(1),
+    discountType: Joi.string().valid('percentage', 'nominal').allow(null),
+    discountValue: Joi.number().min(0),
+    withholdingType: Joi.string().valid('percentage', 'nominal').allow(null),
+    withholdingValue: Joi.number().min(0),
+    withholdingAccount: Joi.string().custom(objectId).allow('', null),
+    message: Joi.string().trim().allow('', null),
+    memo: Joi.string().trim().allow('', null),
+    status: Joi.string().valid('DRAFT', 'SENT', 'VOID'),
+  }),
+};
+
+module.exports.getSales = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(10),
+    search: Joi.string().trim().allow(''),
+    sortBy: Joi.string().trim().default('createdAt'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
+    status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
+    customer: Joi.string().custom(objectId),
+    startDate: Joi.date(),
+    endDate: Joi.date(),
+  }),
+};
+
+module.exports.getSaleDetail = {
+  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+};
+
+module.exports.deleteSale = {
+  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+};
+
+module.exports.printSalePdf = {
+  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+};
+
+module.exports.generateInvoiceLink = {
+  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+};
+
+module.exports.getPublicInvoice = {
+  params: Joi.object().keys({ linkToken: Joi.string().required() }),
+};

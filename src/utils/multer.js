@@ -13,9 +13,24 @@ const storage = multer.diskStorage({
   },
 });
 
+// File filter untuk validasi tipe file
+const fileFilter = (req, file, cb) => {
+  // Allow semua tipe file, bisa dikustomisasi sesuai kebutuhan
+  cb(null, true);
+};
+
+// Konfigurasi multer dengan limit 5MB per file
+const uploadConfig = {
+  storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB
+  },
+  fileFilter,
+};
+
 module.exports = {
   storage,
-  upload: multer({ storage }),
+  upload: multer(uploadConfig),
   readFile: (filePath) => {
     return fs.readFileSync(filePath);
   },

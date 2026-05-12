@@ -1,0 +1,492 @@
+/* eslint-disable prettier/prettier */
+/* eslint-disable no-restricted-syntax */
+/* eslint-disable no-await-in-loop */
+const httpStatus = require('http-status');
+const mongoose = require('mongoose');
+const moment = require('moment');
+const crypto = require('crypto');
+const pdf = require('html-pdf');
+const { Sale } = require('./sale.model');
+const { Tax } = require('../tax/tax.model');
+const { Product } = require('../product/product.model');
+const { Contact } = require('../contact/contact.model');
+const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
+const settingService = require('../setting/setting.service');
+const MediasModule = require('../medias');
+const ApiError = require('../../utils/ApiError');
+const logger = require('../../config/logger');
+const { SALE_STATUS, DISCOUNT_TYPE } = require('./sale.constant');
+
+const toObjectId = (value, fieldName = 'id') => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
+  }
+  return new mongoose.Types.ObjectId(value);
+};
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Backend calculation — recalculates all totals from items to ensure consistency
+ * @param {Object} data - Sale input data
+ * @returns {Object} - Calculated totals
+ */
+const calculateSaleTotals = async (data) => {
+  const { items, isPriceIncludeTax, discountType, discountValue, withholdingType, withholdingValue } = data;
+
+  let subtotal = 0;
+  let totalTax = 0;
+  const calculatedItems = [];
+
+  for (const item of items) {
+    let tax = null;
+    let taxRate = 0;
+    if (item.tax) {
+      tax = await Tax.findById(item.tax);
+      if (tax) {
+        taxRate = tax.rate / 100;
+      }
+    }
+
+    const qty = Number(item.quantity);
+    const price = Number(item.unitPrice);
+    let itemAmount;
+    let itemTaxAmount;
+
+    if (isPriceIncludeTax && taxRate > 0) {
+      // Price already includes tax — extract the base amount
+      const baseAmount = (qty * price) / (1 + taxRate);
+      itemTaxAmount = qty * price - baseAmount;
+      itemAmount = baseAmount;
+    } else {
+      itemAmount = qty * price;
+      itemTaxAmount = itemAmount * taxRate;
+    }
+
+    subtotal += itemAmount;
+    totalTax += itemTaxAmount;
+
+    calculatedItems.push({
+      ...item,
+      quantity: qty,
+      unitPrice: price,
+      taxAmount: Math.round(itemTaxAmount),
+      amount: Math.round(itemAmount),
+    });
+  }
+
+  subtotal = Math.round(subtotal);
+  totalTax = Math.round(totalTax);
+
+  // Calculate discount
+  let discountAmount = 0;
+  if (discountType === DISCOUNT_TYPE.PERCENTAGE && discountValue > 0) {
+    discountAmount = Math.round(subtotal * (discountValue / 100));
+  } else if (discountType === DISCOUNT_TYPE.NOMINAL && discountValue > 0) {
+    discountAmount = Math.round(discountValue);
+  }
+
+  const total = subtotal - discountAmount + totalTax;
+
+  // Calculate withholding
+  let withholdingAmount = 0;
+  if (withholdingType === DISCOUNT_TYPE.PERCENTAGE && withholdingValue > 0) {
+    withholdingAmount = Math.round(subtotal * (withholdingValue / 100));
+  } else if (withholdingType === DISCOUNT_TYPE.NOMINAL && withholdingValue > 0) {
+    withholdingAmount = Math.round(withholdingValue);
+  }
+
+  const finalAmount = total - withholdingAmount;
+
+  return {
+    items: calculatedItems,
+    subtotal,
+    taxAmount: totalTax,
+    discountAmount,
+    total,
+    withholdingAmount,
+    finalAmount,
+    remainingAmount: finalAmount,
+  };
+};
+
+/**
+ * Create a sale
+ * @param {Object} data
+ * @returns {Promise<Sale>}
+ */
+const createSale = async (data) => {
+  // Create a copy to avoid mutating the input parameter
+  const saleData = { ...data };
+
+  // Validate customer
+  const customer = await Contact.findOne({ _id: saleData.customer, site: saleData.site });
+  if (!customer) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Customer not found');
+  }
+
+  // Validate payment term and due date
+  if (saleData.paymentTerm) {
+    const paymentTerm = await PaymentTerm.findOne({ _id: saleData.paymentTerm, site: saleData.site });
+    if (!paymentTerm) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment term not found');
+    }
+
+    // If not Custom (days > 0), calculate due date from transaction date
+    if (paymentTerm.name !== 'Custom') {
+      const expectedDueDate = moment(saleData.transactionDate).add(paymentTerm.days, 'days').startOf('day');
+      const providedDueDate = moment(saleData.dueDate).startOf('day');
+      if (!providedDueDate.isSame(expectedDueDate)) {
+        // Automatically correct the due date
+        saleData.dueDate = expectedDueDate.toDate();
+      }
+    }
+  }
+
+  // Validate products
+  for (const item of saleData.items) {
+    const product = await Product.findOne({ _id: item.product, site: saleData.site });
+    if (!product) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `Product ${item.product} not found`);
+    }
+  }
+
+  // Generate transaction number if not provided
+  if (!saleData.transactionNumber) {
+    try {
+      saleData.transactionNumber = await settingService.generateNextNumber(saleData.site, 'invoice');
+    } catch (err) {
+      // Fallback: generate a simple number
+      saleData.transactionNumber = `INV-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    }
+  }
+
+  // Check unique transaction number
+  const existing = await Sale.findOne({ transactionNumber: saleData.transactionNumber, site: saleData.site });
+  if (existing) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction number already exists');
+  }
+
+  // Backend calculation
+  const calculated = await calculateSaleTotals(saleData);
+
+  // Upload attachments
+  let attachments = [];
+  if (saleData.attachments && saleData.attachments.length > 0) {
+    attachments = await MediasModule.service.uploadFiles(saleData.attachments, saleData.site);
+  }
+
+  const finalSaleData = {
+    ...saleData,
+    ...calculated,
+    paidAmount: 0,
+    attachments: attachments.map((a) => a._id),
+    status: SALE_STATUS.DRAFT,
+  };
+
+  const sale = await Sale.create(finalSaleData);
+  logger.info(`Sale created: ${sale.transactionNumber}`, { id: sale._id });
+  return sale;
+};
+
+/**
+ * Get all sales with filter, search, pagination
+ * @param {string} siteId
+ * @param {Object} options
+ * @returns {Promise<Object>}
+ */
+const getSales = async (
+  siteId,
+  { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc', status, customer, startDate, endDate } = {}
+) => {
+  const filter = { site: toObjectId(siteId, 'siteId') };
+
+  if (search) {
+    const escapedSearch = escapeRegex(String(search));
+    filter.$or = [
+      { transactionNumber: { $regex: escapedSearch, $options: 'i' } },
+      { customerRefNumber: { $regex: escapedSearch, $options: 'i' } },
+      { memo: { $regex: escapedSearch, $options: 'i' } },
+    ];
+  }
+
+  if (status) filter.status = status;
+  if (customer) filter.customer = toObjectId(customer, 'customer');
+  if (startDate || endDate) {
+    filter.transactionDate = {};
+    if (startDate) filter.transactionDate.$gte = moment(startDate).startOf('day').toDate();
+    if (endDate) filter.transactionDate.$lte = moment(endDate).endOf('day').toDate();
+  }
+
+  const ALLOWED_SORT = ['createdAt', 'transactionDate', 'transactionNumber', 'finalAmount', 'dueDate', 'status'];
+  const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'createdAt';
+  const sort = { [safeSortBy]: sortOrder === 'asc' ? 1 : -1 };
+  const skip = (page - 1) * limit;
+
+  const [data, total] = await Promise.all([
+    Sale.find(filter)
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'customer', select: 'displayName', options: { autopopulate: false } })
+      .populate({ path: 'paymentTerm', select: 'name', options: { autopopulate: false } })
+      .populate({ path: 'attachments', select: 'url filename', options: { autopopulate: false } })
+      .populate({ path: 'items.product', select: 'name', options: { autopopulate: false } })
+      .populate({ path: 'items.tax', select: 'name rate', options: { autopopulate: false } })
+      .populate({ path: 'tags', select: 'name', options: { autopopulate: false } })
+      .sort(sort).skip(skip).limit(limit),
+    Sale.countDocuments(filter),
+  ]);
+
+  return {
+    data,
+    pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+  };
+};
+
+/**
+ * Get sale by id
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<Sale>}
+ */
+const getSaleById = async (saleId, siteId) => {
+  const sale = await Sale.findOne({
+    _id: toObjectId(saleId, 'saleId'),
+    site: toObjectId(siteId, 'siteId'),
+  })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'customer', select: 'displayName', options: { autopopulate: false } })
+    .populate({ path: 'paymentTerm', select: 'name', options: { autopopulate: false } })
+    .populate({ path: 'attachments', options: { autopopulate: false } })
+    .populate({ path: 'items.product', select: 'name', options: { autopopulate: false } })
+    .populate({ path: 'items.tax', select: 'name rate', options: { autopopulate: false } })
+    .populate({ path: 'tags', select: 'name', options: { autopopulate: false } })
+    .populate({ path: 'withholdingAccount', select: 'name', options: { autopopulate: false } })
+    .populate({ path: 'items.product.productCategory', select: 'name', options: { autopopulate: false } })
+    .populate({ path: 'items.product.sellingInfo.salesTax', select: 'name rate', options: { autopopulate: false } })
+    .populate({ path: 'items.product.sellingInfo.salesAccount', select: 'name', options: { autopopulate: false } });
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
+  }
+  return sale;
+};
+
+/**
+ * Update sale by id
+ * @param {string} saleId
+ * @param {Object} data
+ * @param {string} siteId
+ * @returns {Promise<Sale>}
+ */
+const updateSaleById = async (saleId, data, siteId) => {
+  const sale = await getSaleById(saleId, siteId);
+
+  // Create a copy to avoid mutating the input parameter
+  const updateData = { ...data };
+
+  if (sale.status === SALE_STATUS.PAID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot update a fully paid sale');
+  }
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot update a voided sale');
+  }
+
+  // Recalculate if items changed
+  if (updateData.items) {
+    const calculated = await calculateSaleTotals(updateData);
+    Object.assign(updateData, calculated);
+    updateData.remainingAmount = calculated.finalAmount - sale.paidAmount;
+  }
+
+  // Upload new attachments
+  if (updateData.attachments && Array.isArray(updateData.attachments) && updateData.attachments.length > 0 && updateData.attachments[0].path) {
+    const attachments = await MediasModule.service.uploadFiles(updateData.attachments, siteId);
+    updateData.attachments = [...(sale.attachments || []).map((a) => a._id || a), ...attachments.map((a) => a._id)];
+  }
+
+  // Validate due date with payment term
+  if (updateData.paymentTerm || updateData.dueDate) {
+    const ptId = updateData.paymentTerm || sale.paymentTerm;
+    if (ptId) {
+      const pt = await PaymentTerm.findById(ptId);
+      if (pt && pt.name !== 'Custom') {
+        const txDate = updateData.transactionDate || sale.transactionDate;
+        updateData.dueDate = moment(txDate).add(pt.days, 'days').toDate();
+      }
+    }
+  }
+
+  Object.assign(sale, updateData);
+  await sale.save();
+  logger.info(`Sale updated: ${sale.transactionNumber}`, { id: sale._id });
+  return sale;
+};
+
+/**
+ * Delete sale by id (soft delete)
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<Sale>}
+ */
+const deleteSaleById = async (saleId, siteId) => {
+  const sale = await getSaleById(saleId, siteId);
+  if (sale.paidAmount > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot delete a sale that has payments');
+  }
+  await sale.delete();
+  logger.info(`Sale deleted: ${sale.transactionNumber}`, { id: sale._id });
+  return sale;
+};
+
+/**
+ * Generate HTML for invoice PDF
+ * @param {Object} sale - populated sale document
+ * @returns {string}
+ */
+const generateInvoiceHtml = (sale) => {
+  const itemRows = sale.items
+    .map(
+      (item, idx) => `
+    <tr>
+      <td>${idx + 1}</td>
+      <td>${item.product ? item.product.name : '-'}</td>
+      <td>${item.description || '-'}</td>
+      <td style="text-align:right">${item.quantity}</td>
+      <td style="text-align:right">${item.unitPrice.toLocaleString('id-ID')}</td>
+      <td style="text-align:right">${item.taxAmount.toLocaleString('id-ID')}</td>
+      <td style="text-align:right">${item.amount.toLocaleString('id-ID')}</td>
+    </tr>`
+    )
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Invoice ${sale.transactionNumber}</title>
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 12px; color: #333; margin: 20px; }
+    h1 { color: #1a56db; font-size: 24px; margin-bottom: 5px; }
+    .header { display: flex; justify-content: space-between; margin-bottom: 30px; }
+    .info-block { margin-bottom: 15px; }
+    .info-block strong { display: block; margin-bottom: 3px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f8f9fa; text-align: left; }
+    .totals { margin-top: 15px; text-align: right; }
+    .totals table { width: 300px; float: right; }
+    .totals td { border: none; padding: 4px 8px; }
+    .totals .final { font-weight: bold; font-size: 14px; border-top: 2px solid #333; }
+    .footer { margin-top: 40px; font-size: 10px; color: #666; }
+  </style>
+</head>
+<body>
+  <h1>INVOICE</h1>
+  <div class="info-block">
+    <strong>No: ${sale.transactionNumber}</strong>
+    <span>Tanggal: ${moment(sale.transactionDate).format('DD/MM/YYYY')}</span> |
+    <span>Jatuh Tempo: ${moment(sale.dueDate).format('DD/MM/YYYY')}</span>
+  </div>
+  <div class="info-block">
+    <strong>Kepada:</strong>
+    ${sale.customer ? sale.customer.displayName : '-'}<br/>
+    ${sale.billingAddress || ''}
+  </div>
+  ${sale.customerRefNumber ? `<div class="info-block"><strong>No. Referensi:</strong> ${sale.customerRefNumber}</div>` : ''}
+  ${sale.message ? `<div class="info-block"><strong>Pesan:</strong> ${sale.message}</div>` : ''}
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Produk</th>
+        <th>Deskripsi</th>
+        <th style="text-align:right">Qty</th>
+        <th style="text-align:right">Harga Satuan</th>
+        <th style="text-align:right">Pajak</th>
+        <th style="text-align:right">Jumlah</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${itemRows}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <table>
+      <tr><td>Subtotal</td><td>Rp ${sale.subtotal.toLocaleString('id-ID')}</td></tr>
+      ${sale.discountAmount ? `<tr><td>Diskon</td><td>- Rp ${sale.discountAmount.toLocaleString('id-ID')}</td></tr>` : ''}
+      <tr><td>PPN</td><td>Rp ${sale.taxAmount.toLocaleString('id-ID')}</td></tr>
+      <tr><td>Total</td><td>Rp ${sale.total.toLocaleString('id-ID')}</td></tr>
+      ${sale.withholdingAmount ? `<tr><td>Pemotongan</td><td>- Rp ${sale.withholdingAmount.toLocaleString('id-ID')}</td></tr>` : ''}
+      <tr class="final"><td>Total Akhir</td><td>Rp ${sale.finalAmount.toLocaleString('id-ID')}</td></tr>
+    </table>
+  </div>
+
+  <div style="clear:both"></div>
+  ${sale.memo ? `<div class="footer"><strong>Memo:</strong> ${sale.memo}</div>` : ''}
+</body>
+</html>`;
+};
+
+/**
+ * Print sale to PDF
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<Buffer>}
+ */
+const printSaleToPdf = async (saleId, siteId) => {
+  const sale = await getSaleById(saleId, siteId);
+  const html = generateInvoiceHtml(sale);
+
+  return new Promise((resolve, reject) => {
+    pdf.create(html, { format: 'A4', border: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } }).toBuffer(
+      (err, buffer) => {
+        if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF'));
+        else resolve(buffer);
+      }
+    );
+  });
+};
+
+/**
+ * Generate invoice link
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<Sale>}
+ */
+const generateInvoiceLink = async (saleId, siteId) => {
+  const sale = await getSaleById(saleId, siteId);
+  if (!sale.invoiceLink) {
+    const token = crypto.randomBytes(32).toString('hex');
+    sale.invoiceLink = token;
+    await sale.save();
+  }
+  return sale;
+};
+
+/**
+ * Get sale by invoice link
+ * @param {string} linkToken
+ * @returns {Promise<Sale>}
+ */
+const getSaleByInvoiceLink = async (linkToken) => {
+  const sale = await Sale.findOne({ invoiceLink: linkToken });
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Invoice not found');
+  }
+  return sale;
+};
+
+module.exports = {
+  calculateSaleTotals,
+  createSale,
+  getSales,
+  getSaleById,
+  updateSaleById,
+  deleteSaleById,
+  printSaleToPdf,
+  generateInvoiceLink,
+  getSaleByInvoiceLink,
+  generateInvoiceHtml,
+};

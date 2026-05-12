@@ -1,0 +1,65 @@
+const httpStatus = require('http-status');
+const catchAsync = require('../../utils/catchAsync');
+const ApiResponse = require('../../utils/ApiResponse');
+const saleService = require('./sale.service');
+
+module.exports.createSale = catchAsync(async (req, res) => {
+  const payload = { ...req.body, site: req.site.id, attachments: req.files || [] };
+  const sale = await saleService.createSale(payload);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', sale);
+});
+
+module.exports.getSales = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const { page, limit, search, sortBy, sortOrder, status, customer, startDate, endDate } = req.query;
+  const result = await saleService.getSales(siteId, {
+    page: parseInt(page, 10),
+    limit: parseInt(limit, 10),
+    search,
+    sortBy,
+    sortOrder,
+    status,
+    customer,
+    startDate,
+    endDate,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Get sales success', result);
+});
+
+module.exports.getSaleDetail = catchAsync(async (req, res) => {
+  const sale = await saleService.getSaleById(req.params.saleId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale detail success', sale);
+});
+
+module.exports.updateSale = catchAsync(async (req, res) => {
+  const payload = { ...req.body, attachments: req.files || [] };
+  const sale = await saleService.updateSaleById(req.params.saleId, payload, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Sale updated successfully', sale);
+});
+
+module.exports.deleteSale = catchAsync(async (req, res) => {
+  await saleService.deleteSaleById(req.params.saleId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Sale deleted successfully');
+});
+
+module.exports.printSalePdf = catchAsync(async (req, res) => {
+  const buffer = await saleService.printSaleToPdf(req.params.saleId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=invoice-${req.params.saleId}.pdf`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});
+
+module.exports.generateInvoiceLink = catchAsync(async (req, res) => {
+  const sale = await saleService.generateInvoiceLink(req.params.saleId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Invoice link generated', {
+    invoiceLink: sale.invoiceLink,
+  });
+});
+
+module.exports.getPublicInvoice = catchAsync(async (req, res) => {
+  const sale = await saleService.getSaleByInvoiceLink(req.params.linkToken);
+  return ApiResponse.success(res, httpStatus.OK, 'Get public invoice success', sale);
+});

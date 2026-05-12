@@ -1,0 +1,48 @@
+const mongoose = require('mongoose');
+const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+
+const salePaymentSchema = mongoose.Schema(
+  {
+    site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', required: true, autopopulate: true },
+    depositAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', required: true, autopopulate: true },
+    paymentMethod: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentMethod', autopopulate: true, default: null },
+    paymentDate: { type: Date, required: true },
+    dueDate: { type: Date, default: null },
+    tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: true }],
+    transactionNumber: { type: String, required: true, trim: true },
+    memo: { type: String, trim: true, default: '' },
+    attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+    amount: { type: Number, required: true, min: 0 },
+    journalTransaction: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      autopopulate: true,
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+salePaymentSchema.plugin(toJSON);
+salePaymentSchema.plugin(paginate);
+salePaymentSchema.plugin(autoPopulate);
+salePaymentSchema.plugin(mongooseDelete, { deletedAt: true });
+
+salePaymentSchema.pre('find', function () {
+  this.where({ deleted: false });
+});
+
+salePaymentSchema.pre('findOne', function () {
+  this.where({ deleted: false });
+});
+
+salePaymentSchema.pre('findById', function () {
+  this.where({ deleted: false });
+});
+
+const SalePayment = mongoose.model('SalePayment', salePaymentSchema);
+
+module.exports = { SalePayment, salePaymentSchema };

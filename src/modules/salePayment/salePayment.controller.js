@@ -1,0 +1,35 @@
+const httpStatus = require('http-status');
+const catchAsync = require('../../utils/catchAsync');
+const ApiResponse = require('../../utils/ApiResponse');
+const salePaymentService = require('./salePayment.service');
+
+module.exports.createSalePayment = catchAsync(async (req, res) => {
+  const payload = { ...req.body, site: req.site.id, attachments: req.files || [] };
+  const payment = await salePaymentService.createSalePayment(payload);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Sale payment created successfully', payment);
+});
+
+module.exports.getPaymentsBySale = catchAsync(async (req, res) => {
+  const payments = await salePaymentService.getPaymentsBySale(req.params.saleId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale payments success', payments);
+});
+
+module.exports.getSalePaymentDetail = catchAsync(async (req, res) => {
+  const payment = await salePaymentService.getSalePaymentById(req.params.paymentId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale payment detail success', payment);
+});
+
+module.exports.deleteSalePayment = catchAsync(async (req, res) => {
+  await salePaymentService.deleteSalePayment(req.params.paymentId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Sale payment deleted successfully');
+});
+
+module.exports.printReceipt = catchAsync(async (req, res) => {
+  const buffer = await salePaymentService.printReceiptToPdf(req.params.paymentId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=receipt-${req.params.paymentId}.pdf`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});
