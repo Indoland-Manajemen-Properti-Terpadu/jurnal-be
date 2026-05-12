@@ -931,3 +931,114 @@ module.exports.downloadImportTemplate = () => {
 
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 };
+
+/**
+ * Reset all accounts to default accounts from migration data
+ * - Only allowed if no journal transactions exist
+ * - Deletes all non-default accounts
+ * - Re-creates default accounts
+ * @param {ObjectId} site
+ * @returns {Promise<Object>}
+ */
+module.exports.resetAccount = async (site) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    // Check if there are any journal transactions
+    const hasJournalTransactions = await JournalTransactionDetail.findOne().session(session);
+
+    if (hasJournalTransactions) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Tidak dapat mereset akun karena sudah ada transaksi jurnal. Hapus semua transaksi terlebih dahulu.'
+      );
+    }
+
+    // Get all existing accounts for the site
+    const existingAccounts = await Account.find({ site, deleted: false })
+      .session(session)
+      .lean();
+
+    // Get default account numbers from migration data
+    const defaultAccountNumbers = accountList.map((acc) => acc.accountNumber);
+
+    // Find non-default accounts to delete
+    const accountsToDelete = existingAccounts.filter(
+      (acc) => !defaultAccountNumbers.includes(acc.accountNumber)
+    );
+
+    // Delete non-default accounts
+    if (accountsToDelete.length > 0) {
+      const idsToDelete = accountsToDelete.map((acc) => acc._id.toString());
+      await Account.updateMany(
+        { _id: { $in: idsToDelete } },
+        { deleted: true, deletedAt: new Date() },
+        { session }
+      );
+    }
+
+    // Remove non-default accounts from AccountDraft
+    const accountDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
+    if (accountDraft && accountsToDelete.length > 0) {
+      const idsToDelete = accountsToDelete.map((acc) => acc._id.toString());
+      accountDraft.accounts = accountDraft.accounts.filter(
+        (item) => !idsToDelete.includes(item.account._id.toString())
+      );
+      await accountDraft.save({ session });
+    }
+
+    // Restore deleted default accounts
+    const deletedDefaultAccounts = await Account.find({
+      site,
+      accountNumber: { $in: defaultAccountNumbers },
+      deleted: true,
+    })
+      .session(session)
+      .lean();
+      
+
+    if (deletedDefaultAccounts.length > 0) {
+      const idsToRestore = deletedDefaultAccounts.map((acc) => acc._id);
+      await Account.updateMany(
+        { _id: { $in: idsToRestore } },
+        { deleted: false, deletedAt: null },
+        { session }
+      );
+    }
+
+    // Check if default accounts exist, if not, create them
+    const existingDefaultAccounts = await Account.find({
+      site,
+      accountNumber: { $in: defaultAccountNumbers },
+      deleted: false,
+    })
+      .session(session)
+      .lean();
+
+    const existingDefaultAccountNumbers = existingDefaultAccounts.map((acc) => acc.accountNumber);
+    const missingDefaultAccounts = accountList.filter(
+      (acc) => !existingDefaultAccountNumbers.includes(acc.accountNumber)
+    );
+
+    // Create missing default accounts
+    if (missingDefaultAccounts.length > 0) {
+      await module.exports.migrateAccount(site, session);
+    }
+
+    logger.info('Accounts reset to default', { site, deletedCount: accountsToDelete.length });
+
+    await session.commitTransaction();
+
+    return {
+      message: 'Akun berhasil direset ke default',
+      deletedAccountsCount: accountsToDelete.length,
+      restoredAccountsCount: deletedDefaultAccounts.length,
+      createdAccountsCount: missingDefaultAccounts.length,
+    };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};

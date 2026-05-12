@@ -88,3 +88,9 @@ module.exports.getFilteredAccounts = {
     category: Joi.string().valid('AR', 'AP').required(),
   }),
 };
+
+module.exports.resetAccount = {
+  body: Joi.object().keys({
+    confirmed: Joi.boolean().default(true),
+  }),
+};

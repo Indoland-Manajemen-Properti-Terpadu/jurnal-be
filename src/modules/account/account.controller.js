@@ -129,3 +129,8 @@ module.exports.getCategoryInfo = catchAsync(async (req, res) => {
   const info = await accountService.getCategoryInfo(categoryId, req.site.id, excludeAccountId || null);
   return ApiResponse.success(res, httpStatus.OK, 'Get category info success', info);
 });
+
+module.exports.resetAccount = catchAsync(async (req, res) => {
+  const result = await accountService.resetAccount(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, result.message, result);
+});
