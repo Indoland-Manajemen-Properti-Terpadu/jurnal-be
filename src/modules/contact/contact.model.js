@@ -56,6 +56,7 @@ const contactSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: true },
     contactNumber: { type: String, unique: true },
+    external_id: { type: String, trim: true, default: null },
     displayName: { type: String, required: true },
     contactType: [{ type: String, enum: ['Pelanggan', 'Supplier', 'Karyawan', 'Lainnya'] }],
     contactGroups: [{ type: mongoose.Schema.Types.ObjectId, ref: 'ContactGroup', autopopulate: true }],

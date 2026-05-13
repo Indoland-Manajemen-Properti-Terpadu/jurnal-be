@@ -13,6 +13,7 @@ const addressDetail = Joi.object().keys({
 });
 
 const contactBody = Joi.object().keys({
+  external_id: Joi.string().allow('', null),
   displayName: Joi.string().required(),
   contactType: Joi.array().items(Joi.string().valid('Pelanggan', 'Supplier', 'Karyawan', 'Lainnya')),
   contactGroups: Joi.array().items(Joi.string().custom(objectId)).max(3),
@@ -87,6 +88,13 @@ module.exports.updateContact = {
   body: contactBody.fork(['displayName'], (schema) => schema.optional()),
 };
 
+module.exports.updateContactByExternalId = {
+  params: Joi.object().keys({
+    externalId: Joi.string().required(),
+  }),
+  body: contactBody.fork(['displayName'], (schema) => schema.optional()),
+};
+
 module.exports.getContacts = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
@@ -102,6 +110,12 @@ module.exports.getContacts = {
 module.exports.getContactDetail = {
   params: Joi.object().keys({
     contactId: Joi.string().custom(objectId).required(),
+  }),
+};
+
+module.exports.getContactDetailByExternalId = {
+  params: Joi.object().keys({
+    externalId: Joi.string().required(),
   }),
 };
 

@@ -52,6 +52,11 @@ module.exports.getContactDetail = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get contact detail success', contact);
 });
 
+module.exports.getContactDetailByExternalId = catchAsync(async (req, res) => {
+  const contact = await contactService.getContactByExternalId(req.params.externalId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get contact detail success', contact);
+});
+
 module.exports.archiveContact = catchAsync(async (req, res) => {
   const contact = await contactService.archiveContactById(req.params.contactId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Contact archived successfully', contact);
@@ -59,6 +64,11 @@ module.exports.archiveContact = catchAsync(async (req, res) => {
 
 module.exports.updateContact = catchAsync(async (req, res) => {
   const contact = await contactService.updateContactById(req.params.contactId, req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Contact updated successfully', contact);
+});
+
+module.exports.updateContactByExternalId = catchAsync(async (req, res) => {
+  const contact = await contactService.updateContactByExternalId(req.params.externalId, req.body, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Contact updated successfully', contact);
 });
 

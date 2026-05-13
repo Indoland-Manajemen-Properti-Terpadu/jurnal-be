@@ -663,6 +663,26 @@ module.exports.getContactById = async (id, siteId) => {
   return contact;
 };
 
+module.exports.getContactByExternalId = async (externalId, siteId) => {
+  const contact = await Contact.findOne({
+    external_id: externalId,
+    site: toObjectId(siteId, 'siteId'),
+  })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'contactGroups', select: 'name', options: { autopopulate: false } })
+    .populate({
+      path: 'mappingAccount.arAccount mappingAccount.apAccount',
+      select: 'accountNumber name type',
+      options: { autopopulate: false },
+    });
+
+  if (!contact) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+  }
+
+  return contact;
+};
+
 module.exports.archiveContactById = async (id, siteId) => {
   const contact = await Contact.findOne({
     _id: toObjectId(id, 'contactId'),
@@ -679,6 +699,22 @@ module.exports.archiveContactById = async (id, siteId) => {
 
 module.exports.updateContactById = async (id, payload, siteId) => {
   const contact = await Contact.findOne({ _id: toObjectId(id, 'contactId'), site: toObjectId(siteId, 'siteId') }).setOptions(
+    { autopopulate: false }
+  );
+
+  if (!contact) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+  }
+
+  const normalizedPayload = await normalizeContactPayload(payload, siteId);
+  Object.assign(contact, normalizedPayload);
+  await contact.save();
+
+  return contact;
+};
+
+module.exports.updateContactByExternalId = async (externalId, payload, siteId) => {
+  const contact = await Contact.findOne({ external_id: externalId, site: toObjectId(siteId, 'siteId') }).setOptions(
     { autopopulate: false }
   );
 

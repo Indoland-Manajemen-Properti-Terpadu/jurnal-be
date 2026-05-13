@@ -42,6 +42,11 @@ router
   .put(accessMiddleware(validate(contactValidation.updateContact), contactController.updateContact).update);
 
 router
+  .route('/external/:externalId')
+  .get(accessMiddleware(validate(contactValidation.getContactDetailByExternalId), contactController.getContactDetailByExternalId).read)
+  .put(accessMiddleware(validate(contactValidation.updateContactByExternalId), contactController.updateContactByExternalId).update);
+
+router
   .route('/:contactId/archive')
   .patch(accessMiddleware(validate(contactValidation.archiveContact), contactController.archiveContact).delete);
 
