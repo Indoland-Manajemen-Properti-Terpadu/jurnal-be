@@ -20,6 +20,7 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 router.route('/template/download').get(accessMiddleware(contactController.downloadTemplate).read);
 router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), contactController.importContacts).create);
 router.route('/export').get(accessMiddleware(contactController.exportContacts).read);
+router.route('/sync').post(accessMiddleware(validate(contactValidation.syncContact), contactController.syncContact).create);
 
 router
   .route('/groups')

@@ -117,6 +117,11 @@ contactSchema.pre('findById', function () {
   this.where({ deleted: false });
 });
 
+contactSchema.index(
+  { external_id: 1, site: 1 },
+  { unique: true, partialFilterExpression: { deleted: false, external_id: { $type: 'string' } } }
+);
+
 const Contact = mongoose.model('Contact', contactSchema);
 
 module.exports = { Contact, contactSchema };

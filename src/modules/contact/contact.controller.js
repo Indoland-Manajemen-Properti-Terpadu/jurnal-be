@@ -72,6 +72,15 @@ module.exports.updateContactByExternalId = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Contact updated successfully', contact);
 });
 
+module.exports.syncContact = catchAsync(async (req, res) => {
+  const payload = {
+    ...req.body,
+    site: req.site.id,
+  };
+  const contact = await contactService.syncContact(payload, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Contact synced successfully', contact);
+});
+
 module.exports.downloadTemplate = catchAsync(async (req, res) => {
   const buffer = await contactService.getTemplateBuffer(req.site.id);
   res.setHeader('Content-Disposition', 'attachment; filename="contacts-template.xlsx"');

@@ -5,6 +5,7 @@ const ExcelJS = require('exceljs');
 const { Contact } = require('./contact.model');
 const { ContactGroup } = require('./contactGroup.model');
 const { Account } = require('../account/account.model');
+const { AccountMapping } = require('../setting/setting.model');
 const ApiError = require('../../utils/ApiError');
 const { removeFile } = require('../../utils/multer');
 
@@ -236,6 +237,22 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
   });
   const addresses = normalizeAddresses(payload.addresses || {});
 
+  const mappingAccount = payload.mappingAccount || {};
+
+  if (!mappingAccount.arAccount) {
+    const arMapping = await AccountMapping.findOne({ site: siteObjectId, key: 'accounts_receivable' });
+    if (arMapping && arMapping.account) {
+      mappingAccount.arAccount = arMapping.account;
+    }
+  }
+
+  if (!mappingAccount.apAccount) {
+    const apMapping = await AccountMapping.findOne({ site: siteObjectId, key: 'accounts_payable' });
+    if (apMapping && apMapping.account) {
+      mappingAccount.apAccount = apMapping.account;
+    }
+  }
+
   return {
     ...payload,
     site: siteObjectId,
@@ -244,6 +261,7 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
     emails: Array.isArray(payload.emails) ? payload.emails.filter(Boolean) : payload.emails,
     bankAccounts: Array.isArray(payload.bankAccounts) ? payload.bankAccounts : [],
     addresses,
+    mappingAccount,
   };
 };
 
@@ -726,6 +744,33 @@ module.exports.updateContactByExternalId = async (externalId, payload, siteId) =
   Object.assign(contact, normalizedPayload);
   await contact.save();
 
+  return contact;
+};
+
+module.exports.syncContact = async (payload, siteId) => {
+  const parsedSiteId = toObjectId(siteId, 'siteId');
+  const existingContact = await Contact.findOne({
+    external_id: payload.external_id,
+    site: parsedSiteId,
+  }).setOptions({ autopopulate: false });
+
+  const normalizedPayload = await normalizeContactPayload(payload, siteId);
+
+  if (existingContact) {
+    // If displayName is not provided, keep the old one since it's required for create but maybe omitted in sync
+    if (!normalizedPayload.displayName) {
+      delete normalizedPayload.displayName;
+    }
+    Object.assign(existingContact, normalizedPayload);
+    await existingContact.save();
+    return existingContact;
+  }
+
+  // Create
+  if (!normalizedPayload.displayName) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'displayName is required to create a new contact');
+  }
+  const contact = await Contact.create(normalizedPayload);
   return contact;
 };
 
