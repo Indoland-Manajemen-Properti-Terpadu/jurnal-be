@@ -58,6 +58,7 @@ module.exports.getReconciliationData = {
   }),
   query: Joi.object().keys({
     recommendationLimit: Joi.number().integer().min(1).max(20),
+    maxDayDiff: Joi.number().integer().min(0).default(0),
   }),
 };
 

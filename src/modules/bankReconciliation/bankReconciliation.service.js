@@ -363,11 +363,16 @@ const getReconciliationData = async (accountId, site, options = {}) => {
   ]);
 
   const recommendationLimit = Math.max(1, Math.min(Number(options.recommendationLimit) || 3, 20));
+  const maxDayDiff = Number(options.maxDayDiff) || 0;
+
   const bankStatementsWithRecommendations = bankStatements.map((statement) => {
-    const recommendations = getMatchCandidatesFromDetails(statement, journalDetails, { directionOnly: true }).slice(
-      0,
-      recommendationLimit
-    );
+    let recommendations = getMatchCandidatesFromDetails(statement, journalDetails, { directionOnly: true });
+
+    if (maxDayDiff > 0) {
+      recommendations = recommendations.filter((rec) => rec.dayDifference <= maxDayDiff);
+    }
+
+    recommendations = recommendations.slice(0, recommendationLimit);
 
     return {
       ...statement.toJSON(),

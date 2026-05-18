@@ -49,7 +49,7 @@ const getBankStatements = catchAsync(async (req, res) => {
 });
 
 const getReconciliationData = catchAsync(async (req, res) => {
-  const options = pick(req.query, ['recommendationLimit']);
+  const options = pick(req.query, ['recommendationLimit', 'maxDayDiff']);
   const data = await bankReconciliationService.getReconciliationData(req.params.accountId, req.site.id, options);
 
   return ApiResponse.success(res, httpStatus.OK, 'Get reconciliation data success', data);
