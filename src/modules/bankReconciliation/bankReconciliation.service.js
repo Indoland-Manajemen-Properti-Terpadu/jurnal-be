@@ -368,7 +368,7 @@ const getReconciliationData = async (accountId, site, options = {}) => {
   const bankStatementsWithRecommendations = bankStatements.map((statement) => {
     let recommendations = getMatchCandidatesFromDetails(statement, journalDetails, { directionOnly: true });
 
-    if (maxDayDiff > 0) {
+    if (maxDayDiff >= 0) {
       recommendations = recommendations.filter((rec) => rec.dayDifference <= maxDayDiff);
     }
 
