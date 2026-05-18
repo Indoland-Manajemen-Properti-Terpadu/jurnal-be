@@ -135,11 +135,11 @@ const getMatchCandidatesFromDetails = (statement, details = [], { directionOnly 
 
       if (directionOnly) {
         if (statementAmount < 0) {
-          return Number(detail.debit || 0) === absoluteAmount;
+          return Number(detail.credit || 0) === absoluteAmount;
         }
 
         if (statementAmount > 0) {
-          return Number(detail.credit || 0) === absoluteAmount;
+          return Number(detail.debit || 0) === absoluteAmount;
         }
 
         return Number(detail.debit || 0) === 0 && Number(detail.credit || 0) === 0;
