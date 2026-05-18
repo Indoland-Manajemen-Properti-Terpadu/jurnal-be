@@ -76,6 +76,15 @@ const matchReconciliation = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Bank statement matched successfully', data);
 });
 
+const matchReconciliationMultiple = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.matchReconciliationMultiple({
+    matches: req.body.matches,
+    site: req.site.id,
+  });
+
+  return ApiResponse.success(res, httpStatus.OK, 'Bank statements matched successfully', data);
+});
+
 const createReconciliationAdjustment = catchAsync(async (req, res) => {
   const data = await bankReconciliationService.createReconciliationAdjustment(
     {
@@ -104,6 +113,7 @@ module.exports = {
   getReconciliationData,
   getUnreconciledJournalDetailsByBankStatement,
   matchReconciliation,
+  matchReconciliationMultiple,
   createReconciliationAdjustment,
   deleteBankStatement,
 };

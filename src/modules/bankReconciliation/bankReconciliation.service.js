@@ -719,6 +719,105 @@ const deleteBankStatement = async (bankStatementId, site) => {
   await BankStatement.deleteOne({ _id: bankStatementObjectId });
 };
 
+const matchReconciliationMultiple = async ({ matches, site }) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const results = [];
+    const errors = [];
+
+    for (let i = 0; i < matches.length; i++) {
+      try {
+        const { bankStatementId, journalDetailId } = matches[i];
+        const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
+        const journalDetailObjectId = toObjectId(journalDetailId, 'journalDetailId');
+
+        const bankStatement = await BankStatement.findOne({
+          _id: bankStatementObjectId,
+          site,
+          isReconciled: false,
+          deleted: false,
+        })
+          .setOptions({ autopopulate: false })
+          .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+          .session(session);
+
+        const journalDetail = await JournalTransactionDetail.findOne({
+          _id: journalDetailObjectId,
+          site,
+          isReconciled: false,
+          deleted: false,
+        })
+          .setOptions({ autopopulate: false })
+          .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+          .session(session);
+
+        if (!bankStatement) {
+          throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled bank statement not found');
+        }
+
+        if (!journalDetail) {
+          throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled journal detail not found');
+        }
+
+        if (`${bankStatement.account}` !== `${journalDetail.account}`) {
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Bank statement and journal detail must use the same account');
+        }
+
+        await ensureBankAccount(bankStatement.account, site, session);
+
+        const detailAmount = (journalDetail.debit || 0) - (journalDetail.credit || 0);
+        if (detailAmount !== Math.abs(bankStatement.amount || 0)) {
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Amount mismatch between bank statement and journal detail');
+        }
+
+        bankStatement.isReconciled = true;
+        bankStatement.matchedJournalDetail = journalDetail._id;
+        journalDetail.isReconciled = true;
+
+        await bankStatement.save({ session });
+        await journalDetail.save({ session });
+
+        results.push({
+          bankStatement,
+          journalDetail,
+        });
+      } catch (error) {
+        errors.push({
+          index: i,
+          bankStatementId: matches[i].bankStatementId,
+          journalDetailId: matches[i].journalDetailId,
+          error: error.message,
+        });
+      }
+    }
+
+    if (errors.length > 0 && results.length === 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'All matches failed', { errors });
+    }
+
+    if (errors.length > 0 && results.length > 0) {
+      await session.abortTransaction();
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Some matches failed', { errors, successCount: results.length });
+    }
+
+    await session.commitTransaction();
+
+    return {
+      matches: results,
+      successCount: results.length,
+      failureCount: errors.length,
+      errors: errors.length > 0 ? errors : undefined,
+    };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
 module.exports = {
   importBankStatements,
   confirmImportBankStatements,
@@ -727,6 +826,7 @@ module.exports = {
   getReconciliationData,
   getUnreconciledJournalDetailsByBankStatement,
   matchReconciliation,
+  matchReconciliationMultiple,
   createReconciliationAdjustment,
   deleteBankStatement,
 };

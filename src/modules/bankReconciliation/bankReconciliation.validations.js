@@ -79,6 +79,20 @@ module.exports.matchReconciliation = {
   }),
 };
 
+module.exports.matchReconciliationMultiple = {
+  body: Joi.object().keys({
+    matches: Joi.array()
+      .items(
+        Joi.object().keys({
+          bankStatementId: Joi.string().required().custom(objectId),
+          journalDetailId: Joi.string().required().custom(objectId),
+        })
+      )
+      .required()
+      .min(1),
+  }),
+};
+
 module.exports.createReconciliationAdjustment = {
   body: Joi.object().keys({
     bankStatementId: Joi.string().required().custom(objectId),

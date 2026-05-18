@@ -76,6 +76,15 @@ router
   );
 
 router
+  .route('/reconciliation/match-multiple')
+  .post(
+    accessMiddleware(
+      validate(bankReconciliationValidation.matchReconciliationMultiple),
+      bankReconciliationController.matchReconciliationMultiple
+    ).update
+  );
+
+router
   .route('/reconciliation/create-adjustment')
   .post(
     accessMiddleware(
