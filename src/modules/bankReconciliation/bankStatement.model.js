@@ -38,6 +38,12 @@ const bankStatementSchema = mongoose.Schema(
       default: null,
       autopopulate: true,
     },
+    reconciliationMatch: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ReconciliationMatch',
+      default: null,
+      autopopulate: false,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',

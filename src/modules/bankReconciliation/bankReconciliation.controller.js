@@ -76,13 +76,30 @@ const matchReconciliation = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Bank statement matched successfully', data);
 });
 
-const matchReconciliationMultiple = catchAsync(async (req, res) => {
-  const data = await bankReconciliationService.matchReconciliationMultiple({
-    matches: req.body.matches,
-    site: req.site.id,
-  });
+const matchReconciliationOneToMany = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.matchReconciliationOneToMany(
+    {
+      bankStatementId: req.body.bankStatementId,
+      journalDetailIds: req.body.journalDetailIds,
+      notes: req.body.notes,
+      site: req.site.id,
+    },
+    req.user.id
+  );
 
-  return ApiResponse.success(res, httpStatus.OK, 'Bank statements matched successfully', data);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Bank statement matched to multiple journal details successfully', data);
+});
+
+const matchReconciliationMultipleOneToMany = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.matchReconciliationMultipleOneToMany(
+    {
+      matches: req.body.matches,
+      site: req.site.id,
+    },
+    req.user.id
+  );
+
+  return ApiResponse.success(res, httpStatus.CREATED, 'Bank statements matched to journal details successfully', data);
 });
 
 const createReconciliationAdjustment = catchAsync(async (req, res) => {
@@ -113,7 +130,8 @@ module.exports = {
   getReconciliationData,
   getUnreconciledJournalDetailsByBankStatement,
   matchReconciliation,
-  matchReconciliationMultiple,
+  matchReconciliationOneToMany,
+  matchReconciliationMultipleOneToMany,
   createReconciliationAdjustment,
   deleteBankStatement,
 };

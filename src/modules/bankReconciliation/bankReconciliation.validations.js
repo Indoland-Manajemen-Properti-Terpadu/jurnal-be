@@ -80,13 +80,28 @@ module.exports.matchReconciliation = {
   }),
 };
 
-module.exports.matchReconciliationMultiple = {
+module.exports.matchReconciliationOneToMany = {
+  body: Joi.object().keys({
+    bankStatementId: Joi.string().required().custom(objectId),
+    journalDetailIds: Joi.array()
+      .items(Joi.string().required().custom(objectId))
+      .required()
+      .min(1),
+    notes: Joi.string().allow('', null),
+  }),
+};
+
+module.exports.matchReconciliationMultipleOneToMany = {
   body: Joi.object().keys({
     matches: Joi.array()
       .items(
         Joi.object().keys({
           bankStatementId: Joi.string().required().custom(objectId),
-          journalDetailId: Joi.string().required().custom(objectId),
+          journalDetailIds: Joi.array()
+            .items(Joi.string().required().custom(objectId))
+            .required()
+            .min(1),
+          notes: Joi.string().allow('', null),
         })
       )
       .required()

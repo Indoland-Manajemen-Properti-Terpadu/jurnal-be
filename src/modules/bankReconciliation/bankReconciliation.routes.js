@@ -76,11 +76,20 @@ router
   );
 
 router
+  .route('/reconciliation/match-one-to-many')
+  .post(
+    accessMiddleware(
+      validate(bankReconciliationValidation.matchReconciliationOneToMany),
+      bankReconciliationController.matchReconciliationOneToMany
+    ).update
+  );
+
+router
   .route('/reconciliation/match-multiple')
   .post(
     accessMiddleware(
-      validate(bankReconciliationValidation.matchReconciliationMultiple),
-      bankReconciliationController.matchReconciliationMultiple
+      validate(bankReconciliationValidation.matchReconciliationMultipleOneToMany),
+      bankReconciliationController.matchReconciliationMultipleOneToMany
     ).update
   );
 

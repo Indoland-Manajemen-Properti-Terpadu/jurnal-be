@@ -8,6 +8,7 @@ const { Account } = require('../account/account.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const journalService = require('../journal/journal.service');
 const { BankStatement } = require('./bankStatement.model');
+const { ReconciliationMatch } = require('./reconciliationMatch.model');
 
 const DATE_INPUT_FORMATS = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', moment.ISO_8601];
 const IMPORT_ALLOWED_FIELDS = ['TransactionDate', 'Received', 'Spent', 'Description'];
@@ -724,7 +725,125 @@ const deleteBankStatement = async (bankStatementId, site) => {
   await BankStatement.deleteOne({ _id: bankStatementObjectId });
 };
 
-const matchReconciliationMultiple = async ({ matches, site }) => {
+const matchReconciliationOneToMany = async (
+  { bankStatementId, journalDetailIds, notes, site },
+  userId
+) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
+
+    // Get bank statement
+    const bankStatement = await BankStatement.findOne({
+      _id: bankStatementObjectId,
+      site,
+      isReconciled: false,
+      deleted: false,
+    })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+      .session(session);
+
+    if (!bankStatement) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled bank statement not found');
+    }
+
+    // Validate journal details exist and are not reconciled
+    const journalDetails = await JournalTransactionDetail.find({
+      _id: { $in: journalDetailIds },
+      site,
+      isReconciled: false,
+      deleted: false,
+    })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+      .session(session);
+
+    if (journalDetails.length !== journalDetailIds.length) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Some journal details not found or already reconciled');
+    }
+
+    // Verify all journal details use the same account as bank statement
+    const allSameAccount = journalDetails.every(
+      (detail) => `${detail.account}` === `${bankStatement.account}`
+    );
+
+    if (!allSameAccount) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'All journal details must use the same account as the bank statement'
+      );
+    }
+
+    await ensureBankAccount(bankStatement.account, site, session);
+
+    // Calculate total matched amount
+    let totalMatchedAmount = 0;
+    journalDetails.forEach((detail) => {
+      const detailAmount = (detail.debit || 0) - (detail.credit || 0);
+      totalMatchedAmount += detailAmount;
+    });
+
+    const bankStatementAmount = Math.abs(bankStatement.amount || 0);
+
+    if (totalMatchedAmount === 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Total matched amount cannot be zero');
+    }
+
+    // Validate exact match - must match perfectly
+    if (Math.abs(totalMatchedAmount) !== bankStatementAmount) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Amount mismatch: bank statement amount (${bankStatementAmount}) does not match total journal details (${totalMatchedAmount})`
+      );
+    }
+
+    // Create reconciliation match record
+    const reconciliationMatch = new ReconciliationMatch({
+      bankStatement: bankStatement._id,
+      journalDetails: journalDetails.map((d) => d._id),
+      totalMatchedAmount,
+      matchedBy: userId,
+      notes,
+      site,
+    });
+
+    await reconciliationMatch.save({ session });
+
+    // Update bank statement
+    bankStatement.isReconciled = true;
+    bankStatement.reconciliationMatch = reconciliationMatch._id;
+    await bankStatement.save({ session });
+
+    // Update journal details
+    await JournalTransactionDetail.updateMany(
+      { _id: { $in: journalDetails.map((d) => d._id) } },
+      { isReconciled: true },
+      { session }
+    );
+
+    await session.commitTransaction();
+
+    // Populate the response
+    await reconciliationMatch.populate('bankStatement journalDetails');
+
+    return {
+      reconciliationMatch,
+      bankStatement,
+      journalDetails,
+      totalMatchedAmount,
+    };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
+const matchReconciliationMultipleOneToMany = async ({ matches, site }, userId) => {
   const session = await mongoose.startSession();
   session.startTransaction();
 
@@ -734,22 +853,12 @@ const matchReconciliationMultiple = async ({ matches, site }) => {
 
     for (let i = 0; i < matches.length; i++) {
       try {
-        const { bankStatementId, journalDetailId } = matches[i];
-        const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
-        const journalDetailObjectId = toObjectId(journalDetailId, 'journalDetailId');
+        const { bankStatementId, journalDetailIds, notes } = matches[i];
+        const bankStatementObjectId = toObjectId(bankStatementId, `matches[${i}].bankStatementId`);
 
+        // Get bank statement
         const bankStatement = await BankStatement.findOne({
           _id: bankStatementObjectId,
-          site,
-          isReconciled: false,
-          deleted: false,
-        })
-          .setOptions({ autopopulate: false })
-          .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
-          .session(session);
-
-        const journalDetail = await JournalTransactionDetail.findOne({
-          _id: journalDetailObjectId,
           site,
           isReconciled: false,
           deleted: false,
@@ -762,37 +871,91 @@ const matchReconciliationMultiple = async ({ matches, site }) => {
           throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled bank statement not found');
         }
 
-        if (!journalDetail) {
-          throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled journal detail not found');
+        // Validate journal details exist and are not reconciled
+        const journalDetails = await JournalTransactionDetail.find({
+          _id: { $in: journalDetailIds },
+          site,
+          isReconciled: false,
+          deleted: false,
+        })
+          .setOptions({ autopopulate: false })
+          .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+          .session(session);
+
+        if (journalDetails.length !== journalDetailIds.length) {
+          throw new ApiError(httpStatus.NOT_FOUND, 'Some journal details not found or already reconciled');
         }
 
-        if (`${bankStatement.account}` !== `${journalDetail.account}`) {
-          throw new ApiError(httpStatus.BAD_REQUEST, 'Bank statement and journal detail must use the same account');
+        // Verify all journal details use the same account as bank statement
+        const allSameAccount = journalDetails.every(
+          (detail) => `${detail.account}` === `${bankStatement.account}`
+        );
+
+        if (!allSameAccount) {
+          throw new ApiError(
+            httpStatus.BAD_REQUEST,
+            'All journal details must use the same account as the bank statement'
+          );
         }
 
         await ensureBankAccount(bankStatement.account, site, session);
 
-        const detailAmount = (journalDetail.debit || 0) - (journalDetail.credit || 0);
-        if (detailAmount !== Math.abs(bankStatement.amount || 0)) {
-          throw new ApiError(httpStatus.BAD_REQUEST, 'Amount mismatch between bank statement and journal detail');
+        // Calculate total matched amount
+        let totalMatchedAmount = 0;
+        journalDetails.forEach((detail) => {
+          const detailAmount = (detail.debit || 0) - (detail.credit || 0);
+          totalMatchedAmount += detailAmount;
+        });
+
+        const bankStatementAmount = Math.abs(bankStatement.amount || 0);
+
+        if (totalMatchedAmount === 0) {
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Total matched amount cannot be zero');
         }
 
-        bankStatement.isReconciled = true;
-        bankStatement.matchedJournalDetail = journalDetail._id;
-        journalDetail.isReconciled = true;
+        // Validate exact match - must match perfectly
+        if (Math.abs(totalMatchedAmount) !== bankStatementAmount) {
+          throw new ApiError(
+            httpStatus.BAD_REQUEST,
+            `Amount mismatch: bank statement amount (${bankStatementAmount}) does not match total journal details (${totalMatchedAmount})`
+          );
+        }
 
+        // Create reconciliation match record
+        const reconciliationMatch = new ReconciliationMatch({
+          bankStatement: bankStatement._id,
+          journalDetails: journalDetails.map((d) => d._id),
+          totalMatchedAmount,
+          matchedBy: userId,
+          notes,
+          site,
+        });
+
+        await reconciliationMatch.save({ session });
+
+        // Update bank statement
+        bankStatement.isReconciled = true;
+        bankStatement.reconciliationMatch = reconciliationMatch._id;
         await bankStatement.save({ session });
-        await journalDetail.save({ session });
+
+        // Update journal details
+        await JournalTransactionDetail.updateMany(
+          { _id: { $in: journalDetails.map((d) => d._id) } },
+          { isReconciled: true },
+          { session }
+        );
 
         results.push({
+          reconciliationMatch,
           bankStatement,
-          journalDetail,
+          journalDetails,
+          totalMatchedAmount,
         });
       } catch (error) {
         errors.push({
           index: i,
           bankStatementId: matches[i].bankStatementId,
-          journalDetailId: matches[i].journalDetailId,
+          journalDetailIds: matches[i].journalDetailIds,
           error: error.message,
         });
       }
@@ -831,7 +994,8 @@ module.exports = {
   getReconciliationData,
   getUnreconciledJournalDetailsByBankStatement,
   matchReconciliation,
-  matchReconciliationMultiple,
+  matchReconciliationOneToMany,
+  matchReconciliationMultipleOneToMany,
   createReconciliationAdjustment,
   deleteBankStatement,
 };
