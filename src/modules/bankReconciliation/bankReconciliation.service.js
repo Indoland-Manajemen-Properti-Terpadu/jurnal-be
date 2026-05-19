@@ -441,7 +441,7 @@ const getBankStatements = async (filters, options, site) => {
     ];
   }
 
-  const result = await BankStatement.paginate(filter, {
+  return BankStatement.paginate(filter, {
     ...options,
     autopopulate: false,
     populate: [
@@ -453,13 +453,6 @@ const getBankStatements = async (filters, options, site) => {
       },
     ],
   });
-
-  const balance = result.docs.reduce((sum, statement) => sum + (statement.amount || 0), 0);
-
-  return {
-    ...result,
-    balance,
-  };
 };
 
 const getUnreconciledJournalDetailsByBankStatement = async (bankStatementId, site, options = {}) => {
