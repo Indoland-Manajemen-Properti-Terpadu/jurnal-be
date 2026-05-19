@@ -492,6 +492,9 @@ const getUnreconciledJournalDetailsByBankStatement = async (bankStatementId, sit
     .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
     .sort({ transactionDate: 1, createdAt: 1 });
 
+    console.log(`Found ${allDetails.length} unreconciled journal details for bank statement ${bankStatementId}`);
+    
+
   const rankedDetails = allDetails
     .map((detail) => {
       const { score, dayDifference } = calculateFuzzyScore(bankStatement.date, detail.transactionDate);
