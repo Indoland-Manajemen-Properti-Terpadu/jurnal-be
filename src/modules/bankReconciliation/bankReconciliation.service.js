@@ -381,9 +381,11 @@ const getReconciliationData = async (accountId, site, options = {}) => {
     };
   });
 
+  const balance = bankStatements.reduce((sum, statement) => sum + (statement.amount || 0), 0);
+
   return {
     bankStatements: bankStatementsWithRecommendations,
-    journalDetails,
+    balance,
   };
 };
 
@@ -439,7 +441,7 @@ const getBankStatements = async (filters, options, site) => {
     ];
   }
 
-  return BankStatement.paginate(filter, {
+  const result = await BankStatement.paginate(filter, {
     ...options,
     autopopulate: false,
     populate: [
@@ -451,6 +453,13 @@ const getBankStatements = async (filters, options, site) => {
       },
     ],
   });
+
+  const balance = result.docs.reduce((sum, statement) => sum + (statement.amount || 0), 0);
+
+  return {
+    ...result,
+    balance,
+  };
 };
 
 const getUnreconciledJournalDetailsByBankStatement = async (bankStatementId, site, options = {}) => {
