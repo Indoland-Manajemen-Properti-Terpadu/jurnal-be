@@ -476,12 +476,36 @@ const getUnreconciledJournalDetailsByBankStatement = async (bankStatementId, sit
   };
 
   if (bankStatement.amount > 0) {
-    detailFilter.$expr = { $gt: [{ $subtract: ['$debit', '$credit'] }, 0] };
-  } else if (bankStatement.amount < 0) {
-    detailFilter.$expr = { $lt: [{ $subtract: ['$debit', '$credit'] }, 0] };
-  } else {
-    detailFilter.$expr = { $eq: [{ $subtract: ['$debit', '$credit'] }, 0] };
-  }
+    detailFilter.$expr = { 
+      $gt: [
+        { $subtract: [
+          { $ifNull: ['$debit', 0] }, 
+          { $ifNull: ['$credit', 0] }
+        ]}, 
+        0
+      ] 
+    };
+} else if (bankStatement.amount < 0) {
+    detailFilter.$expr = { 
+      $lt: [
+        { $subtract: [
+          { $ifNull: ['$debit', 0] }, 
+          { $ifNull: ['$credit', 0] }
+        ]}, 
+        0
+      ] 
+    };
+} else {
+    detailFilter.$expr = { 
+      $eq: [
+        { $subtract: [
+          { $ifNull: ['$debit', 0] }, 
+          { $ifNull: ['$credit', 0] }
+        ]}, 
+        0
+      ] 
+    };
+}
 
   if (options.search) {
     detailFilter.description = { $regex: escapeRegex(options.search), $options: 'i' };
@@ -490,10 +514,7 @@ const getUnreconciledJournalDetailsByBankStatement = async (bankStatementId, sit
   const allDetails = await JournalTransactionDetail.find(detailFilter)
     .setOptions({ autopopulate: false })
     .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
-    .sort({ transactionDate: 1, createdAt: 1 });
-
-    console.log(`Found ${allDetails.length} unreconciled journal details for bank statement ${bankStatementId}`);
-    
+    .sort({ transactionDate: 1, createdAt: 1 });    
 
   const rankedDetails = allDetails
     .map((detail) => {
