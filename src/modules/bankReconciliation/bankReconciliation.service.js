@@ -9,6 +9,7 @@ const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const journalService = require('../journal/journal.service');
 const { BankStatement } = require('./bankStatement.model');
 const { ReconciliationMatch } = require('./reconciliationMatch.model');
+const { Tax } = require('../tax/tax.model');
 
 const DATE_INPUT_FORMATS = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', moment.ISO_8601];
 const IMPORT_ALLOWED_FIELDS = ['TransactionDate', 'Received', 'Spent', 'Description'];
@@ -1012,7 +1013,164 @@ const matchReconciliationMultipleOneToMany = async ({ matches, site }, userId) =
   }
 };
 
+const getBankStatementById = async (bankStatementId, site) => {
+  const bankStatement = await BankStatement.findOne({
+    _id: toObjectId(bankStatementId, 'bankStatementId'),
+    site,
+    deleted: false,
+  }).populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } });
+
+  return bankStatement;
+};
+
+const createMappingCash = async (
+  { bankStatementId, accountId, taxId, notes, description },
+  site,
+  userId
+) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const bankStatementObjectId = toObjectId(bankStatementId, 'bankStatementId');
+    const mappedAccountObjectId = toObjectId(accountId, 'accountId');
+
+    const bankStatement = await BankStatement.findOne({
+      _id: bankStatementObjectId,
+      site,
+      isReconciled: false,
+      deleted: false,
+    })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
+      .session(session);
+
+    if (!bankStatement) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled bank statement not found');
+    }
+
+    await ensureBankAccount(bankStatement.account, site, session);
+
+    const mappedAccount = await Account.findOne({
+      _id: mappedAccountObjectId,
+      site,
+      deleted: false,
+    })
+      .setOptions({ autopopulate: false })
+      .session(session);
+
+    if (!mappedAccount) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Mapped account not found');
+    }
+
+    let tax = null;
+    let taxRate = 0;
+    if (taxId) {
+      const taxObjectId = toObjectId(taxId, 'taxId');
+      tax = await Tax.findOne({ _id: taxObjectId, site, deleted: false }).session(session);
+      if (!tax) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Tax not found');
+      }
+      taxRate = tax.rate / 100;
+    }
+
+    const amount = Math.abs(bankStatement.amount || 0);
+    if (amount <= 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Bank statement amount must be non-zero');
+    }
+
+    let baseAmount = amount;
+    let taxAmount = 0;
+    
+    if (taxRate > 0) {
+      baseAmount = amount / (1 + taxRate);
+      taxAmount = amount - baseAmount;
+      baseAmount = Math.round(baseAmount);
+      taxAmount = Math.round(taxAmount);
+      if (baseAmount + taxAmount !== amount) {
+        baseAmount = amount - taxAmount;
+      }
+    }
+
+    const detailDescription = description || bankStatement.description || 'Transaction Mapping';
+
+    const bankDetail = {
+      account: bankStatement.account._id,
+      description: detailDescription,
+      debit: bankStatement.amount > 0 ? amount : 0,
+      credit: bankStatement.amount < 0 ? amount : 0,
+    };
+
+    const mappedDetail = {
+      account: mappedAccount._id,
+      description: detailDescription,
+      debit: bankStatement.amount < 0 ? baseAmount : 0,
+      credit: bankStatement.amount > 0 ? baseAmount : 0,
+    };
+
+    const transactionDetail = [bankDetail, mappedDetail];
+
+    if (taxAmount > 0 && tax) {
+      const taxAccount = bankStatement.amount > 0 ? tax.salesAccount : tax.purchaseAccount;
+      if (!taxAccount) {
+         throw new ApiError(httpStatus.BAD_REQUEST, 'Tax account is not configured properly');
+      }
+      const taxDetail = {
+        account: taxAccount,
+        description: 'Tax ' + tax.name,
+        debit: bankStatement.amount < 0 ? taxAmount : 0,
+        credit: bankStatement.amount > 0 ? taxAmount : 0,
+      };
+      transactionDetail.push(taxDetail);
+    }
+
+    const journalTransaction = await journalService.createJournalTransaction(
+      {
+        transactionDate: moment(bankStatement.date).format('YYYY-MM-DD'),
+        transactionType: 'DEFAULT',
+        transactionDetail,
+        notes: notes || bankStatement.description || 'Transaction Mapping from bank reconciliation',
+        site,
+      },
+      session,
+      userId
+    );
+
+    const createdBankDetail = await JournalTransactionDetail.findOne({
+      _id: { $in: journalTransaction.transactionDetail },
+      account: bankStatement.account._id,
+      site,
+      deleted: false,
+    }).session(session);
+
+    if (!createdBankDetail) {
+      throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to create journal detail for bank account');
+    }
+
+    createdBankDetail.isReconciled = true;
+    bankStatement.isReconciled = true;
+    bankStatement.matchedJournalDetail = createdBankDetail._id;
+
+    await createdBankDetail.save({ session });
+    await bankStatement.save({ session });
+
+    await session.commitTransaction();
+
+    return {
+      bankStatement,
+      journalTransaction,
+    };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
 module.exports = {
+  getBankStatementById,
+  createMappingCash,
   importBankStatements,
   confirmImportBankStatements,
   getBankStatements,
