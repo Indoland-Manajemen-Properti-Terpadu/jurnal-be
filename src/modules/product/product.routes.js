@@ -2,8 +2,13 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
-const { MENU, ACCESS_METHOD } = require('../../constant/roles');
-const { upload } = require('../../utils/multer');
+const {
+  MENU,
+  ACCESS_METHOD
+} = require('../../constant/roles');
+const {
+  upload
+} = require('../../utils/multer');
 const productController = require('./product.controller');
 const productValidation = require('./product.validations');
 
@@ -20,7 +25,7 @@ router
   .route('/')
   .post(
     accessMiddleware(upload.single('image'), validate(productValidation.createProduct), productController.createProduct)
-      .create
+    .create
   )
   .get(accessMiddleware(validate(productValidation.getProducts), productController.getProducts).read);
 
@@ -29,7 +34,7 @@ router
   .get(accessMiddleware(validate(productValidation.getProductDetail), productController.getProductDetail).read)
   .put(
     accessMiddleware(upload.single('image'), validate(productValidation.updateProduct), productController.updateProduct)
-      .update
+    .update
   )
   .delete(accessMiddleware(validate(productValidation.deleteProduct), productController.deleteProduct).delete);
 

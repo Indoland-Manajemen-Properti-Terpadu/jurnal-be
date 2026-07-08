@@ -1,17 +1,21 @@
 const Joi = require('joi');
-const { objectId } = require('../../validations/custom.validation');
+const {
+  objectId
+} = require('../../validations/custom.validation');
 
 const productBody = Joi.object().keys({
   productCategory: Joi.string().custom(objectId).allow('', null),
   name: Joi.string().trim().required(),
   sku: Joi.string().allow('', null),
   image: Joi.string().allow('', null),
+  external_code: Joi.string().trim().allow('', null),
   buyingInfo: Joi.object()
     .keys({
       isPurchased: Joi.boolean().default(false),
       unitPrice: Joi.number().min(0).allow(null),
       purchaseAccount: Joi.string().custom(objectId).allow('', null),
       purchaseTax: Joi.string().custom(objectId).allow('', null),
+      accountPayable: Joi.string().custom(objectId).allow('', null),
     })
     .unknown(false),
   sellingInfo: Joi.object()
@@ -20,6 +24,7 @@ const productBody = Joi.object().keys({
       unitPrice: Joi.number().min(0).allow(null),
       salesAccount: Joi.string().custom(objectId).allow('', null),
       salesTax: Joi.string().custom(objectId).allow('', null),
+      accountReceivable: Joi.string().custom(objectId).allow('', null),
     })
     .unknown(false),
   inventoryInfo: Joi.object()
@@ -48,6 +53,7 @@ module.exports.getProducts = {
     page: Joi.number().integer().min(1).default(1),
     limit: Joi.number().integer().min(1).max(100).default(10),
     search: Joi.string().trim().allow(''),
+    hasExternalCode: Joi.boolean(),
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
   }),

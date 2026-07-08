@@ -89,6 +89,13 @@ module.exports.getFilteredAccounts = {
   }),
 };
 
+module.exports.getSimpleAccounts = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    type: Joi.string().valid('debit', 'credit').allow(''),
+  }),
+};
+
 module.exports.resetAccount = {
   body: Joi.object().keys({
     confirmed: Joi.boolean().default(true),

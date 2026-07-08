@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
-const { validate } = require('./migration.model');
+const {
+  validate
+} = require('./migration.model');
 const config = require('../../config/config');
 const logger = require('../../config/logger');
 
@@ -15,6 +17,7 @@ const trxUpdateM = require('./transactionUpdate.migration');
 const bankMasterMigration = require('./bankMaster.migration');
 const paymentTermMigration = require('./paymentTerm.migration');
 const accountMappingMigration = require('./accountMapping.migration');
+const productMasterMigration = require('./productMaster.migration');
 
 const startMigration = validate(async () => {
   console.log('--- Running Migrations ---');
@@ -36,6 +39,7 @@ const startMigration = validate(async () => {
   await bankMasterMigration.runBankMigration();
   await paymentTermMigration.migrate();
   await accountMappingMigration.migrate();
+  await productMasterMigration.migrate();
 
   console.log('--- All Migrations Finished ---');
 });
@@ -54,5 +58,5 @@ if (require.main === module) {
       process.exit(1);
     });
 } else {
-  // startMigration();
+  startMigration();
 }

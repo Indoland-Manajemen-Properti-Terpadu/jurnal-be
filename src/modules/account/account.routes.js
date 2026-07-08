@@ -28,6 +28,10 @@ router
   .route('/filtered')
   .get(accessMiddleware(validate(accountValidation.getFilteredAccounts), accountController.getFilteredAccounts).read);
 
+router
+  .route('/simple')
+  .get(accessMiddleware(validate(accountValidation.getSimpleAccounts), accountController.getSimpleAccounts).read);
+
 // Export & import template
 router.route('/export').get(accessMiddleware(accountController.exportAccounts).read);
 router.route('/import/template').get(accessMiddleware(accountController.downloadImportTemplate).read);

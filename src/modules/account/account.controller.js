@@ -12,8 +12,15 @@ module.exports.getAccounts = catchAsync(async (req, res) => {
 });
 
 module.exports.getFilteredAccounts = catchAsync(async (req, res) => {
-  const accounts = await accountService.getAccountsFilteredByMappingCategory(req.site.id, req.query.category);
-  return ApiResponse.success(res, httpStatus.OK, 'Get filtered accounts success', accounts);
+  const siteId = req.query.siteId || req.site.id;
+  const accounts = await accountService.getAccountsFilteredByMappingCategory(siteId, req.query.category);
+  return ApiResponse.success(res, httpStatus.OK, 'Success', accounts);
+});
+
+module.exports.getSimpleAccounts = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const accounts = await accountService.getSimpleAccounts(siteId, req.query.type);
+  return ApiResponse.success(res, httpStatus.OK, 'Success', accounts);
 });
 
 module.exports.getAccount = catchAsync(async (req, res) => {

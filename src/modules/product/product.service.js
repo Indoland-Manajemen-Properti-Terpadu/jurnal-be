@@ -19,12 +19,21 @@ const createProduct = async (payload) => {
   return product;
 };
 
-const getProducts = async (siteId, { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {
+const getProducts = async (siteId, { page = 1, limit = 10, search, hasExternalCode, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {
   const filter = { site: toObjectId(siteId, 'siteId') };
 
   if (search) {
     const escapedSearch = escapeRegex(String(search));
     filter.$or = [{ name: { $regex: escapedSearch, $options: 'i' } }, { sku: { $regex: escapedSearch, $options: 'i' } }];
+  }
+
+  if (hasExternalCode !== undefined) {
+    if (String(hasExternalCode) === 'true') {
+      filter.external_code = { $exists: true, $nin: [null, ''] };
+    } else if (String(hasExternalCode) === 'false') {
+      filter.$or = filter.$or || [];
+      filter.$or.push({ external_code: { $exists: false } }, { external_code: null }, { external_code: '' });
+    }
   }
 
   const safeSortBy = ALLOWED_SORT_FIELDS.includes(sortBy) ? sortBy : 'createdAt';

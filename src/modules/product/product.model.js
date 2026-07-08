@@ -8,18 +8,21 @@ const productSchema = mongoose.Schema(
     productCategory: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductCategory', autopopulate: true },
     name: { type: String, required: true, trim: true },
     sku: { type: String },
+    external_code: { type: String, trim: true },
     image: { type: String },
     buyingInfo: {
       isPurchased: { type: Boolean, default: false },
       unitPrice: { type: Number },
       purchaseAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
       purchaseTax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },
+      accountPayable: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
     },
     sellingInfo: {
       isSold: { type: Boolean, default: false },
       unitPrice: { type: Number },
       salesAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
       salesTax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },
+      accountReceivable: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
     },
     inventoryInfo: {
       isTracked: { type: Boolean, default: false },

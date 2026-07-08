@@ -801,6 +801,30 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
   }));
 };
 
+module.exports.getSimpleAccounts = async (siteId, filterType) => {
+  const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
+  
+  if (filterType === 'debit' || filterType === 'credit') {
+    const isDebit = filterType === 'debit';
+    const categories = await CategoryAccount.find({ isDebit }, '_id');
+    const categoryIds = categories.map(c => c._id);
+    query.category = { $in: categoryIds };
+  }
+
+  const accounts = await Account.find(query)
+    .populate({ path: 'category', select: 'isDebit' })
+    .sort({ accountNumber: 1 })
+    .lean();
+
+  return accounts.map((account) => ({
+    id: account._id.toString(),
+    name: account.name,
+    accountNumber: account.accountNumber,
+    type: account.category?.isDebit ? 'debit' : 'credit',
+    isContra: account.isContra,
+  }));
+};
+
 /**
  * Get category info: possible sub-accounts, possible head accounts, suggested account number
  * @param {ObjectId} categoryId

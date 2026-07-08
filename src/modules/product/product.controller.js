@@ -1,11 +1,18 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
-const { removeFile } = require('../../utils/multer');
+const {
+  removeFile
+} = require('../../utils/multer');
 const productService = require('./product.service');
 
 module.exports.createProduct = catchAsync(async (req, res) => {
-  const payload = { ...req.body, site: req.site.id };
+  const payload = {
+    ...req.body,
+    site: req.site.id
+  };
+  console.log('Payload:', payload); // Log the payload to check its contents
+
   if (req.file) {
     payload.image = req.file.path;
   }
@@ -15,11 +22,19 @@ module.exports.createProduct = catchAsync(async (req, res) => {
 
 module.exports.getProducts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder } = req.query;
+  const {
+    page,
+    limit,
+    search,
+    hasExternalCode,
+    sortBy,
+    sortOrder
+  } = req.query;
   const result = await productService.getProducts(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
     search,
+    hasExternalCode,
     sortBy,
     sortOrder,
   });
@@ -32,7 +47,9 @@ module.exports.getProductDetail = catchAsync(async (req, res) => {
 });
 
 module.exports.updateProduct = catchAsync(async (req, res) => {
-  const payload = { ...req.body };
+  const payload = {
+    ...req.body
+  };
   const existingProduct = await productService.getProductById(req.params.productId, req.site.id);
 
   if (req.file) {
