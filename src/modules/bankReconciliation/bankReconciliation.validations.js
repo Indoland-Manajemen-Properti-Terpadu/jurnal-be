@@ -118,6 +118,39 @@ module.exports.createReconciliationAdjustment = {
   }),
 };
 
+module.exports.getMappingCashList = {
+  params: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+  }),
+  query: Joi.object().keys({
+    startDate: Joi.date().format('YYYY-MM-DD'),
+    endDate: Joi.date().format('YYYY-MM-DD'),
+    minAmount: Joi.number(),
+    maxAmount: Joi.number(),
+    direction: Joi.string().valid('inflow', 'outflow'),
+    search: Joi.string().allow('', null),
+    sortBy: Joi.string(),
+    limit: Joi.number().integer(),
+    page: Joi.number().integer(),
+  }),
+};
+
+module.exports.getMappingCashDetail = {
+  params: Joi.object().keys({
+    bankStatementId: Joi.string().required().custom(objectId),
+  }),
+};
+
+module.exports.createMappingCash = {
+  body: Joi.object().keys({
+    bankStatementId: Joi.string().required().custom(objectId),
+    accountId: Joi.string().required().custom(objectId),
+    taxId: Joi.string().custom(objectId).allow(null, ''),
+    notes: Joi.string().allow('', null),
+    description: Joi.string().allow('', null),
+  }),
+};
+
 module.exports.deleteBankStatement = {
   params: Joi.object().keys({
     bankStatementId: Joi.string().required().custom(objectId),

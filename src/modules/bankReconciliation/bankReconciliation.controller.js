@@ -123,7 +123,55 @@ const deleteBankStatement = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Bank statement deleted successfully');
 });
 
+const getMappingCashList = catchAsync(async (req, res) => {
+  const filters = pick(req.query, [
+    'startDate',
+    'endDate',
+    'minAmount',
+    'maxAmount',
+    'direction',
+    'search',
+  ]);
+  filters.accountId = req.params.accountId;
+  filters.isReconciled = false;
+
+  const options = pick(req.query, ['sortBy', 'limit', 'page']);
+  options.autopopulate = false;
+  if (!options.sortBy) {
+    options.sortBy = 'date:desc,createdAt:desc';
+  }
+
+  const data = await bankReconciliationService.getBankStatements(filters, options, req.site.id);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get mapping cash list success', data);
+});
+
+const getMappingCashDetail = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.getBankStatementById(req.params.bankStatementId, req.site.id);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get mapping cash detail success', data);
+});
+
+const createMappingCash = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.createMappingCash(
+    {
+      bankStatementId: req.body.bankStatementId,
+      accountId: req.body.accountId,
+      taxId: req.body.taxId,
+      notes: req.body.notes,
+      description: req.body.description,
+    },
+    req.site.id,
+    req.user.id
+  );
+
+  return ApiResponse.success(res, httpStatus.CREATED, 'Mapping cash created successfully', data);
+});
+
 module.exports = {
+  getMappingCashList,
+  getMappingCashDetail,
+  createMappingCash,
   importBankStatements,
   confirmImportBankStatements,
   getBankStatements,

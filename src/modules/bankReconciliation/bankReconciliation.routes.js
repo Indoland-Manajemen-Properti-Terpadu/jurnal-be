@@ -49,6 +49,33 @@ router
   );
 
 router
+  .route('/reconciliation/mapping-cash/:accountId')
+  .get(
+    accessMiddleware(
+      validate(bankReconciliationValidation.getMappingCashList),
+      bankReconciliationController.getMappingCashList
+    ).read
+  );
+
+router
+  .route('/reconciliation/mapping-cash/detail/:bankStatementId')
+  .get(
+    accessMiddleware(
+      validate(bankReconciliationValidation.getMappingCashDetail),
+      bankReconciliationController.getMappingCashDetail
+    ).read
+  );
+
+router
+  .route('/reconciliation/mapping-cash')
+  .post(
+    accessMiddleware(
+      validate(bankReconciliationValidation.createMappingCash),
+      bankReconciliationController.createMappingCash
+    ).create
+  );
+
+router
   .route('/reconciliation/:accountId')
   .get(
     accessMiddleware(
