@@ -11,7 +11,7 @@ const saleItemSchema = Joi.object().keys({
 
 module.exports.createSale = {
   body: Joi.object().keys({
-    customer: Joi.string().custom(objectId).required(),
+    customer: Joi.string().required(),
     emails: Joi.array().items(Joi.string().email()).default([]),
     billingAddress: Joi.string().trim().allow('', null),
     transactionDate: Joi.date().required(),
@@ -37,7 +37,7 @@ module.exports.updateSale = {
     saleId: Joi.string().custom(objectId).required(),
   }),
   body: Joi.object().keys({
-    customer: Joi.string().custom(objectId),
+    customer: Joi.string(),
     emails: Joi.array().items(Joi.string().email()),
     billingAddress: Joi.string().trim().allow('', null),
     transactionDate: Joi.date(),

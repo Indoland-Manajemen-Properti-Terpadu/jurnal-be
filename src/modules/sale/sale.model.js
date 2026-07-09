@@ -48,7 +48,7 @@ const saleSchema = mongoose.Schema(
     status: {
       type: String,
       enum: Object.values(SALE_STATUS),
-      default: SALE_STATUS.DRAFT,
+      default: SALE_STATUS.SENT,
     },
     invoiceLink: { type: String, trim: true, default: null },
   },

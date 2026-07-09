@@ -253,7 +253,7 @@ const deleteSalePayment = async (paymentId, siteId) => {
       if (sale.paidAmount <= 0) {
         sale.paidAmount = 0;
         sale.remainingAmount = sale.finalAmount;
-        sale.status = SALE_STATUS.DRAFT;
+        sale.status = SALE_STATUS.SENT;
       } else {
         sale.status = SALE_STATUS.PARTIAL_PAID;
       }

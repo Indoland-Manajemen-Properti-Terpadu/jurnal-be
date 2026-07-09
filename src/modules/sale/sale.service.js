@@ -6,16 +6,30 @@ const mongoose = require('mongoose');
 const moment = require('moment');
 const crypto = require('crypto');
 const pdf = require('html-pdf');
-const { Sale } = require('./sale.model');
-const { Tax } = require('../tax/tax.model');
-const { Product } = require('../product/product.model');
-const { Contact } = require('../contact/contact.model');
-const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
+const {
+  Sale
+} = require('./sale.model');
+const {
+  Tax
+} = require('../tax/tax.model');
+const {
+  Product
+} = require('../product/product.model');
+const {
+  Contact
+} = require('../contact/contact.model');
+const {
+  PaymentTerm
+} = require('../paymentTerm/paymentTerm.model');
 const settingService = require('../setting/setting.service');
+const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
-const { SALE_STATUS, DISCOUNT_TYPE } = require('./sale.constant');
+const {
+  SALE_STATUS,
+  DISCOUNT_TYPE
+} = require('./sale.constant');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -32,7 +46,14 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @returns {Object} - Calculated totals
  */
 const calculateSaleTotals = async (data) => {
-  const { items, isPriceIncludeTax, discountType, discountValue, withholdingType, withholdingValue } = data;
+  const {
+    items,
+    isPriceIncludeTax,
+    discountType,
+    discountValue,
+    withholdingType,
+    withholdingValue
+  } = data;
 
   let subtotal = 0;
   let totalTax = 0;
@@ -117,17 +138,42 @@ const calculateSaleTotals = async (data) => {
  */
 const createSale = async (data) => {
   // Create a copy to avoid mutating the input parameter
-  const saleData = { ...data };
+  const saleData = {
+    ...data
+  };
 
   // Validate customer
-  const customer = await Contact.findOne({ _id: saleData.customer, site: saleData.site });
+  let customerQuery;
+  if (mongoose.Types.ObjectId.isValid(saleData.customer)) {
+    customerQuery = {
+      $or: [{
+        _id: saleData.customer
+      }, {
+        external_id: saleData.customer
+      }],
+      site: saleData.site,
+    };
+  } else {
+    customerQuery = {
+      external_id: saleData.customer,
+      site: saleData.site
+    };
+  }
+
+  const customer = await Contact.findOne(customerQuery);
   if (!customer) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Customer not found');
   }
 
+  // Reassign to ensure it is saved as ObjectId
+  saleData.customer = customer._id;
+
   // Validate payment term and due date
   if (saleData.paymentTerm) {
-    const paymentTerm = await PaymentTerm.findOne({ _id: saleData.paymentTerm, site: saleData.site });
+    const paymentTerm = await PaymentTerm.findOne({
+      _id: saleData.paymentTerm,
+      site: saleData.site
+    });
     if (!paymentTerm) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Payment term not found');
     }
@@ -144,11 +190,16 @@ const createSale = async (data) => {
   }
 
   // Validate products
+  const productCache = {};
   for (const item of saleData.items) {
-    const product = await Product.findOne({ _id: item.product, site: saleData.site });
+    const product = await Product.findOne({
+      _id: item.product,
+      site: saleData.site
+    });
     if (!product) {
       throw new ApiError(httpStatus.BAD_REQUEST, `Product ${item.product} not found`);
     }
+    productCache[item.product] = product;
   }
 
   // Generate transaction number if not provided
@@ -162,7 +213,10 @@ const createSale = async (data) => {
   }
 
   // Check unique transaction number
-  const existing = await Sale.findOne({ transactionNumber: saleData.transactionNumber, site: saleData.site });
+  const existing = await Sale.findOne({
+    transactionNumber: saleData.transactionNumber,
+    site: saleData.site
+  });
   if (existing) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction number already exists');
   }
@@ -181,11 +235,55 @@ const createSale = async (data) => {
     ...calculated,
     paidAmount: 0,
     attachments: attachments.map((a) => a._id),
-    status: SALE_STATUS.DRAFT,
+    status: SALE_STATUS.SENT,
   };
 
   const sale = await Sale.create(finalSaleData);
-  logger.info(`Sale created: ${sale.transactionNumber}`, { id: sale._id });
+  logger.info(`Sale created: ${sale.transactionNumber}`, {
+    id: sale._id
+  });
+
+  // Auto Journal Logic
+  const journalDetails = [];
+  for (const item of saleData.items) {
+    const product = productCache[item.product];
+    if (product && product.sellingInfo && product.sellingInfo.accountReceivable && product.sellingInfo.salesAccount) {
+      const qty = Number(item.quantity) || 0;
+      const price = Number(item.unitPrice) || 0;
+      const amount = qty * price;
+
+      if (amount > 0) {
+        journalDetails.push({
+          account: product.sellingInfo.accountReceivable,
+          debit: amount,
+          credit: 0,
+          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${product.name}`,
+        });
+
+        journalDetails.push({
+          account: product.sellingInfo.salesAccount,
+          debit: 0,
+          credit: amount,
+          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${product.name}`,
+        });
+      }
+    }
+  }
+
+  if (journalDetails.length > 0) {
+    try {
+      await journalService.createJournalTransaction({
+        site: sale.site,
+        transactionDate: sale.transactionDate,
+        description: `Auto journal for Sale ${sale.transactionNumber}`,
+        transactionDetail: journalDetails,
+      });
+      logger.info(`Auto journal created for Sale: ${sale.transactionNumber}`);
+    } catch (error) {
+      logger.error(`Failed to create auto journal for Sale ${sale.transactionNumber}:`, error);
+    }
+  }
+
   return sale;
 };
 
@@ -196,17 +294,42 @@ const createSale = async (data) => {
  * @returns {Promise<Object>}
  */
 const getSales = async (
-  siteId,
-  { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc', status, customer, startDate, endDate } = {}
+  siteId, {
+    page = 1,
+    limit = 10,
+    search,
+    sortBy = 'createdAt',
+    sortOrder = 'desc',
+    status,
+    customer,
+    startDate,
+    endDate
+  } = {}
 ) => {
-  const filter = { site: toObjectId(siteId, 'siteId') };
+  const filter = {
+    site: toObjectId(siteId, 'siteId')
+  };
 
   if (search) {
     const escapedSearch = escapeRegex(String(search));
-    filter.$or = [
-      { transactionNumber: { $regex: escapedSearch, $options: 'i' } },
-      { customerRefNumber: { $regex: escapedSearch, $options: 'i' } },
-      { memo: { $regex: escapedSearch, $options: 'i' } },
+    filter.$or = [{
+        transactionNumber: {
+          $regex: escapedSearch,
+          $options: 'i'
+        }
+      },
+      {
+        customerRefNumber: {
+          $regex: escapedSearch,
+          $options: 'i'
+        }
+      },
+      {
+        memo: {
+          $regex: escapedSearch,
+          $options: 'i'
+        }
+      },
     ];
   }
 
@@ -220,25 +343,70 @@ const getSales = async (
 
   const ALLOWED_SORT = ['createdAt', 'transactionDate', 'transactionNumber', 'finalAmount', 'dueDate', 'status'];
   const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'createdAt';
-  const sort = { [safeSortBy]: sortOrder === 'asc' ? 1 : -1 };
+  const sort = {
+    [safeSortBy]: sortOrder === 'asc' ? 1 : -1
+  };
   const skip = (page - 1) * limit;
 
   const [data, total] = await Promise.all([
     Sale.find(filter)
-      .setOptions({ autopopulate: false })
-      .populate({ path: 'customer', select: 'displayName', options: { autopopulate: false } })
-      .populate({ path: 'paymentTerm', select: 'name', options: { autopopulate: false } })
-      .populate({ path: 'attachments', select: 'url filename', options: { autopopulate: false } })
-      .populate({ path: 'items.product', select: 'name', options: { autopopulate: false } })
-      .populate({ path: 'items.tax', select: 'name rate', options: { autopopulate: false } })
-      .populate({ path: 'tags', select: 'name', options: { autopopulate: false } })
-      .sort(sort).skip(skip).limit(limit),
+    .setOptions({
+      autopopulate: false
+    })
+    .populate({
+      path: 'customer',
+      select: 'displayName',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'paymentTerm',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'attachments',
+      select: 'url filename',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.tax',
+      select: 'name rate',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'tags',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .sort(sort).skip(skip).limit(limit),
     Sale.countDocuments(filter),
   ]);
 
   return {
     data,
-    pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit)
+    },
   };
 };
 
@@ -250,20 +418,81 @@ const getSales = async (
  */
 const getSaleById = async (saleId, siteId) => {
   const sale = await Sale.findOne({
-    _id: toObjectId(saleId, 'saleId'),
-    site: toObjectId(siteId, 'siteId'),
-  })
-    .setOptions({ autopopulate: false })
-    .populate({ path: 'customer', select: 'displayName', options: { autopopulate: false } })
-    .populate({ path: 'paymentTerm', select: 'name', options: { autopopulate: false } })
-    .populate({ path: 'attachments', options: { autopopulate: false } })
-    .populate({ path: 'items.product', select: 'name', options: { autopopulate: false } })
-    .populate({ path: 'items.tax', select: 'name rate', options: { autopopulate: false } })
-    .populate({ path: 'tags', select: 'name', options: { autopopulate: false } })
-    .populate({ path: 'withholdingAccount', select: 'name', options: { autopopulate: false } })
-    .populate({ path: 'items.product.productCategory', select: 'name', options: { autopopulate: false } })
-    .populate({ path: 'items.product.sellingInfo.salesTax', select: 'name rate', options: { autopopulate: false } })
-    .populate({ path: 'items.product.sellingInfo.salesAccount', select: 'name', options: { autopopulate: false } });
+      _id: toObjectId(saleId, 'saleId'),
+      site: toObjectId(siteId, 'siteId'),
+    })
+    .setOptions({
+      autopopulate: false
+    })
+    .populate({
+      path: 'customer',
+      select: 'displayName',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'paymentTerm',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'attachments',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.tax',
+      select: 'name rate',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'tags',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'withholdingAccount',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product.productCategory',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product.sellingInfo.salesTax',
+      select: 'name rate',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product.sellingInfo.salesAccount',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    });
 
   if (!sale) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
@@ -282,7 +511,9 @@ const updateSaleById = async (saleId, data, siteId) => {
   const sale = await getSaleById(saleId, siteId);
 
   // Create a copy to avoid mutating the input parameter
-  const updateData = { ...data };
+  const updateData = {
+    ...data
+  };
 
   if (sale.status === SALE_STATUS.PAID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot update a fully paid sale');
@@ -318,7 +549,9 @@ const updateSaleById = async (saleId, data, siteId) => {
 
   Object.assign(sale, updateData);
   await sale.save();
-  logger.info(`Sale updated: ${sale.transactionNumber}`, { id: sale._id });
+  logger.info(`Sale updated: ${sale.transactionNumber}`, {
+    id: sale._id
+  });
   return sale;
 };
 
@@ -334,7 +567,9 @@ const deleteSaleById = async (saleId, siteId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot delete a sale that has payments');
   }
   await sale.delete();
-  logger.info(`Sale deleted: ${sale.transactionNumber}`, { id: sale._id });
+  logger.info(`Sale deleted: ${sale.transactionNumber}`, {
+    id: sale._id
+  });
   return sale;
 };
 
@@ -440,7 +675,15 @@ const printSaleToPdf = async (saleId, siteId) => {
   const html = generateInvoiceHtml(sale);
 
   return new Promise((resolve, reject) => {
-    pdf.create(html, { format: 'A4', border: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } }).toBuffer(
+    pdf.create(html, {
+      format: 'A4',
+      border: {
+        top: '15mm',
+        bottom: '15mm',
+        left: '15mm',
+        right: '15mm'
+      }
+    }).toBuffer(
       (err, buffer) => {
         if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF'));
         else resolve(buffer);
@@ -471,7 +714,9 @@ const generateInvoiceLink = async (saleId, siteId) => {
  * @returns {Promise<Sale>}
  */
 const getSaleByInvoiceLink = async (linkToken) => {
-  const sale = await Sale.findOne({ invoiceLink: linkToken });
+  const sale = await Sale.findOne({
+    invoiceLink: linkToken
+  });
   if (!sale) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Invoice not found');
   }
