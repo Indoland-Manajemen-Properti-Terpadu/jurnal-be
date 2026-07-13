@@ -7,7 +7,7 @@ module.exports.createSale = catchAsync(async (req, res) => {
   const payload = {
     ...req.body,
     site: req.site.id,
-    attachments: req.files || []
+    attachments: req.files || [],
   };
   const sale = await saleService.createSale(payload);
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', sale);
@@ -15,17 +15,7 @@ module.exports.createSale = catchAsync(async (req, res) => {
 
 module.exports.getSales = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const {
-    page,
-    limit,
-    search,
-    sortBy,
-    sortOrder,
-    status,
-    customer,
-    startDate,
-    endDate
-  } = req.query;
+  const { page, limit, search, sortBy, sortOrder, status, customer, startDate, endDate } = req.query;
   const result = await saleService.getSales(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
@@ -45,10 +35,15 @@ module.exports.getSaleDetail = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get sale detail success', sale);
 });
 
+module.exports.getSaleByTransactionNumber = catchAsync(async (req, res) => {
+  const sale = await saleService.getSaleByTransactionNumber(req.params.transactionNumber, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale detail success', sale);
+});
+
 module.exports.updateSale = catchAsync(async (req, res) => {
   const payload = {
     ...req.body,
-    attachments: req.files || []
+    attachments: req.files || [],
   };
   const sale = await saleService.updateSaleById(req.params.saleId, payload, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Sale updated successfully', sale);
@@ -79,4 +74,9 @@ module.exports.generateInvoiceLink = catchAsync(async (req, res) => {
 module.exports.getPublicInvoice = catchAsync(async (req, res) => {
   const sale = await saleService.getSaleByInvoiceLink(req.params.linkToken);
   return ApiResponse.success(res, httpStatus.OK, 'Get public invoice success', sale);
+});
+
+module.exports.voidSale = catchAsync(async (req, res) => {
+  const sale = await saleService.voidSaleById(req.params.saleId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Sale voided successfully', sale);
 });

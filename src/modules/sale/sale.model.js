@@ -11,12 +11,15 @@ const saleItemSchema = mongoose.Schema(
     tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
     taxAmount: { type: Number, default: 0 },
     amount: { type: Number, required: true, min: 0 },
+    salesAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null },
+    accountReceivable: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null },
   },
   { _id: true }
 );
 
 const saleSchema = mongoose.Schema(
   {
+    externalId: { type: String, trim: true, default: null, index: true },
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     emails: [{ type: String, trim: true }],

@@ -11,6 +11,7 @@ const saleItemSchema = Joi.object().keys({
 
 module.exports.createSale = {
   body: Joi.object().keys({
+    externalId: Joi.string().trim().allow('', null),
     customer: Joi.string().required(),
     emails: Joi.array().items(Joi.string().email()).default([]),
     billingAddress: Joi.string().trim().allow('', null),
@@ -34,9 +35,10 @@ module.exports.createSale = {
 
 module.exports.updateSale = {
   params: Joi.object().keys({
-    saleId: Joi.string().custom(objectId).required(),
+    saleId: Joi.string().required(),
   }),
   body: Joi.object().keys({
+    externalId: Joi.string().trim().allow('', null),
     customer: Joi.string(),
     emails: Joi.array().items(Joi.string().email()),
     billingAddress: Joi.string().trim().allow('', null),
@@ -65,6 +67,7 @@ module.exports.getSales = {
     page: Joi.number().integer().min(1).default(1),
     limit: Joi.number().integer().min(1).max(100).default(10),
     search: Joi.string().trim().allow(''),
+    externalId: Joi.string().trim().allow(''),
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
     status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
@@ -75,21 +78,29 @@ module.exports.getSales = {
 };
 
 module.exports.getSaleDetail = {
-  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+  params: Joi.object().keys({ saleId: Joi.string().required() }),
 };
 
 module.exports.deleteSale = {
-  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+  params: Joi.object().keys({ saleId: Joi.string().required() }),
 };
 
 module.exports.printSalePdf = {
-  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+  params: Joi.object().keys({ saleId: Joi.string().required() }),
 };
 
 module.exports.generateInvoiceLink = {
-  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+  params: Joi.object().keys({ saleId: Joi.string().required() }),
 };
 
 module.exports.getPublicInvoice = {
   params: Joi.object().keys({ linkToken: Joi.string().required() }),
+};
+
+module.exports.voidSale = {
+  params: Joi.object().keys({ saleId: Joi.string().required() }),
+};
+
+module.exports.getSaleByTransactionNumber = {
+  params: Joi.object().keys({ transactionNumber: Joi.string().required() }),
 };

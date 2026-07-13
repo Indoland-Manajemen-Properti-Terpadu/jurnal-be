@@ -31,10 +31,14 @@ const createSalePayment = async (data) => {
 
   try {
     // Get the sale
-    const sale = await Sale.findOne({
-      _id: toObjectId(data.sale, 'saleId'),
-      site: data.site,
-    }).session(session);
+    let saleQuery;
+    if (mongoose.Types.ObjectId.isValid(data.sale)) {
+      saleQuery = { $or: [{ _id: data.sale }, { externalId: data.sale }], site: data.site };
+    } else {
+      saleQuery = { externalId: data.sale, site: data.site };
+    }
+
+    const sale = await Sale.findOne(saleQuery).session(session);
 
     if (!sale) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
@@ -194,8 +198,26 @@ const createSalePayment = async (data) => {
  * @returns {Promise<Array<SalePayment>>}
  */
 const getPaymentsBySale = async (saleId, siteId) => {
+  let query;
+  if (mongoose.Types.ObjectId.isValid(saleId)) {
+    query = {
+      $or: [{ _id: saleId }, { externalId: saleId }],
+      site: toObjectId(siteId, 'siteId'),
+    };
+  } else {
+    query = {
+      externalId: saleId,
+      site: toObjectId(siteId, 'siteId'),
+    };
+  }
+
+  const sale = await Sale.findOne(query).select('_id');
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
+  }
+
   const payments = await SalePayment.find({
-    sale: toObjectId(saleId, 'saleId'),
+    sale: sale._id,
     site: toObjectId(siteId, 'siteId'),
   }).sort({ paymentDate: -1 });
   return payments;

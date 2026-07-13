@@ -191,15 +191,22 @@ const createSale = async (data) => {
 
   // Validate products
   const productCache = {};
-  for (const item of saleData.items) {
-    const product = await Product.findOne({
-      _id: item.product,
-      site: saleData.site
-    });
+  for (let i = 0; i < saleData.items.length; i++) {
+    const item = saleData.items[i];
+    const product = await Product.findOne({ _id: item.product, site: saleData.site });
     if (!product) {
       throw new ApiError(httpStatus.BAD_REQUEST, `Product ${item.product} not found`);
     }
     productCache[item.product] = product;
+    
+    if (product.sellingInfo) {
+      if (product.sellingInfo.salesAccount) {
+        saleData.items[i].salesAccount = product.sellingInfo.salesAccount;
+      }
+      if (product.sellingInfo.accountReceivable) {
+        saleData.items[i].accountReceivable = product.sellingInfo.accountReceivable;
+      }
+    }
   }
 
   // Generate transaction number if not provided
@@ -212,13 +219,15 @@ const createSale = async (data) => {
     }
   }
 
-  // Check unique transaction number
-  const existing = await Sale.findOne({
-    transactionNumber: saleData.transactionNumber,
-    site: saleData.site
-  });
-  if (existing) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction number already exists');
+  // Check unique externalId
+  if (saleData.externalId) {
+    const existing = await Sale.findOne({
+      externalId: saleData.externalId,
+      site: saleData.site
+    });
+    if (existing) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'External ID already exists');
+    }
   }
 
   // Backend calculation
@@ -245,23 +254,23 @@ const createSale = async (data) => {
 
   // Auto Journal Logic
   const journalDetails = [];
-  for (const item of saleData.items) {
-    const product = productCache[item.product];
-    if (product && product.sellingInfo && product.sellingInfo.accountReceivable && product.sellingInfo.salesAccount) {
+  for (const item of finalSaleData.items) {
+    if (item.accountReceivable && item.salesAccount) {
       const qty = Number(item.quantity) || 0;
       const price = Number(item.unitPrice) || 0;
       const amount = qty * price;
 
       if (amount > 0) {
+        const product = productCache[item.product];
         journalDetails.push({
-          account: product.sellingInfo.accountReceivable,
+          account: item.accountReceivable,
           debit: amount,
           credit: 0,
           description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${product.name}`,
         });
-
+        
         journalDetails.push({
-          account: product.sellingInfo.salesAccount,
+          account: item.salesAccount,
           debit: 0,
           credit: amount,
           description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${product.name}`,
@@ -298,6 +307,7 @@ const getSales = async (
     page = 1,
     limit = 10,
     search,
+    externalId,
     sortBy = 'createdAt',
     sortOrder = 'desc',
     status,
@@ -309,6 +319,10 @@ const getSales = async (
   const filter = {
     site: toObjectId(siteId, 'siteId')
   };
+
+  if (externalId) {
+    filter.externalId = externalId;
+  }
 
   if (search) {
     const escapedSearch = escapeRegex(String(search));
@@ -417,8 +431,108 @@ const getSales = async (
  * @returns {Promise<Sale>}
  */
 const getSaleById = async (saleId, siteId) => {
+  let query;
+  if (mongoose.Types.ObjectId.isValid(saleId)) {
+    query = {
+      $or: [{ _id: saleId }, { externalId: saleId }],
+      site: toObjectId(siteId, 'siteId'),
+    };
+  } else {
+    query = {
+      externalId: saleId,
+      site: toObjectId(siteId, 'siteId'),
+    };
+  }
+
+  const sale = await Sale.findOne(query)
+    .setOptions({
+      autopopulate: false
+    })
+    .populate({
+      path: 'customer',
+      select: 'displayName',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'paymentTerm',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'attachments',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.tax',
+      select: 'name rate',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'tags',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'withholdingAccount',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product.productCategory',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product.sellingInfo.salesTax',
+      select: 'name rate',
+      options: {
+        autopopulate: false
+      }
+    })
+    .populate({
+      path: 'items.product.sellingInfo.salesAccount',
+      select: 'name',
+      options: {
+        autopopulate: false
+      }
+    });
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
+  }
+  return sale;
+};
+
+/**
+ * Get sale by transaction number
+ * @param {string} transactionNumber
+ * @param {string} siteId
+ * @returns {Promise<Sale>}
+ */
+const getSaleByTransactionNumber = async (transactionNumber, siteId) => {
   const sale = await Sale.findOne({
-      _id: toObjectId(saleId, 'saleId'),
+      transactionNumber,
       site: toObjectId(siteId, 'siteId'),
     })
     .setOptions({
@@ -570,6 +684,72 @@ const deleteSaleById = async (saleId, siteId) => {
   logger.info(`Sale deleted: ${sale.transactionNumber}`, {
     id: sale._id
   });
+  return sale;
+};
+
+/**
+ * Void sale by id
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<Sale>}
+ */
+const voidSaleById = async (saleId, siteId) => {
+  const sale = await getSaleById(saleId, siteId);
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Sale is already voided');
+  }
+
+  if (sale.paidAmount > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot void a sale that has payments. Please delete payments first.');
+  }
+
+  sale.status = SALE_STATUS.VOID;
+  await sale.save();
+  logger.info(`Sale voided: ${sale.transactionNumber}`, { id: sale._id });
+
+  // Auto Journal Reversal Logic
+  const journalDetails = [];
+  for (const item of sale.items) {
+    if (item.accountReceivable && item.salesAccount) {
+      const qty = Number(item.quantity) || 0;
+      const price = Number(item.unitPrice) || 0;
+      const amount = qty * price;
+
+      if (amount > 0) {
+        const productName = item.product ? item.product.name : 'Unknown Product';
+        
+        journalDetails.push({
+          account: item.salesAccount,
+          debit: amount,
+          credit: 0,
+          description: `Auto Journal Reversal Sales for Voided Sale ${sale.transactionNumber} - ${productName}`,
+        });
+        
+        journalDetails.push({
+          account: item.accountReceivable,
+          debit: 0,
+          credit: amount,
+          description: `Auto Journal Reversal AR for Voided Sale ${sale.transactionNumber} - ${productName}`,
+        });
+      }
+    }
+  }
+
+  if (journalDetails.length > 0) {
+    try {
+      await journalService.createJournalTransaction({
+        site: sale.site,
+        transactionDate: new Date(),
+        description: `Auto journal reversal for Voided Sale ${sale.transactionNumber}`,
+        transactionDetail: journalDetails,
+      });
+      logger.info(`Auto journal reversal created for Voided Sale: ${sale.transactionNumber}`);
+    } catch (error) {
+      logger.error(`Failed to create auto journal reversal for Voided Sale ${sale.transactionNumber}:`, error);
+    }
+  }
+
   return sale;
 };
 
@@ -728,8 +908,10 @@ module.exports = {
   createSale,
   getSales,
   getSaleById,
+  getSaleByTransactionNumber,
   updateSaleById,
   deleteSaleById,
+  voidSaleById,
   printSaleToPdf,
   generateInvoiceLink,
   getSaleByInvoiceLink,

@@ -3,7 +3,7 @@ const { objectId } = require('../../validations/custom.validation');
 
 module.exports.createSalePayment = {
   body: Joi.object().keys({
-    sale: Joi.string().custom(objectId).required(),
+    sale: Joi.string().required(),
     depositAccount: Joi.string().custom(objectId).required(),
     paymentMethod: Joi.string().custom(objectId).allow('', null),
     paymentDate: Joi.date().required(),
@@ -17,7 +17,7 @@ module.exports.createSalePayment = {
 
 module.exports.getPaymentsBySale = {
   params: Joi.object().keys({
-    saleId: Joi.string().custom(objectId).required(),
+    saleId: Joi.string().required(),
   }),
 };
 

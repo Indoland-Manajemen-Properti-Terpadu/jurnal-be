@@ -2,13 +2,8 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
-const {
-  MENU,
-  ACCESS_METHOD
-} = require('../../constant/roles');
-const {
-  upload
-} = require('../../utils/multer');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { upload } = require('../../utils/multer');
 const saleController = require('./sale.controller');
 const saleValidation = require('./sale.validations');
 
@@ -22,21 +17,21 @@ router
         if (err) {
           if (err.code === 'LIMIT_FILE_SIZE') {
             return res.status(400).json({
-              message: 'File terlalu besar. Maksimal 5MB per file.'
+              message: 'File terlalu besar. Maksimal 5MB per file.',
             });
           }
           if (err.code === 'LIMIT_FILE_COUNT') {
             return res.status(400).json({
-              message: 'Terlalu banyak file. Maksimal 5 file.'
+              message: 'Terlalu banyak file. Maksimal 5 file.',
             });
           }
           if (err.field) {
             return res.status(400).json({
-              message: `Field "${err.field}" tidak dikenali. Gunakan "attachments".`
+              message: `Field "${err.field}" tidak dikenali. Gunakan "attachments".`,
             });
           }
           return res.status(400).json({
-            message: err.message
+            message: err.message,
           });
         }
         next();
@@ -53,6 +48,15 @@ router
 router.route('/public/:linkToken').get(validate(saleValidation.getPublicInvoice), saleController.getPublicInvoice);
 
 router
+  .route('/transaction/:transactionNumber')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.getSaleByTransactionNumber),
+    saleController.getSaleByTransactionNumber
+  );
+
+router
   .route('/:saleId')
   .get(
     auth(),
@@ -66,21 +70,21 @@ router
         if (err) {
           if (err.code === 'LIMIT_FILE_SIZE') {
             return res.status(400).json({
-              message: 'File terlalu besar. Maksimal 5MB per file.'
+              message: 'File terlalu besar. Maksimal 5MB per file.',
             });
           }
           if (err.code === 'LIMIT_FILE_COUNT') {
             return res.status(400).json({
-              message: 'Terlalu banyak file. Maksimal 5 file.'
+              message: 'Terlalu banyak file. Maksimal 5 file.',
             });
           }
           if (err.field) {
             return res.status(400).json({
-              message: `Field "${err.field}" tidak dikenali. Gunakan "attachments".`
+              message: `Field "${err.field}" tidak dikenali. Gunakan "attachments".`,
             });
           }
           return res.status(400).json({
-            message: err.message
+            message: err.message,
           });
         }
         next();
@@ -115,5 +119,9 @@ router
     validate(saleValidation.generateInvoiceLink),
     saleController.generateInvoiceLink
   );
+
+router
+  .route('/:saleId/void')
+  .put(auth(), menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE), validate(saleValidation.voidSale), saleController.voidSale);
 
 module.exports = router;
