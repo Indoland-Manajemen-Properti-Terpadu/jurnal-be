@@ -759,6 +759,44 @@ const voidSaleById = async (saleId, siteId) => {
     }
   }
 
+  // Late Fee Reversal Logic
+  if (sale.lateFeeAmount > 0) {
+    const lateFeeReceivableMapping = await settingService.getAccountMappingByKey(siteId, 'late_fee_receivable');
+    const lateFeeMapping = await settingService.getAccountMappingByKey(siteId, 'late_fee_revenue');
+
+    if (lateFeeReceivableMapping?.account && lateFeeMapping?.account) {
+      const journalDetails = [];
+      
+      journalDetails.push({
+        account: lateFeeMapping.account,
+        debit: sale.lateFeeAmount,
+        credit: 0,
+        description: `Auto Journal Reversal Pendapatan Denda for Voided Sale ${sale.transactionNumber}`,
+      });
+      
+      journalDetails.push({
+        account: lateFeeReceivableMapping.account,
+        debit: 0,
+        credit: sale.lateFeeAmount,
+        description: `Auto Journal Reversal Piutang Denda for Voided Sale ${sale.transactionNumber}`,
+      });
+      
+      try {
+        await journalService.createJournalTransaction({
+          site: sale.site,
+          transactionDate: new Date(),
+          description: `Auto journal reversal denda for Voided Sale ${sale.transactionNumber}`,
+          transactionDetail: journalDetails,
+        });
+        logger.info(`Auto journal reversal denda created for Voided Sale: ${sale.transactionNumber}`);
+      } catch (error) {
+        logger.error(`Failed to create auto journal reversal denda for Voided Sale ${sale.transactionNumber}:`, error);
+      }
+    } else {
+      logger.warn(`Could not reverse late fee for sale ${sale.transactionNumber} because account mappings are missing.`);
+    }
+  }
+
   return sale;
 };
 

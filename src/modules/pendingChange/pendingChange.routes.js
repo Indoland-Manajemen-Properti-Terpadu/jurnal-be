@@ -22,6 +22,14 @@ router
   );
 
 router
+  .route('/count')
+  .get(
+    auth(),
+    validate(pendingChangeValidation.getPendingChangesCount),
+    pendingChangeController.getPendingChangesCount
+  );
+
+router
   .route('/approve-all')
   .put(
     auth(),

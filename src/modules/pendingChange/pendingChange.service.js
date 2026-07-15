@@ -56,6 +56,23 @@ const getPendingChanges = async (siteId, {
 };
 
 /**
+ * Get pending changes count
+ * @param {string} siteId 
+ * @param {Object} options 
+ * @returns {Promise<Object>}
+ */
+const getPendingChangesCount = async (siteId, { type } = {}) => {
+  const filter = {
+    site: siteId,
+    status: PENDING_CHANGE_STATUS.PENDING
+  };
+  if (type) filter.type = type;
+
+  const count = await PendingChange.countDocuments(filter);
+  return { count };
+};
+
+/**
  * Approve a pending change by ID
  * @param {string} id 
  * @param {string} siteId 
@@ -210,6 +227,7 @@ const _approveFineChange = async (pendingChange, siteId) => {
 
 module.exports = {
   getPendingChanges,
+  getPendingChangesCount,
   approvePendingChange,
   approveAllPendingChanges,
 };

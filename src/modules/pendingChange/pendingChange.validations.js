@@ -29,3 +29,9 @@ module.exports.approveAllPendingChanges = {
     type: Joi.string().valid(...Object.values(PENDING_CHANGE_TYPE)).required(),
   }),
 };
+
+module.exports.getPendingChangesCount = {
+  query: Joi.object().keys({
+    type: Joi.string().valid(...Object.values(PENDING_CHANGE_TYPE)),
+  }),
+};
