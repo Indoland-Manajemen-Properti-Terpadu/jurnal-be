@@ -1,0 +1,13 @@
+const PENDING_CHANGE_STATUS = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+};
+
+const PENDING_CHANGE_TYPE = {
+  FINE: 'FINE',
+};
+
+module.exports = {
+  PENDING_CHANGE_STATUS,
+  PENDING_CHANGE_TYPE,
+};

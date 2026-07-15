@@ -46,10 +46,12 @@ module.exports.createJournal = {
           description: Joi.string(),
           debit: Joi.alternatives().conditional('credit', {
             is: Joi.exist(),
+            then: Joi.number(),
             otherwise: Joi.number().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
           }),
           credit: Joi.alternatives().conditional('debit', {
             is: Joi.exist(),
+            then: Joi.number(),
             otherwise: Joi.number().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
           }),
         })

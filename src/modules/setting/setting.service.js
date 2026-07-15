@@ -1,10 +1,17 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
-const { NumberFormat, AccountMapping } = require('./setting.model');
-const { Account } = require('../account/account.model');
+const {
+  NumberFormat,
+  AccountMapping
+} = require('./setting.model');
+const {
+  Account
+} = require('../account/account.model');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
-const { ld } = require('../../utils/lodash');
+const {
+  ld
+} = require('../../utils/lodash');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -34,9 +41,13 @@ const createNumberFormat = async (payload) => {
  * @returns {Promise<Array<NumberFormat>>}
  */
 const getNumberFormats = async (siteId, type) => {
-  const filter = { site: toObjectId(siteId, 'siteId') };
+  const filter = {
+    site: toObjectId(siteId, 'siteId')
+  };
   if (type) filter.type = type;
-  const data = await NumberFormat.find(filter).sort({ createdAt: -1 });
+  const data = await NumberFormat.find(filter).sort({
+    createdAt: -1
+  });
   return data;
 };
 
@@ -84,10 +95,16 @@ const updateNumberFormatById = async (numberFormatId, payload, siteId) => {
 
   // If activating this format, deactivate others of the same type
   if (payload.status === 'active' && nf.status !== 'active') {
-    await NumberFormat.updateMany(
-      { site: nf.site, type: nf.type, _id: { $ne: nf._id }, status: 'active' },
-      { status: 'inactive' }
-    );
+    await NumberFormat.updateMany({
+      site: nf.site,
+      type: nf.type,
+      _id: {
+        $ne: nf._id
+      },
+      status: 'active'
+    }, {
+      status: 'inactive'
+    });
   }
 
   Object.assign(nf, payload);
@@ -134,10 +151,23 @@ const generateNextNumber = async (siteId, type) => {
  * @returns {Promise<Array<AccountMapping>>}
  */
 const getAccountMappings = async (siteId) => {
-  const data = await AccountMapping.find({ site: toObjectId(siteId, 'siteId') })
-    .setOptions({ autopopulate: false })
-    .populate({ path: 'account', select: 'accountNumber name', options: { autopopulate: false } })
-    .sort({ group: 1, key: 1 });
+  const data = await AccountMapping.find({
+      site: toObjectId(siteId, 'siteId')
+    })
+    .setOptions({
+      autopopulate: false
+    })
+    .populate({
+      path: 'account',
+      select: 'accountNumber name',
+      options: {
+        autopopulate: false
+      }
+    })
+    .sort({
+      group: 1,
+      key: 1
+    });
   return ld.groupBy(data, 'group');
 };
 
@@ -176,7 +206,12 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
 
   // Validate account belongs to site and matches isDebit requirement
   if (accountId) {
-    const account = await Account.findOne({ _id: accountId, site: siteId });
+    const account = await Account.findOne({
+      _id: accountId,
+      site: siteId
+    });
+    console.log(account, accountId, siteId);
+
     if (!account) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
     }
@@ -199,11 +234,15 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
   // return mapping;
 
   return AccountMapping.findById(mapping._id)
-    .setOptions({ autopopulate: false })
+    .setOptions({
+      autopopulate: false
+    })
     .populate({
       path: 'account',
       select: 'accountNumber name',
-      options: { autopopulate: false },
+      options: {
+        autopopulate: false
+      },
     });
 };
 
@@ -232,11 +271,41 @@ const batchUpdateAccountMappings = async (mappings, siteId) => {
 const seedAccountMappings = async (siteId) => {
   const defaultMappings = [
     // Penjualan
-    { key: 'sales_revenue', label: 'Pendapatan Penjualan', group: 'sales', isDebit: false, accountNumber: '4-10000' },
-    { key: 'sales_discount', label: 'Diskon Penjualan', group: 'sales', isDebit: true, accountNumber: '4-30000' },
-    { key: 'sales_return', label: 'Retur Penjualan', group: 'sales', isDebit: true, accountNumber: '4-30001' },
-    { key: 'sales_shipping', label: 'Pengiriman Penjualan', group: 'sales', isDebit: true, accountNumber: '5-10005' },
-    { key: 'sales_advance_payment', label: 'Pembayaran di Muka', group: 'sales', isDebit: false, accountNumber: '2-20000' },
+    {
+      key: 'sales_revenue',
+      label: 'Pendapatan Penjualan',
+      group: 'sales',
+      isDebit: false,
+      accountNumber: '4-10000'
+    },
+    {
+      key: 'sales_discount',
+      label: 'Diskon Penjualan',
+      group: 'sales',
+      isDebit: true,
+      accountNumber: '4-30000'
+    },
+    {
+      key: 'sales_return',
+      label: 'Retur Penjualan',
+      group: 'sales',
+      isDebit: true,
+      accountNumber: '4-30001'
+    },
+    {
+      key: 'sales_shipping',
+      label: 'Pengiriman Penjualan',
+      group: 'sales',
+      isDebit: true,
+      accountNumber: '5-10005'
+    },
+    {
+      key: 'sales_advance_payment',
+      label: 'Pembayaran di Muka',
+      group: 'sales',
+      isDebit: false,
+      accountNumber: '2-20000'
+    },
     {
       key: 'sales_unbilled_revenue',
       label: 'Penjualan Belum Ditagih',
@@ -251,9 +320,35 @@ const seedAccountMappings = async (siteId) => {
       isDebit: true,
       accountNumber: '1-10200',
     },
-    { key: 'sales_tax_payable', label: 'Hutang Pajak Penjualan', group: 'sales', isDebit: false, accountNumber: '2-50006' },
+    {
+      key: 'sales_tax_payable',
+      label: 'Hutang Pajak Penjualan',
+      group: 'sales',
+      isDebit: false,
+      accountNumber: '2-50006'
+    },
+    {
+      key: 'late_fee_revenue',
+      label: 'Pendapatan Denda',
+      group: 'sales',
+      isDebit: false,
+      accountNumber: '7-10002'
+    },
+    {
+      key: 'late_fee_receivable',
+      label: 'Piutang Denda',
+      group: 'sales',
+      isDebit: true,
+      accountNumber: '1-10105'
+    },
     // Pembelian
-    { key: 'purchase_cogs', label: 'Pembelian (COGS)', group: 'purchase', isDebit: true, accountNumber: '5-10000' },
+    {
+      key: 'purchase_cogs',
+      label: 'Pembelian (COGS)',
+      group: 'purchase',
+      isDebit: true,
+      accountNumber: '5-10000'
+    },
     {
       key: 'purchase_shipping',
       label: 'Pengiriman Pembelian',
@@ -275,14 +370,50 @@ const seedAccountMappings = async (siteId) => {
       isDebit: false,
       accountNumber: '2-40000',
     },
-    { key: 'purchase_tax', label: 'Pajak Pembelian', group: 'purchase', isDebit: true, accountNumber: '1-10407' },
+    {
+      key: 'purchase_tax',
+      label: 'Pajak Pembelian',
+      group: 'purchase',
+      isDebit: true,
+      accountNumber: '1-10407'
+    },
     // AR/AP
-    { key: 'accounts_receivable', label: 'Piutang Usaha', group: 'ar_ap', isDebit: true, accountNumber: '1-10100' },
-    { key: 'accounts_payable', label: 'Hutang Usaha', group: 'ar_ap', isDebit: false, accountNumber: '2-10000' },
+    {
+      key: 'accounts_receivable',
+      label: 'Piutang Usaha',
+      group: 'ar_ap',
+      isDebit: true,
+      accountNumber: '1-10100'
+    },
+    {
+      key: 'accounts_payable',
+      label: 'Hutang Usaha',
+      group: 'ar_ap',
+      isDebit: false,
+      accountNumber: '2-10000'
+    },
     // Persediaan
-    { key: 'inventory', label: 'Persediaan', group: 'inventory', isDebit: true, accountNumber: '1-10300' },
-    { key: 'inventory_general', label: 'Persediaan Umum', group: 'inventory', isDebit: true, accountNumber: '1-10300' },
-    { key: 'inventory_damaged', label: 'Persediaan Rusak', group: 'inventory', isDebit: true, accountNumber: '8-10001' },
+    {
+      key: 'inventory',
+      label: 'Persediaan',
+      group: 'inventory',
+      isDebit: true,
+      accountNumber: '1-10300'
+    },
+    {
+      key: 'inventory_general',
+      label: 'Persediaan Umum',
+      group: 'inventory',
+      isDebit: true,
+      accountNumber: '1-10300'
+    },
+    {
+      key: 'inventory_damaged',
+      label: 'Persediaan Rusak',
+      group: 'inventory',
+      isDebit: true,
+      accountNumber: '8-10001'
+    },
     {
       key: 'inventory_production',
       label: 'Persediaan Produksi',
@@ -298,17 +429,29 @@ const seedAccountMappings = async (siteId) => {
       isDebit: false,
       accountNumber: '3-10000',
     },
-    { key: 'fixed_asset', label: 'Aset Tetap', group: 'other', isDebit: true, accountNumber: '1-20000' },
+    {
+      key: 'fixed_asset',
+      label: 'Aset Tetap',
+      group: 'other',
+      isDebit: true,
+      accountNumber: '1-20000'
+    },
   ];
 
   // eslint-disable-next-line no-restricted-syntax
   for (const mapping of defaultMappings) {
     // eslint-disable-next-line no-await-in-loop
-    const existing = await AccountMapping.findOne({ site: siteId, key: mapping.key });
+    const existing = await AccountMapping.findOne({
+      site: siteId,
+      key: mapping.key
+    });
     if (!existing) {
       // Find the matching account by accountNumber and site
       // eslint-disable-next-line no-await-in-loop
-      const account = await Account.findOne({ accountNumber: mapping.accountNumber, site: siteId });
+      const account = await Account.findOne({
+        accountNumber: mapping.accountNumber,
+        site: siteId
+      });
       // eslint-disable-next-line no-await-in-loop
       await AccountMapping.create({
         site: siteId,

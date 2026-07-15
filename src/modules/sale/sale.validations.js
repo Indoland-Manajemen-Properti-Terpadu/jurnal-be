@@ -104,3 +104,10 @@ module.exports.voidSale = {
 module.exports.getSaleByTransactionNumber = {
   params: Joi.object().keys({ transactionNumber: Joi.string().required() }),
 };
+
+module.exports.syncLateFee = {
+  params: Joi.object().keys({ externalId: Joi.string().required() }),
+  body: Joi.object().keys({
+    amount: Joi.number().required(),
+  }),
+};

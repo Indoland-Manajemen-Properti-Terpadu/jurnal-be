@@ -18,9 +18,9 @@ const {
 const {
   Contact
 } = require('../contact/contact.model');
-const {
-  PaymentTerm
-} = require('../paymentTerm/paymentTerm.model');
+const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
+const { PendingChange } = require('../pendingChange/pendingChange.model');
+const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
 const settingService = require('../setting/setting.service');
 const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
@@ -253,44 +253,55 @@ const createSale = async (data) => {
   });
 
   // Auto Journal Logic
-  const journalDetails = [];
-  for (const item of finalSaleData.items) {
+  let isSaleUpdated = false;
+  for (let i = 0; i < sale.items.length; i++) {
+    const item = sale.items[i];
     if (item.accountReceivable && item.salesAccount) {
       const qty = Number(item.quantity) || 0;
       const price = Number(item.unitPrice) || 0;
       const amount = qty * price;
 
       if (amount > 0) {
-        const product = productCache[item.product];
+        // item.product could be an ObjectId, safe to use toString() if it was used as key
+        const productId = item.product ? item.product.toString() : null;
+        const product = productCache[productId] || productCache[item.product];
+        const productName = product ? product.name : 'Unknown Product';
+        const journalDetails = [];
+        
         journalDetails.push({
           account: item.accountReceivable,
           debit: amount,
           credit: 0,
-          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${product.name}`,
+          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
         });
         
         journalDetails.push({
           account: item.salesAccount,
           debit: 0,
           credit: amount,
-          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${product.name}`,
+          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
         });
+        
+        try {
+          const journal = await journalService.createJournalTransaction({
+            site: sale.site,
+            transactionDate: sale.transactionDate,
+            description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
+            transactionDetail: journalDetails,
+          });
+          
+          sale.items[i].journalTransaction = journal._id;
+          isSaleUpdated = true;
+          logger.info(`Auto journal created for Sale Item: ${sale.transactionNumber} - ${productName}`);
+        } catch (error) {
+          logger.error(`Failed to create auto journal for Sale Item ${sale.transactionNumber} - ${productName}:`, error);
+        }
       }
     }
   }
 
-  if (journalDetails.length > 0) {
-    try {
-      await journalService.createJournalTransaction({
-        site: sale.site,
-        transactionDate: sale.transactionDate,
-        description: `Auto journal for Sale ${sale.transactionNumber}`,
-        transactionDetail: journalDetails,
-      });
-      logger.info(`Auto journal created for Sale: ${sale.transactionNumber}`);
-    } catch (error) {
-      logger.error(`Failed to create auto journal for Sale ${sale.transactionNumber}:`, error);
-    }
+  if (isSaleUpdated) {
+    await sale.save();
   }
 
   return sale;
@@ -709,7 +720,6 @@ const voidSaleById = async (saleId, siteId) => {
   logger.info(`Sale voided: ${sale.transactionNumber}`, { id: sale._id });
 
   // Auto Journal Reversal Logic
-  const journalDetails = [];
   for (const item of sale.items) {
     if (item.accountReceivable && item.salesAccount) {
       const qty = Number(item.quantity) || 0;
@@ -718,6 +728,7 @@ const voidSaleById = async (saleId, siteId) => {
 
       if (amount > 0) {
         const productName = item.product ? item.product.name : 'Unknown Product';
+        const journalDetails = [];
         
         journalDetails.push({
           account: item.salesAccount,
@@ -732,25 +743,62 @@ const voidSaleById = async (saleId, siteId) => {
           credit: amount,
           description: `Auto Journal Reversal AR for Voided Sale ${sale.transactionNumber} - ${productName}`,
         });
+        
+        try {
+          await journalService.createJournalTransaction({
+            site: sale.site,
+            transactionDate: new Date(),
+            description: `Auto journal reversal for Voided Sale ${sale.transactionNumber} - ${productName}`,
+            transactionDetail: journalDetails,
+          });
+          logger.info(`Auto journal reversal created for Voided Sale Item: ${sale.transactionNumber} - ${productName}`);
+        } catch (error) {
+          logger.error(`Failed to create auto journal reversal for Voided Sale Item ${sale.transactionNumber} - ${productName}:`, error);
+        }
       }
     }
   }
 
-  if (journalDetails.length > 0) {
-    try {
-      await journalService.createJournalTransaction({
-        site: sale.site,
-        transactionDate: new Date(),
-        description: `Auto journal reversal for Voided Sale ${sale.transactionNumber}`,
-        transactionDetail: journalDetails,
-      });
-      logger.info(`Auto journal reversal created for Voided Sale: ${sale.transactionNumber}`);
-    } catch (error) {
-      logger.error(`Failed to create auto journal reversal for Voided Sale ${sale.transactionNumber}:`, error);
-    }
+  return sale;
+};
+
+/**
+ * Request to sync late fee (creates a pending change)
+ * @param {string} externalId 
+ * @param {number} amount 
+ * @param {string} siteId 
+ * @returns {Promise<PendingChange>}
+ */
+const syncLateFee = async (externalId, amount, siteId) => {
+  const sale = await Sale.findOne({ externalId, site: toObjectId(siteId, 'siteId') });
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Sale with externalId ${externalId} not found`);
   }
 
-  return sale;
+  // Validate mapping accounts before allowing the sync request
+  const lateFeeReceivableMapping = await settingService.getAccountMappingByKey(siteId, 'late_fee_receivable');
+  const lateFeeMapping = await settingService.getAccountMappingByKey(siteId, 'late_fee_revenue');
+
+  if (!lateFeeReceivableMapping || !lateFeeReceivableMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Late Fee Receivable (Piutang Denda) is not configured in mapping settings');
+  }
+  if (!lateFeeMapping || !lateFeeMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Late Fee Revenue account is not configured in mapping settings');
+  }
+
+  const pendingChange = await PendingChange.create({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.FINE,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    payload: {
+      newLateFeeAmount: amount,
+      syncDate: new Date()
+    }
+  });
+
+  logger.info(`Pending change created for late fee sync on Sale ${sale.transactionNumber}`);
+  return pendingChange;
 };
 
 /**
@@ -912,6 +960,7 @@ module.exports = {
   updateSaleById,
   deleteSaleById,
   voidSaleById,
+  syncLateFee,
   printSaleToPdf,
   generateInvoiceLink,
   getSaleByInvoiceLink,

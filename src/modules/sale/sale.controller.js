@@ -78,5 +78,10 @@ module.exports.getPublicInvoice = catchAsync(async (req, res) => {
 
 module.exports.voidSale = catchAsync(async (req, res) => {
   const sale = await saleService.voidSaleById(req.params.saleId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Sale voided successfully', sale);
+  return ApiResponse.success(res, httpStatus.OK, 'Void sale success', sale);
+});
+
+module.exports.syncLateFee = catchAsync(async (req, res) => {
+  const pendingChange = await saleService.syncLateFee(req.params.externalId, req.body.amount, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Late fee sync requested successfully', pendingChange);
 });

@@ -115,10 +115,11 @@ module.exports.getAccounts = async (filter, req) => {
 /**
  * Get user by id
  * @param {ObjectId} id
+ * @param {ObjectId} site
  * @returns {Promise<Account>}
  */
-module.exports.getAccountById = async (id) => {
-  const account = await Account.findById(id);
+module.exports.getAccountById = async (id, site) => {
+  const account = await Account.findOne({ _id: id, site });
   return account;
 };
 
@@ -126,10 +127,11 @@ module.exports.getAccountById = async (id) => {
  * Update account by id
  * @param {ObjectId} accountId
  * @param {Object} updateBody
+ * @param {ObjectId} site
  * @returns {Promise<Account>}
  */
-module.exports.updateAccountById = async (accountId, updateBody) => {
-  const account = await Account.findById(accountId);
+module.exports.updateAccountById = async (accountId, updateBody, site) => {
+  const account = await Account.findOne({ _id: accountId, site });
   if (!account) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
   }
@@ -148,18 +150,19 @@ module.exports.updateAccountById = async (accountId, updateBody) => {
  * Insert sub account into master account
  * @param {ObjectId} subAccountId
  * @param {ObjectId} masterId
+ * @param {ObjectId} site
  * @returns {Promise<Account>}
  */
-const insertIntoSubAccountMaster = async (subAccountId, masterId) => {
-  const masterAccount = await Account.findById(masterId);
+const insertIntoSubAccountMaster = async (subAccountId, masterId, site) => {
+  const masterAccount = await Account.findOne({ _id: masterId, site });
   const subAccount = [...masterAccount.subAccount, subAccountId];
-  const updateMaster = await Account.findOneAndUpdate({ _id: masterId }, { subAccount });
+  const updateMaster = await Account.findOneAndUpdate({ _id: masterId, site }, { subAccount });
 
   return updateMaster;
 };
 
 const createSubAccount = async (requestBody) => {
-  const headAccount = await Account.findById(requestBody.headAccountId);
+  const headAccount = await Account.findOne({ _id: requestBody.headAccountId, site: requestBody.site });
   if (!headAccount) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Head Account not found');
   }
@@ -168,18 +171,18 @@ const createSubAccount = async (requestBody) => {
     ...requestBody,
     level: 'sub',
   });
-  await insertIntoSubAccountMaster(createdAccount.id, requestBody.headAccountId);
+  await insertIntoSubAccountMaster(createdAccount.id, requestBody.headAccountId, requestBody.site);
   return createdAccount;
 };
 
 const createHeadAccount = async (requestBody) => {
-  const subAccount = await Account.findById(requestBody.subAccountId);
+  const subAccount = await Account.findOne({ _id: requestBody.subAccountId, site: requestBody.site });
   if (!subAccount) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Sub Account not found');
   }
 
   // Make sure sub account id is not in any master account subAccount
-  const masterAccount = await Account.findOne({ subAccount: requestBody.subAccountId });
+  const masterAccount = await Account.findOne({ subAccount: requestBody.subAccountId, site: requestBody.site });
   if (masterAccount) {
     masterAccount.subAccount = masterAccount.subAccount.filter((id) => id.toString() !== requestBody.subAccountId);
     await masterAccount.save();
@@ -194,7 +197,7 @@ const createHeadAccount = async (requestBody) => {
   });
 
   // Make sure sub account level is sub
-  await Account.findOneAndUpdate({ _id: requestBody.subAccountId }, { level: 'sub' });
+  await Account.findOneAndUpdate({ _id: requestBody.subAccountId, site: requestBody.site }, { level: 'sub' });
 
   return createdAccount;
 };
@@ -269,7 +272,7 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
           const subIds = account.subAccount.map((s) => (s._id || s).toString());
           await Promise.all(
             subIds.map(async (subId) => {
-              const subAccount = await Account.findById(subId).session(session);
+              const subAccount = await Account.findOne({ _id: subId, site }).session(session);
               if (!subAccount) return;
 
               if (subAccount.isLocked) {
@@ -464,6 +467,7 @@ module.exports.migrateAccount = async (site, session = null) => {
 
         const subAccountData = await Account.find({
           accountNumber: { $in: masterSubAccounts.map((sub) => sub.accountNumber) },
+          site,
         })
           .session(session)
           .lean();
@@ -580,13 +584,17 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
 
         account.debit = debitBalance;
         account.credit = creditBalance;
+        const isContra = account.isContra || false;
+        
+        let impact = 0;
         if (isDebitAccount) {
-          account.amount += debitBalance;
-          account.amount -= creditBalance;
+          impact = isContra ? creditBalance - debitBalance : debitBalance - creditBalance;
         } else {
-          account.amount -= creditBalance;
-          account.amount -= debitBalance;
+          impact = isContra ? debitBalance - creditBalance : creditBalance - debitBalance;
         }
+        
+        account.amount += impact;
+        
         await account.save({ session });
       })
     );
@@ -677,11 +685,20 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
       const account = await Account.findById(trans.account).session(session);
       if (!account) return;
 
-      if (trans.debit) {
-        account.amount += trans.debit;
-      } else if (trans.credit) {
-        account.amount -= trans.credit;
+      const isDebit = account.category?.isDebit ?? true;
+      const isContra = account.isContra || false;
+
+      const debit = trans.debit || 0;
+      const credit = trans.credit || 0;
+
+      let impact = 0;
+      if (isDebit) {
+        impact = isContra ? credit - debit : debit - credit;
+      } else {
+        impact = isContra ? debit - credit : credit - debit;
       }
+
+      account.amount += impact;
 
       // Lock account once it has a journal transaction
       account.isLocked = true;
@@ -755,8 +772,8 @@ module.exports.getAccountsGroupedByCategory = async (filter) => {
  * @param {boolean} isArchived
  * @returns {Promise<Account>}
  */
-module.exports.archiveAccount = async (accountId) => {
-  const account = await Account.findById(accountId);
+module.exports.archiveAccount = async (accountId, site) => {
+  const account = await Account.findOne({ _id: accountId, site });
   if (!account) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
   }
@@ -803,7 +820,7 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
 
 module.exports.getSimpleAccounts = async (siteId, filterType) => {
   const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
-  
+
   if (filterType === 'debit' || filterType === 'credit') {
     const isDebit = filterType === 'debit';
     const categories = await CategoryAccount.find({ isDebit }, '_id');
@@ -1019,7 +1036,7 @@ module.exports.resetAccount = async (site) => {
     })
       .session(session)
       .lean();
-      
+
 
     if (deletedDefaultAccounts.length > 0) {
       const idsToRestore = deletedDefaultAccounts.map((acc) => acc._id);

@@ -2,8 +2,13 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
-const { MENU, ACCESS_METHOD } = require('../../constant/roles');
-const { upload } = require('../../utils/multer');
+const {
+  MENU,
+  ACCESS_METHOD
+} = require('../../constant/roles');
+const {
+  upload
+} = require('../../utils/multer');
 const saleController = require('./sale.controller');
 const saleValidation = require('./sale.validations');
 
@@ -54,6 +59,15 @@ router
     menuAccess(MENU.SALES, ACCESS_METHOD.READ),
     validate(saleValidation.getSaleByTransactionNumber),
     saleController.getSaleByTransactionNumber
+  );
+
+router
+  .route('/external/:externalId/late-fee')
+  .put(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.WRITE),
+    validate(saleValidation.syncLateFee),
+    saleController.syncLateFee
   );
 
 router

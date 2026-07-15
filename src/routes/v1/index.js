@@ -25,6 +25,7 @@ const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
 const SaleModule = require('../../modules/sale');
 const SalePaymentModule = require('../../modules/salePayment');
+const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 
 const router = express.Router();
 
@@ -32,6 +33,10 @@ const defaultRoutes = [
   {
     path: '/auth',
     route: authRoute,
+  },
+  {
+    path: '/pending-changes',
+    route: pendingChangeRoute,
   },
   {
     path: '/users',
@@ -123,11 +128,17 @@ const defaultRoutes = [
   },
 ];
 
+const devRoute = require('./dev.route');
+
 const devRoutes = [
   // routes available only in development mode
   {
     path: '/docs',
     route: docsRoute,
+  },
+  {
+    path: '/dev',
+    route: devRoute,
   },
 ];
 
