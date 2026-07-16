@@ -661,6 +661,39 @@ module.exports.getContacts = async (siteId, options = {}) => {
   };
 };
 
+module.exports.getSimpleContacts = async (siteId, options = {}) => {
+  const { page = 1, limit = 10, search = '' } = options;
+
+  const parsedSiteId = toObjectId(siteId, 'siteId');
+  const skip = (page - 1) * limit;
+
+  const query = { site: parsedSiteId };
+
+  if (search.trim()) {
+    query.displayName = new RegExp(search.trim(), 'i');
+  }
+
+  const [data, total] = await Promise.all([
+    Contact.find(query)
+      .setOptions({ autopopulate: false })
+      .select('displayName')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    Contact.countDocuments(query),
+  ]);
+
+  return {
+    data,
+    pagination: {
+      page,
+      limit,
+      total,
+      pages: Math.ceil(total / limit),
+    },
+  };
+};
+
 module.exports.getContactById = async (id, siteId) => {
   const contact = await Contact.findOne({
     _id: toObjectId(id, 'contactId'),
@@ -732,9 +765,9 @@ module.exports.updateContactById = async (id, payload, siteId) => {
 };
 
 module.exports.updateContactByExternalId = async (externalId, payload, siteId) => {
-  const contact = await Contact.findOne({ external_id: externalId, site: toObjectId(siteId, 'siteId') }).setOptions(
-    { autopopulate: false }
-  );
+  const contact = await Contact.findOne({ external_id: externalId, site: toObjectId(siteId, 'siteId') }).setOptions({
+    autopopulate: false,
+  });
 
   if (!contact) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');

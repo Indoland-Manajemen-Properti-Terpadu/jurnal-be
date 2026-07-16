@@ -47,6 +47,17 @@ module.exports.getContacts = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get contacts success', result);
 });
 
+module.exports.getSimpleContacts = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const { page, limit, search } = req.query;
+  const result = await contactService.getSimpleContacts(siteId, {
+    page: parseInt(page, 10),
+    limit: parseInt(limit, 10),
+    search,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Get simple contacts success', result);
+});
+
 module.exports.getContactDetail = catchAsync(async (req, res) => {
   const contact = await contactService.getContactById(req.params.contactId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Get contact detail success', contact);

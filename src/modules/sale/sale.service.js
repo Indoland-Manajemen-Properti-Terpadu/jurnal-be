@@ -262,10 +262,15 @@ const createSale = async (data) => {
       const amount = qty * price;
 
       if (amount > 0) {
-        // item.product could be an ObjectId, safe to use toString() if it was used as key
-        const productId = item.product ? item.product.toString() : null;
-        const product = productCache[productId] || productCache[item.product];
-        const productName = product ? product.name : 'Unknown Product';
+        let productName = 'Unknown Product';
+        if (item.product && item.product.name) {
+          productName = item.product.name;
+        } else {
+          const productId = item.product?._id ? item.product._id.toString() : item.product?.toString();
+          const product = productCache[productId];
+          if (product) productName = product.name;
+        }
+        
         const journalDetails = [];
         
         journalDetails.push({

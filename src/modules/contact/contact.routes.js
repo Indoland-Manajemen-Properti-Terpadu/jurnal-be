@@ -38,14 +38,26 @@ router
   .get(accessMiddleware(validate(contactValidation.getContacts), contactController.getContacts).read);
 
 router
+  .route('/simple')
+  .get(accessMiddleware(validate(contactValidation.getSimpleContacts), contactController.getSimpleContacts).read);
+
+router
   .route('/:contactId')
   .get(accessMiddleware(validate(contactValidation.getContactDetail), contactController.getContactDetail).read)
   .put(accessMiddleware(validate(contactValidation.updateContact), contactController.updateContact).update);
 
 router
   .route('/external/:externalId')
-  .get(accessMiddleware(validate(contactValidation.getContactDetailByExternalId), contactController.getContactDetailByExternalId).read)
-  .put(accessMiddleware(validate(contactValidation.updateContactByExternalId), contactController.updateContactByExternalId).update);
+  .get(
+    accessMiddleware(
+      validate(contactValidation.getContactDetailByExternalId),
+      contactController.getContactDetailByExternalId
+    ).read
+  )
+  .put(
+    accessMiddleware(validate(contactValidation.updateContactByExternalId), contactController.updateContactByExternalId)
+      .update
+  );
 
 router
   .route('/:contactId/archive')
