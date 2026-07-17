@@ -700,6 +700,9 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
 
       account.amount += impact;
 
+      // Attach the new balance snapshot to the transaction detail
+      trans.balance = account.amount;
+
       // Lock account once it has a journal transaction
       account.isLocked = true;
 

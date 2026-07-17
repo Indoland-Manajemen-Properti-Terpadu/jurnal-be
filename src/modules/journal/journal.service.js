@@ -80,14 +80,6 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}) => 
     autopopulate: false,
   };
 
-  const toBalance = (debit, credit) => {
-    if (!account.category.isDebit) {
-      return account.isContra ? debit - credit || 0 : credit - debit || 0;
-    }
-
-    return account.isContra ? credit - debit || 0 : debit - credit || 0;
-  };
-
   const paginatedJournal = await JournalTransaction.paginate(journalFilter, paginateOptions);
   paginatedJournal.results = (paginatedJournal.results || []).map((journalDoc) => {
     const journal = journalDoc.toJSON();
@@ -98,13 +90,14 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}) => 
 
     const credit = _.sumBy(transactionDetails, 'credit') || 0;
     const debit = _.sumBy(transactionDetails, 'debit') || 0;
+    const balance = transactionDetails.length > 0 && transactionDetails[0].balance ? transactionDetails[0].balance : 0;
 
     return {
       ...journal,
       transactionDetail: transactionDetails,
       credit,
       debit,
-      balance: toBalance(debit, credit),
+      balance,
     };
   });
 
@@ -420,15 +413,8 @@ module.exports.getJournalTransactionByAccountReconcile = async (filter, options)
         .value();
       obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() || 0;
       obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() || 0;
-      if (!account.category.isDebit) {
-        // default = credit - debit
-        // contra = debit - credit
-        obj.balance = account.isContra ? obj.debit - obj.credit || 0 : obj.credit - obj.debit || 0;
-      } else {
-        // default = debit - credit
-        // contra = credit - debit
-        obj.balance = account.isContra ? obj.credit - obj.debit || 0 : obj.debit - obj.credit || 0;
-      }
+      obj.balance = obj.transactionDetail.length > 0 && obj.transactionDetail[0].balance ? obj.transactionDetail[0].balance : 0;
+      
       return obj;
     })
     .value();
