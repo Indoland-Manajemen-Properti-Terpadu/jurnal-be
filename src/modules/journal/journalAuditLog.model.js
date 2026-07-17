@@ -15,9 +15,13 @@ const journalAuditLogSchema = mongoose.Schema(
       trim: true,
     },
     performedBy: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      type: mongoose.Schema.Types.Mixed,
+      refPath: 'performedByModel',
       default: null,
+    },
+    performedByModel: {
+      type: String,
+      default: 'User',
     },
     site: {
       type: mongoose.Schema.Types.ObjectId,

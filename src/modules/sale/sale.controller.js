@@ -8,8 +8,10 @@ module.exports.createSale = catchAsync(async (req, res) => {
     ...req.body,
     site: req.site.id,
     attachments: req.files || [],
+    isApiToken: req.user?.isApiToken,
   };
-  const sale = await saleService.createSale(payload);
+  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const sale = await saleService.createSale(payload, performedBy);
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', sale);
 });
 

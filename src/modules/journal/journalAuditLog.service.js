@@ -21,6 +21,7 @@ module.exports.writeAuditLog = async ({ action, journal = null, site, performedB
       journal,
       site,
       performedBy,
+      performedByModel: performedBy === 'API' ? null : 'User',
       snapshot,
       meta,
     });

@@ -134,9 +134,10 @@ const calculateSaleTotals = async (data) => {
 /**
  * Create a sale
  * @param {Object} data
+ * @param {string} performedBy
  * @returns {Promise<Sale>}
  */
-const createSale = async (data) => {
+const createSale = async (data, performedBy = null) => {
   // Create a copy to avoid mutating the input parameter
   const saleData = {
     ...data
@@ -293,7 +294,7 @@ const createSale = async (data) => {
             transactionDate: sale.transactionDate,
             description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
             transactionDetail: journalDetails,
-          });
+          }, null, performedBy);
           
           sale.items[i].journalTransaction = journal._id;
           isSaleUpdated = true;
