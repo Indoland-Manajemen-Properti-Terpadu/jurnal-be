@@ -4,6 +4,8 @@ const { objectId } = require('../../validations/custom.validation');
 module.exports.createPaymentMethod = {
   body: Joi.object().keys({
     name: Joi.string().trim().required(),
+    external_id: Joi.string().trim().allow(null, ''),
+    adminFee: Joi.number().min(0),
   }),
 };
 
@@ -13,6 +15,8 @@ module.exports.updatePaymentMethod = {
   }),
   body: Joi.object().keys({
     name: Joi.string().trim(),
+    external_id: Joi.string().trim().allow(null, ''),
+    adminFee: Joi.number().min(0),
   }),
 };
 
@@ -22,6 +26,7 @@ module.exports.getPaymentMethods = {
     page: Joi.number().integer().min(1).default(1),
     limit: Joi.number().integer().min(1).max(100).default(50),
     search: Joi.string().trim().allow(''),
+    external_id: Joi.string().trim().allow(''),
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('asc'),
   }),

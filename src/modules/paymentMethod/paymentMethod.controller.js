@@ -11,11 +11,12 @@ module.exports.createPaymentMethod = catchAsync(async (req, res) => {
 
 module.exports.getPaymentMethods = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder } = req.query;
+  const { page, limit, search, external_id, sortBy, sortOrder } = req.query;
   const result = await paymentMethodService.getPaymentMethods(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
     search,
+    external_id,
     sortBy,
     sortOrder,
   });

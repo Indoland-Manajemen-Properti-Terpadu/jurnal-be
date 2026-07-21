@@ -5,6 +5,8 @@ const paymentMethodSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     name: { type: String, required: true, trim: true },
+    external_id: { type: String, trim: true, default: null },
+    adminFee: { type: Number, default: 0 },
     isDefault: { type: Boolean, default: false },
   },
   {
@@ -28,6 +30,11 @@ paymentMethodSchema.pre('findOne', function () {
 paymentMethodSchema.pre('findById', function () {
   this.where({ deleted: false });
 });
+
+paymentMethodSchema.index(
+  { external_id: 1, site: 1 },
+  { unique: true, partialFilterExpression: { deleted: false, external_id: { $type: 'string' } } }
+);
 
 const PaymentMethod = mongoose.model('PaymentMethod', paymentMethodSchema);
 
