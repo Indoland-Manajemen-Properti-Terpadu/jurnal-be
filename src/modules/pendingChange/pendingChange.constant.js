@@ -5,6 +5,7 @@ const PENDING_CHANGE_STATUS = {
 
 const PENDING_CHANGE_TYPE = {
   FINE: 'FINE',
+  SALE_PAYMENT: 'SALE_PAYMENT',
 };
 
 module.exports = {

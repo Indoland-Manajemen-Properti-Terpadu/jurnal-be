@@ -26,6 +26,16 @@ router
   );
 
 router
+  .route('/external')
+  .post(
+    accessMiddleware(
+      upload.array('attachments', 5),
+      validate(salePaymentValidation.createSalePayment),
+      salePaymentController.createExternalSalePayment
+    ).create
+  );
+
+router
   .route('/by-sale/:saleId')
   .get(
     accessMiddleware(validate(salePaymentValidation.getPaymentsBySale), salePaymentController.getPaymentsBySale).read

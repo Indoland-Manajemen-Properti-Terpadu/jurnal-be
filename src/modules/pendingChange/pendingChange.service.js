@@ -11,6 +11,7 @@ const {
 } = require('../sale/sale.model');
 const journalService = require('../journal/journal.service');
 const settingService = require('../setting/setting.service');
+const salePaymentService = require('../salePayment/salePayment.service');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 
@@ -94,6 +95,8 @@ const approvePendingChange = async (id, siteId) => {
   // Handle specific types of approvals
   if (pendingChange.type === PENDING_CHANGE_TYPE.FINE && pendingChange.referenceModel === 'Sale') {
     await _approveFineChange(pendingChange, siteId);
+  } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_PAYMENT && pendingChange.referenceModel === 'Sale') {
+    await _approveSalePaymentChange(pendingChange, siteId);
   } else {
     throw new ApiError(httpStatus.BAD_REQUEST, `Approval for type ${pendingChange.type} is not implemented`);
   }
@@ -223,6 +226,21 @@ const _approveFineChange = async (pendingChange, siteId) => {
     sale.remainingAmount += difference;
     await sale.save();
   }
+};
+
+/**
+ * Internal function to handle SALE_PAYMENT approval
+ * @param {PendingChange} pendingChange 
+ * @param {string} siteId 
+ */
+const _approveSalePaymentChange = async (pendingChange, siteId) => {
+  const payload = pendingChange.payload;
+  // Payload already contains all validated data from when it was created
+  // The attachments array in payload contains ObjectIds which createSalePayment will handle
+  await salePaymentService.createSalePayment({
+    ...payload,
+    site: siteId,
+  });
 };
 
 module.exports = {

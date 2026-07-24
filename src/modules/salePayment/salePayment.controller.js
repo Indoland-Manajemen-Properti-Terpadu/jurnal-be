@@ -9,6 +9,12 @@ module.exports.createSalePayment = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale payment created successfully', payment);
 });
 
+module.exports.createExternalSalePayment = catchAsync(async (req, res) => {
+  const payload = { ...req.body, site: req.site.id, attachments: req.files || [] };
+  const pendingChange = await salePaymentService.createExternalSalePayment(payload);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Sale payment request submitted successfully as pending change', pendingChange);
+});
+
 module.exports.getPaymentsBySale = catchAsync(async (req, res) => {
   const payments = await salePaymentService.getPaymentsBySale(req.params.saleId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payments success', payments);

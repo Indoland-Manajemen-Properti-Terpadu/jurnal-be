@@ -6,6 +6,8 @@ const moment = require('moment');
 const crypto = require('crypto');
 const { SalePayment } = require('./salePayment.model');
 const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
+const { PendingChange } = require('../pendingChange/pendingChange.model');
+const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
 const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
 const settingService = require('../setting/setting.service');
@@ -72,7 +74,12 @@ const createSalePayment = async (data) => {
     // Upload attachments
     let attachments = [];
     if (data.attachments && data.attachments.length > 0) {
-      attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
+      if (typeof data.attachments[0] === 'string' || mongoose.Types.ObjectId.isValid(data.attachments[0])) {
+        attachments = data.attachments;
+      } else {
+        const uploaded = await MediasModule.service.uploadFiles(data.attachments, data.site);
+        attachments = uploaded.map((a) => a._id);
+      }
     }
 
     // Fetch global AR mapping as fallback
@@ -240,6 +247,77 @@ const createSalePayment = async (data) => {
   } finally {
     session.endSession();
   }
+};
+
+/**
+ * Create a sale payment via pending changes workflow
+ * @param {Object} data
+ * @returns {Promise<PendingChange>}
+ */
+const createExternalSalePayment = async (data) => {
+  // Get the sale
+  let saleQuery;
+  if (mongoose.Types.ObjectId.isValid(data.sale)) {
+    saleQuery = { $or: [{ _id: data.sale }, { externalId: data.sale }], site: data.site };
+  } else {
+    saleQuery = { externalId: data.sale, site: data.site };
+  }
+
+  const sale = await Sale.findOne(saleQuery);
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
+  }
+
+  if (sale.status === SALE_STATUS.PAID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Sale is already fully paid');
+  }
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
+  }
+
+  // Validate amount
+  if (data.amount <= 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
+  }
+  if (data.amount > sale.remainingAmount) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount exceeds remaining amount');
+  }
+
+  // Generate transaction number
+  if (!data.transactionNumber) {
+    try {
+      data.transactionNumber = await settingService.generateNextNumber(data.site, 'invoice');
+    } catch (err) {
+      data.transactionNumber = `PAY-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    }
+  }
+
+  // Upload attachments now so they don't have to be uploaded during approval
+  let attachmentIds = [];
+  if (data.attachments && data.attachments.length > 0) {
+    const uploadedAttachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
+    attachmentIds = uploadedAttachments.map((a) => a._id);
+  }
+
+  // Create pending change
+  const payload = {
+    ...data,
+    sale: sale._id,
+    attachments: attachmentIds,
+  };
+
+  const pendingChange = await PendingChange.create({
+    site: data.site,
+    type: PENDING_CHANGE_TYPE.SALE_PAYMENT,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    payload,
+  });
+
+  logger.info(`External sale payment requested: ${data.transactionNumber} for Sale ${sale.transactionNumber}`);
+
+  return pendingChange;
 };
 
 /**
@@ -419,6 +497,7 @@ const printReceiptToPdf = async (paymentId, siteId) => {
 
 module.exports = {
   createSalePayment,
+  createExternalSalePayment,
   getPaymentsBySale,
   getSalePaymentById,
   deleteSalePayment,
