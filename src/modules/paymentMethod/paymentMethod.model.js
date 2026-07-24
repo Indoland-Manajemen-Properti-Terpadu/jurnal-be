@@ -8,6 +8,8 @@ const paymentMethodSchema = mongoose.Schema(
     external_id: { type: String, trim: true, default: null },
     adminFee: { type: Number, default: 0 },
     isDefault: { type: Boolean, default: false },
+    defaultAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: true, default: null },
+    feeAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: true, default: null },
   },
   {
     timestamps: true,

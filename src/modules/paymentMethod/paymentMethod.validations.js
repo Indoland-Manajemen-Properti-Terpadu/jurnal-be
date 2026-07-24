@@ -6,6 +6,8 @@ module.exports.createPaymentMethod = {
     name: Joi.string().trim().required(),
     external_id: Joi.string().trim().allow(null, ''),
     adminFee: Joi.number().min(0),
+    defaultAccount: Joi.string().custom(objectId).allow(null, ''),
+    feeAccount: Joi.string().custom(objectId).allow(null, ''),
   }),
 };
 
@@ -17,6 +19,8 @@ module.exports.updatePaymentMethod = {
     name: Joi.string().trim(),
     external_id: Joi.string().trim().allow(null, ''),
     adminFee: Joi.number().min(0),
+    defaultAccount: Joi.string().custom(objectId).allow(null, ''),
+    feeAccount: Joi.string().custom(objectId).allow(null, ''),
   }),
 };
 

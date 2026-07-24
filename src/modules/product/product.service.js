@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { Product } = require('./product.model');
+const { Sale } = require('../sale/sale.model');
 const ApiError = require('../../utils/ApiError');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'sku'];
@@ -76,6 +77,16 @@ const updateProductById = async (productId, payload, siteId) => {
 
 const deleteProductById = async (productId, siteId) => {
   const product = await getProductById(productId, siteId);
+
+  const isUsedInSale = await Sale.exists({
+    site: toObjectId(siteId, 'siteId'),
+    'items.product': toObjectId(productId, 'productId'),
+  });
+
+  if (isUsedInSale) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Product cannot be deleted because it is already used in one or more sales');
+  }
+
   await product.delete();
   return product;
 };

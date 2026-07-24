@@ -91,6 +91,17 @@ const updateTagById = async (tagId, payload, siteId) => {
  */
 const deleteTagById = async (tagId, siteId) => {
   const tag = await getTagById(tagId, siteId);
+
+  const { Sale } = require('../sale/sale.model');
+  const saleWithTag = await Sale.findOne({
+    tags: toObjectId(tagId, 'tagId'),
+    site: toObjectId(siteId, 'siteId')
+  });
+
+  if (saleWithTag) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tag tidak bisa dihapus karena sudah digunakan pada data sale');
+  }
+
   await tag.delete();
   return tag;
 };

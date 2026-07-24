@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { PaymentMethod } = require('./paymentMethod.model');
+const { AccountMapping } = require('../setting/setting.model');
 const ApiError = require('../../utils/ApiError');
 
 const toObjectId = (value, fieldName = 'id') => {
@@ -18,6 +19,12 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @returns {Promise<PaymentMethod>}
  */
 const createPaymentMethod = async (payload) => {
+  if (!payload.defaultAccount) {
+    const mapping = await AccountMapping.findOne({ site: payload.site, key: 'accounts_receivable' });
+    if (mapping && mapping.account) {
+      payload.defaultAccount = mapping.account;
+    }
+  }
   const pm = await PaymentMethod.create(payload);
   return pm;
 };
