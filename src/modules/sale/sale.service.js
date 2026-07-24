@@ -255,9 +255,15 @@ const createSale = async (data, performedBy = null) => {
 
   // Auto Journal Logic
   let isSaleUpdated = false;
+  const globalArMapping = await settingService.getAccountMappingByKey(saleData.site, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_revenue');
+
   for (let i = 0; i < sale.items.length; i++) {
     const item = sale.items[i];
-    if (item.accountReceivable && item.salesAccount) {
+    const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
+    const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
+
+    if (accountReceivableId && salesAccountId) {
       const qty = Number(item.quantity) || 0;
       const price = Number(item.unitPrice) || 0;
       const amount = qty * price;
@@ -275,14 +281,14 @@ const createSale = async (data, performedBy = null) => {
         const journalDetails = [];
         
         journalDetails.push({
-          account: item.accountReceivable,
+          account: accountReceivableId,
           debit: amount,
           credit: 0,
           description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
         });
         
         journalDetails.push({
-          account: item.salesAccount,
+          account: salesAccountId,
           debit: 0,
           credit: amount,
           description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
@@ -330,7 +336,8 @@ const getSales = async (
     status,
     customer,
     startDate,
-    endDate
+    endDate,
+    tags
   } = {}
 ) => {
   const filter = {
@@ -366,6 +373,14 @@ const getSales = async (
 
   if (status) filter.status = status;
   if (customer) filter.customer = toObjectId(customer, 'customer');
+  if (tags) {
+    const tagsArray = Array.isArray(tags) ? tags : tags.split(',').filter(Boolean);
+    if (tagsArray.length > 0) {
+      filter.tags = {
+        $in: tagsArray.map((tag) => toObjectId(tag.trim(), 'tagId'))
+      };
+    }
+  }
   if (startDate || endDate) {
     filter.transactionDate = {};
     if (startDate) filter.transactionDate.$gte = moment(startDate).startOf('day').toDate();
@@ -726,8 +741,14 @@ const voidSaleById = async (saleId, siteId) => {
   logger.info(`Sale voided: ${sale.transactionNumber}`, { id: sale._id });
 
   // Auto Journal Reversal Logic
+  const globalArMapping = await settingService.getAccountMappingByKey(siteId, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(siteId, 'sales_revenue');
+
   for (const item of sale.items) {
-    if (item.accountReceivable && item.salesAccount) {
+    const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
+    const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
+
+    if (accountReceivableId && salesAccountId) {
       const qty = Number(item.quantity) || 0;
       const price = Number(item.unitPrice) || 0;
       const amount = qty * price;
@@ -737,14 +758,14 @@ const voidSaleById = async (saleId, siteId) => {
         const journalDetails = [];
         
         journalDetails.push({
-          account: item.salesAccount,
+          account: salesAccountId,
           debit: amount,
           credit: 0,
           description: `Auto Journal Reversal Sales for Voided Sale ${sale.transactionNumber} - ${productName}`,
         });
         
         journalDetails.push({
-          account: item.accountReceivable,
+          account: accountReceivableId,
           debit: 0,
           credit: amount,
           description: `Auto Journal Reversal AR for Voided Sale ${sale.transactionNumber} - ${productName}`,

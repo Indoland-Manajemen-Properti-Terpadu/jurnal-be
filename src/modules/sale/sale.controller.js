@@ -17,7 +17,7 @@ module.exports.createSale = catchAsync(async (req, res) => {
 
 module.exports.getSales = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder, status, customer, startDate, endDate } = req.query;
+  const { page, limit, search, sortBy, sortOrder, status, customer, startDate, endDate, tags } = req.query;
   const result = await saleService.getSales(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
@@ -28,6 +28,7 @@ module.exports.getSales = catchAsync(async (req, res) => {
     customer,
     startDate,
     endDate,
+    tags,
   });
   return ApiResponse.success(res, httpStatus.OK, 'Get sales success', result);
 });

@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const moment = require('moment');
 const crypto = require('crypto');
 const { SalePayment } = require('./salePayment.model');
+const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
 const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
 const settingService = require('../setting/setting.service');
@@ -74,71 +75,121 @@ const createSalePayment = async (data) => {
       attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
     }
 
-    // Get account mappings for journal entries
-    const arMapping = await settingService.getAccountMappingByKey(data.site, 'accounts_receivable');
-    const revenueMapping = await settingService.getAccountMappingByKey(data.site, 'sales_revenue');
-
-    if (!arMapping.account) {
+    // Fetch global AR mapping as fallback
+    const globalArMapping = await settingService.getAccountMappingByKey(data.site, 'accounts_receivable');
+    if (!globalArMapping || !globalArMapping.account) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Usaha" not configured');
     }
-    if (!revenueMapping.account) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Pendapatan Penjualan" not configured');
+
+    // Handle Payment Method overrides
+    let debitAccount = data.depositAccount;
+    let adminFee = 0;
+    let feeAccount = null;
+
+    if (data.paymentMethod) {
+      const pm = await PaymentMethod.findOne({ _id: data.paymentMethod, site: data.site }).session(session);
+      if (pm) {
+        if (pm.defaultAccount) {
+          debitAccount = pm.defaultAccount._id || pm.defaultAccount;
+        }
+        if (pm.adminFee > 0) {
+          adminFee = pm.adminFee;
+          feeAccount = pm.feeAccount ? (pm.feeAccount._id || pm.feeAccount) : null;
+        }
+      }
     }
 
-    // Check if this is the first payment for this sale
-    const existingPayments = await SalePayment.countDocuments({ sale: sale._id, deleted: false }).session(session);
-    const isFirstPayment = existingPayments === 0;
+    // If feeAccount is still null but we have adminFee, fallback to global admin fee expense
+    if (adminFee > 0 && !feeAccount) {
+      const globalFeeMapping = await settingService.getAccountMappingByKey(data.site, 'admin_fee_expense');
+      if (globalFeeMapping && globalFeeMapping.account) {
+        feeAccount = globalFeeMapping.account._id || globalFeeMapping.account;
+      } else {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping for Admin Fee Expense not configured');
+      }
+    }
+
+    // Calculate actual amount received in bank
+    const amountReceived = data.amount - adminFee;
+    if (amountReceived < 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount cannot be less than admin fee');
+    }
 
     // Build journal transaction details
     const transactionDetail = [];
 
-    // Debit: deposit account (bank/cash) — the money is received into this account
-    transactionDetail.push({
-      account: data.depositAccount,
-      description: `Penerimaan bayaran ${sale.transactionNumber}`,
-      debit: data.amount,
-      credit: 0,
-    });
-
-    if (isFirstPayment && data.amount < sale.finalAmount) {
-      // First payment and partial: 
-      // Credit sales revenue for full finalAmount
-      // Debit AR for outstanding amount (finalAmount - paymentAmount)
-      const outstanding = sale.finalAmount - data.amount;
-
-      // Debit: Piutang usaha for outstanding
+    // Debit: deposit account (bank/cash)
+    if (amountReceived > 0) {
       transactionDetail.push({
-        account: arMapping.account._id || arMapping.account,
-        description: `Piutang penjualan ${sale.transactionNumber}`,
-        debit: outstanding,
+        account: debitAccount,
+        description: `Penerimaan bayaran ${sale.transactionNumber}`,
+        debit: amountReceived,
         credit: 0,
       });
+    }
 
-      // Credit: Pendapatan penjualan for full amount
+    // Debit: admin fee expense
+    if (adminFee > 0) {
       transactionDetail.push({
-        account: revenueMapping.account._id || revenueMapping.account,
-        description: `Pendapatan penjualan ${sale.transactionNumber}`,
-        debit: 0,
-        credit: sale.finalAmount,
+        account: feeAccount,
+        description: `Biaya admin pembayaran ${sale.transactionNumber}`,
+        debit: adminFee,
+        credit: 0,
       });
-    } else if (isFirstPayment && data.amount === sale.finalAmount) {
-      // First payment and full payment:
-      // Credit: Pendapatan penjualan for full amount
+    }
+
+    // Calculate total base AR from sale.items to compute proportions
+    let totalSaleAR = 0;
+    sale.items.forEach((item) => {
+      totalSaleAR += (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+    });
+
+    if (totalSaleAR === 0) {
+      // Fallback if totalSaleAR is somehow 0, just credit global AR
       transactionDetail.push({
-        account: revenueMapping.account._id || revenueMapping.account,
-        description: `Pendapatan penjualan ${sale.transactionNumber}`,
-        debit: 0,
-        credit: data.amount,
-      });
-    } else {
-      // Subsequent payment — reduce AR
-      // Credit: Piutang usaha for payment amount
-      transactionDetail.push({
-        account: arMapping.account._id || arMapping.account,
+        account: globalArMapping.account._id || globalArMapping.account,
         description: `Pelunasan piutang ${sale.transactionNumber}`,
         debit: 0,
         credit: data.amount,
       });
+    } else {
+      // Proportional Allocation
+      let remainingCreditToAllocate = data.amount;
+      
+      // Group item accounts to prevent duplicate journal rows for the same AR account
+      const creditAllocations = {};
+
+      for (let i = 0; i < sale.items.length; i++) {
+        const item = sale.items[i];
+        const itemARAccountStr = (item.accountReceivable || globalArMapping.account._id || globalArMapping.account).toString();
+        const itemBaseAmount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+
+        let allocatedCredit = 0;
+        if (i === sale.items.length - 1) {
+          // Last item gets all the remaining credit to avoid rounding loss
+          allocatedCredit = remainingCreditToAllocate;
+        } else {
+          allocatedCredit = Math.round((itemBaseAmount / totalSaleAR) * data.amount);
+          remainingCreditToAllocate -= allocatedCredit;
+        }
+
+        if (allocatedCredit > 0) {
+          if (!creditAllocations[itemARAccountStr]) {
+            creditAllocations[itemARAccountStr] = 0;
+          }
+          creditAllocations[itemARAccountStr] += allocatedCredit;
+        }
+      }
+
+      // Push to transactionDetail
+      for (const [accountIdStr, allocatedCredit] of Object.entries(creditAllocations)) {
+        transactionDetail.push({
+          account: accountIdStr,
+          description: `Pelunasan piutang ${sale.transactionNumber}`,
+          debit: 0,
+          credit: allocatedCredit,
+        });
+      }
     }
 
     // Generate journal transaction number

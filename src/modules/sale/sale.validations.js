@@ -72,6 +72,7 @@ module.exports.getSales = {
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
     status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
     customer: Joi.string().custom(objectId),
+    tags: Joi.string().allow(''),
     startDate: Joi.date(),
     endDate: Joi.date(),
   }),
