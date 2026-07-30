@@ -423,6 +423,13 @@ const seedAccountMappings = async (siteId) => {
     },
     // Lainnya
     {
+      key: 'default_deposit_account',
+      label: 'Kas Utama',
+      group: 'other',
+      isDebit: true,
+      accountNumber: '1-10001',
+    },
+    {
       key: 'opening_balance_equity',
       label: 'Ekuitas Saldo Awal',
       group: 'other',

@@ -30,7 +30,9 @@ const defaultMappings = [
   { key: 'inventory_damaged', label: 'Persediaan Rusak', group: 'inventory', isDebit: true, accountNumber: '8-10001' },
   { key: 'inventory_production', label: 'Persediaan Produksi', group: 'inventory', isDebit: true, accountNumber: '1-10300' },
   // Lainnya
+  { key: 'default_deposit_account', label: 'Kas Utama', group: 'other', isDebit: true, accountNumber: '1-10001' },
   { key: 'opening_balance_equity', label: 'Ekuitas Saldo Awal', group: 'other', isDebit: false, accountNumber: '3-10000' },
+  { key: 'retained_earnings', label: 'Laba Ditahan', group: 'other', isDebit: false, accountNumber: '3-10002' },
   { key: 'fixed_asset', label: 'Aset Tetap', group: 'other', isDebit: true, accountNumber: '1-20000' },
 ];
 

@@ -3,8 +3,10 @@ const httpStatus = require('http-status');
 const moment = require('moment');
 const mongoose = require('mongoose');
 const { AccountingPeriod } = require('./accountingPeriod.model');
+const { JournalTransaction } = require('../journal/journal.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
+const settingService = require('../setting/setting.service');
 
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
@@ -102,8 +104,24 @@ module.exports.processCloseBook = async (period, data, session) => {
   const endDate = moment(period.endDate).endOf('day').toDate();
   const { site } = period;
 
+  // Constants for nominal accounts
+  const REVENUE_CATEGORY_IDS = ['PEN', 'PLN'];
+  const EXPENSE_CATEGORY_IDS = ['HPP', 'BEB', 'BLN'];
+  const normalizeCategoryId = (value) => (value ? `${value}`.trim().toUpperCase() : null);
+
+  // Find Retained Earnings Account
+  const retainedEarningsMapping = await settingService.getAccountMappingByKey(site, 'retained_earnings');
+  if (!retainedEarningsMapping || !retainedEarningsMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun Laba Ditahan (Retained Earnings) belum diatur pada Mapping Akun. Silakan atur terlebih dahulu pada Pengaturan.');
+  }
+  const retainedEarningsAccountId = retainedEarningsMapping.account._id || retainedEarningsMapping.account;
+
   // Get all active accounts for the site
-  const accounts = await Account.find({ site, deleted: false }).session(session).lean();
+  const accounts = await Account.find({ site, deleted: false }).populate('category').session(session).lean();
+
+  const closingDetailsPayload = [];
+  let totalRetainedEarningsDebit = 0;
+  let totalRetainedEarningsCredit = 0;
 
   // For each account, compute net balance up to endDate and set as new opening balance
   await Promise.all(
@@ -122,21 +140,115 @@ module.exports.processCloseBook = async (period, data, session) => {
 
       // Net balance based on account type
       let newOpeningBalance = 0;
-      if (account.category && account.category.isDebit !== undefined) {
-        const accountFull = await Account.findById(account._id).session(session);
-        const isDebit = accountFull.category ? accountFull.category.isDebit : true;
-        newOpeningBalance = isDebit ? totalDebit - totalCredit : totalCredit - totalDebit;
-      }
+      const isDebit = account.category ? account.category.isDebit : true;
+      newOpeningBalance = isDebit ? totalDebit - totalCredit : totalCredit - totalDebit;
 
       await Account.findByIdAndUpdate(
         account._id,
         { amount: newOpeningBalance >= 0 ? newOpeningBalance : 0 },
         { session }
       );
+
+      // Closing Journal logic for nominal accounts
+      const normalizedCategoryId = normalizeCategoryId(account.category?.categoryID);
+      const isRevenue = REVENUE_CATEGORY_IDS.includes(normalizedCategoryId);
+      const isExpense = EXPENSE_CATEGORY_IDS.includes(normalizedCategoryId);
+
+      if ((isRevenue || isExpense) && newOpeningBalance !== 0) {
+        let closingDebit = 0;
+        let closingCredit = 0;
+
+        // If it's a Revenue account (normal credit), we debit it to close it
+        // If it's an Expense account (normal debit), we credit it to close it
+        if (isDebit) {
+          // Normal Debit
+          if (newOpeningBalance > 0) {
+            closingCredit = newOpeningBalance;
+            totalRetainedEarningsDebit += newOpeningBalance;
+          } else if (newOpeningBalance < 0) {
+            closingDebit = Math.abs(newOpeningBalance);
+            totalRetainedEarningsCredit += Math.abs(newOpeningBalance);
+          }
+        } else {
+          // Normal Credit
+          if (newOpeningBalance > 0) {
+            closingDebit = newOpeningBalance;
+            totalRetainedEarningsCredit += newOpeningBalance;
+          } else if (newOpeningBalance < 0) {
+            closingCredit = Math.abs(newOpeningBalance);
+            totalRetainedEarningsDebit += Math.abs(newOpeningBalance);
+          }
+        }
+
+        if (closingDebit > 0 || closingCredit > 0) {
+          closingDetailsPayload.push({
+            account: account._id,
+            transactionType: 'CLOSING',
+            transactionDate: endDate,
+            description: `Jurnal Penutup Periode ${period.name}`,
+            debit: closingDebit,
+            credit: closingCredit,
+            site,
+          });
+        }
+      }
     })
   );
 
-  logger.info('Book closing processed: new opening balances set', { site, endDate: period.endDate, createdBy: data.createdBy });
+  // If there are nominal accounts to close, create the closing journal
+  if (closingDetailsPayload.length > 0) {
+    // Add Retained Earnings side of the journal
+    const retainedEarningsDiff = totalRetainedEarningsCredit - totalRetainedEarningsDebit;
+    let reDebit = 0;
+    let reCredit = 0;
+
+    if (retainedEarningsDiff > 0) {
+      // Net Profit (Revenue > Expense) -> Credit Retained Earnings
+      reCredit = retainedEarningsDiff;
+    } else if (retainedEarningsDiff < 0) {
+      // Net Loss -> Debit Retained Earnings
+      reDebit = Math.abs(retainedEarningsDiff);
+    }
+
+    if (reDebit > 0 || reCredit > 0) {
+      closingDetailsPayload.push({
+        account: retainedEarningsAccountId,
+        transactionType: 'CLOSING',
+        transactionDate: endDate,
+        description: `Jurnal Penutup Laba/Rugi Periode ${period.name}`,
+        debit: reDebit,
+        credit: reCredit,
+        site,
+      });
+    }
+
+    // Insert Details
+    const insertedDetails = await JournalTransactionDetail.insertMany(closingDetailsPayload, { session });
+    const detailIds = insertedDetails.map(d => d._id);
+
+    // Get max transaction number
+    let transactionNumber = 1;
+    const lastJournal = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 }).session(session).lean();
+    if (lastJournal && lastJournal.transactionNumber) {
+      transactionNumber = lastJournal.transactionNumber + 1;
+    }
+
+    // Insert Header
+    const closingJournal = await JournalTransaction.create([{
+      transactionNumber,
+      transactionDate: endDate,
+      transactionType: 'CLOSING',
+      transactionDetail: detailIds,
+      notes: `Jurnal Penutup Periode ${period.name}`,
+      site,
+    }], { session });
+
+    // Link Journal to Period
+    period.closingJournalId = closingJournal[0]._id;
+    await period.save({ session });
+  }
+
+  logger.info('Book closing processed: new opening balances set and closing journal created', { site, endDate: period.endDate, createdBy: data.createdBy });
 };
 
 /**

@@ -94,8 +94,16 @@ const createSalePayment = async (data) => {
     let feeAccount = null;
 
     if (data.paymentMethod) {
-      const pm = await PaymentMethod.findOne({ _id: data.paymentMethod, site: data.site }).session(session);
+      let pmQuery;
+      if (mongoose.Types.ObjectId.isValid(data.paymentMethod)) {
+        pmQuery = { $or: [{ _id: data.paymentMethod }, { externalId: data.paymentMethod }], site: data.site };
+      } else {
+        pmQuery = { externalId: data.paymentMethod, site: data.site };
+      }
+      const pm = await PaymentMethod.findOne(pmQuery).session(session);
+      
       if (pm) {
+        data.paymentMethod = pm._id; // Ensure it is stored as ObjectId
         if (pm.defaultAccount) {
           debitAccount = pm.defaultAccount._id || pm.defaultAccount;
         }
@@ -103,6 +111,18 @@ const createSalePayment = async (data) => {
           adminFee = pm.adminFee;
           feeAccount = pm.feeAccount ? (pm.feeAccount._id || pm.feeAccount) : null;
         }
+      } else {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Payment method not found');
+      }
+    }
+
+    // Fallback if depositAccount is not provided in body and payment method has no default account
+    if (!debitAccount) {
+      const globalDepositMapping = await settingService.getAccountMappingByKey(data.site, 'default_deposit_account');
+      if (globalDepositMapping && globalDepositMapping.account) {
+        debitAccount = globalDepositMapping.account._id || globalDepositMapping.account;
+      } else {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Akun penerimaan belum dipilih dan akun kas utama belum di-setting');
       }
     }
 
@@ -129,7 +149,7 @@ const createSalePayment = async (data) => {
     if (amountReceived > 0) {
       transactionDetail.push({
         account: debitAccount,
-        description: `Penerimaan bayaran ${sale.transactionNumber}`,
+        description: `Penerimaan pembayaran ${sale.transactionNumber}`,
         debit: amountReceived,
         credit: 0,
       });
@@ -151,51 +171,76 @@ const createSalePayment = async (data) => {
       totalSaleAR += (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
     });
 
-    if (totalSaleAR === 0) {
-      // Fallback if totalSaleAR is somehow 0, just credit global AR
-      transactionDetail.push({
-        account: globalArMapping.account._id || globalArMapping.account,
-        description: `Pelunasan piutang ${sale.transactionNumber}`,
-        debit: 0,
-        credit: data.amount,
-      });
-    } else {
-      // Proportional Allocation
-      let remainingCreditToAllocate = data.amount;
-      
-      // Group item accounts to prevent duplicate journal rows for the same AR account
-      const creditAllocations = {};
+    // 1. Calculate amount allocation between Product AR and Late Fee AR
+    const baseSaleAmount = sale.finalAmount - (sale.lateFeeAmount || 0);
+    const basePaidBefore = Math.min(sale.paidAmount || 0, baseSaleAmount);
+    const basePaidAfter = Math.min((sale.paidAmount || 0) + data.amount, baseSaleAmount);
+    
+    const amountForBase = basePaidAfter - basePaidBefore;
+    const amountForLateFee = data.amount - amountForBase;
 
-      for (let i = 0; i < sale.items.length; i++) {
-        const item = sale.items[i];
-        const itemARAccountStr = (item.accountReceivable || globalArMapping.account._id || globalArMapping.account).toString();
-        const itemBaseAmount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
-
-        let allocatedCredit = 0;
-        if (i === sale.items.length - 1) {
-          // Last item gets all the remaining credit to avoid rounding loss
-          allocatedCredit = remainingCreditToAllocate;
-        } else {
-          allocatedCredit = Math.round((itemBaseAmount / totalSaleAR) * data.amount);
-          remainingCreditToAllocate -= allocatedCredit;
-        }
-
-        if (allocatedCredit > 0) {
-          if (!creditAllocations[itemARAccountStr]) {
-            creditAllocations[itemARAccountStr] = 0;
-          }
-          creditAllocations[itemARAccountStr] += allocatedCredit;
-        }
+    // 2. Late Fee AR Allocation
+    if (amountForLateFee > 0) {
+      const lateFeeReceivableMapping = await settingService.getAccountMappingByKey(data.site, 'late_fee_receivable');
+      if (!lateFeeReceivableMapping || !lateFeeReceivableMapping.account) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Denda" (late_fee_receivable) not configured');
       }
+      transactionDetail.push({
+        account: lateFeeReceivableMapping.account._id || lateFeeReceivableMapping.account,
+        description: `Pelunasan piutang denda ${sale.transactionNumber}`,
+        debit: 0,
+        credit: amountForLateFee,
+      });
+    }
 
-      // Push to transactionDetail
-      for (const [accountIdStr, allocatedCredit] of Object.entries(creditAllocations)) {
+    // 3. Product AR Allocation (Proportional)
+    if (amountForBase > 0) {
+      if (totalSaleAR === 0) {
+        // Fallback if totalSaleAR is somehow 0, just credit global AR
         transactionDetail.push({
-          account: accountIdStr,
-          description: `Pelunasan piutang ${sale.transactionNumber}`,
+          account: globalArMapping.account._id || globalArMapping.account,
+          description: `Pelunasan piutang produk ${sale.transactionNumber}`,
           debit: 0,
-          credit: allocatedCredit,
+          credit: amountForBase,
         });
+      } else {
+        // Proportional Allocation
+        let remainingCreditToAllocate = amountForBase;
+
+        // Group item accounts to prevent duplicate journal rows for the same AR account
+        const creditAllocations = {};
+
+        for (let i = 0; i < sale.items.length; i++) {
+          const item = sale.items[i];
+          const itemARAccountStr = (item.accountReceivable || globalArMapping.account._id || globalArMapping.account).toString();
+          const itemBaseAmount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+
+          let allocatedCredit = 0;
+          if (i === sale.items.length - 1) {
+            // Last item gets all the remaining credit to avoid rounding loss
+            allocatedCredit = remainingCreditToAllocate;
+          } else {
+            allocatedCredit = Math.round((itemBaseAmount / totalSaleAR) * amountForBase);
+            remainingCreditToAllocate -= allocatedCredit;
+          }
+
+          if (allocatedCredit > 0) {
+            if (!creditAllocations[itemARAccountStr]) {
+              creditAllocations[itemARAccountStr] = 0;
+            }
+            creditAllocations[itemARAccountStr] += allocatedCredit;
+          }
+        }
+
+        // Push to transactionDetail
+        for (const [accountIdStr, allocatedCredit] of Object.entries(creditAllocations)) {
+          transactionDetail.push({
+            account: accountIdStr,
+            description: `Pelunasan piutang produk ${sale.transactionNumber}`,
+            debit: 0,
+            credit: allocatedCredit,
+          });
+        }
       }
     }
 
@@ -209,7 +254,7 @@ const createSalePayment = async (data) => {
         transactionDate: data.paymentDate,
         transactionType: 'DEFAULT',
         transactionDetail,
-        notes: `Penerimaan bayaran penjualan ${sale.transactionNumber}`,
+        notes: `Penerimaan pembayaran penjualan ${sale.transactionNumber}`,
         site: data.site,
       },
       session
@@ -274,6 +319,23 @@ const createExternalSalePayment = async (data) => {
   }
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
+  }
+
+  // Validate payment method
+  if (data.paymentMethod) {
+    let pmQuery;
+    if (mongoose.Types.ObjectId.isValid(data.paymentMethod)) {
+      pmQuery = { $or: [{ _id: data.paymentMethod }, { externalId: data.paymentMethod }], site: data.site };
+    } else {
+      pmQuery = { externalId: data.paymentMethod, site: data.site };
+    }
+    const pm = await PaymentMethod.findOne(pmQuery);
+    
+    if (pm) {
+      data.paymentMethod = pm._id; // Ensure it is stored as ObjectId
+    } else {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment method not found');
+    }
   }
 
   // Validate amount

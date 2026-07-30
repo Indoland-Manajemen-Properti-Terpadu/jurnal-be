@@ -14,7 +14,7 @@ const REVENUE_CATEGORY_IDS = ['PEN', 'PLN'];
 const EXPENSE_CATEGORY_IDS = ['HPP', 'BEB', 'BLN'];
 const RETAINED_EARNINGS_CATEGORY_ID = 'EKU';
 const RETAINED_EARNINGS_CATEGORY_NAME = 'Ekuitas';
-const RETAINED_EARNINGS_ACCOUNT_NAME = 'Retained Earnings';
+const RETAINED_EARNINGS_ACCOUNT_NAME = 'Laba Tahun Berjalan';
 
 const normalizeCategoryId = (value) => (value ? `${value}`.trim().toUpperCase() : null);
 

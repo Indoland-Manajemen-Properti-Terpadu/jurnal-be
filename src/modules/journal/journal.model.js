@@ -13,7 +13,7 @@ const journalTransactionSchema = mongoose.Schema(
     },
     transactionType: {
       type: String,
-      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE'],
+      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE', 'CLOSING'],
       trim: true,
       default: 'DEFAULT',
     },
@@ -47,6 +47,8 @@ const journalTransactionSchema = mongoose.Schema(
     timestamps: true,
   }
 );
+
+journalTransactionSchema.index({ transactionDetail: 1 });
 
 // add plugin that converts mongoose to json
 journalTransactionSchema.plugin(paginate);
