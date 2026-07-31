@@ -85,6 +85,9 @@ module.exports.voidSale = catchAsync(async (req, res) => {
 });
 
 module.exports.syncLateFee = catchAsync(async (req, res) => {
-  const pendingChange = await saleService.syncLateFee(req.params.externalId, req.body.amount, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Late fee sync requested successfully', pendingChange);
+  const result = await saleService.syncLateFee(req.params.externalId, req.body.amount, req.site.id);
+  if (result && result.noChange) {
+    return ApiResponse.success(res, httpStatus.OK, result.message, null);
+  }
+  return ApiResponse.success(res, httpStatus.OK, 'Late fee sync requested successfully', result);
 });

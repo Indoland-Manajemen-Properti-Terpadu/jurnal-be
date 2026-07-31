@@ -20,7 +20,7 @@ const {
 } = require('../contact/contact.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { PendingChange } = require('../pendingChange/pendingChange.model');
-const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
+const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('../pendingChange/pendingChange.constant');
 const settingService = require('../setting/setting.service');
 const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
@@ -851,11 +851,49 @@ const syncLateFee = async (externalId, amount, siteId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Late Fee Revenue account is not configured in mapping settings');
   }
 
+  const currentLateFee = sale.lateFeeAmount || 0;
+  const difference = amount - currentLateFee;
+  let notes = '';
+
+  if (difference === 0) {
+    return {
+      noChange: true,
+      message: 'Tidak ada perubahan nilai denda keterlambatan. Sinkronisasi diabaikan.',
+    };
+  }
+
+  const customerName = sale.customer ? sale.customer.displayName : '-';
+  const invoiceNumber = sale.transactionNumber || '-';
+  const infoPrefix = `Pelanggan: ${customerName}, Invoice: ${invoiceNumber}.`;
+
+  if (difference > 0) {
+    notes = `${infoPrefix} Terdapat penambahan nilai denda keterlambatan sejumlah Rp${difference.toLocaleString('id-ID')}`;
+  } else if (difference < 0) {
+    notes = `${infoPrefix} Terdapat pengurangan nilai denda keterlambatan sejumlah Rp${Math.abs(difference).toLocaleString('id-ID')}`;
+  }
+
+  const existingPendingChange = await PendingChange.findOne({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.FINE,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    status: PENDING_CHANGE_STATUS.PENDING,
+    'payload.newLateFeeAmount': amount,
+  });
+
+  if (existingPendingChange) {
+    return {
+      noChange: true,
+      message: 'Sudah ada pengajuan perubahan denda keterlambatan dengan nominal yang sama. Sinkronisasi diabaikan.',
+    };
+  }
+
   const pendingChange = await PendingChange.create({
     site: siteId,
     type: PENDING_CHANGE_TYPE.FINE,
     referenceModel: 'Sale',
     referenceId: sale._id,
+    notes,
     payload: {
       newLateFeeAmount: amount,
       syncDate: new Date()

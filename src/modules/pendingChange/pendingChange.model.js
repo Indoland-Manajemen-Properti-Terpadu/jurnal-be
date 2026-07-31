@@ -34,6 +34,9 @@ const pendingChangeSchema = mongoose.Schema({
     type: mongoose.Schema.Types.Mixed,
     required: true
   },
+  notes: {
+    type: String,
+  },
   status: {
     type: String,
     enum: Object.values(PENDING_CHANGE_STATUS),

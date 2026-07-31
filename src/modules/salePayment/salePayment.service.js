@@ -374,6 +374,7 @@ const createExternalSalePayment = async (data) => {
     type: PENDING_CHANGE_TYPE.SALE_PAYMENT,
     referenceModel: 'Sale',
     referenceId: sale._id,
+    notes: payload.memo || 'Pembayaran Penjualan',
     payload,
   });
 
