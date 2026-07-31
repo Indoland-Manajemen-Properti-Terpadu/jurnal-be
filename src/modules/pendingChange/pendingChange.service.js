@@ -119,7 +119,7 @@ const approveAllPendingChanges = async (type, siteId) => {
     site: siteId,
     type,
     status: PENDING_CHANGE_STATUS.PENDING
-  });
+  }).sort({ createdAt: 1 });
 
   const results = {
     successCount: 0,
