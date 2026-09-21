@@ -87,4 +87,23 @@ accountMappingSchema.pre('findById', function () {
 
 const AccountMapping = mongoose.model('AccountMapping', accountMappingSchema);
 
-module.exports = { NumberFormat, numberFormatSchema, AccountMapping, accountMappingSchema };
+/**
+ * General Setting Schema — for site-wide global configurations
+ */
+const generalSettingSchema = mongoose.Schema(
+  {
+    site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    decimalPrecision: { type: Number, default: 2, min: 0, max: 4 },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+generalSettingSchema.plugin(toJSON);
+generalSettingSchema.plugin(paginate);
+generalSettingSchema.plugin(autoPopulate);
+
+const GeneralSetting = mongoose.model('GeneralSetting', generalSettingSchema);
+
+module.exports = { NumberFormat, numberFormatSchema, AccountMapping, accountMappingSchema, GeneralSetting, generalSettingSchema };

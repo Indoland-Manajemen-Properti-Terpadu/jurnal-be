@@ -67,3 +67,17 @@ module.exports.seedAccountMappings = catchAsync(async (req, res) => {
   await settingService.seedAccountMappings(req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Account mappings seeded successfully');
 });
+
+// ===========================
+// GENERAL SETTING CONTROLLERS
+// ===========================
+
+module.exports.getGeneralSetting = catchAsync(async (req, res) => {
+  const data = await settingService.getGeneralSetting(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get general setting success', data);
+});
+
+module.exports.updateGeneralSetting = catchAsync(async (req, res) => {
+  const setting = await settingService.updateGeneralSetting(req.site.id, req.body);
+  return ApiResponse.success(res, httpStatus.OK, 'General setting updated successfully', setting);
+});

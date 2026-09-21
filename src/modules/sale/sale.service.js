@@ -3,6 +3,8 @@
 /* eslint-disable no-await-in-loop */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
+const ExcelJS = require('exceljs');
+
 const moment = require('moment');
 const crypto = require('crypto');
 const pdf = require('html-pdf');
@@ -26,6 +28,7 @@ const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
+const { round } = require('../../utils/math');
 const {
   SALE_STATUS,
   DISCOUNT_TYPE
@@ -43,9 +46,10 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * Backend calculation — recalculates all totals from items to ensure consistency
  * @param {Object} data - Sale input data
+ * @param {string} siteId - Site ID for setting fetching
  * @returns {Object} - Calculated totals
  */
-const calculateSaleTotals = async (data) => {
+const calculateSaleTotals = async (data, siteId) => {
   const {
     items,
     isPriceIncludeTax,
@@ -54,6 +58,9 @@ const calculateSaleTotals = async (data) => {
     withholdingType,
     withholdingValue
   } = data;
+
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
 
   let subtotal = 0;
   let totalTax = 0;
@@ -91,20 +98,20 @@ const calculateSaleTotals = async (data) => {
       ...item,
       quantity: qty,
       unitPrice: price,
-      taxAmount: Math.round(itemTaxAmount),
-      amount: Math.round(itemAmount),
+      taxAmount: round(itemTaxAmount, precision),
+      amount: round(itemAmount, precision),
     });
   }
 
-  subtotal = Math.round(subtotal);
-  totalTax = Math.round(totalTax);
+  subtotal = round(subtotal, precision);
+  totalTax = round(totalTax, precision);
 
   // Calculate discount
   let discountAmount = 0;
   if (discountType === DISCOUNT_TYPE.PERCENTAGE && discountValue > 0) {
-    discountAmount = Math.round(subtotal * (discountValue / 100));
+    discountAmount = round(subtotal * (discountValue / 100), precision);
   } else if (discountType === DISCOUNT_TYPE.NOMINAL && discountValue > 0) {
-    discountAmount = Math.round(discountValue);
+    discountAmount = round(discountValue, precision);
   }
 
   const total = subtotal - discountAmount + totalTax;
@@ -112,9 +119,9 @@ const calculateSaleTotals = async (data) => {
   // Calculate withholding
   let withholdingAmount = 0;
   if (withholdingType === DISCOUNT_TYPE.PERCENTAGE && withholdingValue > 0) {
-    withholdingAmount = Math.round(subtotal * (withholdingValue / 100));
+    withholdingAmount = round(subtotal * (withholdingValue / 100), precision);
   } else if (withholdingType === DISCOUNT_TYPE.NOMINAL && withholdingValue > 0) {
-    withholdingAmount = Math.round(withholdingValue);
+    withholdingAmount = round(withholdingValue, precision);
   }
 
   const finalAmount = total - withholdingAmount;
@@ -232,7 +239,7 @@ const createSale = async (data, performedBy = null) => {
   }
 
   // Backend calculation
-  const calculated = await calculateSaleTotals(saleData);
+  const calculated = await calculateSaleTotals(saleData, saleData.site);
 
   // Upload attachments
   let attachments = [];
@@ -257,6 +264,7 @@ const createSale = async (data, performedBy = null) => {
   let isSaleUpdated = false;
   const globalArMapping = await settingService.getAccountMappingByKey(saleData.site, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_revenue');
+  const globalTaxMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_tax_payable');
 
   for (let i = 0; i < sale.items.length; i++) {
     const item = sale.items[i];
@@ -264,11 +272,11 @@ const createSale = async (data, performedBy = null) => {
     const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
 
     if (accountReceivableId && salesAccountId) {
-      const qty = Number(item.quantity) || 0;
-      const price = Number(item.unitPrice) || 0;
-      const amount = qty * price;
+      const baseAmount = item.amount || 0;
+      const taxAmount = item.taxAmount || 0;
+      const totalAmount = baseAmount + taxAmount;
 
-      if (amount > 0) {
+      if (totalAmount > 0) {
         let productName = 'Unknown Product';
         if (item.product && item.product.name) {
           productName = item.product.name;
@@ -282,7 +290,7 @@ const createSale = async (data, performedBy = null) => {
         
         journalDetails.push({
           account: accountReceivableId,
-          debit: amount,
+          debit: totalAmount,
           credit: 0,
           description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
         });
@@ -290,9 +298,31 @@ const createSale = async (data, performedBy = null) => {
         journalDetails.push({
           account: salesAccountId,
           debit: 0,
-          credit: amount,
+          credit: baseAmount,
           description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
         });
+
+        if (taxAmount > 0) {
+          let taxAccountId = null;
+          if (item.tax) {
+            const taxDoc = await Tax.findById(item.tax);
+            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
+          }
+          if (!taxAccountId) {
+            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
+          }
+
+          if (taxAccountId) {
+            journalDetails.push({
+              account: taxAccountId,
+              debit: 0,
+              credit: taxAmount,
+              description: `Auto Journal Tax for Sale ${sale.transactionNumber} - ${productName}`,
+            });
+          } else {
+            logger.warn(`Missing tax account for auto journal in Sale ${sale.transactionNumber}`);
+          }
+        }
         
         try {
           const journal = await journalService.createJournalTransaction({
@@ -670,7 +700,7 @@ const updateSaleById = async (saleId, data, siteId) => {
 
   // Recalculate if items changed
   if (updateData.items) {
-    const calculated = await calculateSaleTotals(updateData);
+    const calculated = await calculateSaleTotals(updateData, siteId);
     Object.assign(updateData, calculated);
     updateData.remainingAmount = calculated.finalAmount - sale.paidAmount;
   }
@@ -743,23 +773,24 @@ const voidSaleById = async (saleId, siteId) => {
   // Auto Journal Reversal Logic
   const globalArMapping = await settingService.getAccountMappingByKey(siteId, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(siteId, 'sales_revenue');
+  const globalTaxMapping = await settingService.getAccountMappingByKey(siteId, 'sales_tax_payable');
 
   for (const item of sale.items) {
     const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
     const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
 
     if (accountReceivableId && salesAccountId) {
-      const qty = Number(item.quantity) || 0;
-      const price = Number(item.unitPrice) || 0;
-      const amount = qty * price;
+      const baseAmount = item.amount || 0;
+      const taxAmount = item.taxAmount || 0;
+      const totalAmount = baseAmount + taxAmount;
 
-      if (amount > 0) {
+      if (totalAmount > 0) {
         const productName = item.product ? item.product.name : 'Unknown Product';
         const journalDetails = [];
         
         journalDetails.push({
           account: salesAccountId,
-          debit: amount,
+          debit: baseAmount,
           credit: 0,
           description: `Auto Journal Reversal Sales for Voided Sale ${sale.transactionNumber} - ${productName}`,
         });
@@ -767,9 +798,31 @@ const voidSaleById = async (saleId, siteId) => {
         journalDetails.push({
           account: accountReceivableId,
           debit: 0,
-          credit: amount,
+          credit: totalAmount,
           description: `Auto Journal Reversal AR for Voided Sale ${sale.transactionNumber} - ${productName}`,
         });
+
+        if (taxAmount > 0) {
+          let taxAccountId = null;
+          if (item.tax) {
+            const taxDoc = await Tax.findById(item.tax);
+            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
+          }
+          if (!taxAccountId) {
+            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
+          }
+
+          if (taxAccountId) {
+            journalDetails.push({
+              account: taxAccountId,
+              debit: taxAmount,
+              credit: 0,
+              description: `Auto Journal Reversal Tax for Voided Sale ${sale.transactionNumber} - ${productName}`,
+            });
+          } else {
+            logger.warn(`Missing tax account for auto journal reversal in Sale ${sale.transactionNumber}`);
+          }
+        }
         
         try {
           await journalService.createJournalTransaction({
@@ -851,8 +904,12 @@ const syncLateFee = async (externalId, amount, siteId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Late Fee Revenue account is not configured in mapping settings');
   }
 
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
+  const roundedAmount = round(amount, precision);
+
   const currentLateFee = sale.lateFeeAmount || 0;
-  const difference = amount - currentLateFee;
+  const difference = roundedAmount - currentLateFee;
   let notes = '';
 
   if (difference === 0) {
@@ -878,7 +935,7 @@ const syncLateFee = async (externalId, amount, siteId) => {
     referenceModel: 'Sale',
     referenceId: sale._id,
     status: PENDING_CHANGE_STATUS.PENDING,
-    'payload.newLateFeeAmount': amount,
+    'payload.newLateFeeAmount': roundedAmount,
   });
 
   if (existingPendingChange) {
@@ -895,7 +952,7 @@ const syncLateFee = async (externalId, amount, siteId) => {
     referenceId: sale._id,
     notes,
     payload: {
-      newLateFeeAmount: amount,
+      newLateFeeAmount: roundedAmount,
       syncDate: new Date()
     }
   });
@@ -1054,7 +1111,141 @@ const getSaleByInvoiceLink = async (linkToken) => {
   return sale;
 };
 
+/**
+ * Get receivables grouped by customer
+ * @param {ObjectId} siteId
+ * @param {Object} options
+ * @returns {Promise<Object>}
+ */
+const getReceivablesByCustomer = async (siteId, options = {}) => {
+  const { page = 1, limit = 10, search = '' } = options;
+  const parsedSiteId = new mongoose.Types.ObjectId(siteId);
+  const skip = (page - 1) * limit;
+
+  const pipeline = [
+    {
+      $match: {
+        site: parsedSiteId,
+        deleted: false,
+        status: { $nin: ['VOID'] },
+        remainingAmount: { $gt: 0 },
+      },
+    },
+    {
+      $group: {
+        _id: '$customer',
+        totalReceivable: { $sum: '$remainingAmount' },
+        saleCount: { $sum: 1 },
+      },
+    },
+    {
+      $lookup: {
+        from: 'contacts',
+        localField: '_id',
+        foreignField: '_id',
+        as: 'customer',
+      },
+    },
+    {
+      $unwind: { path: '$customer', preserveNullAndEmptyArrays: true },
+    },
+    {
+      $project: {
+        _id: 1,
+        customerId: '$_id',
+        customerName: '$customer.displayName',
+        companyName: '$customer.companyName',
+        contactNumber: '$customer.contactNumber',
+        totalReceivable: 1,
+        saleCount: 1,
+      },
+    },
+  ];
+
+  if (search.trim()) {
+    const searchRegex = new RegExp(search.trim(), 'i');
+    pipeline.push({
+      $match: {
+        $or: [
+          { customerName: searchRegex },
+          { companyName: searchRegex },
+          { contactNumber: searchRegex },
+        ],
+      },
+    });
+  }
+
+  pipeline.push({ $sort: { customerName: 1 } });
+
+  const countPipeline = [...pipeline, { $count: 'total' }];
+  const dataPipeline = [...pipeline, { $skip: skip }, { $limit: limit }];
+
+  const [countResult, data] = await Promise.all([
+    Sale.aggregate(countPipeline),
+    Sale.aggregate(dataPipeline),
+  ]);
+
+  const total = countResult.length > 0 ? countResult[0].total : 0;
+
+  return {
+    data,
+    pagination: {
+      page,
+      limit,
+      total,
+      pages: Math.ceil(total / limit),
+    },
+  };
+};
+
+
+/**
+ * Export sales by customer
+ * @param {ObjectId} siteId
+ * @param {ObjectId} customerId
+ * @returns {Promise<Buffer>}
+ */
+const exportSalesByCustomer = async (siteId, customerId) => {
+  const parsedSiteId = toObjectId(siteId, 'siteId');
+  const parsedCustomerId = toObjectId(customerId, 'customerId');
+
+  const sales = await Sale.find({ site: parsedSiteId, customer: parsedCustomerId, deleted: false })
+    .populate('customer', 'displayName companyName')
+    .sort({ transactionDate: -1 });
+
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet('Sales');
+
+  worksheet.columns = [
+    { header: 'Transaction Number', key: 'transactionNumber', width: 25 },
+    { header: 'Transaction Date', key: 'transactionDate', width: 20 },
+    { header: 'Customer', key: 'customer', width: 30 },
+    { header: 'Status', key: 'status', width: 15 },
+    { header: 'Total Amount', key: 'finalAmount', width: 20 },
+    { header: 'Paid Amount', key: 'paidAmount', width: 20 },
+    { header: 'Remaining Amount', key: 'remainingAmount', width: 20 },
+    { header: 'Due Date', key: 'dueDate', width: 20 },
+  ];
+
+  sales.forEach((sale) => {
+    worksheet.addRow({
+      transactionNumber: sale.transactionNumber,
+      transactionDate: moment(sale.transactionDate).format('YYYY-MM-DD'),
+      customer: sale.customer ? (sale.customer.companyName || sale.customer.displayName) : '',
+      status: sale.status,
+      finalAmount: sale.finalAmount,
+      paidAmount: sale.paidAmount,
+      remainingAmount: sale.remainingAmount,
+      dueDate: moment(sale.dueDate).format('YYYY-MM-DD'),
+    });
+  });
+
+  return workbook.xlsx.writeBuffer();
+};
+
 module.exports = {
+  exportSalesByCustomer,
+  getReceivablesByCustomer,
   calculateSaleTotals,
   createSale,
   getSales,

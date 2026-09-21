@@ -65,3 +65,10 @@ module.exports.batchUpdateAccountMappings = {
       .required(),
   }),
 };
+
+// General Setting
+module.exports.updateGeneralSetting = {
+  body: Joi.object().keys({
+    decimalPrecision: Joi.number().integer().min(0).max(4),
+  }),
+};

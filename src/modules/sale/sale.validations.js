@@ -112,3 +112,39 @@ module.exports.syncLateFee = {
     amount: Joi.number().required(),
   }),
 };
+
+module.exports.getReceivablesByCustomer = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(10),
+    search: Joi.string().trim().allow(''),
+  }),
+};
+
+module.exports.getSalesByCustomer = {
+  params: Joi.object().keys({
+    customerId: Joi.string().custom(objectId).required(),
+  }),
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(10),
+    search: Joi.string().trim().allow(''),
+    sortBy: Joi.string().trim().default('createdAt'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
+    status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
+    startDate: Joi.date(),
+    endDate: Joi.date(),
+    tags: Joi.string().allow(''),
+  }),
+};
+
+module.exports.exportSalesByCustomer = {
+  params: Joi.object().keys({
+    customerId: Joi.string().custom(objectId).required(),
+  }),
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+  }),
+};

@@ -2,7 +2,8 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const {
   NumberFormat,
-  AccountMapping
+  AccountMapping,
+  GeneralSetting
 } = require('./setting.model');
 const {
   Account
@@ -473,6 +474,40 @@ const seedAccountMappings = async (siteId) => {
   }
 };
 
+// ===========================
+// GENERAL SETTING
+// ===========================
+
+/**
+ * Get general setting for a site
+ * @param {string} siteId
+ * @returns {Promise<GeneralSetting>}
+ */
+const getGeneralSetting = async (siteId) => {
+  let setting = await GeneralSetting.findOne({ site: toObjectId(siteId, 'siteId') });
+  if (!setting) {
+    setting = await GeneralSetting.create({ site: siteId });
+  }
+  return setting;
+};
+
+/**
+ * Update general setting for a site
+ * @param {string} siteId
+ * @param {Object} payload
+ * @returns {Promise<GeneralSetting>}
+ */
+const updateGeneralSetting = async (siteId, payload) => {
+  let setting = await GeneralSetting.findOne({ site: toObjectId(siteId, 'siteId') });
+  if (!setting) {
+    setting = await GeneralSetting.create({ site: siteId, ...payload });
+  } else {
+    Object.assign(setting, payload);
+    await setting.save();
+  }
+  return setting;
+};
+
 module.exports = {
   // Number Format
   createNumberFormat,
@@ -488,4 +523,7 @@ module.exports = {
   updateAccountMapping,
   batchUpdateAccountMappings,
   seedAccountMappings,
+  // General Setting
+  getGeneralSetting,
+  updateGeneralSetting,
 };

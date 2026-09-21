@@ -57,4 +57,12 @@ router
     accessMiddleware(validate(settingValidation.updateAccountMapping), settingController.updateAccountMapping).update
   );
 
+// General Setting routes
+router
+  .route('/general-settings')
+  .get(accessMiddleware(settingController.getGeneralSetting).read)
+  .put(
+    accessMiddleware(validate(settingValidation.updateGeneralSetting), settingController.updateGeneralSetting).update
+  );
+
 module.exports = router;

@@ -2,13 +2,8 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
-const {
-  MENU,
-  ACCESS_METHOD
-} = require('../../constant/roles');
-const {
-  upload
-} = require('../../utils/multer');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { upload } = require('../../utils/multer');
 const saleController = require('./sale.controller');
 const saleValidation = require('./sale.validations');
 
@@ -68,6 +63,33 @@ router
     menuAccess(MENU.SALES, ACCESS_METHOD.WRITE),
     validate(saleValidation.syncLateFee),
     saleController.syncLateFee
+  );
+
+router
+  .route('/receivables/by-customer')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivablesByCustomer),
+    saleController.getReceivablesByCustomer
+  );
+
+router
+  .route('/customer/:customerId')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.getSalesByCustomer),
+    saleController.getSalesByCustomer
+  );
+
+router
+  .route('/customer/:customerId/export')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.exportSalesByCustomer),
+    saleController.exportSalesByCustomer
   );
 
 router

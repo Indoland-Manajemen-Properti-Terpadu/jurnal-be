@@ -91,3 +91,44 @@ module.exports.syncLateFee = catchAsync(async (req, res) => {
   }
   return ApiResponse.success(res, httpStatus.OK, 'Late fee sync requested successfully', result);
 });
+
+module.exports.getReceivablesByCustomer = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const { page, limit, search } = req.query;
+  const result = await saleService.getReceivablesByCustomer(siteId, {
+    page: parseInt(page, 10),
+    limit: parseInt(limit, 10),
+    search,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Get receivables by customer success', result);
+});
+
+module.exports.getSalesByCustomer = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const { page, limit, search, sortBy, sortOrder, status, startDate, endDate, tags } = req.query;
+  const { customerId } = req.params;
+
+  const result = await saleService.getSales(siteId, {
+    page: parseInt(page, 10),
+    limit: parseInt(limit, 10),
+    search,
+    sortBy,
+    sortOrder,
+    status,
+    customer: customerId,
+    startDate,
+    endDate,
+    tags,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Get sales by customer success', result);
+});
+
+module.exports.exportSalesByCustomer = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const { customerId } = req.params;
+  const buffer = await saleService.exportSalesByCustomer(siteId, customerId);
+
+  res.setHeader('Content-Disposition', `attachment; filename="sales-customer-${customerId}.xlsx"`);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return res.send(buffer);
+});

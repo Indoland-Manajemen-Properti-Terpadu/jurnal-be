@@ -15,6 +15,7 @@ const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
+const { round } = require('../../utils/math');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -339,6 +340,10 @@ const createExternalSalePayment = async (data) => {
   }
 
   // Validate amount
+  const generalSetting = await settingService.getGeneralSetting(data.site);
+  const precision = generalSetting.decimalPrecision ?? 2;
+  data.amount = round(data.amount, precision);
+
   if (data.amount <= 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
   }
