@@ -1,247 +1,259 @@
 const mongoose = require('mongoose');
-const {
-  toJSON,
-  paginate,
-  autoPopulate,
-  mongooseDelete
-} = require('../../models/plugins');
-const {
-  SALE_STATUS,
-  DISCOUNT_TYPE
-} = require('./sale.constant');
+const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { SALE_STATUS, DISCOUNT_TYPE } = require('./sale.constant');
 
-const saleItemSchema = mongoose.Schema({
-  product: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Product',
-    autopopulate: true
+const saleItemSchema = mongoose.Schema(
+  {
+    product: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Product',
+      autopopulate: true,
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    quantity: {
+      type: Number,
+      required: true,
+      min: 0.01,
+    },
+    unitPrice: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    tax: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Tax',
+      autopopulate: true,
+      default: null,
+    },
+    taxAmount: {
+      type: Number,
+      default: 0,
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    salesAccount: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Account',
+      default: null,
+    },
+    accountReceivable: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Account',
+      default: null,
+    },
+    journalTransaction: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      default: null,
+      autopopulate: true,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+    },
   },
-  description: {
-    type: String,
-    trim: true,
-    default: ''
-  },
-  quantity: {
-    type: Number,
-    required: true,
-    min: 0.01
-  },
-  unitPrice: {
-    type: Number,
-    required: true,
-    min: 0
-  },
-  tax: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Tax',
-    autopopulate: true,
-    default: null
-  },
-  taxAmount: {
-    type: Number,
-    default: 0
-  },
-  amount: {
-    type: Number,
-    required: true,
-    min: 0
-  },
-  salesAccount: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Account',
-    default: null
-  },
-  accountReceivable: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Account',
-    default: null
-  },
-  journalTransaction: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'JournalTransaction',
-    default: null,
-    autopopulate: true
-  },
-}, {
-  _id: true
-});
+  {
+    _id: true,
+  }
+);
 
-const saleSchema = mongoose.Schema({
-  externalId: {
-    type: String,
-    trim: true,
-    default: null,
-    index: true
+const saleSchema = mongoose.Schema(
+  {
+    externalId: {
+      type: String,
+      trim: true,
+      default: null,
+      index: true,
+    },
+    site: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Site',
+      required: true,
+      autopopulate: false,
+    },
+    customer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Contact',
+      required: true,
+      autopopulate: true,
+    },
+    emails: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
+    billingAddress: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    transactionDate: {
+      type: Date,
+      required: true,
+    },
+    transactionNumber: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    tags: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Tag',
+        autopopulate: true,
+      },
+    ],
+    customerRefNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    paymentTerm: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'PaymentTerm',
+      autopopulate: true,
+      default: null,
+    },
+    dueDate: {
+      type: Date,
+      required: true,
+    },
+    isPriceIncludeTax: {
+      type: Boolean,
+      default: false,
+    },
+    items: [saleItemSchema],
+    subtotal: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
+    discountType: {
+      type: String,
+      enum: [DISCOUNT_TYPE.PERCENTAGE, DISCOUNT_TYPE.NOMINAL],
+      default: null,
+    },
+    discountValue: {
+      type: Number,
+      default: 0,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+    },
+    taxAmount: {
+      type: Number,
+      default: 0,
+    },
+    total: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
+    withholdingType: {
+      type: String,
+      enum: [DISCOUNT_TYPE.PERCENTAGE, DISCOUNT_TYPE.NOMINAL],
+      default: null,
+    },
+    withholdingValue: {
+      type: Number,
+      default: 0,
+    },
+    withholdingAmount: {
+      type: Number,
+      default: 0,
+    },
+    withholdingAccount: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Account',
+      autopopulate: true,
+      default: null,
+    },
+    finalAmount: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+    },
+    remainingAmount: {
+      type: Number,
+      default: 0,
+    },
+    lateFeeAmount: {
+      type: Number,
+      default: 0,
+    },
+    lateFeePaidAmount: {
+      type: Number,
+      default: 0,
+    },
+    attachments: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Medias',
+        autopopulate: true,
+      },
+    ],
+    message: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    memo: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    status: {
+      type: String,
+      enum: Object.values(SALE_STATUS),
+      default: SALE_STATUS.SENT,
+    },
+    invoiceLink: {
+      type: String,
+      trim: true,
+      default: null,
+    },
   },
-  site: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Site',
-    required: true,
-    autopopulate: false
-  },
-  customer: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Contact',
-    required: true,
-    autopopulate: true
-  },
-  emails: [{
-    type: String,
-    trim: true
-  }],
-  billingAddress: {
-    type: String,
-    trim: true,
-    default: ''
-  },
-  transactionDate: {
-    type: Date,
-    required: true
-  },
-  transactionNumber: {
-    type: String,
-    required: true,
-    trim: true
-  },
-  tags: [{
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Tag',
-    autopopulate: true
-  }],
-  customerRefNumber: {
-    type: String,
-    trim: true,
-    default: ''
-  },
-  paymentTerm: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'PaymentTerm',
-    autopopulate: true,
-    default: null
-  },
-  dueDate: {
-    type: Date,
-    required: true
-  },
-  isPriceIncludeTax: {
-    type: Boolean,
-    default: false
-  },
-  items: [saleItemSchema],
-  subtotal: {
-    type: Number,
-    required: true,
-    default: 0
-  },
-  discountType: {
-    type: String,
-    enum: [DISCOUNT_TYPE.PERCENTAGE, DISCOUNT_TYPE.NOMINAL],
-    default: null
-  },
-  discountValue: {
-    type: Number,
-    default: 0
-  },
-  discountAmount: {
-    type: Number,
-    default: 0
-  },
-  taxAmount: {
-    type: Number,
-    default: 0
-  },
-  total: {
-    type: Number,
-    required: true,
-    default: 0
-  },
-  withholdingType: {
-    type: String,
-    enum: [DISCOUNT_TYPE.PERCENTAGE, DISCOUNT_TYPE.NOMINAL],
-    default: null
-  },
-  withholdingValue: {
-    type: Number,
-    default: 0
-  },
-  withholdingAmount: {
-    type: Number,
-    default: 0
-  },
-  withholdingAccount: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Account',
-    autopopulate: true,
-    default: null
-  },
-  finalAmount: {
-    type: Number,
-    required: true,
-    default: 0
-  },
-  paidAmount: {
-    type: Number,
-    default: 0
-  },
-  remainingAmount: {
-    type: Number,
-    default: 0
-  },
-  lateFeeAmount: {
-    type: Number,
-    default: 0
-  },
-  attachments: [{
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Medias',
-    autopopulate: true
-  }],
-  message: {
-    type: String,
-    trim: true,
-    default: ''
-  },
-  memo: {
-    type: String,
-    trim: true,
-    default: ''
-  },
-  status: {
-    type: String,
-    enum: Object.values(SALE_STATUS),
-    default: SALE_STATUS.SENT,
-  },
-  invoiceLink: {
-    type: String,
-    trim: true,
-    default: null
-  },
-}, {
-  timestamps: true,
-});
+  {
+    timestamps: true,
+  }
+);
 
 saleSchema.plugin(toJSON);
 saleSchema.plugin(paginate);
 saleSchema.plugin(autoPopulate);
 saleSchema.plugin(mongooseDelete, {
-  deletedAt: true
+  deletedAt: true,
 });
 
 saleSchema.pre('find', function () {
   this.where({
-    deleted: false
+    deleted: false,
   });
 });
 
 saleSchema.pre('findOne', function () {
   this.where({
-    deleted: false
+    deleted: false,
   });
 });
 
 saleSchema.pre('findById', function () {
   this.where({
-    deleted: false
+    deleted: false,
   });
 });
 
@@ -249,5 +261,5 @@ const Sale = mongoose.model('Sale', saleSchema);
 
 module.exports = {
   Sale,
-  saleSchema
+  saleSchema,
 };

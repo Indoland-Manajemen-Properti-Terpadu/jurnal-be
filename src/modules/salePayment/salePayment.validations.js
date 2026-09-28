@@ -12,6 +12,15 @@ module.exports.createSalePayment = {
     transactionNumber: Joi.string().trim().allow('', null),
     memo: Joi.string().trim().allow('', null),
     amount: Joi.number().min(0.01).required(),
+    lateFeeAmount: Joi.number().min(0).default(0),
+    items: Joi.array()
+      .items(
+        Joi.object().keys({
+          productExternalCode: Joi.string().required(),
+          amount: Joi.number().min(0.01).required(),
+        })
+      )
+      .optional(),
   }),
 };
 

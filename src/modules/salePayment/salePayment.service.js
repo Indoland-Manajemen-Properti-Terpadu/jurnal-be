@@ -102,7 +102,7 @@ const createSalePayment = async (data) => {
         pmQuery = { externalId: data.paymentMethod, site: data.site };
       }
       const pm = await PaymentMethod.findOne(pmQuery).session(session);
-      
+
       if (pm) {
         data.paymentMethod = pm._id; // Ensure it is stored as ObjectId
         if (pm.defaultAccount) {
@@ -110,7 +110,7 @@ const createSalePayment = async (data) => {
         }
         if (pm.adminFee > 0) {
           adminFee = pm.adminFee;
-          feeAccount = pm.feeAccount ? (pm.feeAccount._id || pm.feeAccount) : null;
+          feeAccount = pm.feeAccount ? pm.feeAccount._id || pm.feeAccount : null;
         }
       } else {
         throw new ApiError(httpStatus.BAD_REQUEST, 'Payment method not found');
@@ -166,82 +166,149 @@ const createSalePayment = async (data) => {
       });
     }
 
-    // Calculate total base AR from sale.items to compute proportions
-    let totalSaleAR = 0;
-    sale.items.forEach((item) => {
-      totalSaleAR += (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
-    });
+    // 1. Determine allocation logic (Full vs Partial Payment)
+    let allocatedLateFee = 0;
+    const itemsToPay = []; // { saleItemIndex, amount, accountReceivable }
+    let isPartialPayment = data.amount < sale.remainingAmount;
 
-    // 1. Calculate amount allocation between Product AR and Late Fee AR
-    const baseSaleAmount = sale.finalAmount - (sale.lateFeeAmount || 0);
-    const basePaidBefore = Math.min(sale.paidAmount || 0, baseSaleAmount);
-    const basePaidAfter = Math.min((sale.paidAmount || 0) + data.amount, baseSaleAmount);
-    
-    const amountForBase = basePaidAfter - basePaidBefore;
-    const amountForLateFee = data.amount - amountForBase;
+    // Safety check: if amount > remaining, treat as full (should be blocked by validation above though)
+    if (data.amount >= sale.remainingAmount) {
+      isPartialPayment = false;
+    }
+
+    if (isPartialPayment) {
+      if (!data.items || data.items.length === 0) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Produk yang dibayar harus dipilih untuk pembayaran parsial');
+      }
+
+      allocatedLateFee = data.lateFeeAmount || 0;
+      const sumItems = data.items.reduce((acc, item) => acc + item.amount, 0);
+
+      // Validate total amount
+      if (Math.abs(data.amount - (sumItems + allocatedLateFee)) > 0.01) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          'Total pembayaran harus sama dengan jumlah produk dan denda yang dipilih'
+        );
+      }
+
+      // Map frontend items to sale.items
+      for (const reqItem of data.items) {
+        // Find corresponding item in sale.items by product.external_code
+        const saleItemIndex = sale.items.findIndex((item) => {
+          const extCode = item.product && item.product.external_code ? item.product.external_code : null;
+          return extCode === reqItem.productExternalCode;
+        });
+
+        if (saleItemIndex === -1) {
+          throw new ApiError(
+            httpStatus.BAD_REQUEST,
+            `Produk dengan kode ${reqItem.productExternalCode} tidak ditemukan di invoice ini`
+          );
+        }
+
+        const saleItem = sale.items[saleItemIndex];
+
+        itemsToPay.push({
+          saleItemIndex,
+          amount: reqItem.amount,
+          accountReceivable: saleItem.accountReceivable || globalArMapping.account._id || globalArMapping.account,
+        });
+      }
+
+      const remainingLateFee = (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0);
+      if (allocatedLateFee > remainingLateFee) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Pembayaran denda melebihi sisa tagihan denda');
+      }
+    } else {
+      // Full payment logic (Pay all remaining balances proportionally)
+      allocatedLateFee = (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0);
+      const amountForBase = data.amount - allocatedLateFee;
+
+      let totalSaleAR = 0;
+      sale.items.forEach((item) => {
+        totalSaleAR += (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+      });
+
+      if (amountForBase > 0) {
+        if (totalSaleAR === 0) {
+          // Fallback if totalSaleAR is 0 (e.g. custom items with 0 price but global adjustments)
+          itemsToPay.push({
+            saleItemIndex: 0,
+            amount: amountForBase,
+            accountReceivable: globalArMapping.account._id || globalArMapping.account,
+          });
+        } else {
+          let remainingCreditToAllocate = amountForBase;
+          for (let i = 0; i < sale.items.length; i++) {
+            const item = sale.items[i];
+            const itemBaseAmount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+
+            let allocatedCredit = 0;
+            if (i === sale.items.length - 1) {
+              allocatedCredit = remainingCreditToAllocate;
+            } else {
+              allocatedCredit = Math.round((itemBaseAmount / totalSaleAR) * amountForBase);
+              remainingCreditToAllocate -= allocatedCredit;
+            }
+
+            if (allocatedCredit > 0) {
+              itemsToPay.push({
+                saleItemIndex: i,
+                amount: allocatedCredit,
+                accountReceivable: item.accountReceivable || globalArMapping.account._id || globalArMapping.account,
+              });
+            }
+          }
+        }
+      }
+
+      // Update data.items for Full Payment so it's saved correctly
+      data.items = itemsToPay.map((it) => {
+        const saleItem = sale.items[it.saleItemIndex];
+        const extCode =
+          saleItem && saleItem.product && saleItem.product.external_code ? saleItem.product.external_code : 'UNKNOWN';
+        return {
+          productExternalCode: extCode,
+          amount: it.amount,
+        };
+      });
+      data.lateFeeAmount = allocatedLateFee;
+    }
 
     // 2. Late Fee AR Allocation
-    if (amountForLateFee > 0) {
+    if (allocatedLateFee > 0) {
       const lateFeeReceivableMapping = await settingService.getAccountMappingByKey(data.site, 'late_fee_receivable');
       if (!lateFeeReceivableMapping || !lateFeeReceivableMapping.account) {
         throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Denda" (late_fee_receivable) not configured');
       }
       transactionDetail.push({
         account: lateFeeReceivableMapping.account._id || lateFeeReceivableMapping.account,
-        description: `Pelunasan piutang denda ${sale.transactionNumber}`,
+        description: `Pembayaran piutang denda ${sale.transactionNumber}`,
         debit: 0,
-        credit: amountForLateFee,
+        credit: allocatedLateFee,
       });
     }
 
-    // 3. Product AR Allocation (Proportional)
-    if (amountForBase > 0) {
-      if (totalSaleAR === 0) {
-        // Fallback if totalSaleAR is somehow 0, just credit global AR
+    // 3. Product AR Allocation
+    if (itemsToPay.length > 0) {
+      const creditAllocations = {};
+
+      for (const item of itemsToPay) {
+        const accountIdStr = item.accountReceivable.toString();
+        if (!creditAllocations[accountIdStr]) {
+          creditAllocations[accountIdStr] = 0;
+        }
+        creditAllocations[accountIdStr] += item.amount;
+      }
+
+      for (const [accountIdStr, allocatedCredit] of Object.entries(creditAllocations)) {
         transactionDetail.push({
-          account: globalArMapping.account._id || globalArMapping.account,
-          description: `Pelunasan piutang produk ${sale.transactionNumber}`,
+          account: accountIdStr,
+          description: `Pembayaran piutang produk ${sale.transactionNumber}`,
           debit: 0,
-          credit: amountForBase,
+          credit: allocatedCredit,
         });
-      } else {
-        // Proportional Allocation
-        let remainingCreditToAllocate = amountForBase;
-
-        // Group item accounts to prevent duplicate journal rows for the same AR account
-        const creditAllocations = {};
-
-        for (let i = 0; i < sale.items.length; i++) {
-          const item = sale.items[i];
-          const itemARAccountStr = (item.accountReceivable || globalArMapping.account._id || globalArMapping.account).toString();
-          const itemBaseAmount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
-
-          let allocatedCredit = 0;
-          if (i === sale.items.length - 1) {
-            // Last item gets all the remaining credit to avoid rounding loss
-            allocatedCredit = remainingCreditToAllocate;
-          } else {
-            allocatedCredit = Math.round((itemBaseAmount / totalSaleAR) * amountForBase);
-            remainingCreditToAllocate -= allocatedCredit;
-          }
-
-          if (allocatedCredit > 0) {
-            if (!creditAllocations[itemARAccountStr]) {
-              creditAllocations[itemARAccountStr] = 0;
-            }
-            creditAllocations[itemARAccountStr] += allocatedCredit;
-          }
-        }
-
-        // Push to transactionDetail
-        for (const [accountIdStr, allocatedCredit] of Object.entries(creditAllocations)) {
-          transactionDetail.push({
-            account: accountIdStr,
-            description: `Pelunasan piutang produk ${sale.transactionNumber}`,
-            debit: 0,
-            credit: allocatedCredit,
-          });
-        }
       }
     }
 
@@ -261,9 +328,10 @@ const createSalePayment = async (data) => {
       session
     );
 
-    // Create sale payment
     const paymentData = {
       ...data,
+      depositAccount: debitAccount,
+      paymentMethod: data.paymentMethod || null,
       attachments: attachments.map((a) => a._id),
       journalTransaction: journalTrx._id,
     };
@@ -273,6 +341,13 @@ const createSalePayment = async (data) => {
     // Update sale payment tracking
     sale.paidAmount += data.amount;
     sale.remainingAmount = sale.finalAmount - sale.paidAmount;
+    sale.lateFeePaidAmount = (sale.lateFeePaidAmount || 0) + allocatedLateFee;
+
+    for (const item of itemsToPay) {
+      if (sale.items[item.saleItemIndex]) {
+        sale.items[item.saleItemIndex].paidAmount = (sale.items[item.saleItemIndex].paidAmount || 0) + item.amount;
+      }
+    }
 
     if (sale.remainingAmount <= 0) {
       sale.status = SALE_STATUS.PAID;
@@ -331,7 +406,7 @@ const createExternalSalePayment = async (data) => {
       pmQuery = { externalId: data.paymentMethod, site: data.site };
     }
     const pm = await PaymentMethod.findOne(pmQuery);
-    
+
     if (pm) {
       data.paymentMethod = pm._id; // Ensure it is stored as ObjectId
     } else {
@@ -468,6 +543,20 @@ const deleteSalePayment = async (paymentId, siteId) => {
     if (sale) {
       sale.paidAmount -= payment.amount;
       sale.remainingAmount = sale.finalAmount - sale.paidAmount;
+      sale.lateFeePaidAmount = (sale.lateFeePaidAmount || 0) - (payment.lateFeeAmount || 0);
+
+      if (payment.items && payment.items.length > 0) {
+        // Need to populate product for items to match external_code
+        await sale.populate('items.product');
+        for (const paymentItem of payment.items) {
+          const saleItem = sale.items.find(
+            (item) => item.product && item.product.external_code === paymentItem.productExternalCode
+          );
+          if (saleItem) {
+            saleItem.paidAmount = (saleItem.paidAmount || 0) - paymentItem.amount;
+          }
+        }
+      }
 
       if (sale.paidAmount <= 0) {
         sale.paidAmount = 0;
@@ -554,12 +643,12 @@ const printReceiptToPdf = async (paymentId, siteId) => {
   const pdf = require('html-pdf');
 
   return new Promise((resolve, reject) => {
-    pdf.create(html, { format: 'A4', border: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } }).toBuffer(
-      (err, buffer) => {
+    pdf
+      .create(html, { format: 'A4', border: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } })
+      .toBuffer((err, buffer) => {
         if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate receipt PDF'));
         else resolve(buffer);
-      }
-    );
+      });
   });
 };
 

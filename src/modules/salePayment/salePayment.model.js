@@ -14,6 +14,13 @@ const salePaymentSchema = mongoose.Schema(
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     amount: { type: Number, required: true, min: 0 },
+    lateFeeAmount: { type: Number, default: 0 },
+    items: [
+      {
+        productExternalCode: { type: String, required: true },
+        amount: { type: Number, required: true, min: 0 },
+      },
+    ],
     journalTransaction: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'JournalTransaction',
