@@ -18,7 +18,7 @@ module.exports.getAccounts = catchAsync(async (req, res) => {
   const filter = {
     ...pick(req.query, ['name', 'role']),
     site: siteId,
-    level: 'master'
+    level: 'master',
   };
   const accounts = await accountService.getAccounts(filter, req);
   res.status(httpStatus.OK).send(accounts);
@@ -32,7 +32,7 @@ module.exports.getFilteredAccounts = catchAsync(async (req, res) => {
 
 module.exports.getSimpleAccounts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || getSiteId(req);
-  const accounts = await accountService.getSimpleAccounts(siteId, req.query.type);
+  const accounts = await accountService.getSimpleAccounts(siteId, req.query.type, req.query.isBankAndCash);
   return ApiResponse.success(res, httpStatus.OK, 'Success', accounts);
 });
 
@@ -52,7 +52,7 @@ module.exports.updateAccount = catchAsync(async (req, res) => {
 module.exports.createAccount = catchAsync(async (req, res) => {
   const body = {
     ...req.body,
-    site: getSiteId(req)
+    site: getSiteId(req),
   };
   const account = await accountService.createAccount(body);
   return ApiResponse.success(res, httpStatus.CREATED, 'Account created successfully', account);
@@ -89,7 +89,7 @@ module.exports.exportAccounts = catchAsync(async (req, res) => {
 
 module.exports.getDraftCashAccount = catchAsync(async (req, res) => {
   const filter = {
-    site: getSiteId(req)
+    site: getSiteId(req),
   };
   try {
     const draftAccount = await accountService.getDraftCashAccount(filter);
@@ -97,7 +97,7 @@ module.exports.getDraftCashAccount = catchAsync(async (req, res) => {
   } catch (err) {
     if (err.statusCode === httpStatus.NOT_FOUND) {
       return ApiResponse.success(res, httpStatus.OK, 'No draft found', {
-        status: false
+        status: false,
       });
     }
     throw err;
@@ -151,12 +151,8 @@ module.exports.archiveAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.getCategoryInfo = catchAsync(async (req, res) => {
-  const {
-    categoryId
-  } = req.params;
-  const {
-    excludeAccountId
-  } = req.query;
+  const { categoryId } = req.params;
+  const { excludeAccountId } = req.query;
   const info = await accountService.getCategoryInfo(categoryId, getSiteId(req), excludeAccountId || null);
   return ApiResponse.success(res, httpStatus.OK, 'Get category info success', info);
 });

@@ -46,36 +46,39 @@ module.exports.getAccounts = async (filter, req) => {
   if (!showArchived && results.length > 0) {
     // Get all sub-account IDs from master accounts
     const allSubAccountIds = results
-      .filter(acc => acc.subAccount && acc.subAccount.length > 0)
-      .flatMap(acc => acc.subAccount.map(sub => (sub._id || sub).toString()));
+      .filter((acc) => acc.subAccount && acc.subAccount.length > 0)
+      .flatMap((acc) => acc.subAccount.map((sub) => (sub._id || sub).toString()));
 
     if (allSubAccountIds.length > 0) {
       // Find archived sub-accounts
       const archivedSubIds = (
-        await Account.find({
-          _id: { $in: allSubAccountIds },
-          isArchived: true,
-        }, '_id')
-      ).map(sub => sub._id.toString());
+        await Account.find(
+          {
+            _id: { $in: allSubAccountIds },
+            isArchived: true,
+          },
+          '_id'
+        )
+      ).map((sub) => sub._id.toString());
 
       const archivedSubIdSet = new Set(archivedSubIds);
 
       // Filter out archived sub-accounts from the subAccount arrays and also filter results
-      results = results.filter(account => {
-        // If this account is a sub-account and is archived, remove it from results
-        if (account.level === 'sub' && archivedSubIdSet.has(account._id.toString())) {
-          return false;
-        }
-        return true;
-      }).map(account => {
-        // If this is a master account, filter its sub-accounts
-        if (account.subAccount && account.subAccount.length > 0) {
-          account.subAccount = account.subAccount.filter(
-            sub => !archivedSubIdSet.has((sub._id || sub).toString())
-          );
-        }
-        return account;
-      });
+      results = results
+        .filter((account) => {
+          // If this account is a sub-account and is archived, remove it from results
+          if (account.level === 'sub' && archivedSubIdSet.has(account._id.toString())) {
+            return false;
+          }
+          return true;
+        })
+        .map((account) => {
+          // If this is a master account, filter its sub-accounts
+          if (account.subAccount && account.subAccount.length > 0) {
+            account.subAccount = account.subAccount.filter((sub) => !archivedSubIdSet.has((sub._id || sub).toString()));
+          }
+          return account;
+        });
     }
   }
 
@@ -585,16 +588,16 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
         account.debit = debitBalance;
         account.credit = creditBalance;
         const isContra = account.isContra || false;
-        
+
         let impact = 0;
         if (isDebitAccount) {
           impact = isContra ? creditBalance - debitBalance : debitBalance - creditBalance;
         } else {
           impact = isContra ? debitBalance - creditBalance : creditBalance - debitBalance;
         }
-        
+
         account.amount += impact;
-        
+
         await account.save({ session });
       })
     );
@@ -821,14 +824,18 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
   }));
 };
 
-module.exports.getSimpleAccounts = async (siteId, filterType) => {
+module.exports.getSimpleAccounts = async (siteId, filterType, isBankAndCash) => {
   const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
 
   if (filterType === 'debit' || filterType === 'credit') {
     const isDebit = filterType === 'debit';
     const categories = await CategoryAccount.find({ isDebit }, '_id');
-    const categoryIds = categories.map(c => c._id);
+    const categoryIds = categories.map((c) => c._id);
     query.category = { $in: categoryIds };
+  }
+
+  if (isBankAndCash !== undefined) {
+    query.isBankAndCash = isBankAndCash;
   }
 
   const accounts = await Account.find(query)
@@ -999,35 +1006,25 @@ module.exports.resetAccount = async (site) => {
     }
 
     // Get all existing accounts for the site
-    const existingAccounts = await Account.find({ site, deleted: false })
-      .session(session)
-      .lean();
+    const existingAccounts = await Account.find({ site, deleted: false }).session(session).lean();
 
     // Get default account numbers from migration data
     const defaultAccountNumbers = accountList.map((acc) => acc.accountNumber);
 
     // Find non-default accounts to delete
-    const accountsToDelete = existingAccounts.filter(
-      (acc) => !defaultAccountNumbers.includes(acc.accountNumber)
-    );
+    const accountsToDelete = existingAccounts.filter((acc) => !defaultAccountNumbers.includes(acc.accountNumber));
 
     // Delete non-default accounts
     if (accountsToDelete.length > 0) {
       const idsToDelete = accountsToDelete.map((acc) => acc._id.toString());
-      await Account.updateMany(
-        { _id: { $in: idsToDelete } },
-        { deleted: true, deletedAt: new Date() },
-        { session }
-      );
+      await Account.updateMany({ _id: { $in: idsToDelete } }, { deleted: true, deletedAt: new Date() }, { session });
     }
 
     // Remove non-default accounts from AccountDraft
     const accountDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
     if (accountDraft && accountsToDelete.length > 0) {
       const idsToDelete = accountsToDelete.map((acc) => acc._id.toString());
-      accountDraft.accounts = accountDraft.accounts.filter(
-        (item) => !idsToDelete.includes(item.account._id.toString())
-      );
+      accountDraft.accounts = accountDraft.accounts.filter((item) => !idsToDelete.includes(item.account._id.toString()));
       await accountDraft.save({ session });
     }
 
@@ -1040,14 +1037,9 @@ module.exports.resetAccount = async (site) => {
       .session(session)
       .lean();
 
-
     if (deletedDefaultAccounts.length > 0) {
       const idsToRestore = deletedDefaultAccounts.map((acc) => acc._id);
-      await Account.updateMany(
-        { _id: { $in: idsToRestore } },
-        { deleted: false, deletedAt: null },
-        { session }
-      );
+      await Account.updateMany({ _id: { $in: idsToRestore } }, { deleted: false, deletedAt: null }, { session });
     }
 
     // Check if default accounts exist, if not, create them
@@ -1060,9 +1052,7 @@ module.exports.resetAccount = async (site) => {
       .lean();
 
     const existingDefaultAccountNumbers = existingDefaultAccounts.map((acc) => acc.accountNumber);
-    const missingDefaultAccounts = accountList.filter(
-      (acc) => !existingDefaultAccountNumbers.includes(acc.accountNumber)
-    );
+    const missingDefaultAccounts = accountList.filter((acc) => !existingDefaultAccountNumbers.includes(acc.accountNumber));
 
     // Create missing default accounts
     if (missingDefaultAccounts.length > 0) {
