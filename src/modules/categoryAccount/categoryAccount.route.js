@@ -1,6 +1,6 @@
 const express = require('express');
 const validate = require('../../middlewares/validate');
-const categoryAccountController = require('./categoryAccount.controller')
+const categoryAccountController = require('./categoryAccount.controller');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');

@@ -9,7 +9,7 @@ const importReconciliation = catchAsync(async (req, res) => {
 
   res.send(httpStatus.OK, {
     recondData: formattedData,
-    transactions: transactions,
+    transactions,
   });
 });
 

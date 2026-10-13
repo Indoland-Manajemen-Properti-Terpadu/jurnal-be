@@ -8,7 +8,7 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 
 const router = express.Router();
 
-router.route('/get-id').get(userController.getUserByEmail)
+router.route('/get-id').get(userController.getUserByEmail);
 
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],

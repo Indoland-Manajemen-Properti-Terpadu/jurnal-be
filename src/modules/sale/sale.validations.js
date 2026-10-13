@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
+const { SALE_ADJUSTMENT_TYPE } = require('./sale.constant');
 
 const saleItemSchema = Joi.object().keys({
   product: Joi.string().custom(objectId).required(),
@@ -110,6 +111,35 @@ module.exports.syncLateFee = {
   params: Joi.object().keys({ externalId: Joi.string().required() }),
   body: Joi.object().keys({
     amount: Joi.number().required(),
+  }),
+};
+
+module.exports.syncSaleAdjustment = {
+  params: Joi.object().keys({ externalId: Joi.string().required() }),
+  body: Joi.object().keys({
+    type: Joi.string().valid(SALE_ADJUSTMENT_TYPE.INCREASE, SALE_ADJUSTMENT_TYPE.DECREASE).required(),
+    amount: Joi.number().positive().required(),
+    reason: Joi.string().trim().allow('', null),
+    items: Joi.when('type', {
+      is: SALE_ADJUSTMENT_TYPE.DECREASE,
+      then: Joi.array()
+        .items(
+          Joi.object().keys({
+            productExternalCode: Joi.string().required(),
+            amount: Joi.number().positive().required(),
+          })
+        )
+        .min(1)
+        .required(),
+      otherwise: Joi.array()
+        .items(
+          Joi.object().keys({
+            productExternalCode: Joi.string().required(),
+            amount: Joi.number().positive().required(),
+          })
+        )
+        .optional(),
+    }),
   }),
 };
 

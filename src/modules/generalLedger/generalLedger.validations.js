@@ -4,10 +4,9 @@ const { objectId } = require('../../validations/custom.validation');
 const generalLedgerQuery = {
   startDate: Joi.date().format('YYYY-MM-DD').required(),
   endDate: Joi.date().format('YYYY-MM-DD').min(Joi.ref('startDate')).required(),
-  accountIds: Joi.alternatives().try(
-    Joi.array().items(Joi.string().custom(objectId)),
-    Joi.string().custom(objectId)
-  ).optional(),
+  accountIds: Joi.alternatives()
+    .try(Joi.array().items(Joi.string().custom(objectId)), Joi.string().custom(objectId))
+    .optional(),
 };
 
 const maxOneYear = (value, helpers) => {

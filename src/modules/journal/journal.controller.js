@@ -15,10 +15,11 @@ module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.CREATED, 'Journal transaction created successfully', data);
 });
 
-module.exports.deleteJournalTransaction = catchAsync(async (req, res) => {
+module.exports.voidJournalTransaction = catchAsync(async (req, res) => {
   const { journalId } = pick(req.params, ['journalId']);
-  await journalTransactionService.deleteJournalTransaction(journalId, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Journal transaction deleted successfully');
+  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  await journalTransactionService.voidJournalTransaction(journalId, performedBy);
+  return ApiResponse.success(res, httpStatus.OK, 'Journal transaction voided and reversed successfully');
 });
 
 module.exports.importJournalTransaction = catchAsync(async (req, res) => {

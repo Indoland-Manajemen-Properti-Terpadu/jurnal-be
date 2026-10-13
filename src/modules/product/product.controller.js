@@ -1,15 +1,13 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
-const {
-  removeFile
-} = require('../../utils/multer');
+const { removeFile } = require('../../utils/multer');
 const productService = require('./product.service');
 
 module.exports.createProduct = catchAsync(async (req, res) => {
   const payload = {
     ...req.body,
-    site: req.site.id
+    site: req.site.id,
   };
   console.log('Payload:', payload); // Log the payload to check its contents
 
@@ -22,14 +20,7 @@ module.exports.createProduct = catchAsync(async (req, res) => {
 
 module.exports.getProducts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const {
-    page,
-    limit,
-    search,
-    hasExternalCode,
-    sortBy,
-    sortOrder
-  } = req.query;
+  const { page, limit, search, hasExternalCode, sortBy, sortOrder } = req.query;
   const result = await productService.getProducts(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
@@ -48,9 +39,9 @@ module.exports.getProductDetail = catchAsync(async (req, res) => {
 
 module.exports.updateProduct = catchAsync(async (req, res) => {
   const payload = {
-    ...req.body
+    ...req.body,
   };
-  const existingProduct = await productService.getProductById(req.params.productId, req.site.id);
+  const existingProduct = await productService.getProductById(req.params.productId, req.site.id, { populate: false });
 
   if (req.file) {
     payload.image = req.file.path;
@@ -65,7 +56,7 @@ module.exports.updateProduct = catchAsync(async (req, res) => {
 });
 
 module.exports.deleteProduct = catchAsync(async (req, res) => {
-  const product = await productService.getProductById(req.params.productId, req.site.id);
+  const product = await productService.getProductById(req.params.productId, req.site.id, { populate: false });
 
   // Delete image file if it exists
   if (product.image) {

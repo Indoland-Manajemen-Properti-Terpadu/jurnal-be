@@ -95,7 +95,7 @@ const deleteTagById = async (tagId, siteId) => {
   const { Sale } = require('../sale/sale.model');
   const saleWithTag = await Sale.findOne({
     tags: toObjectId(tagId, 'tagId'),
-    site: toObjectId(siteId, 'siteId')
+    site: toObjectId(siteId, 'siteId'),
   });
 
   if (saleWithTag) {

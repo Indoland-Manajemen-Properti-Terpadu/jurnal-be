@@ -17,6 +17,7 @@ const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
 const logger = require('../../config/logger');
 const auditLogService = require('./journalAuditLog.service');
+const { JournalAuditLog } = require('./journalAuditLog.model');
 
 const { Account } = AccountModule.model;
 
@@ -209,23 +210,72 @@ module.exports.createInitCashTransaction = async (data, session = null) => {
   }
 };
 
-module.exports.deleteJournalTransaction = async (journalId, performedBy = null) => {
+module.exports.voidJournalTransaction = async (journalId, performedBy = null) => {
   try {
     const journal = await JournalTransaction.findOne({ _id: journalId });
     if (!journal) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Journal transaksi tidak ditemukan');
     }
-    const snapshot = { transactionNumber: journal.transactionNumber, transactionDate: journal.transactionDate, site: journal.site };
+    if (journal.status === 'VOID') {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Journal transaksi sudah dibatalkan');
+    }
 
-    const jouralDetails = await JournalTransactionDetail.find({ _id: { $in: journal.transactionDetail } });
-    jouralDetails.forEach(async (jd) => {
-      await jd.delete();
+    // Validasi pencegahan void untuk jurnal yang dibuat otomatis oleh API
+    const createLog = await JournalAuditLog.findOne({
+      journal: journalId,
+      action: 'CREATE',
+      performedBy: 'API'
     });
-    await journal.delete();
+    if (createLog && performedBy !== 'API') {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.'
+      );
+    }
+
+    const snapshot = { transactionNumber: journal.transactionNumber, transactionDate: journal.transactionDate, site: journal.site };
+    const jouralDetails = await JournalTransactionDetail.find({ _id: { $in: journal.transactionDetail } });
+
+    // Pengecekan Rekonsiliasi Bank
+    const isReconciled = jouralDetails.some((jd) => jd.isReconciled === true);
+    if (isReconciled) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Jurnal tidak dapat dibatalkan karena sudah melalui proses rekonsiliasi bank. Lakukan Un-Reconcile terlebih dahulu.'
+      );
+    }
+
+    // Buat data untuk jurnal pembalik
+    const reversalDetails = jouralDetails.map((jd) => ({
+      account: jd.account._id || jd.account,
+      description: `Reversal of Journal #${journal.transactionNumber} - ${jd.description}`,
+      debit: jd.credit || 0, // Tukar posisi
+      credit: jd.debit || 0, // Tukar posisi
+    }));
+
+    const reversalData = {
+      transactionDate: journal.transactionDate,
+      transactionType: journal.transactionType,
+      transactionDetail: reversalDetails,
+      notes: `Reversal of Journal #${journal.transactionNumber}`,
+      site: journal.site._id || journal.site,
+      isOpeningBalance: false,
+    };
+
+    // Buat Jurnal Pembalik
+    const reversalJournal = await this.createJournalTransaction(reversalData, null, performedBy);
+    reversalJournal.status = 'REVERSAL';
+    reversalJournal.reverses = journal._id;
+    await reversalJournal.save();
+
+    // Update status jurnal asli menjadi VOID
+    journal.status = 'VOID';
+    journal.reversedBy = reversalJournal._id;
+    await journal.save();
 
     // Write audit log (fire-and-forget)
     auditLogService.writeAuditLog({
-      action: 'DELETE',
+      action: 'VOID',
       journal: journalId,
       site: snapshot.site,
       performedBy,
@@ -234,7 +284,8 @@ module.exports.deleteJournalTransaction = async (journalId, performedBy = null) 
 
     return journal;
   } catch (err) {
-    throw new ApiError(httpStatus.BAD_REQUEST, err);
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(httpStatus.BAD_REQUEST, err.message || err);
   }
 };
 
@@ -394,6 +445,7 @@ module.exports.getJournalTransactionByAccountReconcile = async (filter, options)
     ...others,
     transactionDetail: { $in: ld.keys(dataDetail) },
     deleted: false,
+    $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }],
   };
   if (startDate && endDate) {
     filterTransaction.transactionDate = {

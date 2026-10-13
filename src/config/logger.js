@@ -30,11 +30,8 @@ const logger = winston.createLogger({
     }),
     new TelegramTransport({
       level: 'error',
-      format: winston.format.combine(
-        telegramFilter(),
-        winston.format.uncolorize()
-      )
-    })
+      format: winston.format.combine(telegramFilter(), winston.format.uncolorize()),
+    }),
   ],
 });
 

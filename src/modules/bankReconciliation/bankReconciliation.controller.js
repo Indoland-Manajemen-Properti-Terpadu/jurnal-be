@@ -55,6 +55,13 @@ const getReconciliationData = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get reconciliation data success', data);
 });
 
+const getUnreconciledJournalDetails = catchAsync(async (req, res) => {
+  const options = pick(req.query, ['limit', 'page', 'search', 'startDate', 'endDate', 'direction', 'sortBy']);
+  const data = await bankReconciliationService.getUnreconciledJournalDetails(req.params.accountId, req.site.id, options);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get unreconciled journal details success', data);
+});
+
 const getUnreconciledJournalDetailsByBankStatement = catchAsync(async (req, res) => {
   const options = pick(req.query, ['limit', 'page', 'search']);
   const data = await bankReconciliationService.getUnreconciledJournalDetailsByBankStatement(
@@ -67,11 +74,14 @@ const getUnreconciledJournalDetailsByBankStatement = catchAsync(async (req, res)
 });
 
 const matchReconciliation = catchAsync(async (req, res) => {
-  const data = await bankReconciliationService.matchReconciliation({
-    bankStatementId: req.body.bankStatementId,
-    journalDetailId: req.body.journalDetailId,
-    site: req.site.id,
-  });
+  const data = await bankReconciliationService.matchReconciliation(
+    {
+      bankStatementId: req.body.bankStatementId,
+      journalDetailId: req.body.journalDetailId,
+      site: req.site.id,
+    },
+    req.user.id
+  );
 
   return ApiResponse.success(res, httpStatus.OK, 'Bank statement matched successfully', data);
 });
@@ -87,7 +97,12 @@ const matchReconciliationOneToMany = catchAsync(async (req, res) => {
     req.user.id
   );
 
-  return ApiResponse.success(res, httpStatus.CREATED, 'Bank statement matched to multiple journal details successfully', data);
+  return ApiResponse.success(
+    res,
+    httpStatus.CREATED,
+    'Bank statement matched to multiple journal details successfully',
+    data
+  );
 });
 
 const matchReconciliationMultipleOneToMany = catchAsync(async (req, res) => {
@@ -124,14 +139,7 @@ const deleteBankStatement = catchAsync(async (req, res) => {
 });
 
 const getMappingCashList = catchAsync(async (req, res) => {
-  const filters = pick(req.query, [
-    'startDate',
-    'endDate',
-    'minAmount',
-    'maxAmount',
-    'direction',
-    'search',
-  ]);
+  const filters = pick(req.query, ['startDate', 'endDate', 'minAmount', 'maxAmount', 'direction', 'search']);
   filters.accountId = req.params.accountId;
   filters.isReconciled = false;
 
@@ -168,7 +176,14 @@ const createMappingCash = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.CREATED, 'Mapping cash created successfully', data);
 });
 
+const cancelReconciliation = catchAsync(async (req, res) => {
+  await bankReconciliationService.cancelReconciliation(req.params.matchId, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Reconciliation match cancelled successfully');
+});
+
 module.exports = {
+  cancelReconciliation,
+  getUnreconciledJournalDetails,
   getMappingCashList,
   getMappingCashDetail,
   createMappingCash,

@@ -23,7 +23,7 @@ const cleanupSubAccounts = async () => {
       for (const sub of master.subAccount) {
         if (!sub) continue;
         const subSiteStr = sub.site ? sub.site.toString() : null;
-        
+
         if (subSiteStr === masterSiteStr) {
           validSubAccountIds.push(sub._id);
         } else {

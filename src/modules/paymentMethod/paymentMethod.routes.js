@@ -34,16 +34,12 @@ router
     ).read
   )
   .put(
-    accessMiddleware(
-      validate(paymentMethodValidation.updatePaymentMethod),
-      paymentMethodController.updatePaymentMethod
-    ).update
+    accessMiddleware(validate(paymentMethodValidation.updatePaymentMethod), paymentMethodController.updatePaymentMethod)
+      .update
   )
   .delete(
-    accessMiddleware(
-      validate(paymentMethodValidation.deletePaymentMethod),
-      paymentMethodController.deletePaymentMethod
-    ).delete
+    accessMiddleware(validate(paymentMethodValidation.deletePaymentMethod), paymentMethodController.deletePaymentMethod)
+      .delete
   );
 
 module.exports = router;

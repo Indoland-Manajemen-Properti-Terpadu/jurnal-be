@@ -12,7 +12,12 @@ class TelegramService {
    * @param {string} [parseMode='Markdown'] - Parse mode (Markdown, HTML, etc)
    * @returns {Promise<void>}
    */
-  static sendMessage(text, chatId = process.env.TELEGRAM_GROUP_CHAT_ID, token = process.env.TELEGRAM_BOT_TOKEN, parseMode = 'Markdown') {
+  static sendMessage(
+    text,
+    chatId = process.env.TELEGRAM_GROUP_CHAT_ID,
+    token = process.env.TELEGRAM_BOT_TOKEN,
+    parseMode = 'Markdown'
+  ) {
     return new Promise((resolve, reject) => {
       if (!token || !chatId) {
         return reject(new Error('Telegram token or chat ID is missing.'));

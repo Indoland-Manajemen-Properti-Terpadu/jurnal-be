@@ -35,7 +35,10 @@ const createPaymentMethod = async (payload) => {
  * @param {Object} options
  * @returns {Promise<Object>}
  */
-const getPaymentMethods = async (siteId, { page = 1, limit = 50, search, external_id, sortBy = 'createdAt', sortOrder = 'asc' } = {}) => {
+const getPaymentMethods = async (
+  siteId,
+  { page = 1, limit = 50, search, external_id, sortBy = 'createdAt', sortOrder = 'asc' } = {}
+) => {
   const filter = { site: toObjectId(siteId, 'siteId') };
 
   if (search) {

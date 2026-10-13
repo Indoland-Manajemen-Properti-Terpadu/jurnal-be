@@ -23,20 +23,19 @@ class TelegramTransport extends Transport {
     let text = `🚨 *SYSTEM ERROR ALARM* 🚨\n\n`;
     text += `*Env:* \`${config.env}\`\n`;
     text += `*Level:* \`${info.level}\`\n`;
-    
+
     // Only capture stack if present, else fallback to message
     if (info.stack) {
       text += `*Message:* \`${info.stack.split('\n')[0]}\`\n`;
-      text += `\n*Stack Trace:* \n\`\`\`\n${info.stack.substring(0, 500)}\n\`\`\``; 
+      text += `\n*Stack Trace:* \n\`\`\`\n${info.stack.substring(0, 500)}\n\`\`\``;
     } else {
       text += `*Message:* ${info.message}\n`;
     }
 
     // Call the reusable telegram service
-    TelegramService.sendMessage(text, this.chatId, this.token)
-      .catch((error) => {
-        console.error('Failed to send error to Telegram:', error.message);
-      });
+    TelegramService.sendMessage(text, this.chatId, this.token).catch((error) => {
+      console.error('Failed to send error to Telegram:', error.message);
+    });
 
     if (callback) {
       callback();

@@ -23,7 +23,8 @@ router
       validate(salePaymentValidation.createSalePayment),
       salePaymentController.createSalePayment
     ).create
-  );
+  )
+  .get(accessMiddleware(validate(salePaymentValidation.getSalePayments), salePaymentController.getSalePayments).read);
 
 router
   .route('/external')
@@ -37,24 +38,25 @@ router
 
 router
   .route('/by-sale/:saleId')
-  .get(
-    accessMiddleware(validate(salePaymentValidation.getPaymentsBySale), salePaymentController.getPaymentsBySale).read
-  );
+  .get(accessMiddleware(validate(salePaymentValidation.getPaymentsBySale), salePaymentController.getPaymentsBySale).read);
 
 router
   .route('/:paymentId')
   .get(
-    accessMiddleware(validate(salePaymentValidation.getSalePaymentDetail), salePaymentController.getSalePaymentDetail)
-      .read
+    accessMiddleware(validate(salePaymentValidation.getSalePaymentDetail), salePaymentController.getSalePaymentDetail).read
   )
   .delete(
     accessMiddleware(validate(salePaymentValidation.deleteSalePayment), salePaymentController.deleteSalePayment).delete
   );
 
 router
-  .route('/:paymentId/receipt')
+  .route('/:paymentId/journal')
   .get(
-    accessMiddleware(validate(salePaymentValidation.printReceipt), salePaymentController.printReceipt).read
+    accessMiddleware(validate(salePaymentValidation.getSalePaymentJournal), salePaymentController.getSalePaymentJournal).read
   );
+
+router
+  .route('/:paymentId/receipt')
+  .get(accessMiddleware(validate(salePaymentValidation.printReceipt), salePaymentController.printReceipt).read);
 
 module.exports = router;

@@ -62,6 +62,21 @@ module.exports.getReconciliationData = {
   }),
 };
 
+module.exports.getUnreconciledJournalDetails = {
+  params: Joi.object().keys({
+    accountId: Joi.string().required().custom(objectId),
+  }),
+  query: Joi.object().keys({
+    limit: Joi.number().integer(),
+    page: Joi.number().integer(),
+    search: Joi.string().allow('', null),
+    startDate: Joi.date().format('YYYY-MM-DD'),
+    endDate: Joi.date().format('YYYY-MM-DD'),
+    direction: Joi.string().valid('inflow', 'outflow'),
+    sortBy: Joi.string(),
+  }),
+};
+
 module.exports.getUnreconciledJournalDetailsByBankStatement = {
   params: Joi.object().keys({
     bankStatementId: Joi.string().required().custom(objectId),
@@ -83,10 +98,7 @@ module.exports.matchReconciliation = {
 module.exports.matchReconciliationOneToMany = {
   body: Joi.object().keys({
     bankStatementId: Joi.string().required().custom(objectId),
-    journalDetailIds: Joi.array()
-      .items(Joi.string().required().custom(objectId))
-      .required()
-      .min(1),
+    journalDetailIds: Joi.array().items(Joi.string().required().custom(objectId)).required().min(1),
     notes: Joi.string().allow('', null),
   }),
 };
@@ -97,10 +109,7 @@ module.exports.matchReconciliationMultipleOneToMany = {
       .items(
         Joi.object().keys({
           bankStatementId: Joi.string().required().custom(objectId),
-          journalDetailIds: Joi.array()
-            .items(Joi.string().required().custom(objectId))
-            .required()
-            .min(1),
+          journalDetailIds: Joi.array().items(Joi.string().required().custom(objectId)).required().min(1),
           notes: Joi.string().allow('', null),
         })
       )
@@ -154,5 +163,11 @@ module.exports.createMappingCash = {
 module.exports.deleteBankStatement = {
   params: Joi.object().keys({
     bankStatementId: Joi.string().required().custom(objectId),
+  }),
+};
+
+module.exports.cancelReconciliation = {
+  params: Joi.object().keys({
+    matchId: Joi.string().required().custom(objectId),
   }),
 };

@@ -17,7 +17,7 @@ const categoryAccountSchema = mongoose.Schema(
       type: Boolean,
       required: true,
       trim: true,
-    }
+    },
   },
   {
     timestamps: true,

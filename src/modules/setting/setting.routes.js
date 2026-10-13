@@ -18,27 +18,17 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 // Number Format routes
 router
   .route('/number-formats')
-  .post(
-    accessMiddleware(validate(settingValidation.createNumberFormat), settingController.createNumberFormat).create
-  )
+  .post(accessMiddleware(validate(settingValidation.createNumberFormat), settingController.createNumberFormat).create)
   .get(accessMiddleware(validate(settingValidation.getNumberFormats), settingController.getNumberFormats).read);
 
 router
   .route('/number-formats/:numberFormatId')
-  .get(
-    accessMiddleware(validate(settingValidation.getNumberFormatDetail), settingController.getNumberFormatDetail).read
-  )
-  .put(
-    accessMiddleware(validate(settingValidation.updateNumberFormat), settingController.updateNumberFormat).update
-  )
-  .delete(
-    accessMiddleware(validate(settingValidation.deleteNumberFormat), settingController.deleteNumberFormat).delete
-  );
+  .get(accessMiddleware(validate(settingValidation.getNumberFormatDetail), settingController.getNumberFormatDetail).read)
+  .put(accessMiddleware(validate(settingValidation.updateNumberFormat), settingController.updateNumberFormat).update)
+  .delete(accessMiddleware(validate(settingValidation.deleteNumberFormat), settingController.deleteNumberFormat).delete);
 
 // Account Mapping routes
-router
-  .route('/account-mappings')
-  .get(accessMiddleware(settingController.getAccountMappings).read);
+router.route('/account-mappings').get(accessMiddleware(settingController.getAccountMappings).read);
 
 router
   .route('/account-mappings/batch')
@@ -47,22 +37,16 @@ router
       .update
   );
 
-router
-  .route('/account-mappings/seed')
-  .post(accessMiddleware(settingController.seedAccountMappings).create);
+router.route('/account-mappings/seed').post(accessMiddleware(settingController.seedAccountMappings).create);
 
 router
   .route('/account-mappings/:mappingId')
-  .put(
-    accessMiddleware(validate(settingValidation.updateAccountMapping), settingController.updateAccountMapping).update
-  );
+  .put(accessMiddleware(validate(settingValidation.updateAccountMapping), settingController.updateAccountMapping).update);
 
 // General Setting routes
 router
   .route('/general-settings')
   .get(accessMiddleware(settingController.getGeneralSetting).read)
-  .put(
-    accessMiddleware(validate(settingValidation.updateGeneralSetting), settingController.updateGeneralSetting).update
-  );
+  .put(accessMiddleware(validate(settingValidation.updateGeneralSetting), settingController.updateGeneralSetting).update);
 
 module.exports = router;

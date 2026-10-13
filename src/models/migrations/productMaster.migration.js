@@ -1,33 +1,22 @@
 /* eslint-disable no-console */
 /* eslint-disable no-await-in-loop */
 /* eslint-disable no-restricted-syntax */
-const {
-  Site
-} = require('../site.model');
-const {
-  Product
-} = require('../../modules/product/product.model');
-const {
-  ProductCategory
-} = require('../../modules/productCategory/productCategory.model');
-const {
-  AccountMapping
-} = require('../../modules/setting/setting.model');
-const {
-  Account
-} = require('../../modules/account/account.model');
-const {
-  Tax
-} = require('../../modules/tax/tax.model');
+const { Site } = require('../site.model');
+const { Product } = require('../../modules/product/product.model');
+const { ProductCategory } = require('../../modules/productCategory/productCategory.model');
+const { AccountMapping } = require('../../modules/setting/setting.model');
+const { Account } = require('../../modules/account/account.model');
+const { Tax } = require('../../modules/tax/tax.model');
 
-const defaultProducts = [{
+const defaultProducts = [
+  {
     name: 'Air',
     categoryName: 'Utility',
     external_code: 'water_utility',
     salesAccountNumber: '4-10003',
     purchaseAccountNumber: '5-10002',
     accountReceivableNumber: '1-10103',
-    accountPayableNumber: '2-10000'
+    accountPayableNumber: '2-10000',
   },
   {
     name: 'Listrik',
@@ -36,7 +25,7 @@ const defaultProducts = [{
     salesAccountNumber: '4-10002',
     purchaseAccountNumber: '5-10001',
     accountReceivableNumber: '1-10104',
-    accountPayableNumber: '2-10000'
+    accountPayableNumber: '2-10000',
   },
   {
     name: 'Service charge',
@@ -45,7 +34,7 @@ const defaultProducts = [{
     salesAccountNumber: '4-10001',
     purchaseAccountNumber: null,
     accountReceivableNumber: '1-10101',
-    accountPayableNumber: null
+    accountPayableNumber: null,
   },
   {
     name: 'Sinking Fund',
@@ -54,7 +43,7 @@ const defaultProducts = [{
     salesAccountNumber: '2-20000',
     purchaseAccountNumber: null,
     accountReceivableNumber: '1-10102',
-    accountPayableNumber: null
+    accountPayableNumber: null,
   },
 ];
 
@@ -68,11 +57,11 @@ const migrate = async () => {
 
       const salesTaxMapping = await AccountMapping.findOne({
         key: 'sales_tax_payable',
-        site: site._id
+        site: site._id,
       });
       const purchaseTaxMapping = await AccountMapping.findOne({
         key: 'purchase_tax',
-        site: site._id
+        site: site._id,
       });
 
       // Coba cari Tax berdasarkan mapped account, atau biarkan null jika tidak ada
@@ -80,7 +69,7 @@ const migrate = async () => {
       if (salesTaxMapping && salesTaxMapping.account) {
         const tax = await Tax.findOne({
           site: site._id,
-          salesAccount: salesTaxMapping.account
+          salesAccount: salesTaxMapping.account,
         });
         if (tax) salesTaxId = tax._id;
       }
@@ -89,7 +78,7 @@ const migrate = async () => {
       if (purchaseTaxMapping && purchaseTaxMapping.account) {
         const tax = await Tax.findOne({
           site: site._id,
-          purchaseAccount: purchaseTaxMapping.account
+          purchaseAccount: purchaseTaxMapping.account,
         });
         if (tax) purchaseTaxId = tax._id;
       }
@@ -98,7 +87,7 @@ const migrate = async () => {
         // 2. Buat atau temukan Category
         let category = await ProductCategory.findOne({
           name: prodDef.categoryName,
-          site: site._id
+          site: site._id,
         });
         if (!category) {
           category = await ProductCategory.create({
@@ -115,7 +104,7 @@ const migrate = async () => {
         if (prodDef.salesAccountNumber) {
           const acc = await Account.findOne({
             accountNumber: prodDef.salesAccountNumber,
-            site: site._id
+            site: site._id,
           });
           if (acc) specificSalesAccount = acc._id;
         }
@@ -124,7 +113,7 @@ const migrate = async () => {
         if (prodDef.purchaseAccountNumber) {
           const acc = await Account.findOne({
             accountNumber: prodDef.purchaseAccountNumber,
-            site: site._id
+            site: site._id,
           });
           if (acc) specificPurchaseAccount = acc._id;
         }
@@ -133,7 +122,7 @@ const migrate = async () => {
         if (prodDef.accountReceivableNumber) {
           const acc = await Account.findOne({
             accountNumber: prodDef.accountReceivableNumber,
-            site: site._id
+            site: site._id,
           });
           if (acc) specificAccountReceivable = acc._id;
         }
@@ -142,7 +131,7 @@ const migrate = async () => {
         if (prodDef.accountPayableNumber) {
           const acc = await Account.findOne({
             accountNumber: prodDef.accountPayableNumber,
-            site: site._id
+            site: site._id,
           });
           if (acc) specificAccountPayable = acc._id;
         }
@@ -150,7 +139,7 @@ const migrate = async () => {
         // 3. Buat atau temukan Product
         const existingProduct = await Product.findOne({
           name: prodDef.name,
-          site: site._id
+          site: site._id,
         });
         if (!existingProduct) {
           await Product.create({
@@ -199,5 +188,5 @@ const migrate = async () => {
 };
 
 module.exports = {
-  migrate
+  migrate,
 };

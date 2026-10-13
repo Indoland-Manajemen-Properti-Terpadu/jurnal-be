@@ -15,4 +15,9 @@ const DISCOUNT_TYPE = {
   NOMINAL: 'nominal',
 };
 
-module.exports = { SALE_STATUS, DISCOUNT_TYPE };
+const SALE_ADJUSTMENT_TYPE = {
+  INCREASE: 'INCREASE',
+  DECREASE: 'DECREASE',
+};
+
+module.exports = { SALE_STATUS, DISCOUNT_TYPE, SALE_ADJUSTMENT_TYPE };

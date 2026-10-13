@@ -17,6 +17,21 @@ const journalTransactionSchema = mongoose.Schema(
       trim: true,
       default: 'DEFAULT',
     },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'VOID', 'REVERSAL'],
+      default: 'ACTIVE',
+    },
+    reversedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      default: null,
+    },
+    reverses: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      default: null,
+    },
     transactionDetail: [
       {
         type: mongoose.Schema.Types.ObjectId,

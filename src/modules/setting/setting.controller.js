@@ -13,10 +13,7 @@ module.exports.createNumberFormat = catchAsync(async (req, res) => {
   // If status is active, deactivate others of same type
   if (payload.status === 'active') {
     const { NumberFormat } = require('./setting.model');
-    await NumberFormat.updateMany(
-      { site: req.site.id, type: payload.type, status: 'active' },
-      { status: 'inactive' }
-    );
+    await NumberFormat.updateMany({ site: req.site.id, type: payload.type, status: 'active' }, { status: 'inactive' });
   }
 
   const nf = await settingService.createNumberFormat(payload);

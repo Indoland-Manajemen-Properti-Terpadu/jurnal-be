@@ -10,7 +10,7 @@ const journalAuditLogSchema = mongoose.Schema(
     },
     action: {
       type: String,
-      enum: ['CREATE', 'DELETE', 'IMPORT'],
+      enum: ['CREATE', 'DELETE', 'IMPORT', 'VOID', 'REVERSE'],
       required: true,
       trim: true,
     },

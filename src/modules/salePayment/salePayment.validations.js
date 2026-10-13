@@ -47,3 +47,25 @@ module.exports.printReceipt = {
     paymentId: Joi.string().custom(objectId).required(),
   }),
 };
+
+module.exports.getSalePayments = {
+  query: Joi.object().keys({
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(10),
+    search: Joi.string().trim().allow(''),
+    sale: Joi.string().trim().allow(''),
+    customer: Joi.string().custom(objectId).allow(''),
+    paymentMethod: Joi.string().trim().allow(''),
+    depositAccount: Joi.string().custom(objectId).allow(''),
+    startDate: Joi.date(),
+    endDate: Joi.date(),
+    sortBy: Joi.string().trim().default('paymentDate'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
+  }),
+};
+
+module.exports.getSalePaymentJournal = {
+  params: Joi.object().keys({
+    paymentId: Joi.string().custom(objectId).required(),
+  }),
+};

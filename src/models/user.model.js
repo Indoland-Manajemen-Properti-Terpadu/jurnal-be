@@ -169,10 +169,8 @@ async function mergePermissionsMiddleware(doc) {
   if (doc) {
     if (Array.isArray(doc)) {
       doc.forEach((d) => (d.mergedPermissions = d.mergeMenuAccessRolePermissions()));
-    } else {
-      if (doc?.accessRole) {
-        doc.mergedPermissions = doc.mergeMenuAccessRolePermissions();
-      }
+    } else if (doc?.accessRole) {
+      doc.mergedPermissions = doc.mergeMenuAccessRolePermissions();
     }
   }
 }

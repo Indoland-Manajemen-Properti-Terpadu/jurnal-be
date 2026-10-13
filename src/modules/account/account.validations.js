@@ -93,6 +93,7 @@ module.exports.getSimpleAccounts = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
     type: Joi.string().valid('debit', 'credit').allow(''),
+    isBankAndCash: Joi.boolean(),
   }),
 };
 

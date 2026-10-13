@@ -12,7 +12,17 @@ module.exports.createSalePayment = catchAsync(async (req, res) => {
 module.exports.createExternalSalePayment = catchAsync(async (req, res) => {
   const payload = { ...req.body, site: req.site.id, attachments: req.files || [] };
   const pendingChange = await salePaymentService.createExternalSalePayment(payload);
-  return ApiResponse.success(res, httpStatus.CREATED, 'Sale payment request submitted successfully as pending change', pendingChange);
+  return ApiResponse.success(
+    res,
+    httpStatus.CREATED,
+    'Sale payment request submitted successfully as pending change',
+    pendingChange
+  );
+});
+
+module.exports.getSalePayments = catchAsync(async (req, res) => {
+  const result = await salePaymentService.getSalePayments(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale payments success', result);
 });
 
 module.exports.getPaymentsBySale = catchAsync(async (req, res) => {
@@ -23,6 +33,11 @@ module.exports.getPaymentsBySale = catchAsync(async (req, res) => {
 module.exports.getSalePaymentDetail = catchAsync(async (req, res) => {
   const payment = await salePaymentService.getSalePaymentById(req.params.paymentId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payment detail success', payment);
+});
+
+module.exports.getSalePaymentJournal = catchAsync(async (req, res) => {
+  const journal = await salePaymentService.getSalePaymentJournal(req.params.paymentId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale payment journal success', journal);
 });
 
 module.exports.deleteSalePayment = catchAsync(async (req, res) => {

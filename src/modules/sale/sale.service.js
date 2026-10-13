@@ -31,7 +31,8 @@ const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const {
   SALE_STATUS,
-  DISCOUNT_TYPE
+  DISCOUNT_TYPE,
+  SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
 
 const toObjectId = (value, fieldName = 'id') => {
@@ -755,7 +756,7 @@ const deleteSaleById = async (saleId, siteId) => {
  * @param {string} siteId
  * @returns {Promise<Sale>}
  */
-const voidSaleById = async (saleId, siteId) => {
+const voidSaleById = async (saleId, siteId, performedBy = null) => {
   const sale = await getSaleById(saleId, siteId);
 
   if (sale.status === SALE_STATUS.VOID) {
@@ -770,71 +771,15 @@ const voidSaleById = async (saleId, siteId) => {
   await sale.save();
   logger.info(`Sale voided: ${sale.transactionNumber}`, { id: sale._id });
 
-  // Auto Journal Reversal Logic
-  const globalArMapping = await settingService.getAccountMappingByKey(siteId, 'accounts_receivable');
-  const globalRevenueMapping = await settingService.getAccountMappingByKey(siteId, 'sales_revenue');
-  const globalTaxMapping = await settingService.getAccountMappingByKey(siteId, 'sales_tax_payable');
-
+  // Voiding Original Journals (Reversals will be automatically generated)
   for (const item of sale.items) {
-    const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
-    const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
-
-    if (accountReceivableId && salesAccountId) {
-      const baseAmount = item.amount || 0;
-      const taxAmount = item.taxAmount || 0;
-      const totalAmount = baseAmount + taxAmount;
-
-      if (totalAmount > 0) {
-        const productName = item.product ? item.product.name : 'Unknown Product';
-        const journalDetails = [];
-        
-        journalDetails.push({
-          account: salesAccountId,
-          debit: baseAmount,
-          credit: 0,
-          description: `Auto Journal Reversal Sales for Voided Sale ${sale.transactionNumber} - ${productName}`,
-        });
-        
-        journalDetails.push({
-          account: accountReceivableId,
-          debit: 0,
-          credit: totalAmount,
-          description: `Auto Journal Reversal AR for Voided Sale ${sale.transactionNumber} - ${productName}`,
-        });
-
-        if (taxAmount > 0) {
-          let taxAccountId = null;
-          if (item.tax) {
-            const taxDoc = await Tax.findById(item.tax);
-            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
-          }
-          if (!taxAccountId) {
-            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
-          }
-
-          if (taxAccountId) {
-            journalDetails.push({
-              account: taxAccountId,
-              debit: taxAmount,
-              credit: 0,
-              description: `Auto Journal Reversal Tax for Voided Sale ${sale.transactionNumber} - ${productName}`,
-            });
-          } else {
-            logger.warn(`Missing tax account for auto journal reversal in Sale ${sale.transactionNumber}`);
-          }
-        }
-        
-        try {
-          await journalService.createJournalTransaction({
-            site: sale.site,
-            transactionDate: new Date(),
-            description: `Auto journal reversal for Voided Sale ${sale.transactionNumber} - ${productName}`,
-            transactionDetail: journalDetails,
-          });
-          logger.info(`Auto journal reversal created for Voided Sale Item: ${sale.transactionNumber} - ${productName}`);
-        } catch (error) {
-          logger.error(`Failed to create auto journal reversal for Voided Sale Item ${sale.transactionNumber} - ${productName}:`, error);
-        }
+    if (item.journalTransaction) {
+      try {
+        const journalId = item.journalTransaction._id || item.journalTransaction;
+        await journalService.voidJournalTransaction(journalId, performedBy);
+        logger.info(`Journal voided and reversed successfully for Voided Sale Item: ${sale.transactionNumber}`);
+      } catch (error) {
+        logger.error(`Failed to void journal for Voided Sale Item ${sale.transactionNumber}:`, error);
       }
     }
   }
@@ -958,6 +903,163 @@ const syncLateFee = async (externalId, amount, siteId) => {
   });
 
   logger.info(`Pending change created for late fee sync on Sale ${sale.transactionNumber}`);
+  return pendingChange;
+};
+
+/**
+ * Request to sync sale adjustment (creates a pending change)
+ * @param {string} externalId
+ * @param {Object} body
+ * @param {string} siteId
+ * @returns {Promise<PendingChange|Object>}
+ */
+const syncSaleAdjustment = async (externalId, body, siteId) => {
+  const sale = await Sale.findOne({ externalId, site: toObjectId(siteId, 'siteId') })
+    .populate({
+      path: 'items.product',
+      select: 'name external_code sellingInfo',
+    })
+    .populate({
+      path: 'customer',
+      select: 'displayName',
+    });
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Sale with externalId ${externalId} not found`);
+  }
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot adjust a voided sale');
+  }
+
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
+  const roundedAmount = round(body.amount, precision);
+
+  if (roundedAmount <= 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Adjustment amount must be greater than 0');
+  }
+
+  // Validate mappings beforehand
+  const globalArMapping = await settingService.getAccountMappingByKey(siteId, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(siteId, 'sales_revenue');
+
+  if (!globalArMapping || !globalArMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Usaha" (accounts_receivable) not configured');
+  }
+  if (!globalRevenueMapping || !globalRevenueMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Pendapatan Penjualan" (sales_revenue) not configured');
+  }
+
+  if (body.type === SALE_ADJUSTMENT_TYPE.DECREASE) {
+    const newFinalAmount = round(sale.finalAmount - roundedAmount, precision);
+    if (newFinalAmount < sale.paidAmount) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Nilai invoice setelah pengurangan (Rp${newFinalAmount.toLocaleString('id-ID')}) tidak boleh lebih kecil dari total yang sudah dibayar (Rp${sale.paidAmount.toLocaleString('id-ID')})`
+      );
+    }
+
+    const items = body.items || [];
+    if (items.length === 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Rincian alokasi produk harus disertakan untuk pengurangan nilai invoice');
+    }
+
+    const totalItemAmount = round(
+      items.reduce((sum, it) => sum + Number(it.amount), 0),
+      precision
+    );
+    if (Math.abs(totalItemAmount - roundedAmount) > 0.01) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Total alokasi produk harus sama dengan nominal penyesuaian');
+    }
+
+    for (const reqItem of items) {
+      const saleItemIndex = sale.items.findIndex((si) => {
+        const extCode = si.product && si.product.external_code ? si.product.external_code : null;
+        return extCode === reqItem.productExternalCode;
+      });
+
+      if (saleItemIndex === -1) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Produk dengan kode ${reqItem.productExternalCode} tidak ditemukan di invoice ini`
+        );
+      }
+
+      const saleItem = sale.items[saleItemIndex];
+      const itemUnpaid = (saleItem.amount || 0) - (saleItem.paidAmount || 0);
+      if (round(reqItem.amount, precision) > round(itemUnpaid, precision) + 0.01) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Pengurangan produk ${reqItem.productExternalCode} (Rp${reqItem.amount}) melebihi sisa tagihan produk tersebut (Rp${itemUnpaid})`
+        );
+      }
+    }
+  } else if (body.type === SALE_ADJUSTMENT_TYPE.INCREASE) {
+    if (body.items && body.items.length > 0) {
+      const totalItemAmount = round(
+        body.items.reduce((sum, it) => sum + Number(it.amount), 0),
+        precision
+      );
+      if (Math.abs(totalItemAmount - roundedAmount) > 0.01) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Total alokasi produk harus sama dengan nominal penyesuaian');
+      }
+
+      for (const reqItem of body.items) {
+        const saleItemIndex = sale.items.findIndex((si) => {
+          const extCode = si.product && si.product.external_code ? si.product.external_code : null;
+          return extCode === reqItem.productExternalCode;
+        });
+
+        if (saleItemIndex === -1) {
+          throw new ApiError(
+            httpStatus.BAD_REQUEST,
+            `Produk dengan kode ${reqItem.productExternalCode} tidak ditemukan di invoice ini`
+          );
+        }
+      }
+    }
+  }
+
+  // Idempotency check
+  const existingPendingChange = await PendingChange.findOne({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.SALE_ADJUSTMENT,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    status: PENDING_CHANGE_STATUS.PENDING,
+    'payload.type': body.type,
+    'payload.amount': roundedAmount,
+  });
+
+  if (existingPendingChange) {
+    return {
+      noChange: true,
+      message: 'Sudah ada pengajuan penyesuaian nilai invoice dengan tipe dan nominal yang sama. Permintaan diabaikan.',
+    };
+  }
+
+  const customerName = sale.customer ? sale.customer.displayName : '-';
+  const invoiceNumber = sale.transactionNumber || '-';
+  const typeLabel = body.type === SALE_ADJUSTMENT_TYPE.INCREASE ? 'penambahan' : 'pengurangan';
+  const notes = `Pelanggan: ${customerName}, Invoice: ${invoiceNumber}. Terdapat ${typeLabel} nilai invoice sejumlah Rp${roundedAmount.toLocaleString('id-ID')}.${body.reason ? ` Alasan: ${body.reason}` : ''}`;
+
+  const pendingChange = await PendingChange.create({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.SALE_ADJUSTMENT,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    notes,
+    payload: {
+      type: body.type,
+      amount: roundedAmount,
+      reason: body.reason || '',
+      items: body.items || [],
+      syncDate: new Date(),
+    },
+  });
+
+  logger.info(`Pending change created for sale adjustment on Sale ${sale.transactionNumber}`);
   return pendingChange;
 };
 
@@ -1255,6 +1357,7 @@ module.exports = {
   deleteSaleById,
   voidSaleById,
   syncLateFee,
+  syncSaleAdjustment,
   printSaleToPdf,
   generateInvoiceLink,
   getSaleByInvoiceLink,

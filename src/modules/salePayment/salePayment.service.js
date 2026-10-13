@@ -24,6 +24,8 @@ const toObjectId = (value, fieldName = 'id') => {
   return new mongoose.Types.ObjectId(value);
 };
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * Create a sale payment and auto-create journal entry
  * @param {Object} data
@@ -535,7 +537,7 @@ const deleteSalePayment = async (paymentId, siteId) => {
     // Reverse journal entry
     if (payment.journalTransaction) {
       const journalId = payment.journalTransaction._id || payment.journalTransaction;
-      await journalService.deleteJournalTransaction(journalId);
+      await journalService.voidJournalTransaction(journalId);
     }
 
     // Update sale
@@ -652,11 +654,175 @@ const printReceiptToPdf = async (paymentId, siteId) => {
   });
 };
 
+/**
+ * Get all sale payments with filter, search, pagination
+ * @param {string} siteId
+ * @param {Object} options
+ * @returns {Promise<Object>}
+ */
+const getSalePayments = async (
+  siteId,
+  {
+    page = 1,
+    limit = 10,
+    search,
+    sale,
+    customer,
+    paymentMethod,
+    depositAccount,
+    startDate,
+    endDate,
+    sortBy = 'paymentDate',
+    sortOrder = 'desc',
+  } = {}
+) => {
+  const filter = {
+    site: toObjectId(siteId, 'siteId'),
+    deleted: false,
+  };
+
+  if (sale) {
+    if (mongoose.Types.ObjectId.isValid(sale)) {
+      filter.sale = toObjectId(sale, 'sale');
+    } else {
+      const foundSale = await Sale.findOne({
+        $or: [{ externalId: sale }, { transactionNumber: sale }],
+        site: filter.site,
+      }).select('_id');
+      if (foundSale) {
+        filter.sale = foundSale._id;
+      } else {
+        return {
+          data: [],
+          pagination: {
+            total: 0,
+            page: Number(page),
+            limit: Number(limit),
+            totalPages: 0,
+          },
+        };
+      }
+    }
+  }
+
+  if (customer) {
+    const customerSales = await Sale.find({
+      customer: toObjectId(customer, 'customer'),
+      site: filter.site,
+    }).select('_id');
+    const saleIds = customerSales.map((s) => s._id);
+
+    if (filter.sale) {
+      const saleIdStr = filter.sale.toString();
+      if (!saleIds.some((id) => id.toString() === saleIdStr)) {
+        return {
+          data: [],
+          pagination: {
+            total: 0,
+            page: Number(page),
+            limit: Number(limit),
+            totalPages: 0,
+          },
+        };
+      }
+    } else {
+      filter.sale = { $in: saleIds };
+    }
+  }
+
+  if (paymentMethod) {
+    if (mongoose.Types.ObjectId.isValid(paymentMethod)) {
+      filter.paymentMethod = toObjectId(paymentMethod, 'paymentMethod');
+    } else {
+      const pm = await PaymentMethod.findOne({
+        $or: [{ externalId: paymentMethod }, { name: paymentMethod }],
+        site: filter.site,
+      }).select('_id');
+      if (pm) {
+        filter.paymentMethod = pm._id;
+      } else {
+        filter.paymentMethod = null;
+      }
+    }
+  }
+
+  if (depositAccount) {
+    filter.depositAccount = toObjectId(depositAccount, 'depositAccount');
+  }
+
+  if (search) {
+    const escapedSearch = escapeRegex(String(search));
+    const matchedSales = await Sale.find({
+      site: filter.site,
+      $or: [
+        { transactionNumber: { $regex: escapedSearch, $options: 'i' } },
+        { externalId: { $regex: escapedSearch, $options: 'i' } },
+      ],
+    }).select('_id');
+    const matchedSaleIds = matchedSales.map((s) => s._id);
+
+    const searchConditions = [
+      { transactionNumber: { $regex: escapedSearch, $options: 'i' } },
+      { memo: { $regex: escapedSearch, $options: 'i' } },
+    ];
+
+    if (matchedSaleIds.length > 0) {
+      searchConditions.push({ sale: { $in: matchedSaleIds } });
+    }
+
+    filter.$or = searchConditions;
+  }
+
+  if (startDate || endDate) {
+    filter.paymentDate = {};
+    if (startDate) filter.paymentDate.$gte = moment(startDate).startOf('day').toDate();
+    if (endDate) filter.paymentDate.$lte = moment(endDate).endOf('day').toDate();
+  }
+
+  const ALLOWED_SORT = ['createdAt', 'paymentDate', 'transactionNumber', 'amount', 'dueDate'];
+  const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'paymentDate';
+  const sort = {
+    [safeSortBy]: sortOrder === 'asc' ? 1 : -1,
+  };
+  const skip = (Number(page) - 1) * Number(limit);
+
+  const [data, total] = await Promise.all([
+    SalePayment.find(filter).sort(sort).skip(skip).limit(Number(limit)),
+    SalePayment.countDocuments(filter),
+  ]);
+
+  return {
+    data,
+    pagination: {
+      total,
+      page: Number(page),
+      limit: Number(limit),
+      totalPages: Math.ceil(total / Number(limit)),
+    },
+  };
+};
+
+/**
+ * Get journal transaction for a sale payment
+ * @param {string} paymentId
+ * @param {string} siteId
+ * @returns {Promise<Object>}
+ */
+const getSalePaymentJournal = async (paymentId, siteId) => {
+  const payment = await getSalePaymentById(paymentId, siteId);
+  if (!payment.journalTransaction) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Journal transaction not found for this sale payment');
+  }
+  return payment.journalTransaction;
+};
+
 module.exports = {
   createSalePayment,
   createExternalSalePayment,
+  getSalePayments,
   getPaymentsBySale,
   getSalePaymentById,
+  getSalePaymentJournal,
   deleteSalePayment,
   printReceiptToPdf,
   generateReceiptHtml,

@@ -19,12 +19,17 @@ const createSite = async (body) => {
 
   const session = await mongoose.startSession();
   session.startTransaction();
-  try {    
-    const [site] = await Site.create([{
-      name: body.name,
-      accessKey: body.accessKey,
-      external_site_id: body.external_site_id,
-    }], { session });
+  try {
+    const [site] = await Site.create(
+      [
+        {
+          name: body.name,
+          accessKey: body.accessKey,
+          external_site_id: body.external_site_id,
+        },
+      ],
+      { session }
+    );
     await accountService.migrateAccount(site, session);
 
     await session.commitTransaction();
@@ -67,7 +72,7 @@ const getSiteById = async (id) => {
  */
 const querySites = async (filter, options) => {
   const sites = await Site.paginate(filter, options);
-  
+
   if (sites && sites.results) {
     sites.results = await Promise.all(
       sites.results.map(async (site) => {
@@ -77,7 +82,7 @@ const querySites = async (filter, options) => {
           Contact.countDocuments({ site: site.id }),
           Sale.countDocuments({ site: site.id }),
         ]);
-        
+
         return {
           ...site.toJSON(),
           summary: {
@@ -90,7 +95,7 @@ const querySites = async (filter, options) => {
       })
     );
   }
-  
+
   return sites;
 };
 
@@ -137,10 +142,7 @@ const deleteSiteById = async (siteId) => {
     for (const modelName of models) {
       const model = mongoose.models[modelName];
       if (model.schema.path('site') && modelName !== 'Site' && modelName !== 'User') {
-        await model.collection.deleteMany(
-          { site: new mongoose.Types.ObjectId(siteId) },
-          { session }
-        );
+        await model.collection.deleteMany({ site: new mongoose.Types.ObjectId(siteId) }, { session });
       }
     }
 

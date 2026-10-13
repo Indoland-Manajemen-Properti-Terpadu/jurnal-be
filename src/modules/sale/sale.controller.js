@@ -80,7 +80,8 @@ module.exports.getPublicInvoice = catchAsync(async (req, res) => {
 });
 
 module.exports.voidSale = catchAsync(async (req, res) => {
-  const sale = await saleService.voidSaleById(req.params.saleId, req.site.id);
+  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const sale = await saleService.voidSaleById(req.params.saleId, req.site.id, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Void sale success', sale);
 });
 
@@ -90,6 +91,14 @@ module.exports.syncLateFee = catchAsync(async (req, res) => {
     return ApiResponse.success(res, httpStatus.OK, result.message, null);
   }
   return ApiResponse.success(res, httpStatus.OK, 'Late fee sync requested successfully', result);
+});
+
+module.exports.syncSaleAdjustment = catchAsync(async (req, res) => {
+  const result = await saleService.syncSaleAdjustment(req.params.externalId, req.body, req.site.id);
+  if (result && result.noChange) {
+    return ApiResponse.success(res, httpStatus.OK, result.message, null);
+  }
+  return ApiResponse.success(res, httpStatus.OK, 'Sale adjustment requested successfully', result);
 });
 
 module.exports.getReceivablesByCustomer = catchAsync(async (req, res) => {

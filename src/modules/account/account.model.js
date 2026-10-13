@@ -110,10 +110,7 @@ const accountSchema = mongoose.Schema(
   }
 );
 
-accountSchema.index(
-  { accountNumber: 1, site: 1 },
-  { unique: true, partialFilterExpression: { deleted: false } }
-);
+accountSchema.index({ accountNumber: 1, site: 1 }, { unique: true, partialFilterExpression: { deleted: false } });
 
 // add plugin that converts mongoose to json
 accountSchema.plugin(toJSON);

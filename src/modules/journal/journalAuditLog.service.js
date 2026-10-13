@@ -14,7 +14,14 @@ const logger = require('../../config/logger');
  * @param {Object} [params.meta] - extra metadata (ip, user-agent, etc.)
  * @returns {Promise<void>}
  */
-module.exports.writeAuditLog = async ({ action, journal = null, site, performedBy = null, snapshot = null, meta = null }) => {
+module.exports.writeAuditLog = async ({
+  action,
+  journal = null,
+  site,
+  performedBy = null,
+  snapshot = null,
+  meta = null,
+}) => {
   try {
     await JournalAuditLog.create({
       action,
@@ -59,7 +66,7 @@ module.exports.getAuditLogs = async (filter, options) => {
 module.exports.getAuditLogDetail = async (id, site) => {
   const log = await JournalAuditLog.findOne({ _id: id, site })
     .populate({ path: 'journal', select: 'transactionNumber transactionDate', options: { autopopulate: false } })
-    .populate({ path: 'performedBy', select: 'name email accessRole', options: { autopopulate: false } })
+    .populate({ path: 'performedBy', select: 'name email accessRole', options: { autopopulate: false } });
 
   if (!log) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Audit log tidak ditemukan');

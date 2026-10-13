@@ -85,6 +85,15 @@ router
   );
 
 router
+  .route('/reconciliation/:accountId/unreconciled-journals')
+  .get(
+    accessMiddleware(
+      validate(bankReconciliationValidation.getUnreconciledJournalDetails),
+      bankReconciliationController.getUnreconciledJournalDetails
+    ).read
+  );
+
+router
   .route('/reconciliation/bank-statements/:bankStatementId/journal-details')
   .get(
     accessMiddleware(
@@ -135,6 +144,15 @@ router
     accessMiddleware(
       validate(bankReconciliationValidation.deleteBankStatement),
       bankReconciliationController.deleteBankStatement
+    ).update
+  );
+
+router
+  .route('/reconciliation/cancel/:matchId')
+  .delete(
+    accessMiddleware(
+      validate(bankReconciliationValidation.cancelReconciliation),
+      bankReconciliationController.cancelReconciliation
     ).update
   );
 

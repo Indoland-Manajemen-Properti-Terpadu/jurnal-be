@@ -26,6 +26,7 @@ const SettingModule = require('../../modules/setting');
 const SaleModule = require('../../modules/sale');
 const SalePaymentModule = require('../../modules/salePayment');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
+const BackupModule = require('../../modules/backup');
 
 const router = express.Router();
 
@@ -121,6 +122,10 @@ const defaultRoutes = [
   {
     path: '/sale-payments',
     route: SalePaymentModule.routes,
+  },
+  {
+    path: '/backups',
+    route: BackupModule.routes,
   },
   {
     path: '/',

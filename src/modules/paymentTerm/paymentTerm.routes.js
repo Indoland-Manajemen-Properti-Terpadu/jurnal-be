@@ -25,9 +25,7 @@ router
   .get(
     accessMiddleware(validate(paymentTermValidation.getPaymentTermDetail), paymentTermController.getPaymentTermDetail).read
   )
-  .put(
-    accessMiddleware(validate(paymentTermValidation.updatePaymentTerm), paymentTermController.updatePaymentTerm).update
-  )
+  .put(accessMiddleware(validate(paymentTermValidation.updatePaymentTerm), paymentTermController.updatePaymentTerm).update)
   .delete(
     accessMiddleware(validate(paymentTermValidation.deletePaymentTerm), paymentTermController.deletePaymentTerm).delete
   );

@@ -106,4 +106,11 @@ generalSettingSchema.plugin(autoPopulate);
 
 const GeneralSetting = mongoose.model('GeneralSetting', generalSettingSchema);
 
-module.exports = { NumberFormat, numberFormatSchema, AccountMapping, accountMappingSchema, GeneralSetting, generalSettingSchema };
+module.exports = {
+  NumberFormat,
+  numberFormatSchema,
+  AccountMapping,
+  accountMappingSchema,
+  GeneralSetting,
+  generalSettingSchema,
+};

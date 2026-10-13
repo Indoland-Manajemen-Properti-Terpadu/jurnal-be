@@ -1,11 +1,6 @@
 const Joi = require('joi');
-const {
-  objectId
-} = require('../../validations/custom.validation');
-const {
-  PENDING_CHANGE_TYPE,
-  PENDING_CHANGE_STATUS
-} = require('./pendingChange.constant');
+const { objectId } = require('../../validations/custom.validation');
+const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('./pendingChange.constant');
 
 module.exports.getPendingChanges = {
   query: Joi.object().keys({
@@ -26,7 +21,9 @@ module.exports.approvePendingChange = {
 
 module.exports.approveAllPendingChanges = {
   body: Joi.object().keys({
-    type: Joi.string().valid(...Object.values(PENDING_CHANGE_TYPE)).required(),
+    type: Joi.string()
+      .valid(...Object.values(PENDING_CHANGE_TYPE))
+      .required(),
   }),
 };
 

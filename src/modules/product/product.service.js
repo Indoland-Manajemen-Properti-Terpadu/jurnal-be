@@ -20,7 +20,10 @@ const createProduct = async (payload) => {
   return product;
 };
 
-const getProducts = async (siteId, { page = 1, limit = 10, search, hasExternalCode, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {
+const getProducts = async (
+  siteId,
+  { page = 1, limit = 10, search, hasExternalCode, sortBy = 'createdAt', sortOrder = 'desc' } = {}
+) => {
   const filter = { site: toObjectId(siteId, 'siteId') };
 
   if (search) {
@@ -57,11 +60,17 @@ const getProducts = async (siteId, { page = 1, limit = 10, search, hasExternalCo
   };
 };
 
-const getProductById = async (productId, siteId) => {
-  const product = await Product.findOne({
+const getProductById = async (productId, siteId, { populate = true } = {}) => {
+  let query = Product.findOne({
     _id: toObjectId(productId, 'productId'),
     site: toObjectId(siteId, 'siteId'),
   });
+
+  if (populate) {
+    query = query.populate('sellingInfo.salesAccount').populate('sellingInfo.accountReceivable');
+  }
+
+  const product = await query;
   if (!product) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Product not found');
   }
@@ -69,14 +78,14 @@ const getProductById = async (productId, siteId) => {
 };
 
 const updateProductById = async (productId, payload, siteId) => {
-  const product = await getProductById(productId, siteId);
+  const product = await getProductById(productId, siteId, { populate: false });
   Object.assign(product, payload);
   await product.save();
-  return product;
+  return getProductById(productId, siteId);
 };
 
 const deleteProductById = async (productId, siteId) => {
-  const product = await getProductById(productId, siteId);
+  const product = await getProductById(productId, siteId, { populate: false });
 
   const isUsedInSale = await Sale.exists({
     site: toObjectId(siteId, 'siteId'),

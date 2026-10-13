@@ -1,7 +1,5 @@
 const Joi = require('joi');
-const {
-  objectId
-} = require('../../validations/custom.validation');
+const { objectId } = require('../../validations/custom.validation');
 
 const productBody = Joi.object().keys({
   productCategory: Joi.string().custom(objectId).allow('', null),

@@ -77,21 +77,21 @@ const dataAccessRole = [
 
 const setCRUD =
   (array) =>
-    ({ menuId, parentMenuId }) => {
-      const found = array.findLast(
-        ({ menuId: _m, parentMenuId: _p }) => (!!_m && _m === menuId) || (!!_p && _p === parentMenuId)
-      );
-      if (found) {
-        const { menuId: _m, parentMenuId: _p, ...rest } = found;
-        return {
-          menuId,
-          ...rest,
-        };
-      }
+  ({ menuId, parentMenuId }) => {
+    const found = array.findLast(
+      ({ menuId: _m, parentMenuId: _p }) => (!!_m && _m === menuId) || (!!_p && _p === parentMenuId)
+    );
+    if (found) {
+      const { menuId: _m, parentMenuId: _p, ...rest } = found;
       return {
         menuId,
+        ...rest,
       };
+    }
+    return {
+      menuId,
     };
+  };
 
 const dataPermission = [
   // 0 - Super Admin
@@ -128,11 +128,7 @@ const dataPermission = [
     ])
   ),
   // 3 - Banker
-  menuMigration.data.map(
-    setCRUD([
-      { menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue },
-    ])
-  ),
+  menuMigration.data.map(setCRUD([{ menuId: MENU.BNC, parentMenuId: MENU.BNC, ...allTrue }])),
   // 4 - Receivable Clerk
   menuMigration.data.map(
     setCRUD([
@@ -160,17 +156,9 @@ const dataPermission = [
     ])
   ),
   // 7 - Warehousing
-  menuMigration.data.map(
-    setCRUD([
-      { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
-    ])
-  ),
+  menuMigration.data.map(setCRUD([{ menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue }])),
   // 8 - Production
-  menuMigration.data.map(
-    setCRUD([
-      { menuId: MENU.PRDCTN, parentMenuId: MENU.PRDCTN, ...allTrue },
-    ])
-  ),
+  menuMigration.data.map(setCRUD([{ menuId: MENU.PRDCTN, parentMenuId: MENU.PRDCTN, ...allTrue }])),
 ];
 
 const migrate = async () => {

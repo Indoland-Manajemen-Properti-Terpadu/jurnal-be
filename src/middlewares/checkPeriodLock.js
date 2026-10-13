@@ -37,7 +37,9 @@ const checkPeriodLock = async (req, _, next) => {
       return next(
         new ApiError(
           httpStatus.FORBIDDEN,
-          `Tanggal ${moment(targetDate).format('DD/MM/YYYY')} berada dalam periode "${lockedPeriod.name}" (${typeLabel}). Modifikasi jurnal tidak diizinkan.`
+          `Tanggal ${moment(targetDate).format('DD/MM/YYYY')} berada dalam periode "${
+            lockedPeriod.name
+          }" (${typeLabel}). Modifikasi jurnal tidak diizinkan.`
         )
       );
     }

@@ -66,6 +66,15 @@ router
   );
 
 router
+  .route('/external/:externalId/adjustment')
+  .put(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.WRITE),
+    validate(saleValidation.syncSaleAdjustment),
+    saleController.syncSaleAdjustment
+  );
+
+router
   .route('/receivables/by-customer')
   .get(
     auth(),

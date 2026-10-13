@@ -1,7 +1,5 @@
 const mongoose = require('mongoose');
-const {
-  validate
-} = require('./migration.model');
+const { validate } = require('./migration.model');
 const config = require('../../config/config');
 const logger = require('../../config/logger');
 

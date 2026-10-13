@@ -3,12 +3,13 @@ const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models
 
 const reconciliationMatchSchema = mongoose.Schema(
   {
-    bankStatement: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'BankStatement',
-      required: true,
-      autopopulate: false,
-    },
+    bankStatements: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'BankStatement',
+        autopopulate: false,
+      },
+    ],
     journalDetails: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -46,7 +47,7 @@ const reconciliationMatchSchema = mongoose.Schema(
 );
 
 // Index untuk efficient queries
-reconciliationMatchSchema.index({ bankStatement: 1, site: 1 });
+reconciliationMatchSchema.index({ bankStatements: 1, site: 1 });
 reconciliationMatchSchema.index({ matchedAt: -1 });
 
 reconciliationMatchSchema.plugin(toJSON);

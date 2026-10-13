@@ -32,12 +32,6 @@ const bankStatementSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
-    matchedJournalDetail: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'JournalTransactionDetail',
-      default: null,
-      autopopulate: true,
-    },
     reconciliationMatch: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ReconciliationMatch',
