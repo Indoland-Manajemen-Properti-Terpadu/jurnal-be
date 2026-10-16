@@ -35,6 +35,18 @@ const pendingChangeSchema = mongoose.Schema(
       enum: Object.values(PENDING_CHANGE_STATUS),
       default: PENDING_CHANGE_STATUS.PENDING,
     },
+    isAutoApproved: {
+      type: Boolean,
+      default: false,
+    },
+    autoApprovedAt: {
+      type: Date,
+      default: null,
+    },
+    autoApproveError: {
+      type: String,
+      default: null,
+    },
   },
   {
     timestamps: true,

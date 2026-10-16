@@ -49,4 +49,13 @@ router
   .get(accessMiddleware(settingController.getGeneralSetting).read)
   .put(accessMiddleware(validate(settingValidation.updateGeneralSetting), settingController.updateGeneralSetting).update);
 
+// Pending Change Setting routes
+router
+  .route('/pending-changes')
+  .get(accessMiddleware(settingController.getPendingChangeSetting).read)
+  .put(
+    accessMiddleware(validate(settingValidation.updatePendingChangeSetting), settingController.updatePendingChangeSetting)
+      .update
+  );
+
 module.exports = router;

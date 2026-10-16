@@ -23,6 +23,7 @@ const {
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { PendingChange } = require('../pendingChange/pendingChange.model');
 const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('../pendingChange/pendingChange.constant');
+const pendingChangeService = require('../pendingChange/pendingChange.service');
 const settingService = require('../setting/setting.service');
 const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
@@ -101,6 +102,7 @@ const calculateSaleTotals = async (data, siteId) => {
       unitPrice: price,
       taxAmount: round(itemTaxAmount, precision),
       amount: round(itemAmount, precision),
+      adjustedAmount: item.adjustedAmount || 0,
     });
   }
 
@@ -136,6 +138,7 @@ const calculateSaleTotals = async (data, siteId) => {
     withholdingAmount,
     finalAmount,
     remainingAmount: finalAmount,
+    adjustedAmount: typeof data.adjustedAmount === 'number' ? data.adjustedAmount : 0,
   };
 };
 
@@ -251,6 +254,7 @@ const createSale = async (data, performedBy = null) => {
   const finalSaleData = {
     ...saleData,
     ...calculated,
+    adjustedAmount: typeof calculated.adjustedAmount === 'number' ? calculated.adjustedAmount : 0,
     paidAmount: 0,
     attachments: attachments.map((a) => a._id),
     status: SALE_STATUS.SENT,
@@ -807,12 +811,16 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
       });
       
       try {
-        await journalService.createJournalTransaction({
-          site: sale.site,
-          transactionDate: new Date(),
-          description: `Auto journal reversal denda for Voided Sale ${sale.transactionNumber}`,
-          transactionDetail: journalDetails,
-        });
+        await journalService.createJournalTransaction(
+          {
+            site: sale.site,
+            transactionDate: new Date(),
+            description: `Auto journal reversal denda for Voided Sale ${sale.transactionNumber}`,
+            transactionDetail: journalDetails,
+          },
+          null,
+          performedBy
+        );
         logger.info(`Auto journal reversal denda created for Voided Sale: ${sale.transactionNumber}`);
       } catch (error) {
         logger.error(`Failed to create auto journal reversal denda for Voided Sale ${sale.transactionNumber}:`, error);
@@ -890,7 +898,7 @@ const syncLateFee = async (externalId, amount, siteId) => {
     };
   }
 
-  const pendingChange = await PendingChange.create({
+  const pendingChange = await pendingChangeService.createPendingChange({
     site: siteId,
     type: PENDING_CHANGE_TYPE.FINE,
     referenceModel: 'Sale',
@@ -1044,7 +1052,7 @@ const syncSaleAdjustment = async (externalId, body, siteId) => {
   const typeLabel = body.type === SALE_ADJUSTMENT_TYPE.INCREASE ? 'penambahan' : 'pengurangan';
   const notes = `Pelanggan: ${customerName}, Invoice: ${invoiceNumber}. Terdapat ${typeLabel} nilai invoice sejumlah Rp${roundedAmount.toLocaleString('id-ID')}.${body.reason ? ` Alasan: ${body.reason}` : ''}`;
 
-  const pendingChange = await PendingChange.create({
+  const pendingChange = await pendingChangeService.createPendingChange({
     site: siteId,
     type: PENDING_CHANGE_TYPE.SALE_ADJUSTMENT,
     referenceModel: 'Sale',

@@ -503,6 +503,33 @@ const updateGeneralSetting = async (siteId, payload) => {
   return setting;
 };
 
+// ===========================
+// PENDING CHANGE SETTING
+// ===========================
+
+/**
+ * Get pending change setting for a site
+ * @param {string} siteId
+ * @returns {Promise<Object>}
+ */
+const getPendingChangeSetting = async (siteId) => {
+  // eslint-disable-next-line global-require
+  const pendingChangeService = require('../pendingChange/pendingChange.service');
+  return pendingChangeService.getPendingChangeSetting(siteId);
+};
+
+/**
+ * Update pending change setting for a site
+ * @param {string} siteId
+ * @param {Object} payload
+ * @returns {Promise<Object>}
+ */
+const updatePendingChangeSetting = async (siteId, payload) => {
+  // eslint-disable-next-line global-require
+  const pendingChangeService = require('../pendingChange/pendingChange.service');
+  return pendingChangeService.updatePendingChangeSetting(siteId, payload);
+};
+
 module.exports = {
   // Number Format
   createNumberFormat,
@@ -521,4 +548,7 @@ module.exports = {
   // General Setting
   getGeneralSetting,
   updateGeneralSetting,
+  // Pending Change Setting
+  getPendingChangeSetting,
+  updatePendingChangeSetting,
 };

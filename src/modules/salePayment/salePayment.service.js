@@ -6,7 +6,6 @@ const moment = require('moment');
 const crypto = require('crypto');
 const { SalePayment } = require('./salePayment.model');
 const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
-const { PendingChange } = require('../pendingChange/pendingChange.model');
 const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
 const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
@@ -29,9 +28,10 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * Create a sale payment and auto-create journal entry
  * @param {Object} data
+ * @param {string|null} performedBy
  * @returns {Promise<SalePayment>}
  */
-const createSalePayment = async (data) => {
+const createSalePayment = async (data, performedBy = null) => {
   const session = await mongoose.startSession();
   session.startTransaction();
 
@@ -317,6 +317,8 @@ const createSalePayment = async (data) => {
     // Generate journal transaction number
     const journalTrxNumber = await journalService.generateTransactionNumber(data.site);
 
+    const effectivePerformedBy = performedBy || (data.isApiToken ? 'API' : null);
+
     // Create journal transaction
     const journalTrx = await journalService.createJournalTransaction(
       {
@@ -327,7 +329,8 @@ const createSalePayment = async (data) => {
         notes: `Penerimaan pembayaran penjualan ${sale.transactionNumber}`,
         site: data.site,
       },
-      session
+      session,
+      effectivePerformedBy
     );
 
     const paymentData = {
@@ -451,7 +454,9 @@ const createExternalSalePayment = async (data) => {
     attachments: attachmentIds,
   };
 
-  const pendingChange = await PendingChange.create({
+  // eslint-disable-next-line global-require
+  const pendingChangeService = require('../pendingChange/pendingChange.service');
+  const pendingChange = await pendingChangeService.createPendingChange({
     site: data.site,
     type: PENDING_CHANGE_TYPE.SALE_PAYMENT,
     referenceModel: 'Sale',
@@ -518,9 +523,10 @@ const getSalePaymentById = async (paymentId, siteId) => {
  * Delete sale payment (reverses journal + updates sale)
  * @param {string} paymentId
  * @param {string} siteId
+ * @param {string|null} performedBy
  * @returns {Promise<SalePayment>}
  */
-const deleteSalePayment = async (paymentId, siteId) => {
+const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
   const session = await mongoose.startSession();
   session.startTransaction();
 
@@ -537,7 +543,7 @@ const deleteSalePayment = async (paymentId, siteId) => {
     // Reverse journal entry
     if (payment.journalTransaction) {
       const journalId = payment.journalTransaction._id || payment.journalTransaction;
-      await journalService.voidJournalTransaction(journalId);
+      await journalService.voidJournalTransaction(journalId, performedBy);
     }
 
     // Update sale

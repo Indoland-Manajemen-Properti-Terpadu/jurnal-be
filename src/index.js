@@ -6,6 +6,11 @@ const logger = require('./config/logger');
 const listRoutes = require('./utils/listRoutes');
 const { AppRoute } = require('./models');
 
+const {
+  startPendingChangeScheduler,
+  stopPendingChangeScheduler,
+} = require('./modules/pendingChange/pendingChange.scheduler');
+
 let server;
 mongoose.set('debug', config.mongoose.debug);
 mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => {
@@ -27,10 +32,12 @@ mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => 
 
   server = app.listen(config.port, () => {
     logger.info(`Listening to port ${config.port}`);
+    startPendingChangeScheduler();
   });
 });
 
 const exitHandler = () => {
+  stopPendingChangeScheduler();
   if (server) {
     server.close(() => {
       logger.info('Server closed');
@@ -51,6 +58,7 @@ process.on('unhandledRejection', unexpectedErrorHandler);
 
 process.on('SIGTERM', () => {
   logger.info('SIGTERM received');
+  stopPendingChangeScheduler();
   if (server) {
     server.close();
   }

@@ -22,3 +22,18 @@ module.exports.approveAllPendingChanges = catchAsync(async (req, res) => {
   const result = await pendingChangeService.approveAllPendingChanges(req.body.type, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'All pending changes of type approved', result);
 });
+
+module.exports.getPendingChangeSetting = catchAsync(async (req, res) => {
+  const result = await pendingChangeService.getPendingChangeSetting(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get pending change setting success', result);
+});
+
+module.exports.updatePendingChangeSetting = catchAsync(async (req, res) => {
+  const result = await pendingChangeService.updatePendingChangeSetting(req.site.id, req.body);
+  return ApiResponse.success(res, httpStatus.OK, 'Pending change setting updated successfully', result);
+});
+
+module.exports.runAutoApproveJob = catchAsync(async (req, res) => {
+  const result = await pendingChangeService.processScheduledAutoApprove(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Scheduled auto-approve processed', result);
+});

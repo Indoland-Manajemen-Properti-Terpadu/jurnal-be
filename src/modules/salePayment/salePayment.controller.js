@@ -4,8 +4,14 @@ const ApiResponse = require('../../utils/ApiResponse');
 const salePaymentService = require('./salePayment.service');
 
 module.exports.createSalePayment = catchAsync(async (req, res) => {
-  const payload = { ...req.body, site: req.site.id, attachments: req.files || [] };
-  const payment = await salePaymentService.createSalePayment(payload);
+  const payload = {
+    ...req.body,
+    site: req.site.id,
+    attachments: req.files || [],
+    isApiToken: req.user?.isApiToken,
+  };
+  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const payment = await salePaymentService.createSalePayment(payload, performedBy);
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale payment created successfully', payment);
 });
 
@@ -41,7 +47,8 @@ module.exports.getSalePaymentJournal = catchAsync(async (req, res) => {
 });
 
 module.exports.deleteSalePayment = catchAsync(async (req, res) => {
-  await salePaymentService.deleteSalePayment(req.params.paymentId, req.site.id);
+  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  await salePaymentService.deleteSalePayment(req.params.paymentId, req.site.id, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Sale payment deleted successfully');
 });
 

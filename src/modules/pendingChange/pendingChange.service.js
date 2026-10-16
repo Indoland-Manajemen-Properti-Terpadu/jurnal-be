@@ -3,15 +3,79 @@
 /* eslint-disable no-use-before-define */
 const httpStatus = require('http-status');
 const { PendingChange } = require('./pendingChange.model');
-const { PENDING_CHANGE_STATUS, PENDING_CHANGE_TYPE } = require('./pendingChange.constant');
+const { PendingChangeSetting } = require('./pendingChangeSetting.model');
+const { PENDING_CHANGE_STATUS, PENDING_CHANGE_TYPE, EXECUTION_TYPE } = require('./pendingChange.constant');
 const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS, SALE_ADJUSTMENT_TYPE } = require('../sale/sale.constant');
 const journalService = require('../journal/journal.service');
 const settingService = require('../setting/setting.service');
-const salePaymentService = require('../salePayment/salePayment.service');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+
+/**
+ * Get or create pending change setting for a site
+ * @param {string} siteId
+ * @returns {Promise<PendingChangeSetting>}
+ */
+const getPendingChangeSetting = async (siteId) => {
+  let setting = await PendingChangeSetting.findOne({ site: siteId });
+  if (!setting) {
+    setting = await PendingChangeSetting.create({
+      site: siteId,
+      autoApproveTypes: [],
+      executionType: EXECUTION_TYPE.IMMEDIATE,
+      scheduledTime: null,
+      hideAutoApproved: true,
+    });
+  }
+  return setting;
+};
+
+/**
+ * Update pending change setting for a site
+ * @param {string} siteId
+ * @param {Object} payload
+ * @returns {Promise<PendingChangeSetting>}
+ */
+const updatePendingChangeSetting = async (siteId, payload) => {
+  let setting = await PendingChangeSetting.findOne({ site: siteId });
+
+  const autoApproveTypes = payload.autoApproveTypes || [];
+  let executionType = payload.executionType || EXECUTION_TYPE.IMMEDIATE;
+  let scheduledTime = payload.scheduledTime || null;
+  const hideAutoApproved = payload.hideAutoApproved !== undefined ? payload.hideAutoApproved : true;
+
+  if (autoApproveTypes.length === 0) {
+    executionType = EXECUTION_TYPE.IMMEDIATE;
+    scheduledTime = null;
+  } else if (executionType === EXECUTION_TYPE.SCHEDULED) {
+    if (!scheduledTime) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'scheduledTime is required when executionType is SCHEDULED');
+    }
+  } else {
+    scheduledTime = null;
+  }
+
+  const updateData = {
+    autoApproveTypes,
+    executionType,
+    scheduledTime,
+    hideAutoApproved,
+  };
+
+  if (!setting) {
+    setting = await PendingChangeSetting.create({
+      site: siteId,
+      ...updateData,
+    });
+  } else {
+    Object.assign(setting, updateData);
+    await setting.save();
+  }
+
+  return setting;
+};
 
 /**
  * Get all pending changes
@@ -21,13 +85,28 @@ const { round } = require('../../utils/math');
  */
 const getPendingChanges = async (
   siteId,
-  { page = 1, limit = 10, sortBy = 'createdAt', sortOrder = 'desc', type, status } = {}
+  { page = 1, limit = 10, sortBy = 'createdAt', sortOrder = 'desc', type, status, includeAutoApproved = false } = {}
 ) => {
   const filter = {
     site: siteId,
   };
   if (type) filter.type = type;
   if (status) filter.status = status;
+
+  if (!includeAutoApproved) {
+    const setting = await getPendingChangeSetting(siteId);
+    if (setting && setting.hideAutoApproved) {
+      const excludeConditions = [{ isAutoApproved: true }];
+      if (setting.autoApproveTypes && setting.autoApproveTypes.length > 0) {
+        excludeConditions.push({
+          type: { $in: setting.autoApproveTypes },
+          status: PENDING_CHANGE_STATUS.PENDING,
+          autoApproveError: { $in: [null, undefined] },
+        });
+      }
+      filter.$nor = excludeConditions;
+    }
+  }
 
   const sort = {
     [sortBy]: sortOrder === 'asc' ? 1 : -1,
@@ -56,24 +135,67 @@ const getPendingChanges = async (
  * @param {Object} options
  * @returns {Promise<Object>}
  */
-const getPendingChangesCount = async (siteId, { type } = {}) => {
+const getPendingChangesCount = async (siteId, { type, includeAutoApproved = false } = {}) => {
   const filter = {
     site: siteId,
     status: PENDING_CHANGE_STATUS.PENDING,
   };
   if (type) filter.type = type;
 
+  if (!includeAutoApproved) {
+    const setting = await getPendingChangeSetting(siteId);
+    if (setting && setting.hideAutoApproved) {
+      const excludeConditions = [{ isAutoApproved: true }];
+      if (setting.autoApproveTypes && setting.autoApproveTypes.length > 0) {
+        excludeConditions.push({
+          type: { $in: setting.autoApproveTypes },
+          autoApproveError: { $in: [null, undefined] },
+        });
+      }
+      filter.$nor = excludeConditions;
+    }
+  }
+
   const count = await PendingChange.countDocuments(filter);
   return { count };
+};
+
+/**
+ * Create a new pending change and handle immediate auto-approval if configured
+ * @param {Object} data
+ * @returns {Promise<PendingChange>}
+ */
+const createPendingChange = async (data) => {
+  const pendingChange = await PendingChange.create(data);
+
+  try {
+    const setting = await getPendingChangeSetting(data.site);
+    const isTypeConfigured = setting && setting.autoApproveTypes && setting.autoApproveTypes.includes(data.type);
+
+    if (isTypeConfigured && setting.executionType === EXECUTION_TYPE.IMMEDIATE) {
+      logger.info(`Auto-approving pending change ${pendingChange._id} (${data.type}) immediately`);
+      await approvePendingChange(pendingChange._id, data.site, { isAutoApproved: true });
+      const updated = await PendingChange.findById(pendingChange._id);
+      return updated || pendingChange;
+    }
+  } catch (error) {
+    logger.error(`Immediate auto-approval failed for pending change ${pendingChange._id}: ${error.message}`);
+    pendingChange.autoApproveError = error.message;
+    await pendingChange.save();
+  }
+
+  return pendingChange;
 };
 
 /**
  * Approve a pending change by ID
  * @param {string} id
  * @param {string} siteId
+ * @param {Object} [options]
+ * @param {boolean} [options.isAutoApproved=false]
  * @returns {Promise<PendingChange>}
  */
-const approvePendingChange = async (id, siteId) => {
+const approvePendingChange = async (id, siteId, { isAutoApproved = false } = {}) => {
   const pendingChange = await PendingChange.findOne({
     _id: id,
     site: siteId,
@@ -98,9 +220,14 @@ const approvePendingChange = async (id, siteId) => {
   }
 
   pendingChange.status = PENDING_CHANGE_STATUS.APPROVED;
+  if (isAutoApproved) {
+    pendingChange.isAutoApproved = true;
+    pendingChange.autoApprovedAt = new Date();
+    pendingChange.autoApproveError = null;
+  }
   await pendingChange.save();
 
-  logger.info(`Pending change approved: ${pendingChange._id}`);
+  logger.info(`Pending change approved: ${pendingChange._id}${isAutoApproved ? ' (Auto-approved)' : ''}`);
   return pendingChange;
 };
 
@@ -210,12 +337,16 @@ const _approveFineChange = async (pendingChange, siteId) => {
       });
     }
 
-    await journalService.createJournalTransaction({
-      site: siteId,
-      transactionDate: new Date(), // Always use current date for approval
-      description: `Penyesuaian Denda Invoice ${sale.transactionNumber}`,
-      transactionDetail: journalDetails,
-    });
+    await journalService.createJournalTransaction(
+      {
+        site: siteId,
+        transactionDate: new Date(), // Always use current date for approval
+        description: `Penyesuaian Denda Invoice ${sale.transactionNumber}`,
+        transactionDetail: journalDetails,
+      },
+      null,
+      'API'
+    );
 
     // 3. Update Sale
     sale.lateFeeAmount = newLateFeeAmount;
@@ -234,10 +365,15 @@ const _approveSalePaymentChange = async (pendingChange, siteId) => {
   const { payload } = pendingChange;
   // Payload already contains all validated data from when it was created
   // The attachments array in payload contains ObjectIds which createSalePayment will handle
-  await salePaymentService.createSalePayment({
-    ...payload,
-    site: siteId,
-  });
+  // eslint-disable-next-line global-require
+  const salePaymentService = require('../salePayment/salePayment.service');
+  await salePaymentService.createSalePayment(
+    {
+      ...payload,
+      site: siteId,
+    },
+    'API'
+  );
 };
 
 /**
@@ -337,6 +473,7 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
 
       // Update individual sale item amount
       saleItem.amount = round(saleItem.amount - item.amount, precision);
+      saleItem.adjustedAmount = round((saleItem.adjustedAmount || 0) - item.amount, precision);
     }
 
     // Update sale totals
@@ -344,6 +481,7 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
     sale.total = round(sale.total - amount, precision);
     sale.finalAmount = round(sale.finalAmount - amount, precision);
     sale.remainingAmount = round(sale.finalAmount - sale.paidAmount, precision);
+    sale.adjustedAmount = round((sale.adjustedAmount || 0) - amount, precision);
 
     if (sale.remainingAmount <= 0) {
       sale.status = SALE_STATUS.PAID;
@@ -402,6 +540,7 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
         });
 
         saleItem.amount = round(saleItem.amount + item.amount, precision);
+        saleItem.adjustedAmount = round((saleItem.adjustedAmount || 0) + item.amount, precision);
       }
     } else {
       // Global increase
@@ -424,6 +563,7 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
     sale.total = round(sale.total + amount, precision);
     sale.finalAmount = round(sale.finalAmount + amount, precision);
     sale.remainingAmount = round(sale.finalAmount - sale.paidAmount, precision);
+    sale.adjustedAmount = round((sale.adjustedAmount || 0) + amount, precision);
 
     if (sale.remainingAmount > 0 && sale.paidAmount > 0) {
       sale.status = SALE_STATUS.PARTIAL_PAID;
@@ -433,15 +573,115 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
   }
 
   // Create adjustment journal
-  await journalService.createJournalTransaction({
-    site: siteId,
-    transactionDate: new Date(),
-    description: `Penyesuaian Nilai Invoice ${sale.transactionNumber}`,
-    transactionDetail: journalDetails,
-  });
+  await journalService.createJournalTransaction(
+    {
+      site: siteId,
+      transactionDate: new Date(),
+      description: `Penyesuaian Nilai Invoice ${sale.transactionNumber}`,
+      transactionDetail: journalDetails,
+    },
+    null,
+    'API'
+  );
 
   await sale.save();
   logger.info(`Sale adjusted successfully on approval: ${sale.transactionNumber}`);
+};
+
+/**
+ * Process scheduled auto approvals for a specific site or all sites
+ * @param {string} [siteId]
+ * @returns {Promise<Object>}
+ */
+const processScheduledAutoApprove = async (siteId = null) => {
+  const filter = {
+    executionType: EXECUTION_TYPE.SCHEDULED,
+    autoApproveTypes: { $exists: true, $not: { $size: 0 } },
+  };
+  if (siteId) filter.site = siteId;
+
+  const settings = await PendingChangeSetting.find(filter);
+  const results = {
+    processedSites: 0,
+    successCount: 0,
+    failedCount: 0,
+    errors: [],
+  };
+
+  for (const setting of settings) {
+    results.processedSites += 1;
+    const pendingChanges = await PendingChange.find({
+      site: setting.site,
+      type: { $in: setting.autoApproveTypes },
+      status: PENDING_CHANGE_STATUS.PENDING,
+    }).sort({ createdAt: 1 });
+
+    for (const pc of pendingChanges) {
+      try {
+        await approvePendingChange(pc._id, setting.site, { isAutoApproved: true });
+        results.successCount += 1;
+      } catch (error) {
+        results.failedCount += 1;
+        results.errors.push({
+          id: pc._id,
+          error: error.message,
+        });
+        pc.autoApproveError = error.message;
+        await pc.save();
+        logger.error(`Scheduled auto-approval failed for pending change ${pc._id}: ${error.message}`);
+      }
+    }
+  }
+
+  return results;
+};
+
+/**
+ * Process scheduled auto approvals matching a specific time (HH:mm)
+ * @param {string} timeStr - "HH:mm"
+ * @returns {Promise<Object>}
+ */
+const processScheduledAutoApproveForTime = async (timeStr) => {
+  const settings = await PendingChangeSetting.find({
+    executionType: EXECUTION_TYPE.SCHEDULED,
+    scheduledTime: timeStr,
+    autoApproveTypes: { $exists: true, $not: { $size: 0 } },
+  });
+
+  const results = {
+    time: timeStr,
+    processedSites: 0,
+    successCount: 0,
+    failedCount: 0,
+    errors: [],
+  };
+
+  for (const setting of settings) {
+    results.processedSites += 1;
+    const pendingChanges = await PendingChange.find({
+      site: setting.site,
+      type: { $in: setting.autoApproveTypes },
+      status: PENDING_CHANGE_STATUS.PENDING,
+    }).sort({ createdAt: 1 });
+
+    for (const pc of pendingChanges) {
+      try {
+        await approvePendingChange(pc._id, setting.site, { isAutoApproved: true });
+        results.successCount += 1;
+      } catch (error) {
+        results.failedCount += 1;
+        results.errors.push({
+          id: pc._id,
+          error: error.message,
+        });
+        pc.autoApproveError = error.message;
+        await pc.save();
+        logger.error(`Scheduled auto-approval at ${timeStr} failed for ${pc._id}: ${error.message}`);
+      }
+    }
+  }
+
+  return results;
 };
 
 module.exports = {
@@ -449,4 +689,9 @@ module.exports = {
   getPendingChangesCount,
   approvePendingChange,
   approveAllPendingChanges,
+  getPendingChangeSetting,
+  updatePendingChangeSetting,
+  createPendingChange,
+  processScheduledAutoApprove,
+  processScheduledAutoApproveForTime,
 };

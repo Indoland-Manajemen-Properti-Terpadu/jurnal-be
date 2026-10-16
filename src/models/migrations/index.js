@@ -8,14 +8,15 @@ const menuMigration = require('./menu.migration');
 const menuAccessRolePermissionMigration = require('./menuAccessRolePermission.migration');
 const testUserRoleMigration = require('./testUserRole.migration');
 const categoryAccount = require('./category_account.migration');
-const contraAccount = require('./contraAccount.migration');
-const coaMigration = require('./coa.migration');
+// const contraAccount = require('./contraAccount.migration');
+// const coaMigration = require('./coa.migration');
 const configM = require('./config.migration');
 const trxUpdateM = require('./transactionUpdate.migration');
 const bankMasterMigration = require('./bankMaster.migration');
 const paymentTermMigration = require('./paymentTerm.migration');
 const accountMappingMigration = require('./accountMapping.migration');
 const productMasterMigration = require('./productMaster.migration');
+const saleAdjustedAmountMigration = require('./saleAdjustedAmount.migration');
 
 const startMigration = validate(async () => {
   console.log('--- Running Migrations ---');
@@ -38,6 +39,7 @@ const startMigration = validate(async () => {
   await paymentTermMigration.migrate();
   await accountMappingMigration.migrate();
   await productMasterMigration.migrate();
+  await saleAdjustedAmountMigration.migrate();
 
   console.log('--- All Migrations Finished ---');
 });

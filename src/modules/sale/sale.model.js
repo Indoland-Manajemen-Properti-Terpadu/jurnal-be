@@ -1,3 +1,4 @@
+/* eslint-disable no-param-reassign */
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { SALE_STATUS, DISCOUNT_TYPE } = require('./sale.constant');
@@ -57,6 +58,11 @@ const saleItemSchema = mongoose.Schema(
     },
     paidAmount: {
       type: Number,
+      default: 0,
+    },
+    adjustedAmount: {
+      type: Number,
+      required: true,
       default: 0,
     },
   },
@@ -199,6 +205,11 @@ const saleSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    adjustedAmount: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
     attachments: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -233,6 +244,39 @@ const saleSchema = mongoose.Schema(
 );
 
 saleSchema.plugin(toJSON);
+
+// Ensure adjustedAmount is always present on the sale and every sale item in API responses
+const originalToJSONTransform = saleSchema.options.toJSON && saleSchema.options.toJSON.transform;
+saleSchema.options.toJSON = Object.assign(saleSchema.options.toJSON || {}, {
+  transform(doc, ret, options) {
+    if (originalToJSONTransform) {
+      ret = originalToJSONTransform(doc, ret, options);
+    }
+    ret.adjustedAmount = typeof ret.adjustedAmount === 'number' ? ret.adjustedAmount : 0;
+    if (Array.isArray(ret.items)) {
+      ret.items.forEach((item) => {
+        item.adjustedAmount = typeof item.adjustedAmount === 'number' ? item.adjustedAmount : 0;
+      });
+    }
+    return ret;
+  },
+});
+
+const originalToObjectTransform = saleSchema.options.toObject && saleSchema.options.toObject.transform;
+saleSchema.options.toObject = Object.assign(saleSchema.options.toObject || {}, {
+  transform(doc, ret, options) {
+    if (originalToObjectTransform) {
+      ret = originalToObjectTransform(doc, ret, options);
+    }
+    ret.adjustedAmount = typeof ret.adjustedAmount === 'number' ? ret.adjustedAmount : 0;
+    if (Array.isArray(ret.items)) {
+      ret.items.forEach((item) => {
+        item.adjustedAmount = typeof item.adjustedAmount === 'number' ? item.adjustedAmount : 0;
+      });
+    }
+    return ret;
+  },
+});
 saleSchema.plugin(paginate);
 saleSchema.plugin(autoPopulate);
 saleSchema.plugin(mongooseDelete, {

@@ -72,3 +72,8 @@ module.exports.updateGeneralSetting = {
     decimalPrecision: Joi.number().integer().min(0).max(4),
   }),
 };
+
+// Pending Change Setting
+const pendingChangeValidation = require('../pendingChange/pendingChange.validations');
+
+module.exports.updatePendingChangeSetting = pendingChangeValidation.updatePendingChangeSetting;

@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const settingService = require('./setting.service');
+const { NumberFormat } = require('./setting.model');
 
 // ===========================
 // NUMBER FORMAT CONTROLLERS
@@ -12,7 +13,6 @@ module.exports.createNumberFormat = catchAsync(async (req, res) => {
 
   // If status is active, deactivate others of same type
   if (payload.status === 'active') {
-    const { NumberFormat } = require('./setting.model');
     await NumberFormat.updateMany({ site: req.site.id, type: payload.type, status: 'active' }, { status: 'inactive' });
   }
 
@@ -77,4 +77,18 @@ module.exports.getGeneralSetting = catchAsync(async (req, res) => {
 module.exports.updateGeneralSetting = catchAsync(async (req, res) => {
   const setting = await settingService.updateGeneralSetting(req.site.id, req.body);
   return ApiResponse.success(res, httpStatus.OK, 'General setting updated successfully', setting);
+});
+
+// ===========================
+// PENDING CHANGE SETTING
+// ===========================
+
+module.exports.getPendingChangeSetting = catchAsync(async (req, res) => {
+  const data = await settingService.getPendingChangeSetting(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get pending change setting success', data);
+});
+
+module.exports.updatePendingChangeSetting = catchAsync(async (req, res) => {
+  const setting = await settingService.updatePendingChangeSetting(req.site.id, req.body);
+  return ApiResponse.success(res, httpStatus.OK, 'Pending change setting updated successfully', setting);
 });

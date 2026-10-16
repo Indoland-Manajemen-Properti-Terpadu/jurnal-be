@@ -135,13 +135,16 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
   }
 
-  const journalTransaction = await JournalTransaction.findOne({
-    transactionNumber: data.transactionNumber,
-    deleted: false,
-  }).session(session);
+  if (data.transactionNumber) {
+    const journalTransaction = await JournalTransaction.findOne({
+      site: data.site,
+      transactionNumber: data.transactionNumber,
+      deleted: false,
+    }).session(session);
 
-  if (journalTransaction) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
+    if (journalTransaction) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
+    }
   }
 
   if (data.transactionDetail.length === 0) {
