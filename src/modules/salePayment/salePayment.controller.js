@@ -52,6 +52,13 @@ module.exports.deleteSalePayment = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Sale payment deleted successfully');
 });
 
+module.exports.deleteLatestPaymentByExternalSaleId = catchAsync(async (req, res) => {
+  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const externalId = req.params.externalId || req.params.saleId;
+  const payment = await salePaymentService.deleteLatestPaymentByExternalSaleId(externalId, req.site.id, performedBy);
+  return ApiResponse.success(res, httpStatus.OK, 'Sale payment deleted successfully', payment);
+});
+
 module.exports.printReceipt = catchAsync(async (req, res) => {
   const buffer = await salePaymentService.printReceiptToPdf(req.params.paymentId, req.site.id);
   res.set({

@@ -9,6 +9,7 @@ const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
 const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
 const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
+const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const settingService = require('../setting/setting.service');
 const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
@@ -57,6 +58,25 @@ const createSalePayment = async (data, performedBy = null) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
     }
 
+    // Check period lock before allowing payment creation
+    const lockedPeriod = await AccountingPeriod.findOne({
+      site: toObjectId(data.site, 'site'),
+      isActive: true,
+      deleted: false,
+      startDate: { $lte: moment(data.paymentDate).toDate() },
+      endDate: { $gte: moment(data.paymentDate).toDate() },
+    }).session(session);
+
+    if (lockedPeriod) {
+      const typeLabel = lockedPeriod.type === 'CLOSE' ? 'Tutup Buku' : 'Lock Period';
+      throw new ApiError(
+        httpStatus.FORBIDDEN,
+        `Tanggal pembayaran ${moment(data.paymentDate).format('DD/MM/YYYY')} berada dalam periode "${
+          lockedPeriod.name
+        }" (${typeLabel}). Pembuatan pembayaran tidak diizinkan.`
+      );
+    }
+
     // Validate amount
     if (data.amount <= 0) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
@@ -99,9 +119,15 @@ const createSalePayment = async (data, performedBy = null) => {
     if (data.paymentMethod) {
       let pmQuery;
       if (mongoose.Types.ObjectId.isValid(data.paymentMethod)) {
-        pmQuery = { $or: [{ _id: data.paymentMethod }, { externalId: data.paymentMethod }], site: data.site };
+        pmQuery = {
+          $or: [{ _id: data.paymentMethod }, { external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+          site: data.site,
+        };
       } else {
-        pmQuery = { externalId: data.paymentMethod, site: data.site };
+        pmQuery = {
+          $or: [{ external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+          site: data.site,
+        };
       }
       const pm = await PaymentMethod.findOne(pmQuery).session(session);
 
@@ -406,9 +432,15 @@ const createExternalSalePayment = async (data) => {
   if (data.paymentMethod) {
     let pmQuery;
     if (mongoose.Types.ObjectId.isValid(data.paymentMethod)) {
-      pmQuery = { $or: [{ _id: data.paymentMethod }, { externalId: data.paymentMethod }], site: data.site };
+      pmQuery = {
+        $or: [{ _id: data.paymentMethod }, { external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+        site: data.site,
+      };
     } else {
-      pmQuery = { externalId: data.paymentMethod, site: data.site };
+      pmQuery = {
+        $or: [{ external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+        site: data.site,
+      };
     }
     const pm = await PaymentMethod.findOne(pmQuery);
 
@@ -540,10 +572,29 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
       throw new ApiError(httpStatus.NOT_FOUND, 'Sale payment not found');
     }
 
-    // Reverse journal entry
+    // Check period lock before allowing delete
+    const lockedPeriod = await AccountingPeriod.findOne({
+      site: toObjectId(siteId, 'siteId'),
+      isActive: true,
+      deleted: false,
+      startDate: { $lte: moment(payment.paymentDate).toDate() },
+      endDate: { $gte: moment(payment.paymentDate).toDate() },
+    }).session(session);
+
+    if (lockedPeriod) {
+      const typeLabel = lockedPeriod.type === 'CLOSE' ? 'Tutup Buku' : 'Lock Period';
+      throw new ApiError(
+        httpStatus.FORBIDDEN,
+        `Tanggal pembayaran ${moment(payment.paymentDate).format('DD/MM/YYYY')} berada dalam periode "${
+          lockedPeriod.name
+        }" (${typeLabel}). Pembatalan pembayaran tidak diizinkan.`
+      );
+    }
+
+    // Reverse journal entry within database session
     if (payment.journalTransaction) {
       const journalId = payment.journalTransaction._id || payment.journalTransaction;
-      await journalService.voidJournalTransaction(journalId, performedBy);
+      await journalService.voidJournalTransaction(journalId, performedBy, session);
     }
 
     // Update sale
@@ -569,7 +620,8 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
       if (sale.paidAmount <= 0) {
         sale.paidAmount = 0;
         sale.remainingAmount = sale.finalAmount;
-        sale.status = SALE_STATUS.SENT;
+        const isOverdue = sale.dueDate && moment(sale.dueDate).isBefore(moment(), 'day');
+        sale.status = isOverdue ? SALE_STATUS.OVERDUE : SALE_STATUS.SENT;
       } else {
         sale.status = SALE_STATUS.PARTIAL_PAID;
       }
@@ -579,7 +631,12 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
     await payment.delete({ session });
 
     await session.commitTransaction();
-    logger.info(`Sale payment deleted: ${payment.transactionNumber}`, { id: payment._id });
+    logger.info(`Sale payment deleted: ${payment.transactionNumber}`, {
+      id: payment._id,
+      saleId: sale ? sale._id : null,
+      amount: payment.amount,
+      performedBy,
+    });
     return payment;
   } catch (error) {
     await session.abortTransaction();
@@ -587,6 +644,44 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
   } finally {
     session.endSession();
   }
+};
+
+/**
+ * Delete latest sale payment for a sale identified by externalId or saleId
+ * @param {string} externalId
+ * @param {string} siteId
+ * @param {string|null} performedBy
+ * @returns {Promise<SalePayment>}
+ */
+const deleteLatestPaymentByExternalSaleId = async (externalId, siteId, performedBy = null) => {
+  let query;
+  if (mongoose.Types.ObjectId.isValid(externalId)) {
+    query = {
+      $or: [{ externalId }, { _id: externalId }],
+      site: toObjectId(siteId, 'siteId'),
+    };
+  } else {
+    query = {
+      externalId,
+      site: toObjectId(siteId, 'siteId'),
+    };
+  }
+
+  const sale = await Sale.findOne(query).select('_id transactionNumber');
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Sale with externalId ${externalId} not found`);
+  }
+
+  const latestPayment = await SalePayment.findOne({
+    sale: sale._id,
+    site: toObjectId(siteId, 'siteId'),
+  }).sort({ paymentDate: -1, createdAt: -1 });
+
+  if (!latestPayment) {
+    throw new ApiError(httpStatus.NOT_FOUND, `No payment found for sale with externalId ${externalId}`);
+  }
+
+  return deleteSalePayment(latestPayment._id, siteId, performedBy);
 };
 
 /**
@@ -741,7 +836,7 @@ const getSalePayments = async (
       filter.paymentMethod = toObjectId(paymentMethod, 'paymentMethod');
     } else {
       const pm = await PaymentMethod.findOne({
-        $or: [{ externalId: paymentMethod }, { name: paymentMethod }],
+        $or: [{ external_id: paymentMethod }, { externalId: paymentMethod }, { name: paymentMethod }],
         site: filter.site,
       }).select('_id');
       if (pm) {
@@ -830,6 +925,7 @@ module.exports = {
   getSalePaymentById,
   getSalePaymentJournal,
   deleteSalePayment,
+  deleteLatestPaymentByExternalSaleId,
   printReceiptToPdf,
   generateReceiptHtml,
 };

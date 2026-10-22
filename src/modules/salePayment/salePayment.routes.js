@@ -1,9 +1,13 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { upload } = require('../../utils/multer');
+const checkPeriodLock = require('../../middlewares/checkPeriodLock');
+const { SalePayment } = require('./salePayment.model');
+const { Sale } = require('../sale/sale.model');
 const salePaymentController = require('./salePayment.controller');
 const salePaymentValidation = require('./salePayment.validations');
 
@@ -15,12 +19,51 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   delete: [auth(), menuAccess(MENU.SALES, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
+// Pre-fetch middleware to set req.journalDate before period lock check on DELETE
+const prefetchPaymentDate = async (req, _, next) => {
+  try {
+    const payment = await SalePayment.findOne({ _id: req.params.paymentId }).lean();
+    if (payment) req.journalDate = payment.paymentDate;
+    next();
+  } catch (e) {
+    next(e);
+  }
+};
+
+// Pre-fetch middleware to set req.journalDate before period lock check on DELETE by externalId / saleId
+const prefetchPaymentDateByExternalSaleId = async (req, _, next) => {
+  try {
+    const externalId = req.params.externalId || req.params.saleId;
+    const siteId = req.site?.id || req.site?._id || req.site;
+    if (!externalId || !siteId) return next();
+
+    let query;
+    if (mongoose.Types.ObjectId.isValid(externalId)) {
+      query = { $or: [{ externalId }, { _id: externalId }], site: siteId };
+    } else {
+      query = { externalId, site: siteId };
+    }
+
+    const sale = await Sale.findOne(query).select('_id').lean();
+    if (sale) {
+      const payment = await SalePayment.findOne({ sale: sale._id, site: siteId })
+        .sort({ paymentDate: -1, createdAt: -1 })
+        .lean();
+      if (payment) req.journalDate = payment.paymentDate;
+    }
+    next();
+  } catch (e) {
+    next(e);
+  }
+};
+
 router
   .route('/')
   .post(
     accessMiddleware(
       upload.array('attachments', 5),
       validate(salePaymentValidation.createSalePayment),
+      checkPeriodLock,
       salePaymentController.createSalePayment
     ).create
   )
@@ -37,8 +80,27 @@ router
   );
 
 router
+  .route('/external/:externalId')
+  .delete(
+    accessMiddleware(
+      validate(salePaymentValidation.deletePaymentByExternalSaleId),
+      prefetchPaymentDateByExternalSaleId,
+      checkPeriodLock,
+      salePaymentController.deleteLatestPaymentByExternalSaleId
+    ).delete
+  );
+
+router
   .route('/by-sale/:saleId')
-  .get(accessMiddleware(validate(salePaymentValidation.getPaymentsBySale), salePaymentController.getPaymentsBySale).read);
+  .get(accessMiddleware(validate(salePaymentValidation.getPaymentsBySale), salePaymentController.getPaymentsBySale).read)
+  .delete(
+    accessMiddleware(
+      validate(salePaymentValidation.deletePaymentBySale),
+      prefetchPaymentDateByExternalSaleId,
+      checkPeriodLock,
+      salePaymentController.deleteLatestPaymentByExternalSaleId
+    ).delete
+  );
 
 router
   .route('/:paymentId')
@@ -46,7 +108,12 @@ router
     accessMiddleware(validate(salePaymentValidation.getSalePaymentDetail), salePaymentController.getSalePaymentDetail).read
   )
   .delete(
-    accessMiddleware(validate(salePaymentValidation.deleteSalePayment), salePaymentController.deleteSalePayment).delete
+    accessMiddleware(
+      validate(salePaymentValidation.deleteSalePayment),
+      prefetchPaymentDate,
+      checkPeriodLock,
+      salePaymentController.deleteSalePayment
+    ).delete
   );
 
 router

@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../utils/catchAsync');
 const { Product } = require('../modules/product/product.model');
+const { PaymentMethod } = require('../modules/paymentMethod/paymentMethod.model');
 const { Sale } = require('../modules/sale/sale.model');
 const { SalePayment } = require('../modules/salePayment/salePayment.model');
 const { Contact } = require('../modules/contact/contact.model');
@@ -13,12 +14,15 @@ const { Account } = require('../modules/account/account.model');
 const { BankStatement } = require('../modules/bankReconciliation/bankStatement.model');
 const { ReconciliationMatch } = require('../modules/bankReconciliation/reconciliationMatch.model');
 const { PendingChange } = require('../modules/pendingChange/pendingChange.model');
+const { AccountMapping } = require('../modules/setting/setting.model');
+const { siteService } = require('../services');
 
 const resetData = catchAsync(async (req, res) => {
   const siteId = req.site.id;
 
   // Transactional & Master data to delete
   await Product.deleteMany({ site: siteId });
+  await PaymentMethod.deleteMany({ site: siteId });
   await Sale.deleteMany({ site: siteId });
   await SalePayment.deleteMany({ site: siteId });
   await Contact.deleteMany({ site: siteId });
@@ -30,9 +34,13 @@ const resetData = catchAsync(async (req, res) => {
   await BankStatement.deleteMany({ site: siteId });
   await ReconciliationMatch.deleteMany({ site: siteId });
   await PendingChange.deleteMany({ site: siteId });
+  await AccountMapping.deleteMany({ site: siteId });
 
   // Reset Account Balances
   await Account.updateMany({ site: siteId }, { amount: 0, debit: 0, credit: 0 });
+
+  // Create default products, payment methods & account mappings
+  await siteService.initSiteDefaults(siteId);
 
   res.status(httpStatus.OK).send({ message: 'Data successfully reset for the current site' });
 });

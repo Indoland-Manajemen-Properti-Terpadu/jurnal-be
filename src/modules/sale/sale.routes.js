@@ -60,7 +60,7 @@ router
   .route('/external/:externalId/late-fee')
   .put(
     auth(),
-    menuAccess(MENU.SALES, ACCESS_METHOD.WRITE),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
     validate(saleValidation.syncLateFee),
     saleController.syncLateFee
   );
@@ -69,9 +69,45 @@ router
   .route('/external/:externalId/adjustment')
   .put(
     auth(),
-    menuAccess(MENU.SALES, ACCESS_METHOD.WRITE),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
     validate(saleValidation.syncSaleAdjustment),
     saleController.syncSaleAdjustment
+  );
+
+router
+  .route('/external/:externalId/items')
+  .post(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
+    validate(saleValidation.syncSaleAddItem),
+    saleController.syncSaleAddItem
+  );
+
+router
+  .route('/external/:externalId/add-item')
+  .post(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
+    validate(saleValidation.syncSaleAddItem),
+    saleController.syncSaleAddItem
+  );
+
+router
+  .route('/external/:externalId/items/:productIdentifier')
+  .delete(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
+    validate(saleValidation.syncSaleRemoveItem),
+    saleController.syncSaleRemoveItem
+  );
+
+router
+  .route('/external/:externalId/remove-item')
+  .post(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
+    validate(saleValidation.syncSaleRemoveItemPost),
+    saleController.syncSaleRemoveItemPost
   );
 
 router

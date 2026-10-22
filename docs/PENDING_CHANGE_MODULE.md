@@ -15,7 +15,7 @@ Instead of modifying critical financial documents directly, a request creates a 
 
 ### Model Fields (`PendingChange`)
 - `site`: The tenant/site ID.
-- `type`: The type of change (e.g., `'FINE'`, `'SALE_PAYMENT'`, `'SALE_ADJUSTMENT'`). Defined in `PENDING_CHANGE_TYPE`.
+- `type`: The type of change (e.g., `'FINE'`, `'SALE_PAYMENT'`, `'SALE_ADJUSTMENT'`, `'JOURNAL'`). Defined in `PENDING_CHANGE_TYPE`.
 - `referenceModel`: The model this change applies to (e.g., `'Sale'`).
 - `referenceId`: The ID of the document in the reference model.
 - `payload`: A generic JSON object containing the new data.

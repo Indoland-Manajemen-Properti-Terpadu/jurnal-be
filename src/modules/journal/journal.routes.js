@@ -9,8 +9,20 @@ const { upload } = require('../../utils/multer');
 const { LIMIT_FILE_UPLOAD, FILE_UPLOAD_FIELD } = require('./journal.constant');
 const checkPeriodLock = require('../../middlewares/checkPeriodLock');
 const { JournalTransaction } = require('./journal.model');
+const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 
 const router = express.Router();
+
+const parseJournalPayload = (req, _, next) => {
+  if (typeof req.body?.transactionDetail === 'string') {
+    try {
+      req.body.transactionDetail = JSON.parse(req.body.transactionDetail);
+    } catch (e) {
+      // let Joi validation catch format errors
+    }
+  }
+  next();
+};
 
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess(MENU.GENLEDGER, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
@@ -24,10 +36,22 @@ router
   .post(
     accessMiddleware(
       upload.array(FILE_UPLOAD_FIELD, LIMIT_FILE_UPLOAD),
+      parseJournalPayload,
       validate(journalValidation.createJournal),
       checkPeriodLock,
       journalTransactionController.createJournalTransaction
     ).create
+  );
+
+router
+  .route('/external')
+  .post(
+    apiTokenAuth,
+    upload.array(FILE_UPLOAD_FIELD, LIMIT_FILE_UPLOAD),
+    parseJournalPayload,
+    validate(journalValidation.createJournal),
+    checkPeriodLock,
+    journalTransactionController.createExternalJournalTransaction
   );
 
 router

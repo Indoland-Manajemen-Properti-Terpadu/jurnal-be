@@ -21,7 +21,8 @@ const pendingChangeSchema = mongoose.Schema(
     },
     referenceId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: true,
+      required: false,
+      default: null,
     },
     payload: {
       type: mongoose.Schema.Types.Mixed,

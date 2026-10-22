@@ -259,214 +259,309 @@ const batchUpdateAccountMappings = async (mappings, siteId) => {
   return results;
 };
 
+const DEFAULT_ACCOUNT_MAPPINGS = [
+  // Penjualan
+  {
+    key: 'sales_revenue',
+    label: 'Pendapatan Penjualan',
+    group: 'sales',
+    isDebit: false,
+    accountNumber: '4-10000',
+  },
+  {
+    key: 'sales_discount',
+    label: 'Diskon Penjualan',
+    group: 'sales',
+    isDebit: true,
+    accountNumber: '4-30000',
+  },
+  {
+    key: 'sales_return',
+    label: 'Retur Penjualan',
+    group: 'sales',
+    isDebit: true,
+    accountNumber: '4-30001',
+  },
+  {
+    key: 'sales_shipping',
+    label: 'Pengiriman Penjualan',
+    group: 'sales',
+    isDebit: true,
+    accountNumber: '5-10005',
+  },
+  {
+    key: 'sales_advance_payment',
+    label: 'Pembayaran di Muka',
+    group: 'sales',
+    isDebit: false,
+    accountNumber: '2-20000',
+  },
+  {
+    key: 'sales_unbilled_revenue',
+    label: 'Penjualan Belum Ditagih',
+    group: 'sales',
+    isDebit: false,
+    accountNumber: '2-30006',
+  },
+  {
+    key: 'sales_unbilled_receivable',
+    label: 'Piutang Belum Ditagih',
+    group: 'sales',
+    isDebit: true,
+    accountNumber: '1-10200',
+  },
+  {
+    key: 'sales_tax_payable',
+    label: 'Hutang Pajak Penjualan',
+    group: 'sales',
+    isDebit: false,
+    accountNumber: '2-50006',
+  },
+  {
+    key: 'late_fee_revenue',
+    label: 'Pendapatan Denda',
+    group: 'sales',
+    isDebit: false,
+    accountNumber: '7-10002',
+  },
+  {
+    key: 'late_fee_receivable',
+    label: 'Piutang Denda',
+    group: 'sales',
+    isDebit: true,
+    accountNumber: '1-10105',
+  },
+  // Fit Out
+  {
+    key: 'fitout_deposit',
+    label: 'Deposit Fit Out',
+    group: 'fitout',
+    isDebit: false,
+    accountNumber: '2-30001',
+  },
+  {
+    key: 'fitout_penalty_revenue',
+    label: 'Pendapatan Denda Fit Out',
+    group: 'fitout',
+    isDebit: false,
+    accountNumber: '4-20001',
+  },
+  {
+    key: 'fitout_refund_account',
+    label: 'Akun Refund Deposit Fit Out',
+    group: 'fitout',
+    isDebit: true,
+    accountNumber: '1-10001',
+  },
+  // Pembelian
+  {
+    key: 'purchase_cogs',
+    label: 'Pembelian (COGS)',
+    group: 'purchase',
+    isDebit: true,
+    accountNumber: '5-10000',
+  },
+  {
+    key: 'purchase_shipping',
+    label: 'Pengiriman Pembelian',
+    group: 'purchase',
+    isDebit: true,
+    accountNumber: '5-10005',
+  },
+  {
+    key: 'purchase_advance_payment',
+    label: 'Uang Muka Pembelian',
+    group: 'purchase',
+    isDebit: true,
+    accountNumber: '1-10403',
+  },
+  {
+    key: 'purchase_unbilled_payable',
+    label: 'Hutang Belum Ditagih',
+    group: 'purchase',
+    isDebit: false,
+    accountNumber: '2-40000',
+  },
+  {
+    key: 'purchase_tax',
+    label: 'Pajak Pembelian',
+    group: 'purchase',
+    isDebit: true,
+    accountNumber: '1-10407',
+  },
+  // AR/AP
+  {
+    key: 'accounts_receivable',
+    label: 'Piutang Usaha',
+    group: 'ar_ap',
+    isDebit: true,
+    accountNumber: '1-10100',
+  },
+  {
+    key: 'accounts_payable',
+    label: 'Hutang Usaha',
+    group: 'ar_ap',
+    isDebit: false,
+    accountNumber: '2-10000',
+  },
+  // Persediaan
+  {
+    key: 'inventory',
+    label: 'Persediaan',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '1-10300',
+  },
+  {
+    key: 'inventory_general',
+    label: 'Persediaan Umum',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '1-10300',
+  },
+  {
+    key: 'inventory_damaged',
+    label: 'Persediaan Rusak',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '8-10001',
+  },
+  {
+    key: 'inventory_production',
+    label: 'Persediaan Produksi',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '1-10300',
+  },
+  // Lainnya
+  {
+    key: 'default_deposit_account',
+    label: 'Kas Utama',
+    group: 'other',
+    isDebit: true,
+    accountNumber: '1-10001',
+  },
+  {
+    key: 'opening_balance_equity',
+    label: 'Ekuitas Saldo Awal',
+    group: 'other',
+    isDebit: false,
+    accountNumber: '3-10000',
+  },
+  {
+    key: 'retained_earnings',
+    label: 'Laba Ditahan',
+    group: 'other',
+    isDebit: false,
+    accountNumber: '3-10002',
+  },
+  {
+    key: 'fixed_asset',
+    label: 'Aset Tetap',
+    group: 'other',
+    isDebit: true,
+    accountNumber: '1-20000',
+  },
+  {
+    key: 'admin_fee_expense',
+    label: 'Beban Biaya Admin Bank',
+    group: 'other',
+    isDebit: true,
+    accountNumber: '8-10002',
+  },
+];
+
 /**
  * Seed default account mappings for a site
  * @param {string} siteId
+ * @param {Object} [options]
+ * @param {ClientSession} [options.session=null]
+ * @param {boolean} [options.forceReset=false]
  * @returns {Promise<void>}
  */
-const seedAccountMappings = async (siteId) => {
-  const defaultMappings = [
-    // Penjualan
-    {
-      key: 'sales_revenue',
-      label: 'Pendapatan Penjualan',
-      group: 'sales',
-      isDebit: false,
-      accountNumber: '4-10000',
-    },
-    {
-      key: 'sales_discount',
-      label: 'Diskon Penjualan',
-      group: 'sales',
-      isDebit: true,
-      accountNumber: '4-30000',
-    },
-    {
-      key: 'sales_return',
-      label: 'Retur Penjualan',
-      group: 'sales',
-      isDebit: true,
-      accountNumber: '4-30001',
-    },
-    {
-      key: 'sales_shipping',
-      label: 'Pengiriman Penjualan',
-      group: 'sales',
-      isDebit: true,
-      accountNumber: '5-10005',
-    },
-    {
-      key: 'sales_advance_payment',
-      label: 'Pembayaran di Muka',
-      group: 'sales',
-      isDebit: false,
-      accountNumber: '2-20000',
-    },
-    {
-      key: 'sales_unbilled_revenue',
-      label: 'Penjualan Belum Ditagih',
-      group: 'sales',
-      isDebit: false,
-      accountNumber: '2-30006',
-    },
-    {
-      key: 'sales_unbilled_receivable',
-      label: 'Piutang Belum Ditagih',
-      group: 'sales',
-      isDebit: true,
-      accountNumber: '1-10200',
-    },
-    {
-      key: 'sales_tax_payable',
-      label: 'Hutang Pajak Penjualan',
-      group: 'sales',
-      isDebit: false,
-      accountNumber: '2-50006',
-    },
-    {
-      key: 'late_fee_revenue',
-      label: 'Pendapatan Denda',
-      group: 'sales',
-      isDebit: false,
-      accountNumber: '7-10002',
-    },
-    {
-      key: 'late_fee_receivable',
-      label: 'Piutang Denda',
-      group: 'sales',
-      isDebit: true,
-      accountNumber: '1-10105',
-    },
-    // Pembelian
-    {
-      key: 'purchase_cogs',
-      label: 'Pembelian (COGS)',
-      group: 'purchase',
-      isDebit: true,
-      accountNumber: '5-10000',
-    },
-    {
-      key: 'purchase_shipping',
-      label: 'Pengiriman Pembelian',
-      group: 'purchase',
-      isDebit: true,
-      accountNumber: '5-10005',
-    },
-    {
-      key: 'purchase_advance_payment',
-      label: 'Uang Muka Pembelian',
-      group: 'purchase',
-      isDebit: true,
-      accountNumber: '1-10403',
-    },
-    {
-      key: 'purchase_unbilled_payable',
-      label: 'Hutang Belum Ditagih',
-      group: 'purchase',
-      isDebit: false,
-      accountNumber: '2-40000',
-    },
-    {
-      key: 'purchase_tax',
-      label: 'Pajak Pembelian',
-      group: 'purchase',
-      isDebit: true,
-      accountNumber: '1-10407',
-    },
-    // AR/AP
-    {
-      key: 'accounts_receivable',
-      label: 'Piutang Usaha',
-      group: 'ar_ap',
-      isDebit: true,
-      accountNumber: '1-10100',
-    },
-    {
-      key: 'accounts_payable',
-      label: 'Hutang Usaha',
-      group: 'ar_ap',
-      isDebit: false,
-      accountNumber: '2-10000',
-    },
-    // Persediaan
-    {
-      key: 'inventory',
-      label: 'Persediaan',
-      group: 'inventory',
-      isDebit: true,
-      accountNumber: '1-10300',
-    },
-    {
-      key: 'inventory_general',
-      label: 'Persediaan Umum',
-      group: 'inventory',
-      isDebit: true,
-      accountNumber: '1-10300',
-    },
-    {
-      key: 'inventory_damaged',
-      label: 'Persediaan Rusak',
-      group: 'inventory',
-      isDebit: true,
-      accountNumber: '8-10001',
-    },
-    {
-      key: 'inventory_production',
-      label: 'Persediaan Produksi',
-      group: 'inventory',
-      isDebit: true,
-      accountNumber: '1-10300',
-    },
-    // Lainnya
-    {
-      key: 'default_deposit_account',
-      label: 'Kas Utama',
-      group: 'other',
-      isDebit: true,
-      accountNumber: '1-10001',
-    },
-    {
-      key: 'opening_balance_equity',
-      label: 'Ekuitas Saldo Awal',
-      group: 'other',
-      isDebit: false,
-      accountNumber: '3-10000',
-    },
-    {
-      key: 'fixed_asset',
-      label: 'Aset Tetap',
-      group: 'other',
-      isDebit: true,
-      accountNumber: '1-20000',
-    },
-  ];
+const seedAccountMappings = async (siteId, options = {}) => {
+  let session = null;
+  if (options && options.session) {
+    session = options.session;
+  } else if (options && options.constructor && options.constructor.name === 'ClientSession') {
+    session = options;
+  }
+  const forceReset = Boolean(options && options.forceReset);
+
+  const accountNumbers = [...new Set(DEFAULT_ACCOUNT_MAPPINGS.map((m) => m.accountNumber))];
+
+  let accQuery = Account.find({
+    site: siteId,
+    accountNumber: { $in: accountNumbers },
+  });
+  if (session) {
+    accQuery = accQuery.session(session);
+  }
+  const accounts = await accQuery;
+  const accountMap = new Map();
+  accounts.forEach((acc) => {
+    accountMap.set(acc.accountNumber, acc._id);
+  });
 
   // eslint-disable-next-line no-restricted-syntax
-  for (const mapping of defaultMappings) {
-    // eslint-disable-next-line no-await-in-loop
-    const existing = await AccountMapping.findOne({
+  for (const mapping of DEFAULT_ACCOUNT_MAPPINGS) {
+    let existingQuery = AccountMapping.findOne({
       site: siteId,
       key: mapping.key,
     });
+    if (session) {
+      existingQuery = existingQuery.session(session);
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const existing = await existingQuery;
+    const accountId = accountMap.get(mapping.accountNumber) || null;
+
     if (!existing) {
-      // Find the matching account by accountNumber and site
       // eslint-disable-next-line no-await-in-loop
-      const account = await Account.findOne({
-        accountNumber: mapping.accountNumber,
-        site: siteId,
-      });
-      // eslint-disable-next-line no-await-in-loop
-      await AccountMapping.create({
-        site: siteId,
-        key: mapping.key,
-        label: mapping.label,
-        group: mapping.group,
-        isDebit: mapping.isDebit,
-        account: account ? account._id : null,
-      });
-      logger.info(`Account mapping seeded: ${mapping.label} -> ${account ? account.name : 'null'}`);
+      await AccountMapping.create(
+        [
+          {
+            site: siteId,
+            key: mapping.key,
+            label: mapping.label,
+            group: mapping.group,
+            isDebit: mapping.isDebit,
+            account: accountId,
+          },
+        ],
+        session ? { session } : {}
+      );
+      logger.info(`Account mapping seeded: ${mapping.label} -> ${accountId ? mapping.accountNumber : 'null'}`);
+    } else {
+      let isUpdated = false;
+      if (existing.group !== mapping.group) {
+        existing.group = mapping.group;
+        isUpdated = true;
+      }
+      if (forceReset) {
+        existing.account = accountId;
+        existing.label = mapping.label;
+        existing.isDebit = mapping.isDebit;
+        existing.deleted = false;
+        isUpdated = true;
+      }
+      if (isUpdated) {
+        // eslint-disable-next-line no-await-in-loop
+        await existing.save(session ? { session } : {});
+        logger.info(`Account mapping updated: ${mapping.label} -> ${accountId ? mapping.accountNumber : 'null'}`);
+      }
     }
   }
+};
+
+/**
+ * Reset all account mappings to default for a site
+ * @param {string} siteId
+ * @param {ClientSession} [session=null]
+ * @returns {Promise<void>}
+ */
+const resetAccountMappings = async (siteId, session = null) => {
+  return seedAccountMappings(siteId, { session, forceReset: true });
 };
 
 // ===========================
@@ -545,6 +640,8 @@ module.exports = {
   updateAccountMapping,
   batchUpdateAccountMappings,
   seedAccountMappings,
+  resetAccountMappings,
+  DEFAULT_ACCOUNT_MAPPINGS,
   // General Setting
   getGeneralSetting,
   updateGeneralSetting,

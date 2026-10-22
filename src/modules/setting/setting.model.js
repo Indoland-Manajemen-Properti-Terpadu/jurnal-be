@@ -57,7 +57,7 @@ const accountMappingSchema = mongoose.Schema(
     label: { type: String, required: true, trim: true },
     group: {
       type: String,
-      enum: ['sales', 'purchase', 'ar_ap', 'inventory', 'other'],
+      enum: ['sales', 'purchase', 'ar_ap', 'inventory', 'fitout', 'other'],
       required: true,
     },
     account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: true, default: null },

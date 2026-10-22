@@ -103,6 +103,9 @@ const updatePaymentMethodById = async (paymentMethodId, payload, siteId) => {
  */
 const deletePaymentMethodById = async (paymentMethodId, siteId) => {
   const pm = await getPaymentMethodById(paymentMethodId, siteId);
+  if (String(pm.external_id) === '999' || pm.name === 'Installment') {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment method Installment cannot be deleted');
+  }
   await pm.delete();
   return pm;
 };

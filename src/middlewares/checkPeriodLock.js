@@ -17,8 +17,11 @@ const checkPeriodLock = async (req, _, next) => {
     const site = req.site && req.site.id;
     if (!site) return next();
 
-    // Support both body transactionDate (create/import) and req.journalDate (delete pre-fetch)
-    const dateToCheck = req.body && req.body.transactionDate ? req.body.transactionDate : req.journalDate;
+    // Support both body transactionDate/paymentDate (create/import) and req.journalDate (delete pre-fetch)
+    const dateToCheck =
+      req.body && (req.body.transactionDate || req.body.paymentDate)
+        ? req.body.transactionDate || req.body.paymentDate
+        : req.journalDate;
 
     if (!dateToCheck) return next();
 
@@ -39,7 +42,7 @@ const checkPeriodLock = async (req, _, next) => {
           httpStatus.FORBIDDEN,
           `Tanggal ${moment(targetDate).format('DD/MM/YYYY')} berada dalam periode "${
             lockedPeriod.name
-          }" (${typeLabel}). Modifikasi jurnal tidak diizinkan.`
+          }" (${typeLabel}). Modifikasi transaksi tidak diizinkan.`
         )
       );
     }

@@ -2,10 +2,12 @@
 /* eslint-disable no-await-in-loop */
 /* eslint-disable no-use-before-define */
 const httpStatus = require('http-status');
+const moment = require('moment');
 const { PendingChange } = require('./pendingChange.model');
 const { PendingChangeSetting } = require('./pendingChangeSetting.model');
 const { PENDING_CHANGE_STATUS, PENDING_CHANGE_TYPE, EXECUTION_TYPE } = require('./pendingChange.constant');
 const { Sale } = require('../sale/sale.model');
+const { Tax } = require('../tax/tax.model');
 const { SALE_STATUS, SALE_ADJUSTMENT_TYPE } = require('../sale/sale.constant');
 const journalService = require('../journal/journal.service');
 const settingService = require('../setting/setting.service');
@@ -215,6 +217,12 @@ const approvePendingChange = async (id, siteId, { isAutoApproved = false } = {})
     await _approveSalePaymentChange(pendingChange, siteId);
   } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_ADJUSTMENT && pendingChange.referenceModel === 'Sale') {
     await _approveSaleAdjustmentChange(pendingChange, siteId);
+  } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_ADD_ITEM && pendingChange.referenceModel === 'Sale') {
+    await _approveSaleAddItemChange(pendingChange, siteId);
+  } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_REMOVE_ITEM && pendingChange.referenceModel === 'Sale') {
+    await _approveSaleRemoveItemChange(pendingChange, siteId);
+  } else if (pendingChange.type === PENDING_CHANGE_TYPE.JOURNAL) {
+    await _approveJournalChange(pendingChange, siteId);
   } else {
     throw new ApiError(httpStatus.BAD_REQUEST, `Approval for type ${pendingChange.type} is not implemented`);
   }
@@ -586,6 +594,313 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
 
   await sale.save();
   logger.info(`Sale adjusted successfully on approval: ${sale.transactionNumber}`);
+};
+
+/**
+ * Internal function to handle SALE_ADD_ITEM approval
+ * @param {PendingChange} pendingChange
+ * @param {string} siteId
+ */
+const _approveSaleAddItemChange = async (pendingChange, siteId) => {
+  const sale = await Sale.findOne({
+    _id: pendingChange.referenceId,
+    site: siteId,
+  });
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Reference sale ${pendingChange.referenceId} not found`);
+  }
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot add item to a voided sale');
+  }
+
+  if (sale.status === SALE_STATUS.PAID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot add item to a fully paid sale');
+  }
+
+  const { payload } = pendingChange;
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
+
+  let taxRate = 0;
+  if (payload.tax) {
+    const taxDoc = await Tax.findById(payload.tax);
+    if (taxDoc) taxRate = taxDoc.rate / 100;
+  }
+
+  const qty = Number(payload.quantity);
+  const price = Number(payload.unitPrice);
+  let itemAmount;
+  let itemTaxAmount;
+
+  if (sale.isPriceIncludeTax && taxRate > 0) {
+    const baseAmount = (qty * price) / (1 + taxRate);
+    itemTaxAmount = qty * price - baseAmount;
+    itemAmount = baseAmount;
+  } else {
+    itemAmount = qty * price;
+    itemTaxAmount = itemAmount * taxRate;
+  }
+
+  itemAmount = round(itemAmount, precision);
+  itemTaxAmount = round(itemTaxAmount, precision);
+  const totalAmount = itemAmount + itemTaxAmount;
+
+  const globalArMapping = await settingService.getAccountMappingByKey(siteId, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(siteId, 'sales_revenue');
+  const globalTaxMapping = await settingService.getAccountMappingByKey(siteId, 'sales_tax_payable');
+
+  const accountReceivableId = payload.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
+  const salesAccountId = payload.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
+
+  if (!accountReceivableId || !salesAccountId) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping Piutang Usaha or Pendapatan Penjualan not configured');
+  }
+
+  let journalId = null;
+  if (totalAmount > 0) {
+    const journalDetails = [
+      {
+        account: accountReceivableId,
+        debit: totalAmount,
+        credit: 0,
+        description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${payload.productName}`,
+      },
+      {
+        account: salesAccountId,
+        debit: 0,
+        credit: itemAmount,
+        description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${payload.productName}`,
+      },
+    ];
+
+    if (itemTaxAmount > 0) {
+      let taxAccountId = null;
+      if (payload.tax) {
+        const taxDoc = await Tax.findById(payload.tax);
+        if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
+      }
+      if (!taxAccountId) {
+        taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
+      }
+      if (taxAccountId) {
+        journalDetails.push({
+          account: taxAccountId,
+          debit: 0,
+          credit: itemTaxAmount,
+          description: `Auto Journal Tax for Sale ${sale.transactionNumber} - ${payload.productName}`,
+        });
+      }
+    }
+
+    const journal = await journalService.createJournalTransaction(
+      {
+        site: siteId,
+        transactionDate: sale.transactionDate || new Date(),
+        description: `Auto journal for Sale ${sale.transactionNumber} - ${payload.productName}`,
+        transactionDetail: journalDetails,
+      },
+      null,
+      'API'
+    );
+    journalId = journal._id;
+  }
+
+  const newItem = {
+    product: payload.product,
+    description: payload.description,
+    quantity: qty,
+    unitPrice: price,
+    tax: payload.tax || null,
+    taxAmount: itemTaxAmount,
+    amount: itemAmount,
+    salesAccount: salesAccountId,
+    accountReceivable: accountReceivableId,
+    journalTransaction: journalId,
+    paidAmount: 0,
+    adjustedAmount: 0,
+  };
+
+  sale.items.push(newItem);
+
+  // Recalculate totals
+  // eslint-disable-next-line global-require
+  const saleService = require('../sale/sale.service');
+  const calculated = await saleService.calculateSaleTotals(sale.toObject(), siteId);
+
+  sale.subtotal = calculated.subtotal;
+  sale.taxAmount = calculated.taxAmount;
+  sale.total = calculated.total;
+  sale.discountAmount = calculated.discountAmount;
+  sale.withholdingAmount = calculated.withholdingAmount;
+  sale.finalAmount = calculated.finalAmount;
+  sale.remainingAmount = round(calculated.finalAmount - sale.paidAmount, precision);
+
+  if (sale.paidAmount > 0 && sale.remainingAmount > 0) {
+    sale.status = SALE_STATUS.PARTIAL_PAID;
+  } else if (sale.paidAmount === 0 && sale.remainingAmount > 0) {
+    const isOverdue = sale.dueDate && moment(sale.dueDate).isBefore(moment(), 'day');
+    sale.status = isOverdue ? SALE_STATUS.OVERDUE : SALE_STATUS.SENT;
+  }
+
+  await sale.save();
+  logger.info(`Item ${payload.productName} added to Sale ${sale.transactionNumber} on approval`);
+};
+
+/**
+ * Internal function to handle SALE_REMOVE_ITEM approval
+ * @param {PendingChange} pendingChange
+ * @param {string} siteId
+ */
+const _approveSaleRemoveItemChange = async (pendingChange, siteId) => {
+  const sale = await Sale.findOne({
+    _id: pendingChange.referenceId,
+    site: siteId,
+  }).populate({
+    path: 'items.product',
+    select: 'name external_code',
+  });
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Reference sale ${pendingChange.referenceId} not found`);
+  }
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot remove item from a voided sale');
+  }
+
+  if (sale.status === SALE_STATUS.PAID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot remove item from a fully paid sale');
+  }
+
+  if (sale.items.length <= 1) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak dapat menghapus satu-satunya item pada invoice');
+  }
+
+  const { payload } = pendingChange;
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
+
+  const itemIndex = sale.items.findIndex((si) => {
+    if (payload.saleItemId && si._id && si._id.toString() === payload.saleItemId.toString()) {
+      return true;
+    }
+    if (payload.productId && si.product) {
+      const pId = si.product._id ? si.product._id.toString() : si.product.toString();
+      if (pId === payload.productId.toString()) return true;
+    }
+    if (payload.productExternalCode && si.product && si.product.external_code) {
+      if (si.product.external_code === payload.productExternalCode) return true;
+    }
+    return false;
+  });
+
+  if (itemIndex === -1) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Item ${payload.productName || ''} sudah tidak ditemukan di invoice ${sale.transactionNumber}`
+    );
+  }
+
+  const itemToRemove = sale.items[itemIndex];
+  const itemTotal = (itemToRemove.amount || 0) + (itemToRemove.taxAmount || 0);
+
+  if (round(sale.finalAmount - itemTotal, precision) < round(sale.paidAmount, precision) - 0.01) {
+    const formattedPaid = sale.paidAmount.toLocaleString('id-ID');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Nilai invoice setelah penghapusan item tidak boleh lebih kecil dari total yang sudah dibayar (Rp${formattedPaid})`
+    );
+  }
+
+  // Reverse journal:
+  if (itemToRemove.journalTransaction) {
+    const journalId = itemToRemove.journalTransaction._id || itemToRemove.journalTransaction;
+    try {
+      await journalService.voidJournalTransaction(journalId, 'API');
+    } catch (err) {
+      logger.error(`Failed to void journal ${journalId} for removed item:`, err);
+    }
+  } else {
+    const globalArMapping = await settingService.getAccountMappingByKey(siteId, 'accounts_receivable');
+    const globalRevenueMapping = await settingService.getAccountMappingByKey(siteId, 'sales_revenue');
+    const arAccount = itemToRemove.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
+    const revAccount = itemToRemove.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
+
+    if (arAccount && revAccount && itemToRemove.amount > 0) {
+      await journalService.createJournalTransaction(
+        {
+          site: siteId,
+          transactionDate: new Date(),
+          description: `Auto Journal Reversal for Removed Item ${payload.productName} - Sale ${sale.transactionNumber}`,
+          transactionDetail: [
+            {
+              account: revAccount._id || revAccount,
+              debit: itemToRemove.amount,
+              credit: 0,
+              description: `Reversal Pendapatan ${payload.productName} - Sale ${sale.transactionNumber}`,
+            },
+            {
+              account: arAccount._id || arAccount,
+              debit: 0,
+              credit: itemToRemove.amount,
+              description: `Reversal Piutang ${payload.productName} - Sale ${sale.transactionNumber}`,
+            },
+          ],
+        },
+        null,
+        'API'
+      );
+    }
+  }
+
+  // Remove the item
+  sale.items.splice(itemIndex, 1);
+
+  // Recalculate totals
+  // eslint-disable-next-line global-require
+  const saleService = require('../sale/sale.service');
+  const calculated = await saleService.calculateSaleTotals(sale.toObject(), siteId);
+
+  sale.subtotal = calculated.subtotal;
+  sale.taxAmount = calculated.taxAmount;
+  sale.total = calculated.total;
+  sale.discountAmount = calculated.discountAmount;
+  sale.withholdingAmount = calculated.withholdingAmount;
+  sale.finalAmount = calculated.finalAmount;
+  sale.remainingAmount = round(calculated.finalAmount - sale.paidAmount, precision);
+
+  if (sale.remainingAmount <= 0) {
+    sale.status = SALE_STATUS.PAID;
+    sale.remainingAmount = 0;
+  } else if (sale.paidAmount > 0) {
+    sale.status = SALE_STATUS.PARTIAL_PAID;
+  } else {
+    const isOverdue = sale.dueDate && moment(sale.dueDate).isBefore(moment(), 'day');
+    sale.status = isOverdue ? SALE_STATUS.OVERDUE : SALE_STATUS.SENT;
+  }
+
+  await sale.save();
+  logger.info(`Item ${payload.productName} removed from Sale ${sale.transactionNumber} on approval`);
+};
+
+/**
+ * Internal function to handle JOURNAL approval
+ * @param {PendingChange} pendingChange
+ * @param {string} siteId
+ */
+const _approveJournalChange = async (pendingChange, siteId) => {
+  const { payload } = pendingChange;
+  const journalData = {
+    ...payload,
+    site: siteId,
+  };
+
+  const createdJournal = await journalService.createJournalTransaction(journalData, null, 'API');
+  pendingChange.referenceId = createdJournal._id;
+  logger.info(`Journal #${createdJournal.transactionNumber} created on pending change approval (${pendingChange._id})`);
+  return createdJournal;
 };
 
 /**

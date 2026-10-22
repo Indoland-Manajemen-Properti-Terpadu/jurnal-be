@@ -101,6 +101,40 @@ module.exports.syncSaleAdjustment = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Sale adjustment requested successfully', result);
 });
 
+module.exports.syncSaleAddItem = catchAsync(async (req, res) => {
+  const result = await saleService.syncSaleAddItem(req.params.externalId, req.body, req.site.id);
+  if (result && result.noChange) {
+    return ApiResponse.success(res, httpStatus.OK, result.message, null);
+  }
+  return ApiResponse.success(res, httpStatus.OK, 'Sale add item requested successfully as pending change', result);
+});
+
+module.exports.syncSaleRemoveItem = catchAsync(async (req, res) => {
+  const result = await saleService.syncSaleRemoveItem(
+    req.params.externalId,
+    { productIdentifier: req.params.productIdentifier, ...req.query, ...req.body },
+    req.site.id
+  );
+  if (result && result.noChange) {
+    return ApiResponse.success(res, httpStatus.OK, result.message, null);
+  }
+  return ApiResponse.success(res, httpStatus.OK, 'Sale remove item requested successfully as pending change', result);
+});
+
+module.exports.syncSaleRemoveItemPost = catchAsync(async (req, res) => {
+  const productIdentifier =
+    req.body.productIdentifier || req.body.productExternalCode || req.body.product || req.body.itemId;
+  const result = await saleService.syncSaleRemoveItem(
+    req.params.externalId,
+    { productIdentifier, ...req.body },
+    req.site.id
+  );
+  if (result && result.noChange) {
+    return ApiResponse.success(res, httpStatus.OK, result.message, null);
+  }
+  return ApiResponse.success(res, httpStatus.OK, 'Sale remove item requested successfully as pending change', result);
+});
+
 module.exports.getReceivablesByCustomer = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
   const { page, limit, search } = req.query;

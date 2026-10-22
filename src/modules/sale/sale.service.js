@@ -1353,6 +1353,225 @@ const exportSalesByCustomer = async (siteId, customerId) => {
   return workbook.xlsx.writeBuffer();
 };
 
+/**
+ * Request to sync add item to sale (creates a pending change)
+ * @param {string} externalId
+ * @param {Object} body
+ * @param {string} siteId
+ * @returns {Promise<PendingChange|Object>}
+ */
+const syncSaleAddItem = async (externalId, body, siteId) => {
+  const sale = await Sale.findOne({
+    $or: [{ externalId }, ...(mongoose.Types.ObjectId.isValid(externalId) ? [{ _id: externalId }] : [])],
+    site: toObjectId(siteId, 'siteId'),
+  });
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Sale with externalId ${externalId} not found`);
+  }
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot add item to a voided sale');
+  }
+
+  if (sale.status === SALE_STATUS.PAID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot add item to a fully paid sale');
+  }
+
+  const productIdentifier = body.productExternalCode || body.product;
+  let product = null;
+
+  if (body.product && mongoose.Types.ObjectId.isValid(body.product)) {
+    product = await Product.findOne({ _id: body.product, site: toObjectId(siteId, 'siteId') });
+  }
+  if (!product && productIdentifier) {
+    product = await Product.findOne({ external_code: productIdentifier, site: toObjectId(siteId, 'siteId') });
+  }
+  if (!product && body.product) {
+    product = await Product.findOne({ name: body.product, site: toObjectId(siteId, 'siteId') });
+  }
+
+  if (!product) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Product "${productIdentifier}" not found`);
+  }
+
+  const globalArMapping = await settingService.getAccountMappingByKey(siteId, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(siteId, 'sales_revenue');
+
+  if (!globalArMapping || !globalArMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Usaha" (accounts_receivable) not configured');
+  }
+  if (!globalRevenueMapping || !globalRevenueMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Pendapatan Penjualan" (sales_revenue) not configured');
+  }
+
+  let taxDoc = null;
+  if (body.tax) {
+    taxDoc = await Tax.findOne({ _id: body.tax, site: toObjectId(siteId, 'siteId') });
+    if (!taxDoc) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Tax not found');
+    }
+  }
+
+  const quantity = Number(body.quantity) || 1;
+  const unitPrice = Number(body.unitPrice);
+
+  if (unitPrice < 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Unit price must be greater than or equal to 0');
+  }
+
+  // Idempotency check
+  const existingPendingChange = await PendingChange.findOne({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.SALE_ADD_ITEM,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    status: PENDING_CHANGE_STATUS.PENDING,
+    'payload.product': product._id,
+    'payload.quantity': quantity,
+    'payload.unitPrice': unitPrice,
+  });
+
+  if (existingPendingChange) {
+    return {
+      noChange: true,
+      message: 'Sudah ada pengajuan penambahan item yang sama untuk invoice ini. Permintaan diabaikan.',
+      pendingChange: existingPendingChange,
+    };
+  }
+
+  const payload = {
+    product: product._id,
+    productName: product.name,
+    productExternalCode: product.external_code || null,
+    description: body.description || product.name,
+    quantity,
+    unitPrice,
+    tax: taxDoc ? taxDoc._id : null,
+    salesAccount: product.sellingInfo?.salesAccount || null,
+    accountReceivable: product.sellingInfo?.accountReceivable || null,
+  };
+
+  const pendingChange = await pendingChangeService.createPendingChange({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.SALE_ADD_ITEM,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    notes: `Tambah item "${product.name}" pada invoice ${sale.transactionNumber}`,
+    payload,
+  });
+
+  return pendingChange;
+};
+
+/**
+ * Request to sync remove item from sale (creates a pending change)
+ * @param {string} externalId
+ * @param {Object} body
+ * @param {string} siteId
+ * @returns {Promise<PendingChange|Object>}
+ */
+const syncSaleRemoveItem = async (externalId, body, siteId) => {
+  const sale = await Sale.findOne({
+    $or: [{ externalId }, ...(mongoose.Types.ObjectId.isValid(externalId) ? [{ _id: externalId }] : [])],
+    site: toObjectId(siteId, 'siteId'),
+  }).populate({
+    path: 'items.product',
+    select: 'name external_code',
+  });
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Sale with externalId ${externalId} not found`);
+  }
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot remove item from a voided sale');
+  }
+
+  if (sale.status === SALE_STATUS.PAID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot remove item from a fully paid sale');
+  }
+
+  if (sale.items.length <= 1) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak dapat menghapus satu-satunya item pada invoice');
+  }
+
+  const identifier = String(
+    body.productIdentifier || body.productExternalCode || body.product || body.itemId || ''
+  ).trim();
+
+  if (!identifier) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Identifier produk/item harus disertakan');
+  }
+
+  const itemIndex = sale.items.findIndex((si) => {
+    const extCode = si.product && si.product.external_code ? si.product.external_code : null;
+    let prodId = null;
+    if (si.product) {
+      prodId = si.product._id ? si.product._id.toString() : si.product.toString();
+    }
+    const itemId = si._id ? si._id.toString() : null;
+    return extCode === identifier || prodId === identifier || itemId === identifier;
+  });
+
+  if (itemIndex === -1) {
+    throw new ApiError(
+      httpStatus.NOT_FOUND,
+      `Item dengan identifier "${identifier}" tidak ditemukan di invoice ${sale.transactionNumber}`
+    );
+  }
+
+  const itemToRemove = sale.items[itemIndex];
+  const itemTotal = (itemToRemove.amount || 0) + (itemToRemove.taxAmount || 0);
+
+  if (round(sale.finalAmount - itemTotal, 2) < round(sale.paidAmount, 2) - 0.01) {
+    const formattedPaid = sale.paidAmount.toLocaleString('id-ID');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Nilai invoice setelah penghapusan item tidak boleh lebih kecil dari total yang sudah dibayar (Rp${formattedPaid})`
+    );
+  }
+
+  // Idempotency check
+  const existingPendingChange = await PendingChange.findOne({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.SALE_REMOVE_ITEM,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    status: PENDING_CHANGE_STATUS.PENDING,
+    'payload.saleItemId': itemToRemove._id,
+  });
+
+  if (existingPendingChange) {
+    return {
+      noChange: true,
+      message: 'Sudah ada pengajuan penghapusan item yang sama untuk invoice ini. Permintaan diabaikan.',
+      pendingChange: existingPendingChange,
+    };
+  }
+
+  const productName = itemToRemove.product?.name || itemToRemove.description || 'Product';
+  const payload = {
+    saleItemId: itemToRemove._id,
+    productId: itemToRemove.product?._id || itemToRemove.product,
+    productExternalCode: itemToRemove.product?.external_code || null,
+    productName,
+    amount: itemToRemove.amount,
+    taxAmount: itemToRemove.taxAmount || 0,
+  };
+
+  const pendingChange = await pendingChangeService.createPendingChange({
+    site: siteId,
+    type: PENDING_CHANGE_TYPE.SALE_REMOVE_ITEM,
+    referenceModel: 'Sale',
+    referenceId: sale._id,
+    notes: `Hapus item "${productName}" dari invoice ${sale.transactionNumber}`,
+    payload,
+  });
+
+  return pendingChange;
+};
+
 module.exports = {
   exportSalesByCustomer,
   getReceivablesByCustomer,
@@ -1366,6 +1585,8 @@ module.exports = {
   voidSaleById,
   syncLateFee,
   syncSaleAdjustment,
+  syncSaleAddItem,
+  syncSaleRemoveItem,
   printSaleToPdf,
   generateInvoiceLink,
   getSaleByInvoiceLink,

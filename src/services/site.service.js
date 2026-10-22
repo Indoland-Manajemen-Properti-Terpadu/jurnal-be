@@ -1,11 +1,249 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { Site, User } = require('../models');
+const { Product } = require('../modules/product/product.model');
+const { ProductCategory } = require('../modules/productCategory/productCategory.model');
+const { PaymentMethod } = require('../modules/paymentMethod/paymentMethod.model');
 const { Account } = require('../modules/account/account.model');
 const { Contact } = require('../modules/contact/contact.model');
 const { Sale } = require('../modules/sale/sale.model');
 const ApiError = require('../utils/ApiError');
 const accountService = require('../modules/account/account.service');
+const settingService = require('../modules/setting/setting.service');
+
+const defaultProducts = [
+  {
+    name: 'Water',
+    price: 1,
+    category: 'Utility',
+    external_code: 'water_utility',
+    salesAccountCode: '4-10003',
+    accountReceivableCode: '1-10103',
+  },
+  {
+    name: 'Electric',
+    price: 1,
+    category: 'Utility',
+    external_code: 'electric_utility',
+    salesAccountCode: '4-10002',
+    accountReceivableCode: '1-10104',
+  },
+  {
+    name: 'Service Charge',
+    price: 1,
+    category: 'IPL',
+    external_code: 'ipl_sc',
+    salesAccountCode: '4-10001',
+    accountReceivableCode: '1-10101',
+  },
+  {
+    name: 'Sinking Fund',
+    price: 1,
+    category: 'IPL',
+    external_code: 'ipl_sf',
+    salesAccountCode: '2-20000',
+    accountReceivableCode: '1-10102',
+  },
+  {
+    name: 'Installment',
+    price: 0,
+    category: 'Other',
+    external_code: 'installment',
+    salesAccountCode: null,
+    accountReceivableCode: null,
+  },
+];
+
+const defaultPaymentMethods = [
+  {
+    name: 'Midtrans',
+    external_id: '1',
+    adminFee: 1940,
+    isDefault: false,
+    defaultAccountCode: '1-10005',
+    feeAccountCode: '8-10002',
+  },
+  {
+    name: 'BCA Virtual Account (API)',
+    external_id: '2',
+    adminFee: 0,
+    isDefault: false,
+    defaultAccountCode: '1-10004',
+    feeAccountCode: null,
+  },
+  {
+    name: 'Registered Virtual Account',
+    external_id: '3',
+    adminFee: 0,
+    isDefault: false,
+    defaultAccountCode: null,
+    feeAccountCode: null,
+  },
+  {
+    name: 'Company Bank Account',
+    external_id: '4',
+    adminFee: 0,
+    isDefault: false,
+    defaultAccountCode: null,
+    feeAccountCode: null,
+  },
+  {
+    name: 'Installment',
+    external_id: '999',
+    adminFee: 0,
+    isDefault: false,
+    defaultAccountCode: null,
+    feeAccountCode: null,
+  },
+];
+
+const createDefaultProducts = async (siteId, session = null) => {
+  const categoryNames = [...new Set(defaultProducts.map((p) => p.category))];
+  const categoryMap = {};
+
+  let catQuery = ProductCategory.find({
+    site: siteId,
+    name: { $in: categoryNames },
+  });
+  if (session) {
+    catQuery = catQuery.session(session);
+  }
+  const existingCategories = await catQuery;
+
+  existingCategories.forEach((cat) => {
+    categoryMap[cat.name] = cat._id;
+  });
+
+  await Promise.all(
+    categoryNames.map(async (catName) => {
+      if (!categoryMap[catName]) {
+        const [createdCat] = await ProductCategory.create(
+          [
+            {
+              site: siteId,
+              name: catName,
+              description: `Kategori untuk ${catName}`,
+              isActive: true,
+            },
+          ],
+          session ? { session } : {}
+        );
+        categoryMap[catName] = createdCat._id;
+      }
+    })
+  );
+
+  const productAccountCodes = [
+    ...new Set(
+      defaultProducts.reduce((acc, p) => {
+        if (p.salesAccountCode) acc.push(p.salesAccountCode);
+        if (p.accountReceivableCode) acc.push(p.accountReceivableCode);
+        return acc;
+      }, [])
+    ),
+  ];
+
+  let accQuery = Account.find({
+    site: siteId,
+    accountNumber: { $in: productAccountCodes },
+  });
+  if (session) {
+    accQuery = accQuery.session(session);
+  }
+  const accounts = await accQuery;
+
+  const accountMap = new Map();
+  accounts.forEach((acc) => {
+    accountMap.set(acc.accountNumber, acc._id);
+  });
+
+  await Promise.all(
+    defaultProducts.map(async (prod) => {
+      let query = Product.findOne({ site: siteId, external_code: prod.external_code });
+      if (session) {
+        query = query.session(session);
+      }
+      const existing = await query;
+      if (!existing) {
+        await Product.create(
+          [
+            {
+              site: siteId,
+              productCategory: categoryMap[prod.category],
+              name: prod.name,
+              external_code: prod.external_code,
+              sellingInfo: {
+                isSold: true,
+                unitPrice: prod.price !== undefined ? prod.price : 0,
+                salesAccount: prod.salesAccountCode ? accountMap.get(prod.salesAccountCode) || null : null,
+                accountReceivable: prod.accountReceivableCode ? accountMap.get(prod.accountReceivableCode) || null : null,
+              },
+            },
+          ],
+          session ? { session } : {}
+        );
+      }
+    })
+  );
+};
+
+const createDefaultPaymentMethods = async (siteId, session = null) => {
+  const pmAccountCodes = [
+    ...new Set(
+      defaultPaymentMethods.reduce((acc, pm) => {
+        if (pm.defaultAccountCode) acc.push(pm.defaultAccountCode);
+        if (pm.feeAccountCode) acc.push(pm.feeAccountCode);
+        return acc;
+      }, [])
+    ),
+  ];
+
+  let accQuery = Account.find({
+    site: siteId,
+    accountNumber: { $in: pmAccountCodes },
+  });
+  if (session) {
+    accQuery = accQuery.session(session);
+  }
+  const accounts = await accQuery;
+
+  const accountMap = new Map();
+  accounts.forEach((acc) => {
+    accountMap.set(acc.accountNumber, acc._id);
+  });
+
+  await Promise.all(
+    defaultPaymentMethods.map(async (pm) => {
+      let query = PaymentMethod.findOne({ site: siteId, external_id: pm.external_id });
+      if (session) {
+        query = query.session(session);
+      }
+      const existing = await query;
+      if (!existing) {
+        await PaymentMethod.create(
+          [
+            {
+              site: siteId,
+              name: pm.name,
+              external_id: pm.external_id,
+              adminFee: pm.adminFee,
+              isDefault: pm.isDefault,
+              defaultAccount: pm.defaultAccountCode ? accountMap.get(pm.defaultAccountCode) || null : null,
+              feeAccount: pm.feeAccountCode ? accountMap.get(pm.feeAccountCode) || null : null,
+            },
+          ],
+          session ? { session } : {}
+        );
+      }
+    })
+  );
+};
+
+const initSiteDefaults = async (siteId, session = null) => {
+  await createDefaultProducts(siteId, session);
+  await createDefaultPaymentMethods(siteId, session);
+  await settingService.seedAccountMappings(siteId, { session, forceReset: true });
+};
 
 /**
  * Create a site
@@ -31,6 +269,7 @@ const createSite = async (body) => {
       { session }
     );
     await accountService.migrateAccount(site, session);
+    await initSiteDefaults(site._id, session);
 
     await session.commitTransaction();
     return site;
@@ -124,6 +363,7 @@ const deleteSiteById = async (siteId) => {
     hasJournals = await mongoose.models.JournalTransaction.exists({ site: siteId });
   } else {
     try {
+      // eslint-disable-next-line global-require
       const { JournalTransaction } = require('../modules/journal/journal.model');
       hasJournals = await JournalTransaction.exists({ site: siteId });
     } catch (e) {
@@ -139,9 +379,11 @@ const deleteSiteById = async (siteId) => {
   session.startTransaction();
   try {
     const models = Object.keys(mongoose.models);
+    // eslint-disable-next-line no-restricted-syntax
     for (const modelName of models) {
       const model = mongoose.models[modelName];
       if (model.schema.path('site') && modelName !== 'Site' && modelName !== 'User') {
+        // eslint-disable-next-line no-await-in-loop
         await model.collection.deleteMany({ site: new mongoose.Types.ObjectId(siteId) }, { session });
       }
     }
@@ -164,4 +406,7 @@ module.exports = {
   getSiteByExternalSiteId,
   querySites,
   deleteSiteById,
+  initSiteDefaults,
+  createDefaultProducts,
+  createDefaultPaymentMethods,
 };

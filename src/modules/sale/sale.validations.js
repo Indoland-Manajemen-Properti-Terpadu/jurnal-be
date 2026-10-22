@@ -143,6 +143,54 @@ module.exports.syncSaleAdjustment = {
   }),
 };
 
+module.exports.syncSaleAddItem = {
+  params: Joi.object().keys({
+    externalId: Joi.string().required(),
+  }),
+  body: Joi.object()
+    .keys({
+      product: Joi.string().allow('', null),
+      productExternalCode: Joi.string().trim().allow('', null),
+      description: Joi.string().trim().allow('', null),
+      quantity: Joi.number().min(0.0001).default(1),
+      unitPrice: Joi.number().min(0).required(),
+      tax: Joi.string().custom(objectId).allow('', null),
+      idempotencyKey: Joi.string().allow('', null),
+    })
+    .or('product', 'productExternalCode'),
+};
+
+module.exports.syncSaleRemoveItem = {
+  params: Joi.object().keys({
+    externalId: Joi.string().required(),
+    productIdentifier: Joi.string().required(),
+  }),
+  query: Joi.object().keys({
+    reason: Joi.string().trim().allow('', null),
+    idempotencyKey: Joi.string().allow('', null),
+  }),
+  body: Joi.object().keys({
+    reason: Joi.string().trim().allow('', null),
+    idempotencyKey: Joi.string().allow('', null),
+  }),
+};
+
+module.exports.syncSaleRemoveItemPost = {
+  params: Joi.object().keys({
+    externalId: Joi.string().required(),
+  }),
+  body: Joi.object()
+    .keys({
+      productIdentifier: Joi.string().allow('', null),
+      productExternalCode: Joi.string().trim().allow('', null),
+      product: Joi.string().allow('', null),
+      itemId: Joi.string().allow('', null),
+      reason: Joi.string().trim().allow('', null),
+      idempotencyKey: Joi.string().allow('', null),
+    })
+    .or('productIdentifier', 'productExternalCode', 'product', 'itemId'),
+};
+
 module.exports.getReceivablesByCustomer = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),

@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const ApiError = require('../../utils/ApiError');
 const catchAsync = require('../../utils/catchAsync');
 const journalTransactionService = require('./journal.service');
 const auditLogService = require('./journalAuditLog.service');
@@ -10,9 +11,28 @@ const ApiResponse = require('../../utils/ApiResponse');
 
 module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   const body = { ...req.body, site: req.site.id, attachments: req.files };
-  const data = await journalTransactionService.createJournalTransaction(body, null, req.user.id);
+  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const data = await journalTransactionService.createJournalTransaction(body, null, performedBy);
 
   return ApiResponse.success(res, httpStatus.CREATED, 'Journal transaction created successfully', data);
+});
+
+module.exports.createExternalJournalTransaction = catchAsync(async (req, res) => {
+  if (!req.site || !req.site.id) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Site ID is required (header x-site-id or query siteId)');
+  }
+  const payload = {
+    ...req.body,
+    site: req.site.id,
+    attachments: req.files || [],
+  };
+  const pendingChange = await journalTransactionService.createExternalJournalTransaction(payload);
+  return ApiResponse.success(
+    res,
+    httpStatus.CREATED,
+    'Journal entry request submitted successfully as pending change',
+    pendingChange
+  );
 });
 
 module.exports.voidJournalTransaction = catchAsync(async (req, res) => {

@@ -1,4 +1,5 @@
 /* eslint-disable prettier/prettier */
+const mongoose = require('mongoose');
 const httpStatus = require('http-status');
 const _ = require('lodash');
 const csv = require('csv');
@@ -131,8 +132,12 @@ module.exports.generateTransactionNumber = async (site) => {
  */
 module.exports.createJournalTransaction = async (data, session = null, performedBy = null) => {
   let attachments = [];
-  if (data.attachments) {
-    attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
+  if (data.attachments && data.attachments.length > 0) {
+    if (mongoose.Types.ObjectId.isValid(data.attachments[0]) || typeof data.attachments[0] === 'string' || data.attachments[0]._id) {
+      attachments = data.attachments.map((a) => (a._id ? a : { _id: a }));
+    } else {
+      attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
+    }
   }
 
   if (data.transactionNumber) {
@@ -475,4 +480,89 @@ module.exports.getJournalTransactionByAccountReconcile = async (filter, options)
     .value();
 
   return data;
+};
+
+/**
+ * Create a pending change for an external journal entry request
+ * @param {Object} data
+ * @returns {Promise<PendingChange>}
+ */
+module.exports.createExternalJournalTransaction = async (data) => {
+  if (!data.site) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Site ID is required');
+  }
+
+  if (!data.transactionDate) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal transaksi (transactionDate) wajib diisi');
+  }
+
+  if (!data.transactionDetail || data.transactionDetail.length < 2) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction detail minimal 2 baris transaksi');
+  }
+
+  // Validate debit and credit balance
+  const totalDebit = data.transactionDetail.reduce((sum, item) => sum + (Number(item.debit) || 0), 0);
+  const totalCredit = data.transactionDetail.reduce((sum, item) => sum + (Number(item.credit) || 0), 0);
+  if (totalDebit <= 0 || totalCredit <= 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit dan kredit harus lebih dari 0');
+  }
+  if (Math.abs(totalDebit - totalCredit) > 0.0001) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction is not balanced. Total debit must be equal to total credit');
+  }
+
+  // Validate account existence for the site
+  const accountIds = data.transactionDetail.map((td) => td.account);
+  const existingAccounts = await Account.find({
+    _id: { $in: accountIds },
+    site: data.site,
+    deleted: false,
+  });
+  const uniqueAccountIds = new Set(accountIds.map((id) => id.toString()));
+  if (existingAccounts.length !== uniqueAccountIds.size) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Satu atau lebih akun tidak ditemukan atau tidak aktif');
+  }
+
+  // Check transactionNumber uniqueness if provided
+  if (data.transactionNumber) {
+    const existing = await JournalTransaction.findOne({
+      site: data.site,
+      transactionNumber: data.transactionNumber,
+      deleted: false,
+    });
+    if (existing) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
+    }
+  }
+
+  // Upload attachments if provided
+  let attachmentIds = [];
+  if (data.attachments && data.attachments.length > 0) {
+    const uploaded = await MediasModule.service.uploadFiles(data.attachments, data.site);
+    attachmentIds = uploaded.map((a) => a._id);
+  }
+
+  const payload = {
+    transactionNumber: data.transactionNumber,
+    transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
+    transactionDetail: data.transactionDetail,
+    notes: data.notes,
+    attachments: attachmentIds,
+  };
+
+  // eslint-disable-next-line global-require
+  const pendingChangeService = require('../pendingChange/pendingChange.service');
+  // eslint-disable-next-line global-require
+  const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
+
+  const pendingChange = await pendingChangeService.createPendingChange({
+    site: data.site,
+    type: PENDING_CHANGE_TYPE.JOURNAL,
+    referenceModel: 'JournalTransaction',
+    referenceId: null,
+    notes: data.notes || 'External Journal Entry',
+    payload,
+  });
+
+  logger.info(`External journal entry requested as pending change ${pendingChange._id} for site ${data.site}`);
+  return pendingChange;
 };
