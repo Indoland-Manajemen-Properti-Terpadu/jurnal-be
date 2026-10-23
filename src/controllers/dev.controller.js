@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../utils/catchAsync');
 const { Product } = require('../modules/product/product.model');
+const { Unit } = require('../modules/unit/unit.model');
 const { PaymentMethod } = require('../modules/paymentMethod/paymentMethod.model');
 const { Sale } = require('../modules/sale/sale.model');
 const { SalePayment } = require('../modules/salePayment/salePayment.model');
@@ -22,6 +23,7 @@ const resetData = catchAsync(async (req, res) => {
 
   // Transactional & Master data to delete
   await Product.deleteMany({ site: siteId });
+  await Unit.deleteMany({ site: siteId });
   await PaymentMethod.deleteMany({ site: siteId });
   await Sale.deleteMany({ site: siteId });
   await SalePayment.deleteMany({ site: siteId });

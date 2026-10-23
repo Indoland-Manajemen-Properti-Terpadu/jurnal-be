@@ -3,6 +3,7 @@ const { objectId } = require('../../validations/custom.validation');
 
 const productBody = Joi.object().keys({
   productCategory: Joi.string().custom(objectId).allow('', null),
+  unit: Joi.string().custom(objectId).allow('', null),
   name: Joi.string().trim().required(),
   sku: Joi.string().allow('', null),
   image: Joi.string().allow('', null),

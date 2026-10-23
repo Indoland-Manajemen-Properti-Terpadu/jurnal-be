@@ -4,6 +4,7 @@
 const { Site } = require('../site.model');
 const { Product } = require('../../modules/product/product.model');
 const { ProductCategory } = require('../../modules/productCategory/productCategory.model');
+const { Unit } = require('../../modules/unit/unit.model');
 const { AccountMapping } = require('../../modules/setting/setting.model');
 const { Account } = require('../../modules/account/account.model');
 const { Tax } = require('../../modules/tax/tax.model');
@@ -13,6 +14,7 @@ const defaultProducts = [
     name: 'Air',
     categoryName: 'Utility',
     external_code: 'water_utility',
+    unitName: 'm3',
     salesAccountNumber: '4-10003',
     purchaseAccountNumber: '5-10002',
     accountReceivableNumber: '1-10103',
@@ -22,6 +24,7 @@ const defaultProducts = [
     name: 'Listrik',
     categoryName: 'Utility',
     external_code: 'electric_utility',
+    unitName: 'kWh',
     salesAccountNumber: '4-10002',
     purchaseAccountNumber: '5-10001',
     accountReceivableNumber: '1-10104',
@@ -31,6 +34,7 @@ const defaultProducts = [
     name: 'Service charge',
     categoryName: 'IPL',
     external_code: 'ipl_sc',
+    unitName: 'Bulan',
     salesAccountNumber: '4-10001',
     purchaseAccountNumber: null,
     accountReceivableNumber: '1-10101',
@@ -40,9 +44,20 @@ const defaultProducts = [
     name: 'Sinking Fund',
     categoryName: 'IPL',
     external_code: 'ipl_sf',
+    unitName: 'Bulan',
     salesAccountNumber: '2-20000',
     purchaseAccountNumber: null,
     accountReceivableNumber: '1-10102',
+    accountPayableNumber: null,
+  },
+  {
+    name: 'Installment',
+    categoryName: 'Other',
+    external_code: 'installment',
+    unitName: 'Bulan',
+    salesAccountNumber: null,
+    purchaseAccountNumber: null,
+    accountReceivableNumber: null,
     accountPayableNumber: null,
   },
 ];
@@ -136,6 +151,19 @@ const migrate = async () => {
           if (acc) specificAccountPayable = acc._id;
         }
 
+        let unitDoc = null;
+        if (prodDef.unitName) {
+          unitDoc = await Unit.findOne({ site: site._id, name: prodDef.unitName });
+          if (!unitDoc) {
+            unitDoc = await Unit.create({
+              site: site._id,
+              name: prodDef.unitName,
+              description: prodDef.unitName,
+            });
+            console.log(`  Created Unit "${prodDef.unitName}"`);
+          }
+        }
+
         // 3. Buat atau temukan Product
         const existingProduct = await Product.findOne({
           name: prodDef.name,
@@ -145,6 +173,7 @@ const migrate = async () => {
           await Product.create({
             site: site._id,
             productCategory: category._id,
+            unit: unitDoc ? unitDoc._id : null,
             name: prodDef.name,
             external_code: prodDef.external_code,
             buyingInfo: {
@@ -169,11 +198,18 @@ const migrate = async () => {
           });
           console.log(`  Created Product "${prodDef.name}" (Category: ${category.name})`);
         } else {
-          // Update the external_code if missing
+          let updated = false;
           if (!existingProduct.external_code) {
             existingProduct.external_code = prodDef.external_code;
+            updated = true;
+          }
+          if (!existingProduct.unit && unitDoc) {
+            existingProduct.unit = unitDoc._id;
+            updated = true;
+          }
+          if (updated) {
             await existingProduct.save();
-            console.log(`  Updated Product "${prodDef.name}" with external_code`);
+            console.log(`  Updated Product "${prodDef.name}" with external_code / unit`);
           } else {
             console.log(`  Product "${prodDef.name}" already exists, skipping...`);
           }

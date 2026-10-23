@@ -6,6 +6,7 @@ const productSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     productCategory: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductCategory', autopopulate: true },
+    unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true },
     name: { type: String, required: true, trim: true },
     sku: { type: String },
     external_code: { type: String, trim: true },

@@ -14,6 +14,7 @@ const configM = require('./config.migration');
 const trxUpdateM = require('./transactionUpdate.migration');
 const bankMasterMigration = require('./bankMaster.migration');
 const paymentTermMigration = require('./paymentTerm.migration');
+const paymentMethodMigration = require('./paymentMethod.migration');
 const accountMappingMigration = require('./accountMapping.migration');
 const productMasterMigration = require('./productMaster.migration');
 const saleAdjustedAmountMigration = require('./saleAdjustedAmount.migration');
@@ -37,6 +38,7 @@ const startMigration = validate(async () => {
   await trxUpdateM.migrate();
   await bankMasterMigration.runBankMigration();
   await paymentTermMigration.migrate();
+  await paymentMethodMigration.migrate();
   await accountMappingMigration.migrate();
   await productMasterMigration.migrate();
   await saleAdjustedAmountMigration.migrate();

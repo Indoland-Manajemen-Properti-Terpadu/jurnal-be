@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const { Site, User } = require('../models');
 const { Product } = require('../modules/product/product.model');
 const { ProductCategory } = require('../modules/productCategory/productCategory.model');
+const { Unit } = require('../modules/unit/unit.model');
 const { PaymentMethod } = require('../modules/paymentMethod/paymentMethod.model');
 const { Account } = require('../modules/account/account.model');
 const { Contact } = require('../modules/contact/contact.model');
@@ -17,6 +18,7 @@ const defaultProducts = [
     price: 1,
     category: 'Utility',
     external_code: 'water_utility',
+    unit: 'm3',
     salesAccountCode: '4-10003',
     accountReceivableCode: '1-10103',
   },
@@ -25,6 +27,7 @@ const defaultProducts = [
     price: 1,
     category: 'Utility',
     external_code: 'electric_utility',
+    unit: 'kWh',
     salesAccountCode: '4-10002',
     accountReceivableCode: '1-10104',
   },
@@ -33,6 +36,7 @@ const defaultProducts = [
     price: 1,
     category: 'IPL',
     external_code: 'ipl_sc',
+    unit: 'Bulan',
     salesAccountCode: '4-10001',
     accountReceivableCode: '1-10101',
   },
@@ -41,6 +45,7 @@ const defaultProducts = [
     price: 1,
     category: 'IPL',
     external_code: 'ipl_sf',
+    unit: 'Bulan',
     salesAccountCode: '2-20000',
     accountReceivableCode: '1-10102',
   },
@@ -49,9 +54,16 @@ const defaultProducts = [
     price: 0,
     category: 'Other',
     external_code: 'installment',
+    unit: 'Bulan',
     salesAccountCode: null,
     accountReceivableCode: null,
   },
+];
+
+const defaultUnits = [
+  { name: 'm3', description: 'Meter Kubik' },
+  { name: 'kWh', description: 'Kilowatt Hour' },
+  { name: 'Bulan', description: 'Bulan' },
 ];
 
 const defaultPaymentMethods = [
@@ -97,7 +109,47 @@ const defaultPaymentMethods = [
   },
 ];
 
+const createDefaultUnits = async (siteId, session = null) => {
+  const unitNames = defaultUnits.map((u) => u.name);
+  const unitMap = {};
+
+  let unitQuery = Unit.find({
+    site: siteId,
+    name: { $in: unitNames },
+  });
+  if (session) {
+    unitQuery = unitQuery.session(session);
+  }
+  const existingUnits = await unitQuery;
+
+  existingUnits.forEach((u) => {
+    unitMap[u.name] = u._id;
+  });
+
+  await Promise.all(
+    defaultUnits.map(async (uDef) => {
+      if (!unitMap[uDef.name]) {
+        const [createdUnit] = await Unit.create(
+          [
+            {
+              site: siteId,
+              name: uDef.name,
+              description: uDef.description,
+            },
+          ],
+          session ? { session } : {}
+        );
+        unitMap[uDef.name] = createdUnit._id;
+      }
+    })
+  );
+
+  return unitMap;
+};
+
 const createDefaultProducts = async (siteId, session = null) => {
+  const unitMap = await createDefaultUnits(siteId, session);
+
   const categoryNames = [...new Set(defaultProducts.map((p) => p.category))];
   const categoryMap = {};
 
@@ -164,12 +216,15 @@ const createDefaultProducts = async (siteId, session = null) => {
         query = query.session(session);
       }
       const existing = await query;
+      const unitId = prod.unit ? unitMap[prod.unit] || null : null;
+
       if (!existing) {
         await Product.create(
           [
             {
               site: siteId,
               productCategory: categoryMap[prod.category],
+              unit: unitId,
               name: prod.name,
               external_code: prod.external_code,
               sellingInfo: {
@@ -182,6 +237,9 @@ const createDefaultProducts = async (siteId, session = null) => {
           ],
           session ? { session } : {}
         );
+      } else if (!existing.unit && unitId) {
+        existing.unit = unitId;
+        await existing.save(session ? { session } : {});
       }
     })
   );
@@ -234,12 +292,26 @@ const createDefaultPaymentMethods = async (siteId, session = null) => {
           ],
           session ? { session } : {}
         );
+      } else {
+        let updated = false;
+        if (!existing.defaultAccount && pm.defaultAccountCode) {
+          existing.defaultAccount = accountMap.get(pm.defaultAccountCode) || null;
+          updated = true;
+        }
+        if (!existing.feeAccount && pm.feeAccountCode) {
+          existing.feeAccount = accountMap.get(pm.feeAccountCode) || null;
+          updated = true;
+        }
+        if (updated) {
+          await existing.save(session ? { session } : {});
+        }
       }
     })
   );
 };
 
 const initSiteDefaults = async (siteId, session = null) => {
+  await createDefaultUnits(siteId, session);
   await createDefaultProducts(siteId, session);
   await createDefaultPaymentMethods(siteId, session);
   await settingService.seedAccountMappings(siteId, { session, forceReset: true });
@@ -407,6 +479,7 @@ module.exports = {
   querySites,
   deleteSiteById,
   initSiteDefaults,
+  createDefaultUnits,
   createDefaultProducts,
   createDefaultPaymentMethods,
 };

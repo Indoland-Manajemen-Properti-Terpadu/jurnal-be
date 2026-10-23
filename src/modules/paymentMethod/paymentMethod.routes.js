@@ -25,6 +25,8 @@ router
     accessMiddleware(validate(paymentMethodValidation.getPaymentMethods), paymentMethodController.getPaymentMethods).read
   );
 
+router.route('/seed').post(accessMiddleware(paymentMethodController.seedPaymentMethods).create);
+
 router
   .route('/:paymentMethodId')
   .get(

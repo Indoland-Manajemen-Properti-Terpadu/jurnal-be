@@ -1,3 +1,4 @@
+/* eslint-disable camelcase */
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
@@ -36,4 +37,11 @@ module.exports.updatePaymentMethod = catchAsync(async (req, res) => {
 module.exports.deletePaymentMethod = catchAsync(async (req, res) => {
   await paymentMethodService.deletePaymentMethodById(req.params.paymentMethodId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Payment method deleted successfully');
+});
+
+module.exports.seedPaymentMethods = catchAsync(async (req, res) => {
+  // eslint-disable-next-line global-require
+  const { siteService } = require('../../services');
+  await siteService.createDefaultPaymentMethods(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Default payment methods seeded successfully', null);
 });
