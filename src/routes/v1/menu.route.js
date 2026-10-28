@@ -7,7 +7,7 @@ const { menuController } = require('../../controllers');
 const router = express.Router();
 
 const accessMiddleware = (...additionalMiddlewares) => ({
-  read: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.READ), ...additionalMiddlewares],
+  read: [auth(), menuAccess(MENU.SETTING_ROLE, ACCESS_METHOD.READ), ...additionalMiddlewares],
 });
 
 router

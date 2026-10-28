@@ -20,6 +20,18 @@ const menuSchema = mongoose.Schema(
     parentMenuId: {
       type: mongoose.Schema.Types.String,
     },
+    // plain-language explanation shown in the role management UI
+    description: {
+      type: mongoose.Schema.Types.String,
+      trim: true,
+    },
+    // what each right means for this menu, shown as a hint on the permission matrix
+    actions: {
+      create: { type: mongoose.Schema.Types.String, trim: true },
+      read: { type: mongoose.Schema.Types.String, trim: true },
+      update: { type: mongoose.Schema.Types.String, trim: true },
+      delete: { type: mongoose.Schema.Types.String, trim: true },
+    },
     enabled: {
       type: [mongoose.Schema.Types.String],
       enum: ['c', 'r', 'u', 'd'],

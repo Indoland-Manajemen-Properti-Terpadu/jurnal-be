@@ -2,18 +2,14 @@ const httpStatus = require('http-status');
 const { User, Site, AccessRole } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { ACCESS_ROLE_DEFAULT } = require('../constant/roles');
+const { isUnrestricted, findExceedingRights } = require('../utils/permissionRights');
 
 const idOf = (value) => String(value?._id ?? value?.id ?? value);
 
-const isSuperAdminActor = (actor = {}) =>
-  actor.role === 'superadmin' ||
-  !!actor.isApiToken ||
-  (actor.accessRole || []).some((r) => r.isDefault && r.name === ACCESS_ROLE_DEFAULT.SUPERADMIN);
-
 /**
  * Make sure access roles can be assigned by the actor within the given site:
- * they must exist, be a default role or belong to the same site, and the default
- * Super Admin role can only be granted by a Super Admin.
+ * they must exist, be a default role or belong to the same site, must not grant rights
+ * the actor does not have, and the default Super Admin role can only be granted by a Super Admin.
  * @param {Array<string>} accessRoleIds
  * @param {Object} options
  * @param {ObjectId|string} options.site
@@ -32,8 +28,18 @@ const assertAssignableAccessRoles = async (accessRoleIds, { site, actor }) => {
     if (!role.isDefault && idOf(role.site) !== String(site)) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Access role not found');
     }
-    if (role.isDefault && role.name === ACCESS_ROLE_DEFAULT.SUPERADMIN && !isSuperAdminActor(actor)) {
+    if (role.isDefault && role.name === ACCESS_ROLE_DEFAULT.SUPERADMIN && !isUnrestricted(actor)) {
       throw new ApiError(httpStatus.FORBIDDEN, 'Only Super Admin can assign the Super Admin role');
+    }
+    // nobody can hand out rights they do not have themselves
+    const exceeding = findExceedingRights(role.menuAccessRolePermission, actor);
+    if (exceeding.length > 0) {
+      throw new ApiError(
+        httpStatus.FORBIDDEN,
+        `Role "${role.name}" grants rights you do not have (${exceeding.slice(0, 3).join(', ')}${
+          exceeding.length > 3 ? ', ...' : ''
+        })`
+      );
     }
   });
 };

@@ -9,10 +9,11 @@ const { accessRoleController } = require('../../controllers');
 const router = express.Router();
 
 const accessMiddleware = (...additionalMiddlewares) => ({
-  create: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
-  read: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.READ), ...additionalMiddlewares],
-  update: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
-  delete: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
+  create: [auth(), menuAccess(MENU.SETTING_ROLE, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
+  // user managers need the role list to assign roles
+  read: [auth(), menuAccess.any([MENU.SETTING_USER, MENU.SETTING_ROLE], ACCESS_METHOD.READ), ...additionalMiddlewares],
+  update: [auth(), menuAccess(MENU.SETTING_ROLE, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
+  delete: [auth(), menuAccess(MENU.SETTING_ROLE, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
 router

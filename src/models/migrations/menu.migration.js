@@ -10,54 +10,122 @@ const { Menu } = require('../index');
 
 const allEnabled = ['c', 'r', 'u', 'd'];
 
+/**
+ * Menu catalog = the permissions that exist. Only add a menu when an endpoint enforces it,
+ * and always describe it: `description` and `actions` are shown to admins in the role matrix.
+ * Do not reorder or reuse `menuId` values; existing roles reference them.
+ */
 const data = [
-  { menuId: MENU.BNC, name: 'BANK-N-CASH', enabled: allEnabled },
-  { menuId: MENU.TRF_MONEY, name: 'TRANSFER-MONEY', parentMenuId: MENU.BNC, enabled: allEnabled },
-  { menuId: MENU.RCV_MONEY, name: 'RECEIVE-MONEY', parentMenuId: MENU.BNC, enabled: allEnabled },
-  { menuId: MENU.SEND_MONEY, name: 'SEND-MONEY', parentMenuId: MENU.BNC, enabled: allEnabled },
-  { menuId: MENU.BUDGET, name: 'BUDGET', enabled: ['c', 'r'] },
-  { menuId: MENU.BUDGET_IMB, name: 'BUDGET-IMB', parentMenuId: MENU.BUDGET, enabled: ['c', 'r'] },
-  { menuId: MENU.BUDGET_ISB, name: 'BUDGET-ISB', parentMenuId: MENU.BUDGET, enabled: ['c', 'r'] },
-  { menuId: MENU.PURCHASE, name: 'PURCHASE', enabled: allEnabled },
-  { menuId: MENU.PURCHASE_OFFER, name: 'PURCHASE-OFFER', parentMenuId: MENU.PURCHASE, enabled: allEnabled },
-  { menuId: MENU.PURCHASE_ORDER, name: 'PURCHASE-ORDER', parentMenuId: MENU.PURCHASE, enabled: allEnabled },
-  { menuId: MENU.PURCHASE_SHIP, name: 'PURCHASE-SHIP', parentMenuId: MENU.PURCHASE, enabled: allEnabled },
-  { menuId: MENU.PURCHASE_BILL, name: 'PURCHASE-BILL', parentMenuId: MENU.PURCHASE, enabled: allEnabled },
-  { menuId: MENU.PURCHASE_RTRN, name: 'PURCHASE-RTRN', parentMenuId: MENU.PURCHASE, enabled: allEnabled },
-  { menuId: MENU.PURCHASE_RQST, name: 'PURCHASE-RQST', parentMenuId: MENU.PURCHASE, enabled: allEnabled },
-  { menuId: MENU.PURCHASE_IF, name: 'PURCHASE-IF', parentMenuId: MENU.PURCHASE, enabled: ['c'] },
-  { menuId: MENU.SALES, name: 'SALES', enabled: allEnabled },
-  { menuId: MENU.SALES_ORDER, name: 'SALES-ORDER', parentMenuId: MENU.SALES, enabled: allEnabled },
-  { menuId: MENU.SALES_SHIP, name: 'SALES-SHIP', parentMenuId: MENU.SALES, enabled: allEnabled },
-  { menuId: MENU.SALES_BILL, name: 'SALES-BILL', parentMenuId: MENU.SALES, enabled: allEnabled },
-  { menuId: MENU.SALES_RTRN, name: 'SALES-RTRN', parentMenuId: MENU.SALES, enabled: allEnabled },
-  { menuId: MENU.SALES_IF, name: 'SALES-IF', parentMenuId: MENU.SALES, enabled: ['c'] },
-  { menuId: MENU.COST, name: 'COST', enabled: allEnabled },
-  { menuId: MENU.COST_CB, name: 'COST-CB', parentMenuId: MENU.COST, enabled: allEnabled },
-  { menuId: MENU.COST_PB, name: 'COST-PB', parentMenuId: MENU.COST, enabled: ['c', 'r'] },
-  { menuId: MENU.CONTACT, name: 'CONTACT', enabled: allEnabled },
-  { menuId: MENU.PRODUCT, name: 'PRODUCT', enabled: allEnabled },
-  { menuId: MENU.PRODUCT_STOCK_ADJST, name: 'PRODUCT-STOCK-ADJST', parentMenuId: MENU.PRODUCT, enabled: allEnabled },
-  { menuId: MENU.PRODUCT_CONVERSION, name: 'PRODUCT-CONVERSION', parentMenuId: MENU.PRODUCT, enabled: allEnabled },
-  { menuId: MENU.PRODUCT_WAREHOUSE_TF, name: 'PRODUCT-WAREHOUSE-TF', parentMenuId: MENU.PRODUCT, enabled: allEnabled },
-  { menuId: MENU.PRDCTN, name: 'PRODUCTION', enabled: allEnabled },
-  { menuId: MENU.PRDCTN_BOM, name: 'PRODUCTION-BOM', parentMenuId: MENU.PRDCTN, enabled: allEnabled },
-  { menuId: MENU.PRDCTN_WO, name: 'PRODUCTION-WO', parentMenuId: MENU.PRDCTN, enabled: allEnabled },
-  { menuId: MENU.ASSET_MGMT, name: 'ASSET-MANAGEMENT', enabled: allEnabled },
-  { menuId: MENU.ASSET_MGMT_DFRD, name: 'ASSET-MANAGEMENT-DEFFERED', parentMenuId: MENU.ASSET_MGMT, enabled: allEnabled },
-  { menuId: MENU.ASSET_MGMT_ACT, name: 'ASSET-MANAGEMENT-ACTIVE', parentMenuId: MENU.ASSET_MGMT, enabled: allEnabled },
-  { menuId: MENU.ASSET_MGMT_SD, name: 'ASSET-MANAGEMENT-SD', parentMenuId: MENU.ASSET_MGMT, enabled: allEnabled },
-  { menuId: MENU.ASSET_MGMT_DPR, name: 'ASSET-MANAGEMENT-DEFERRED', parentMenuId: MENU.ASSET_MGMT, enabled: allEnabled },
-  { menuId: MENU.GENLEDGER, name: 'GENLEDGER', enabled: allEnabled },
-  { menuId: MENU.GENLEDGER_JA, name: 'GENLEDGER-JA', parentMenuId: MENU.GENLEDGER, enabled: allEnabled },
-  { menuId: MENU.GENLEDGER_JT, name: 'GENLEDGER-JT', parentMenuId: MENU.GENLEDGER, enabled: allEnabled },
-  { menuId: MENU.GENLEDGER_BB, name: 'GENLEDGER-BB', parentMenuId: MENU.GENLEDGER, enabled: allEnabled },
-  { menuId: MENU.GENLEDGER_PL, name: 'GENLEDGER-PL', parentMenuId: MENU.GENLEDGER, enabled: allEnabled },
-  { menuId: MENU.GENLEDGER_CB, name: 'GENLEDGER-CB', parentMenuId: MENU.GENLEDGER, enabled: allEnabled },
-  { menuId: MENU.SETTING, name: 'SETTING', enabled: allEnabled },
-  { menuId: MENU.SETTING_USER, name: 'SETTING-USER', parentMenuId: MENU.SETTING, enabled: allEnabled },
-  { menuId: MENU.SETTING_COMPANY, name: 'SETTING-ROLE', parentMenuId: MENU.SETTING, enabled: allEnabled },
-  { menuId: MENU.SETTING_APPROVAL, name: 'SETTING-APPROVAL', parentMenuId: MENU.SETTING, enabled: allEnabled },
+  {
+    menuId: MENU.GENLEDGER,
+    name: 'General Ledger',
+    description:
+      'Pembukuan inti: jurnal, daftar akun (Chart of Accounts), periode akuntansi, rekonsiliasi bank, dan laporan Buku Besar.',
+    actions: {
+      create:
+        'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi saldo awal, dan reset akun; membuat periode akuntansi; import bank statement dan menyimpan pemetaan kas.',
+      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, periode akuntansi, bank statement, dan laporan Buku Besar (termasuk export PDF/Excel/CSV).',
+      update: 'Mengubah atau mengarsipkan akun, mengubah periode akuntansi, dan mencocokkan rekonsiliasi bank.',
+      delete: 'Membatalkan (void) jurnal, menghapus akun, dan menghapus periode akuntansi.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.GENLEDGER_BB,
+    name: 'Balance Sheet',
+    parentMenuId: MENU.GENLEDGER,
+    description: 'Laporan Neraca (Balance Sheet). Hanya untuk dilihat, tidak ada aksi ubah data.',
+    actions: { read: 'Melihat laporan Balance Sheet.' },
+    enabled: ['r'],
+  },
+  {
+    menuId: MENU.SALES,
+    name: 'Sales',
+    description: 'Penjualan: invoice, pembayaran, kwitansi, dan piutang per customer.',
+    actions: {
+      create: 'Membuat invoice dan mencatat pembayaran invoice.',
+      read: 'Melihat daftar dan detail invoice, pembayaran, kwitansi, mencetak invoice, serta piutang per customer.',
+      update:
+        'Mengubah invoice: edit invoice, denda keterlambatan, penyesuaian (adjustment), serta menambah atau menghapus item.',
+      delete: 'Menghapus invoice dan membatalkan pembayaran.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PRODUCT,
+    name: 'Products',
+    description: 'Master produk beserta kategori produk, satuan (unit), dan pajak (tax).',
+    actions: {
+      create: 'Menambah produk, kategori produk, satuan, dan pajak.',
+      read: 'Melihat daftar dan detail produk, kategori, satuan, dan pajak.',
+      update: 'Mengubah produk, kategori produk, satuan, dan pajak.',
+      delete: 'Menghapus produk, kategori produk, satuan, dan pajak.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.CONTACT,
+    name: 'Contacts',
+    description: 'Master kontak (customer dan supplier) beserta grup kontak.',
+    actions: {
+      create: 'Menambah kontak dan grup kontak, import kontak, dan sinkronisasi kontak.',
+      read: 'Melihat daftar dan detail kontak, grup kontak, serta export dan template import kontak.',
+      update: 'Mengubah kontak dan grup kontak.',
+      delete: 'Menghapus grup kontak dan mengarsipkan kontak.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SETTING,
+    name: 'Settings',
+    description:
+      'Pengaturan aplikasi: tag, termin dan metode pembayaran, format nomor, pemetaan akun, pengaturan umum, dan pengaturan pending change.',
+    actions: {
+      create: 'Menambah tag, termin pembayaran, metode pembayaran, dan format nomor, serta mengisi data awal pemetaan akun.',
+      read: 'Melihat semua pengaturan tersebut.',
+      update: 'Mengubah semua pengaturan tersebut.',
+      delete: 'Menghapus tag, termin pembayaran, metode pembayaran, dan format nomor.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SETTING_USER,
+    name: 'User Management',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Mengelola pengguna aplikasi dan melihat riwayat perubahan user dan role (audit log). User hanya bisa diberi role yang hak aksesnya tidak melebihi hak Anda sendiri.',
+    actions: {
+      create: 'Menambah user baru dan memberinya role.',
+      read: 'Melihat daftar user, daftar role yang bisa diberikan, dan audit log perubahan user dan role.',
+      update: 'Mengubah data user, mereset password, mengaktifkan atau menonaktifkan user, dan mengganti role user.',
+    },
+    enabled: ['c', 'r', 'u'],
+  },
+  {
+    menuId: MENU.SETTING_ROLE,
+    name: 'Role Management',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Mengelola role dan hak akses (matriks permission). Hak di sebuah role tidak boleh melebihi hak Anda sendiri.',
+    actions: {
+      create: 'Membuat role custom.',
+      read: 'Melihat daftar role, matriks permission, dan audit log perubahan role.',
+      update: 'Mengubah nama, deskripsi, dan permission role custom.',
+      delete: 'Menghapus role custom yang tidak dipakai user mana pun.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SETTING_APPROVAL,
+    name: 'Approval',
+    parentMenuId: MENU.SETTING,
+    description: 'Persetujuan perubahan yang menunggu (pending changes) beserta pengaturan auto-approve.',
+    actions: {
+      read: 'Melihat daftar dan jumlah pending changes serta pengaturan auto-approve.',
+      update: 'Menyetujui pending change (satu atau semua), menjalankan auto-approve, dan mengubah pengaturannya.',
+    },
+    enabled: ['r', 'u'],
+  },
 ];
 
 const migrate = async () => {

@@ -12,7 +12,7 @@ router
   .route('/')
   .get(
     auth(),
-    menuAccess(MENU.SETTING, ACCESS_METHOD.READ),
+    menuAccess.any([MENU.SETTING_USER, MENU.SETTING_ROLE], ACCESS_METHOD.READ),
     validate(rbacAuditLogValidation.getRbacAuditLogs),
     rbacAuditLogController.getRbacAuditLogs
   );

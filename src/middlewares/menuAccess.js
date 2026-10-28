@@ -1,19 +1,37 @@
 const httpStatus = require('http-status');
 const ApiError = require('../utils/ApiError');
 
-const menuAccess =
-  (menuId, method = '') =>
-  (req, _, next) => {
+const hasRight = (user, menuId, method) =>
+  (user.mergedPermissions || []).some((e) => e.menu?.menuId === menuId && e[method] === true);
+
+const createMiddleware = (menuIds, method) => {
+  const middleware = (req, _, next) => {
     const { user } = req;
 
     // the external app principal is already restricted to its own routes by `auth`
     // user.role `superadmin` can bypass this access role
     if (user.isApiToken || user.role === 'superadmin') return next();
 
-    const hasAccess = (user.mergedPermissions || []).some((e) => e.menu?.menuId === menuId && e[method] === true);
-    if (!hasAccess) return next(new ApiError(httpStatus.FORBIDDEN, 'Forbidden Access Role'));
-
+    if (!menuIds.some((menuId) => hasRight(user, menuId, method))) {
+      return next(new ApiError(httpStatus.FORBIDDEN, 'Forbidden Access Role'));
+    }
     return next();
   };
+  // read by `npm run check:permissions` to verify that every route is protected
+  middleware.menuAccess = { menuIds, method };
+  return middleware;
+};
+
+/**
+ * Require `method` access on a menu.
+ * @param {string} menuId - one of `MENU` in `constant/roles.js`
+ * @param {string} method - one of `ACCESS_METHOD`
+ */
+const menuAccess = (menuId, method = '') => createMiddleware([menuId], method);
+
+/**
+ * Require `method` access on at least one of the menus.
+ */
+menuAccess.any = (menuIds, method = '') => createMiddleware(menuIds, method);
 
 module.exports = menuAccess;

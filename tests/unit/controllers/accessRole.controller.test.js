@@ -36,6 +36,7 @@ describe('accessRole.controller updateAdditionalAccessRoles', () => {
     params: { id: 'role1' },
     body: { name: 'New', menuAccessRolePermission: [{ menuId: 'JP-SALES', read: true }] },
     site: { id: 'site1' },
+    user: { role: 'superadmin' },
   });
 
   beforeEach(() => {
@@ -107,5 +108,58 @@ describe('accessRole.controller deleteAccessRole', () => {
     expect(menuAccessRolePermissionService.deleteManyIds).toHaveBeenCalledWith(['p1', 'p2']);
     expect(rbacAuditLogService.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'ROLE_DELETE' }));
     expect(res.send).toHaveBeenCalled();
+  });
+});
+
+describe('accessRole.controller privilege escalation', () => {
+  const restricted = { role: 'user', accessRole: [], mergedPermissions: [{ menu: { menuId: 'JP-SETT' }, read: true }] };
+  const body = (extra = {}) => ({ name: 'R', menuAccessRolePermission: [{ menuId: 'JP-SALES', read: true }], ...extra });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    menuService.getMenus.mockResolvedValue([{ id: 'm1', menuId: 'JP-SALES' }]);
+    menuAccessRolePermissionService.createMenuAccessRolePermission.mockResolvedValue([{ id: 'new1' }]);
+    accessRoleService.createAdditionalAccessRoles.mockResolvedValue({ id: 'r1' });
+  });
+
+  test('rejects creating a role with rights the creator does not hold', async () => {
+    const { next } = await run(accessRoleController.createAdditionalAccessRoles, {
+      body: body(),
+      site: { id: 's1' },
+      user: restricted,
+    });
+    expect(next.mock.calls[0][0].statusCode).toBe(403);
+    expect(menuAccessRolePermissionService.createMenuAccessRolePermission).not.toHaveBeenCalled();
+  });
+
+  test('allows creating a role within the creator rights and for unrestricted actors', async () => {
+    const within = { ...restricted, mergedPermissions: [{ menu: { menuId: 'JP-SALES' }, read: true }] };
+    expect(
+      (await run(accessRoleController.createAdditionalAccessRoles, { body: body(), site: { id: 's1' }, user: within })).next
+    ).not.toHaveBeenCalled();
+    expect(
+      (
+        await run(accessRoleController.createAdditionalAccessRoles, {
+          body: body(),
+          site: { id: 's1' },
+          user: { role: 'superadmin' },
+        })
+      ).next
+    ).not.toHaveBeenCalled();
+  });
+
+  test('re-saving an existing role does not count its current rights as new grants', async () => {
+    const role = {
+      menuAccessRolePermission: [{ id: 'old1', menu: { menuId: 'JP-SALES' }, read: true }],
+      save: jest.fn(),
+    };
+    accessRoleService.getAccessRoleByIdBySiteId.mockResolvedValue(role);
+    const { next } = await run(accessRoleController.updateAdditionalAccessRoles, {
+      params: { id: 'r1' },
+      body: body({ name: 'Renamed' }),
+      site: { id: 's1' },
+      user: restricted,
+    });
+    expect(next).not.toHaveBeenCalled();
   });
 });

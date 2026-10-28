@@ -48,6 +48,22 @@ describe('assertAssignableAccessRoles', () => {
     await expect(assertAssignableAccessRoles(['a', 'zzz'], { site, actor: {} })).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  test('rejects roles that grant rights the actor does not have', async () => {
+    const salesRole = {
+      _id: 'e',
+      isDefault: true,
+      name: 'Receivable Clerk',
+      menuAccessRolePermission: [{ menu: { menuId: 'JP-SALES' }, create: true, read: true, update: false, delete: true }],
+    };
+    const actorWith = (rights) => ({
+      role: 'user',
+      accessRole: [],
+      mergedPermissions: [{ menu: { menuId: 'JP-SALES' }, ...rights }],
+    });
+    await expect(assign([salesRole], actorWith({ create: true, read: true }))).rejects.toMatchObject({ statusCode: 403 });
+    await expect(assign([salesRole], actorWith({ create: true, read: true, delete: true }))).resolves.toBeUndefined();
+  });
+
   test('only a Super Admin (or the API) can assign the Super Admin role', async () => {
     await expect(assign([defaultSuper])).rejects.toMatchObject({ statusCode: 403 });
     await expect(assign([defaultSuper], { role: 'user', accessRole: [defaultAdmin] })).rejects.toMatchObject({

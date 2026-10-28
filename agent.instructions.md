@@ -232,3 +232,8 @@ Template import account memiliki kolom:
 | 2  | name            | String | Nama akun (wajib)                     |
 | 3  | categoryID      | String | ID kategori (wajib, harus ada di DB)  |
 | 4  | amount          | Number | Saldo awal (wajib, > 0)               |
+
+## 13. Permission (RBAC)
+
+Setiap fitur atau endpoint baru wajib punya permission (menu + hak CRUD) dan dilindungi `menuAccess`. Jika belum ada menu yang cocok, buat menu baru sekaligus (konstanta, katalog dengan `description` dan `actions`, seed role default, route, frontend). Panduan lengkap dan checklist ada di [CLAUDE.md](CLAUDE.md). Jalankan `npm run check:permissions` sebelum selesai.
+

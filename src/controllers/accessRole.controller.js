@@ -15,6 +15,7 @@ const pick = require('../utils/pick');
 const { fieldMap, idMap } = require('../utils/arrayMap');
 const { ACCESS_METHOD } = require('../constant/roles');
 const ApiError = require('../utils/ApiError');
+const { findExceedingRights } = require('../utils/permissionRights');
 
 const getAccessRoles = catchAsync(async (req, res) => {
   const filter = pick(req.query, ['isDefault']);
@@ -61,8 +62,23 @@ const createPermissionsForAllMenus = async (menuAccessRolePermission) => {
   return menuAccessRolePermissionService.createMenuAccessRolePermission(newMenuRolePermission);
 };
 
+/**
+ * A role can never grant more than the person saving it holds.
+ * `alreadyGranted` are the current permissions of the role, which are not new grants.
+ */
+const assertCanGrant = (menuAccessRolePermission, actor, alreadyGranted = []) => {
+  const exceeding = findExceedingRights(menuAccessRolePermission, actor, alreadyGranted);
+  if (exceeding.length > 0) {
+    throw new ApiError(
+      httpStatus.FORBIDDEN,
+      `You cannot grant rights you do not have (${exceeding.slice(0, 3).join(', ')}${exceeding.length > 3 ? ', ...' : ''})`
+    );
+  }
+};
+
 const createAdditionalAccessRoles = catchAsync(async (req, res) => {
   const { description, name, menuAccessRolePermission } = req.body;
+  assertCanGrant(menuAccessRolePermission, req.user);
 
   const newPermission = await createPermissionsForAllMenus(menuAccessRolePermission);
 
@@ -100,6 +116,7 @@ const updateAdditionalAccessRoles = catchAsync(async (req, res) => {
   if (!accessRole) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Access Role not found');
   }
+  assertCanGrant(menuAccessRolePermission, req.user, accessRole.menuAccessRolePermission);
   const existingMenuPermissionIds = accessRole.menuAccessRolePermission.map(idMap);
   const before = summarizeRole({
     name: accessRole.name,

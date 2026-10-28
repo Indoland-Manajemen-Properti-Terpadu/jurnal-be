@@ -9,10 +9,10 @@ const { buildApiPrincipal, verifyApiTokenRequest } = require('../utils/apiToken'
  * @param {Object} [options]
  * @param {boolean} [options.requireSite=true] - require a valid, existing `x-site-id`
  */
-const apiTokenAuth =
-  (options = {}) =>
-  async (req, res, next) => {
-    const { requireSite = true } = options;
+const apiTokenAuth = (options = {}) => {
+  const { requireSite = true } = options;
+
+  const middleware = async (req, res, next) => {
     try {
       const error = verifyApiTokenRequest(req);
       if (error) return next(error);
@@ -34,5 +34,9 @@ const apiTokenAuth =
       return next(err);
     }
   };
+  // read by `npm run check:permissions` to verify that every route is protected
+  middleware.apiTokenAuth = true;
+  return middleware;
+};
 
 module.exports = apiTokenAuth;
