@@ -5,6 +5,7 @@ const { Site } = require('./site.model');
 // const { Account } = require('./account.model');
 const { AccessRole, Menu, MenuAccessRolePermission, UserAccessRole } = require('./roleMenus');
 const { AppRoute } = require('./appRoutes.model');
+const { RbacAuditLog } = require('./rbacAuditLog.model');
 
 module.exports = {
   Token,
@@ -16,6 +17,7 @@ module.exports = {
   MenuAccessRolePermission,
   UserAccessRole,
   AppRoute,
+  RbacAuditLog,
 };
 
 require('./migrations');

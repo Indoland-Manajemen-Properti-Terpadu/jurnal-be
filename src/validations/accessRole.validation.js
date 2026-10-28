@@ -53,7 +53,14 @@ const getAccessRoleDetail = {
   }),
 };
 
+const deleteAccessRole = {
+  params: Joi.object().keys({
+    id: Joi.required().custom(objectId),
+  }),
+};
+
 module.exports = {
+  deleteAccessRole,
   createAdditionalRole,
   updateAdditionalRole,
   getAccessRoles,

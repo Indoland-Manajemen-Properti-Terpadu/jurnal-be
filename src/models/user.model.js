@@ -55,6 +55,11 @@ const userSchema = mongoose.Schema(
         autopopulate: true,
       },
     ],
+    // inactive users cannot log in or use existing tokens (undefined counts as active)
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
     isEmailVerified: {
       type: Boolean,
       default: false,

@@ -15,6 +15,11 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   delete: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
+// own profile: any authenticated user, no menu permission needed
+router.route('/me').get(auth(), userController.getMe);
+router.route('/me/permissions').get(auth(), userController.getMyPermissions);
+router.route('/me/password').post(auth(), validate(userValidation.changeMyPassword), userController.changeMyPassword);
+
 router.route('/get-id').get(auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.READ), userController.getUserByEmail);
 
 router

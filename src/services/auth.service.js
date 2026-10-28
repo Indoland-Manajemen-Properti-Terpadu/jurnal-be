@@ -76,6 +76,9 @@ const loginUserWithEmailAndPassword = async (email, password) => {
   if (!user || !(await user.isPasswordMatch(password))) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Incorrect email or password');
   }
+  if (user.isActive === false) {
+    throw new ApiError(httpStatus.UNAUTHORIZED, 'Account is disabled');
+  }
   return user;
 };
 
@@ -101,11 +104,13 @@ const refreshAuth = async (refreshToken) => {
   try {
     const refreshTokenDoc = await tokenService.verifyToken(refreshToken, tokenTypes.REFRESH);
     const user = await userService.getUserById(refreshTokenDoc.user);
-    if (!user) {
+    if (!user || user.isActive === false) {
       throw new Error();
     }
-    // await refreshTokenDoc.delete(); ini error nih aneh
-    return tokenService.generateAuthTokens(user);
+    const tokens = await tokenService.generateAuthTokens(user);
+    // rotate: the used refresh token cannot be replayed
+    await Token.deleteOne({ _id: refreshTokenDoc._id });
+    return tokens;
   } catch (error) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Please authenticate');
   }
@@ -185,7 +190,7 @@ const oauthLoginWithCode = async ({ code }) => {
 
   const generatedPassword = `${crypto.randomBytes(16).toString('hex')}${OAUTH_PASSWORD_STRENGTH_SUFFIX}`;
 
-  return userService.upsertOAuthUser({
+  const user = await userService.upsertOAuthUser({
     externalUserId: String(oauthUser.id),
     externalSiteId: String(oauthUser.id_site),
     site: localSite.id,
@@ -193,6 +198,10 @@ const oauthLoginWithCode = async ({ code }) => {
     email: oauthUser.email,
     password: generatedPassword,
   });
+  if (user.isActive === false) {
+    throw new ApiError(httpStatus.UNAUTHORIZED, 'Account is disabled');
+  }
+  return user;
 };
 
 /**

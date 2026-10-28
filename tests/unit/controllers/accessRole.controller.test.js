@@ -1,5 +1,15 @@
 const mockServices = {
-  accessRoleService: { getAccessRoleByIdBySiteId: jest.fn(), createAdditionalAccessRoles: jest.fn() },
+  accessRoleService: {
+    getAccessRoleByIdBySiteId: jest.fn(),
+    createAdditionalAccessRoles: jest.fn(),
+    deleteAccessRole: jest.fn(),
+  },
+  userService: { countUsersByAccessRole: jest.fn() },
+  rbacAuditLogService: {
+    RBAC_AUDIT_ACTION: { ROLE_CREATE: 'ROLE_CREATE', ROLE_UPDATE: 'ROLE_UPDATE', ROLE_DELETE: 'ROLE_DELETE' },
+    summarizeRole: jest.fn((role) => role),
+    record: jest.fn(),
+  },
   menuService: { getMenus: jest.fn() },
   menuAccessRolePermissionService: { createMenuAccessRolePermission: jest.fn(), deleteManyIds: jest.fn() },
 };
@@ -7,12 +17,12 @@ jest.mock('../../../src/services', () => mockServices);
 
 const accessRoleController = require('../../../src/controllers/accessRole.controller');
 
-const { accessRoleService, menuService, menuAccessRolePermissionService } = mockServices;
+const { accessRoleService, menuService, menuAccessRolePermissionService, userService, rbacAuditLogService } = mockServices;
 
 // catchAsync does not return the handler promise, so wait until it answers or fails
 const run = (handler, req) =>
   new Promise((resolve) => {
-    const res = { send: jest.fn() };
+    const res = { send: jest.fn(), status: jest.fn(() => res) };
     const next = jest.fn();
     res.send.mockImplementation(() => resolve({ res, next }));
     next.mockImplementation(() => resolve({ res, next }));
@@ -62,5 +72,40 @@ describe('accessRole.controller updateAdditionalAccessRoles', () => {
     const { next } = await run(accessRoleController.updateAdditionalAccessRoles, req());
     expect(next.mock.calls[0][0].statusCode).toBe(404);
     expect(menuAccessRolePermissionService.createMenuAccessRolePermission).not.toHaveBeenCalled();
+  });
+});
+
+describe('accessRole.controller deleteAccessRole', () => {
+  const req = () => ({ params: { id: 'role1' }, site: { id: 'site1' } });
+  let role;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    role = { name: 'Custom', menuAccessRolePermission: [{ id: 'p1' }, { id: 'p2' }] };
+    accessRoleService.getAccessRoleByIdBySiteId.mockResolvedValue(role);
+    userService.countUsersByAccessRole.mockResolvedValue(0);
+  });
+
+  test('returns 404 for default or foreign roles (not found within the site)', async () => {
+    accessRoleService.getAccessRoleByIdBySiteId.mockResolvedValue(null);
+    const { next } = await run(accessRoleController.deleteAccessRole, req());
+    expect(next.mock.calls[0][0].statusCode).toBe(404);
+    expect(accessRoleService.deleteAccessRole).not.toHaveBeenCalled();
+  });
+
+  test('returns 409 when the role is still assigned to users', async () => {
+    userService.countUsersByAccessRole.mockResolvedValue(2);
+    const { next } = await run(accessRoleController.deleteAccessRole, req());
+    expect(next.mock.calls[0][0].statusCode).toBe(409);
+    expect(accessRoleService.deleteAccessRole).not.toHaveBeenCalled();
+  });
+
+  test('deletes the role and its permissions and writes an audit log', async () => {
+    const { res, next } = await run(accessRoleController.deleteAccessRole, req());
+    expect(next).not.toHaveBeenCalled();
+    expect(accessRoleService.deleteAccessRole).toHaveBeenCalledWith('role1');
+    expect(menuAccessRolePermissionService.deleteManyIds).toHaveBeenCalledWith(['p1', 'p2']);
+    expect(rbacAuditLogService.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'ROLE_DELETE' }));
+    expect(res.send).toHaveBeenCalled();
   });
 });

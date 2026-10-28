@@ -29,6 +29,7 @@ router
   .patch(
     accessMiddleware(validate(accessRoleValidation.updateAdditionalRole), accessRoleController.updateAdditionalAccessRoles)
       .update
-  );
+  )
+  .delete(accessMiddleware(validate(accessRoleValidation.deleteAccessRole), accessRoleController.deleteAccessRole).delete);
 
 module.exports = router;

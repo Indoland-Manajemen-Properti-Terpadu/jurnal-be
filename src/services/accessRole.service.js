@@ -25,7 +25,12 @@ const createAdditionalAccessRoles = async (accessRole) => {
   return AccessRole.create(accessRole);
 };
 
+const deleteAccessRole = async (id) => {
+  return AccessRole.deleteOne({ _id: id });
+};
+
 module.exports = {
+  deleteAccessRole,
   getAccessRoles,
   getAccessRolesDetail,
   getAccessRoleByIdBySiteId,

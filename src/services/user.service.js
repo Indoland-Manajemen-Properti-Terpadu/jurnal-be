@@ -39,6 +39,36 @@ const assertAssignableAccessRoles = async (accessRoleIds, { site, actor }) => {
 };
 
 /**
+ * A site must always keep at least one active Super Admin. Throws when `user` is the last
+ * one and the change (deactivation or removing the role) would leave the site without.
+ * @param {User} user - user before the change
+ * @param {Object} change
+ * @param {boolean} [change.isActive]
+ * @param {Array<string>} [change.accessRole] - new access role ids (undefined = unchanged)
+ */
+const assertSiteKeepsSuperAdmin = async (user, { isActive, accessRole }) => {
+  const superAdminRole = await AccessRole.findOne({ isDefault: true, name: ACCESS_ROLE_DEFAULT.SUPERADMIN });
+  if (!superAdminRole) return;
+
+  const roleId = String(superAdminRole.id);
+  const isSuperAdmin = user.role === 'superadmin' || (user.accessRole || []).some((r) => idOf(r) === roleId);
+  if (!isSuperAdmin) return;
+
+  const staysSuperAdmin = user.role === 'superadmin' || accessRole === undefined || accessRole.map(String).includes(roleId);
+  if (isActive !== false && staysSuperAdmin) return;
+
+  const others = await User.countDocuments({
+    _id: { $ne: user.id },
+    site: idOf(user.site),
+    isActive: { $ne: false },
+    $or: [{ accessRole: superAdminRole.id }, { role: 'superadmin' }],
+  });
+  if (others === 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'The site must keep at least one active Super Admin');
+  }
+};
+
+/**
  * Create a user
  * @param {Object} userBody
  * @returns {Promise<User>}
@@ -101,9 +131,40 @@ const updateUserById = async (userId, updateBody, site) => {
   if (updateBody.email && (await User.isEmailTaken(updateBody.email, userId))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
   }
+  if (updateBody.isActive !== undefined || updateBody.accessRole !== undefined) {
+    await assertSiteKeepsSuperAdmin(user, updateBody);
+  }
   Object.assign(user, updateBody);
   await user.save();
   return user;
+};
+
+/**
+ * Change the password of a user after checking the current one
+ * @param {User} user
+ * @param {string} currentPassword
+ * @param {string} newPassword
+ * @returns {Promise<User>}
+ */
+const changePassword = async (user, currentPassword, newPassword) => {
+  if (!(await user.isPasswordMatch(currentPassword))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Current password is incorrect');
+  }
+  if (currentPassword === newPassword) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'New password must be different from the current password');
+  }
+  Object.assign(user, { password: newPassword });
+  await user.save();
+  return user;
+};
+
+/**
+ * Count users (any site) that hold an access role
+ * @param {ObjectId|string} accessRoleId
+ * @returns {Promise<number>}
+ */
+const countUsersByAccessRole = async (accessRoleId) => {
+  return User.countDocuments({ accessRole: accessRoleId });
 };
 
 /**
@@ -177,6 +238,8 @@ const upsertOAuthUser = async ({ externalUserId, externalSiteId, site, name, ema
 
 module.exports = {
   assertAssignableAccessRoles,
+  changePassword,
+  countUsersByAccessRole,
   createUser,
   queryUsers,
   getUserById,

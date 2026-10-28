@@ -65,6 +65,15 @@ const verifyToken = async (token, type) => {
 };
 
 /**
+ * Revoke every refresh token of a user (e.g. after a password change or deactivation)
+ * @param {ObjectId|string} userId
+ * @returns {Promise}
+ */
+const revokeUserRefreshTokens = async (userId) => {
+  return Token.deleteMany({ user: userId, type: tokenTypes.REFRESH });
+};
+
+/**
  * Generate auth tokens
  * @param {User} user
  * @returns {Promise<Object>}
@@ -122,6 +131,7 @@ module.exports = {
   generateToken,
   saveToken,
   verifyToken,
+  revokeUserRefreshTokens,
   generateAuthTokens,
   generateResetPasswordToken,
   generateVerifyEmailToken,

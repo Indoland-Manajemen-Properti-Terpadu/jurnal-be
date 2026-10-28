@@ -4,6 +4,7 @@ const userRoute = require('./user.route');
 const siteRoute = require('./site.route');
 const menuRoute = require('./menu.route');
 const accessRoleRoute = require('./accessRole.route');
+const rbacAuditLogRoute = require('./rbacAuditLog.route');
 
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
@@ -58,6 +59,10 @@ const defaultRoutes = [
   {
     path: '/access-role',
     route: accessRoleRoute,
+  },
+  {
+    path: '/rbac-audit-logs',
+    route: rbacAuditLogRoute,
   },
   {
     path: '/menus',

@@ -2,7 +2,15 @@
 const _ = require('lodash');
 const httpStatus = require('http-status');
 const catchAsync = require('../utils/catchAsync');
-const { accessRoleService, menuService, menuAccessRolePermissionService } = require('../services');
+const {
+  accessRoleService,
+  menuService,
+  menuAccessRolePermissionService,
+  userService,
+  rbacAuditLogService,
+} = require('../services');
+
+const { RBAC_AUDIT_ACTION, summarizeRole } = rbacAuditLogService;
 const pick = require('../utils/pick');
 const { fieldMap, idMap } = require('../utils/arrayMap');
 const { ACCESS_METHOD } = require('../constant/roles');
@@ -72,6 +80,15 @@ const createAdditionalAccessRoles = catchAsync(async (req, res) => {
     throw error;
   }
 
+  await rbacAuditLogService.record({
+    req,
+    action: RBAC_AUDIT_ACTION.ROLE_CREATE,
+    targetType: 'AccessRole',
+    targetId: accessRole.id,
+    targetName: name,
+    after: summarizeRole({ name, description, permissions: menuAccessRolePermission }),
+  });
+
   res.send(accessRole);
 });
 
@@ -84,6 +101,11 @@ const updateAdditionalAccessRoles = catchAsync(async (req, res) => {
     throw new ApiError(httpStatus.NOT_FOUND, 'Access Role not found');
   }
   const existingMenuPermissionIds = accessRole.menuAccessRolePermission.map(idMap);
+  const before = summarizeRole({
+    name: accessRole.name,
+    description: accessRole.description,
+    permissions: accessRole.menuAccessRolePermission,
+  });
 
   // Create-then-swap: the new permissions are created first and the old ones are only
   // deleted once the role points to the new set, so a failure never leaves the role
@@ -103,7 +125,53 @@ const updateAdditionalAccessRoles = catchAsync(async (req, res) => {
     await menuAccessRolePermissionService.deleteManyIds(existingMenuPermissionIds);
   }
 
+  await rbacAuditLogService.record({
+    req,
+    action: RBAC_AUDIT_ACTION.ROLE_UPDATE,
+    targetType: 'AccessRole',
+    targetId: accessRole.id,
+    targetName: name,
+    before,
+    after: summarizeRole({ name, description, permissions: menuAccessRolePermission }),
+  });
+
   res.send(accessRole);
+});
+
+const deleteAccessRole = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+  // default roles have no site, so they can never be found (and deleted) here
+  const accessRole = await accessRoleService.getAccessRoleByIdBySiteId(id, req.site.id);
+  if (!accessRole) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Access Role not found');
+  }
+  if ((await userService.countUsersByAccessRole(id)) > 0) {
+    throw new ApiError(httpStatus.CONFLICT, 'Access Role is still assigned to users');
+  }
+
+  const before = summarizeRole({
+    name: accessRole.name,
+    description: accessRole.description,
+    permissions: accessRole.menuAccessRolePermission,
+  });
+  const permissionIds = accessRole.menuAccessRolePermission.map(idMap);
+
+  await accessRoleService.deleteAccessRole(id);
+  if (permissionIds.length > 0) {
+    await menuAccessRolePermissionService.deleteManyIds(permissionIds);
+  }
+
+  await rbacAuditLogService.record({
+    req,
+    action: RBAC_AUDIT_ACTION.ROLE_DELETE,
+    targetType: 'AccessRole',
+    targetId: id,
+    targetName: accessRole.name,
+    before,
+  });
+
+  res.status(httpStatus.NO_CONTENT).send();
 });
 
 module.exports = {
@@ -111,4 +179,5 @@ module.exports = {
   getAccessRoleDetail,
   createAdditionalAccessRoles,
   updateAdditionalAccessRoles,
+  deleteAccessRole,
 };
