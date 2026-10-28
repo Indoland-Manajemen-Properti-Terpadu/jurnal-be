@@ -26,51 +26,52 @@ const toObjectId = (value, fieldName = 'id') => {
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Payment priority of sale items for auto-allocated partial payments (late fee is paid last)
+const PARTIAL_PAYMENT_ITEM_PRIORITY = ['electric_utility', 'water_utility', 'ipl_sc', 'ipl_sf'];
+
+const getItemPriority = (item) => {
+  const code = item.product && item.product.external_code;
+  const index = PARTIAL_PAYMENT_ITEM_PRIORITY.indexOf(code);
+  return index === -1 ? PARTIAL_PAYMENT_ITEM_PRIORITY.length : index;
+};
+
 /**
- * Split a partial payment across a sale's remaining late fee and item balances.
- * Late fee is paid first, the rest is spread proportionally to each item's unpaid amount.
+ * Split a partial payment across a sale's item balances by priority:
+ * electricity, water, service charge, sinking fund, any other item, then the remaining late fee.
+ * Each item is paid up to its unpaid amount before moving on to the next one.
  * @param {Object} sale
  * @param {number} amount
  * @param {number} precision
  * @returns {{ lateFeeAmount: number, items: Array<{ saleItemIndex: number, amount: number }> }}
  */
 const autoAllocatePartialPayment = (sale, amount, precision = 2) => {
-  const remainingLateFee = Math.max(0, (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0));
-  const lateFeeAmount = round(Math.min(remainingLateFee, amount), precision);
-  const amountForBase = round(amount - lateFeeAmount, precision);
-
   const unpaidItems = sale.items
     .map((item, saleItemIndex) => ({
       saleItemIndex,
+      priority: getItemPriority(item),
       unpaid: Math.max(0, (Number(item.amount) || 0) - (Number(item.paidAmount) || 0)),
     }))
-    .filter((it) => it.unpaid > 0);
+    .filter((it) => it.unpaid > 0)
+    .sort((a, b) => a.priority - b.priority || a.saleItemIndex - b.saleItemIndex);
 
+  let remaining = round(amount, precision);
   const items = [];
-  if (amountForBase <= 0) {
-    return { lateFeeAmount, items };
-  }
-
-  const totalUnpaid = unpaidItems.reduce((acc, it) => acc + it.unpaid, 0);
-  if (totalUnpaid <= 0) {
-    // Nothing tracked per item (e.g. global adjustments only): put it on the first item
-    items.push({ saleItemIndex: 0, amount: amountForBase });
-    return { lateFeeAmount, items };
-  }
-
-  let remaining = amountForBase;
-  unpaidItems.forEach((it, idx) => {
-    let allocated;
-    if (idx === unpaidItems.length - 1) {
-      allocated = remaining;
-    } else {
-      allocated = Math.min(round((it.unpaid / totalUnpaid) * amountForBase, precision), remaining);
-      remaining = round(remaining - allocated, precision);
-    }
+  unpaidItems.forEach((it) => {
+    const allocated = Math.min(it.unpaid, remaining);
     if (allocated > 0) {
       items.push({ saleItemIndex: it.saleItemIndex, amount: allocated });
+      remaining = round(remaining - allocated, precision);
     }
   });
+
+  const remainingLateFee = Math.max(0, (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0));
+  const lateFeeAmount = round(Math.min(remainingLateFee, remaining), precision);
+  remaining = round(remaining - lateFeeAmount, precision);
+
+  if (remaining > 0) {
+    // Nothing tracked per item (e.g. global adjustments only): put it on the first item
+    items.push({ saleItemIndex: 0, amount: remaining });
+  }
 
   return { lateFeeAmount, items };
 };

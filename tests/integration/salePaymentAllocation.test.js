@@ -161,7 +161,38 @@ describe('Sale payment allocation (installment)', () => {
     const sale102 = await Sale.findOne({ externalId: '102', site: site._id });
     expect(sale102.status).toBe(SALE_STATUS.PARTIAL_PAID);
     expect(sale102.remainingAmount).toBe(100000);
-    expect(sale102.items.map((it) => it.paidAmount)).toEqual([30000, 20000]);
+    // Water is paid before service charge
+    expect(sale102.items.map((it) => it.paidAmount)).toEqual([0, 50000]);
+  });
+
+  test('pays items by priority: electricity, water, service charge, sinking fund, then late fee', async () => {
+    const electricProduct = await Product.create({ site: site._id, name: 'Listrik', external_code: 'electric_utility' });
+    const sinkingProduct = await Product.create({ site: site._id, name: 'Sinking Fund', external_code: 'ipl_sf' });
+    await createSale(
+      '104',
+      new Date('2026-05-01'),
+      [
+        { product: sinkingProduct, amount: 20000 },
+        { product: iplProduct, amount: 30000 },
+        { product: waterProduct, amount: 40000 },
+        { product: electricProduct, amount: 50000 },
+      ],
+      { lateFeeAmount: 10000, remainingAmount: 150000 }
+    );
+
+    // 50k electricity + 40k water + 25k service charge
+    const pendingChange = await requestAllocation({
+      sales: ['104'],
+      amount: 115000,
+      idempotencyKey: 'inst-alloc-200-5',
+    });
+    const approved = await pendingChangeService.approvePendingChange(pendingChange._id, site._id);
+    expect(approved.payload.unallocatedAmount).toBe(0);
+
+    const sale104 = await Sale.findOne({ externalId: '104', site: site._id });
+    // items: [sinking fund, service charge, water, electricity]
+    expect(sale104.items.map((it) => it.paidAmount)).toEqual([0, 25000, 40000, 50000]);
+    expect(sale104.lateFeePaidAmount || 0).toBe(0);
   });
 
   test('records any amount left after all sales are paid as unallocated', async () => {
