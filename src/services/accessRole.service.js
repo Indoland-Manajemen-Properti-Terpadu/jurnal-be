@@ -12,7 +12,10 @@ const getAccessRoles = async (filter, options) => {
 
 const getAccessRolesDetail = async ({ id, site }, options) => {
   const accessRole = await AccessRole.findOne({ _id: id }, options);
-  if (!!accessRole.site && accessRole.site.toString() !== site) {
+  if (!accessRole) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Access Role not found');
+  }
+  if (!!accessRole.site && String(accessRole.site._id ?? accessRole.site) !== String(site)) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Access Role not found');
   }
   return accessRole;

@@ -1,7 +1,8 @@
 const passport = require('passport');
 const httpStatus = require('http-status');
 const ApiError = require('../utils/ApiError');
-const config = require('../config/config');
+const apiTokenAuth = require('./apiTokenAuth');
+const { API_TOKEN_HEADER, isApiTokenRoute } = require('../utils/apiToken');
 
 const verifyCallback = (req, resolve, reject) => async (err, user, info) => {
   if (err || info || !user) {
@@ -19,15 +20,10 @@ const verifyCallback = (req, resolve, reject) => async (err, user, info) => {
 };
 
 const auth = () => async (req, res, next) => {
-  const apiToken = req.headers['x-api-token'];
-  if (apiToken && apiToken === config.apiToken) {
-    req.user = { role: 'superadmin', isApiToken: true };
-    if (req.headers['x-site-id'] || req.query.siteId) {
-      req.site = { id: req.headers['x-site-id'] || req.query.siteId };
-    } else {
-      req.site = {};
-    }
-    return next();
+  if (req.headers[API_TOKEN_HEADER]) {
+    // the API token is only honoured on the routes consumed by external apps
+    if (!isApiTokenRoute(req)) return next(new ApiError(httpStatus.FORBIDDEN, 'Forbidden'));
+    return apiTokenAuth()(req, res, next);
   }
 
   return new Promise((resolve, reject) => {

@@ -6,7 +6,7 @@ const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 
 const router = express.Router();
 
-router.use(apiTokenAuth);
+router.use(apiTokenAuth({ requireSite: false }));
 
 router
   .route('/')

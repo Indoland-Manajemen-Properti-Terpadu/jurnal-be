@@ -46,7 +46,7 @@ router
 router
   .route('/external')
   .post(
-    apiTokenAuth,
+    apiTokenAuth(),
     upload.array(FILE_UPLOAD_FIELD, LIMIT_FILE_UPLOAD),
     parseJournalPayload,
     validate(journalValidation.createJournal),

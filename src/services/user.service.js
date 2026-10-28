@@ -1,6 +1,42 @@
 const httpStatus = require('http-status');
-const { User, Site } = require('../models');
+const { User, Site, AccessRole } = require('../models');
 const ApiError = require('../utils/ApiError');
+const { ACCESS_ROLE_DEFAULT } = require('../constant/roles');
+
+const idOf = (value) => String(value?._id ?? value?.id ?? value);
+
+const isSuperAdminActor = (actor = {}) =>
+  actor.role === 'superadmin' ||
+  !!actor.isApiToken ||
+  (actor.accessRole || []).some((r) => r.isDefault && r.name === ACCESS_ROLE_DEFAULT.SUPERADMIN);
+
+/**
+ * Make sure access roles can be assigned by the actor within the given site:
+ * they must exist, be a default role or belong to the same site, and the default
+ * Super Admin role can only be granted by a Super Admin.
+ * @param {Array<string>} accessRoleIds
+ * @param {Object} options
+ * @param {ObjectId|string} options.site
+ * @param {Object} options.actor - `req.user`
+ */
+const assertAssignableAccessRoles = async (accessRoleIds, { site, actor }) => {
+  const ids = [...new Set((accessRoleIds || []).map(String))];
+  if (ids.length === 0) return;
+
+  const accessRoles = await AccessRole.find({ _id: { $in: ids } });
+  if (accessRoles.length !== ids.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Access role not found');
+  }
+
+  accessRoles.forEach((role) => {
+    if (!role.isDefault && idOf(role.site) !== String(site)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Access role not found');
+    }
+    if (role.isDefault && role.name === ACCESS_ROLE_DEFAULT.SUPERADMIN && !isSuperAdminActor(actor)) {
+      throw new ApiError(httpStatus.FORBIDDEN, 'Only Super Admin can assign the Super Admin role');
+    }
+  });
+};
 
 /**
  * Create a user
@@ -53,11 +89,12 @@ const getUserByEmail = async (email) => {
  * Update user by id
  * @param {ObjectId} userId
  * @param {Object} updateBody
+ * @param {ObjectId|string} [site] - when given, the user must belong to this site
  * @returns {Promise<User>}
  */
-const updateUserById = async (userId, updateBody) => {
+const updateUserById = async (userId, updateBody, site) => {
   const user = await getUserById(userId);
-  if (!user) {
+  if (!user || (site && idOf(user.site) !== String(site))) {
     throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
   }
   if (updateBody.email && (await User.isEmailTaken(updateBody.email, userId))) {
@@ -138,6 +175,7 @@ const upsertOAuthUser = async ({ externalUserId, externalSiteId, site, name, ema
 };
 
 module.exports = {
+  assertAssignableAccessRoles,
   createUser,
   queryUsers,
   getUserById,

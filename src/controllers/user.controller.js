@@ -16,6 +16,7 @@ const createUser = catchAsync(async (req, res) => {
 const createUserSite = catchAsync(async (req, res) => {
   req.body.role = 'user';
   req.body.site = req.site.id;
+  await userService.assertAssignableAccessRoles(req.body.accessRole, { site: req.site.id, actor: req.user });
   const user = await userService.createUser(req.body);
   res.status(httpStatus.CREATED).send(user);
 });
@@ -48,11 +49,9 @@ const getUser = catchAsync(async (req, res) => {
   res.send(user);
 });
 
-/**
- * @unused
- */
 const updateUser = catchAsync(async (req, res) => {
-  const user = await userService.updateUserById(req.params.userId, req.body);
+  await userService.assertAssignableAccessRoles(req.body.accessRole, { site: req.site.id, actor: req.user });
+  const user = await userService.updateUserById(req.params.userId, req.body, req.site.id);
   res.send(user);
 });
 

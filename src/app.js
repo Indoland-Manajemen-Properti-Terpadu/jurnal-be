@@ -17,6 +17,11 @@ const ApiError = require('./utils/ApiError');
 
 const app = express();
 
+// make `req.ip` reflect the real client IP when running behind reverse proxies
+if (config.trustProxy !== undefined) {
+  app.set('trust proxy', config.trustProxy);
+}
+
 if (config.env !== 'test') {
   app.use(morgan.successHandler);
   app.use(morgan.errorHandler);

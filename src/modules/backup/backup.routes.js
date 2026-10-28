@@ -1,11 +1,14 @@
 const express = require('express');
-const auth = require('../../middlewares/auth');
+const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 const backupController = require('./backup.controller');
 
 const router = express.Router();
 
-router.route('/').get(auth(), backupController.listBackups).post(auth(), backupController.backupDatabase);
+// database-wide operations (all tenants): operator/API token + IP allowlist only, never tenant users
+router.use(apiTokenAuth({ requireSite: false }));
 
-router.route('/restore').post(auth(), backupController.restoreDatabase);
+router.route('/').get(backupController.listBackups).post(backupController.backupDatabase);
+
+router.route('/restore').post(backupController.restoreDatabase);
 
 module.exports = router;

@@ -31,6 +31,10 @@ const envVarsSchema = Joi.object()
     OAUTH_CLIENT_SECRET: Joi.string().allow(''),
     OAUTH_REDIRECT_URI: Joi.string().uri().allow(''),
     API_TOKEN: Joi.string().description('Master API token for external app consumption'),
+    API_TOKEN_ALLOWED_IPS: Joi.string()
+      .allow('')
+      .description('comma separated IPs/CIDRs allowed to use the API token (required in production)'),
+    TRUST_PROXY: Joi.number().integer().min(0).description('number of reverse proxy hops in front of the app'),
   })
   .unknown();
 
@@ -79,4 +83,9 @@ module.exports = {
     redirectUri: envVars.OAUTH_REDIRECT_URI,
   },
   apiToken: envVars.API_TOKEN,
+  apiTokenAllowedIps: (envVars.API_TOKEN_ALLOWED_IPS || '')
+    .split(',')
+    .map((ip) => ip.trim())
+    .filter(Boolean),
+  trustProxy: envVars.TRUST_PROXY,
 };

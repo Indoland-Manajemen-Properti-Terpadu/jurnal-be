@@ -3,34 +3,43 @@ const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const pendingChangeValidation = require('./pendingChange.validations');
 const pendingChangeController = require('./pendingChange.controller');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 
 const router = express.Router();
 
+const read = [auth(), menuAccess(MENU.SETTING_APPROVAL, ACCESS_METHOD.READ)];
+const update = [auth(), menuAccess(MENU.SETTING_APPROVAL, ACCESS_METHOD.UPDATE)];
+
 router
   .route('/')
-  .get(auth(), validate(pendingChangeValidation.getPendingChanges), pendingChangeController.getPendingChanges);
+  .get(...read, validate(pendingChangeValidation.getPendingChanges), pendingChangeController.getPendingChanges);
 
 router
   .route('/count')
-  .get(auth(), validate(pendingChangeValidation.getPendingChangesCount), pendingChangeController.getPendingChangesCount);
+  .get(...read, validate(pendingChangeValidation.getPendingChangesCount), pendingChangeController.getPendingChangesCount);
 
 router
   .route('/settings')
-  .get(auth(), pendingChangeController.getPendingChangeSetting)
+  .get(...read, pendingChangeController.getPendingChangeSetting)
   .put(
-    auth(),
+    ...update,
     validate(pendingChangeValidation.updatePendingChangeSetting),
     pendingChangeController.updatePendingChangeSetting
   );
 
-router.route('/run-auto-approve').post(auth(), pendingChangeController.runAutoApproveJob);
+router.route('/run-auto-approve').post(...update, pendingChangeController.runAutoApproveJob);
 
 router
   .route('/approve-all')
-  .put(auth(), validate(pendingChangeValidation.approveAllPendingChanges), pendingChangeController.approveAllPendingChanges);
+  .put(
+    ...update,
+    validate(pendingChangeValidation.approveAllPendingChanges),
+    pendingChangeController.approveAllPendingChanges
+  );
 
 router
   .route('/:pendingChangeId/approve')
-  .put(auth(), validate(pendingChangeValidation.approvePendingChange), pendingChangeController.approvePendingChange);
+  .put(...update, validate(pendingChangeValidation.approvePendingChange), pendingChangeController.approvePendingChange);
 
 module.exports = router;

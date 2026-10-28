@@ -1,22 +1,38 @@
 const httpStatus = require('http-status');
+const mongoose = require('mongoose');
 const ApiError = require('../utils/ApiError');
-const config = require('../config/config');
+const { Site } = require('../models');
+const { buildApiPrincipal, verifyApiTokenRequest } = require('../utils/apiToken');
 
-const apiTokenAuth = (req, res, next) => {
-  const apiToken = req.headers['x-api-token'];
-  if (!apiToken || apiToken !== config.apiToken) {
-    return next(new ApiError(httpStatus.UNAUTHORIZED, 'Invalid API Token'));
-  }
+/**
+ * Authenticate an external application via `x-api-token` (+ IP allowlist).
+ * @param {Object} [options]
+ * @param {boolean} [options.requireSite=true] - require a valid, existing `x-site-id`
+ */
+const apiTokenAuth =
+  (options = {}) =>
+  async (req, res, next) => {
+    const { requireSite = true } = options;
+    try {
+      const error = verifyApiTokenRequest(req);
+      if (error) return next(error);
 
-  // Set mock user and site to satisfy subsequent middlewares or controllers
-  req.user = { role: 'superadmin', isApiToken: true };
-  if (req.headers['x-site-id'] || req.query.siteId) {
-    req.site = { id: req.headers['x-site-id'] || req.query.siteId };
-  } else {
-    req.site = {};
-  }
+      const principal = buildApiPrincipal(req);
+      req.user = principal;
+      req.site = {};
 
-  next();
-};
+      if (principal.siteId) {
+        if (!mongoose.Types.ObjectId.isValid(principal.siteId) || !(await Site.exists({ _id: principal.siteId }))) {
+          return next(new ApiError(httpStatus.BAD_REQUEST, 'Invalid site'));
+        }
+        req.site = { id: principal.siteId };
+      } else if (requireSite) {
+        return next(new ApiError(httpStatus.BAD_REQUEST, 'x-site-id is required'));
+      }
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
 
 module.exports = apiTokenAuth;
