@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
+const moment = require('moment');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 
 const productSchema = mongoose.Schema(
@@ -48,7 +49,7 @@ productSchema.plugin(mongooseDelete, {
 
 productSchema.pre('validate', async function (next) {
   if (!this.sku) {
-    this.sku = `SKU-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    this.sku = `SKU-${moment().format('YYYYMMDD-HHmmss')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   }
   next();
 });
