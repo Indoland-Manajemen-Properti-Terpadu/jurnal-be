@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const settingService = require('./setting.service');
+const taxService = require('../tax/tax.service');
 const { NumberFormat } = require('./setting.model');
 
 // ===========================
@@ -91,4 +92,9 @@ module.exports.getPendingChangeSetting = catchAsync(async (req, res) => {
 module.exports.updatePendingChangeSetting = catchAsync(async (req, res) => {
   const setting = await settingService.updatePendingChangeSetting(req.site.id, req.body);
   return ApiResponse.success(res, httpStatus.OK, 'Pending change setting updated successfully', setting);
+});
+
+module.exports.ensureTax = catchAsync(async (req, res) => {
+  const { tax, created } = await taxService.ensureTax(req.site.id, req.body);
+  return ApiResponse.success(res, created ? httpStatus.CREATED : httpStatus.OK, created ? 'Tax created' : 'Tax found', tax);
 });

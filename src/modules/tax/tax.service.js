@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { Tax } = require('./tax.model');
 const ApiError = require('../../utils/ApiError');
+const settingService = require('../setting/setting.service');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'rate'];
 
@@ -17,6 +18,47 @@ const toObjectId = (value, fieldName = 'id') => {
 const createTax = async (payload) => {
   const tax = await Tax.create(payload);
   return tax;
+};
+
+/**
+ * Find the PPN tax with the given rate, or create it for an external app (proapps lease invoices).
+ * A new tax posts to the account mapped as "sales_tax_payable" (PPN keluaran): the same account that
+ * createSale falls back to when a tax has no sales account. Taxes have no receivable account;
+ * the receivable stays on the product / "accounts_receivable" mapping.
+ * @param {string} siteId
+ * @param {Object} data
+ * @param {number} data.rate
+ * @param {string} [data.name]
+ * @returns {Promise<{ tax: Tax, created: boolean }>}
+ */
+const ensureTax = async (siteId, { rate, name }) => {
+  const site = toObjectId(siteId, 'siteId');
+
+  const existing = await Tax.findOne({ site, rate, name: { $regex: /ppn|vat/i } }).setOptions({ autopopulate: false });
+  if (existing) return { tax: existing, created: false };
+
+  let mapping = null;
+  try {
+    mapping = await settingService.getAccountMappingByKey(siteId, 'sales_tax_payable');
+  } catch (error) {
+    if (error.statusCode !== httpStatus.NOT_FOUND) throw error;
+  }
+  const salesAccount = mapping && mapping.account && (mapping.account._id || mapping.account);
+  if (!salesAccount) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Akun PPN Keluaran (sales_tax_payable) belum diatur di pengaturan pemetaan akun, sehingga pajak tidak dapat dibuat'
+    );
+  }
+
+  const tax = await Tax.create({
+    site,
+    name: name || `PPN ${rate}%`,
+    rate,
+    description: 'Dibuat otomatis oleh integrasi proapps (invoice sewa)',
+    salesAccount,
+  });
+  return { tax, created: true };
 };
 
 const getTaxes = async (siteId, { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {
@@ -69,6 +111,7 @@ const deleteTaxById = async (taxId, siteId) => {
 
 module.exports = {
   createTax,
+  ensureTax,
   getTaxes,
   getTaxById,
   updateTaxById,

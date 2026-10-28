@@ -2,6 +2,7 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
+const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const settingController = require('./setting.controller');
 const settingValidation = require('./setting.validations');
@@ -26,6 +27,9 @@ router
   .get(accessMiddleware(validate(settingValidation.getNumberFormatDetail), settingController.getNumberFormatDetail).read)
   .put(accessMiddleware(validate(settingValidation.updateNumberFormat), settingController.updateNumberFormat).update)
   .delete(accessMiddleware(validate(settingValidation.deleteNumberFormat), settingController.deleteNumberFormat).delete);
+
+// Find or create a PPN tax for an external app (token only; the accounts come from the account mapping)
+router.route('/taxes/ensure').post(apiTokenAuth(), validate(settingValidation.ensureTax), settingController.ensureTax);
 
 // Account Mapping routes
 router.route('/account-mappings').get(accessMiddleware(settingController.getAccountMappings).read);

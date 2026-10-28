@@ -77,3 +77,10 @@ module.exports.updateGeneralSetting = {
 const pendingChangeValidation = require('../pendingChange/pendingChange.validations');
 
 module.exports.updatePendingChangeSetting = pendingChangeValidation.updatePendingChangeSetting;
+
+module.exports.ensureTax = {
+  body: Joi.object().keys({
+    rate: Joi.number().min(0).max(100).required(),
+    name: Joi.string().trim(),
+  }),
+};
