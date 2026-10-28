@@ -27,6 +27,441 @@ const toObjectId = (value, fieldName = 'id') => {
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * Split a partial payment across a sale's remaining late fee and item balances.
+ * Late fee is paid first, the rest is spread proportionally to each item's unpaid amount.
+ * @param {Object} sale
+ * @param {number} amount
+ * @param {number} precision
+ * @returns {{ lateFeeAmount: number, items: Array<{ saleItemIndex: number, amount: number }> }}
+ */
+const autoAllocatePartialPayment = (sale, amount, precision = 2) => {
+  const remainingLateFee = Math.max(0, (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0));
+  const lateFeeAmount = round(Math.min(remainingLateFee, amount), precision);
+  const amountForBase = round(amount - lateFeeAmount, precision);
+
+  const unpaidItems = sale.items
+    .map((item, saleItemIndex) => ({
+      saleItemIndex,
+      unpaid: Math.max(0, (Number(item.amount) || 0) - (Number(item.paidAmount) || 0)),
+    }))
+    .filter((it) => it.unpaid > 0);
+
+  const items = [];
+  if (amountForBase <= 0) {
+    return { lateFeeAmount, items };
+  }
+
+  const totalUnpaid = unpaidItems.reduce((acc, it) => acc + it.unpaid, 0);
+  if (totalUnpaid <= 0) {
+    // Nothing tracked per item (e.g. global adjustments only): put it on the first item
+    items.push({ saleItemIndex: 0, amount: amountForBase });
+    return { lateFeeAmount, items };
+  }
+
+  let remaining = amountForBase;
+  unpaidItems.forEach((it, idx) => {
+    let allocated;
+    if (idx === unpaidItems.length - 1) {
+      allocated = remaining;
+    } else {
+      allocated = Math.min(round((it.unpaid / totalUnpaid) * amountForBase, precision), remaining);
+      remaining = round(remaining - allocated, precision);
+    }
+    if (allocated > 0) {
+      items.push({ saleItemIndex: it.saleItemIndex, amount: allocated });
+    }
+  });
+
+  return { lateFeeAmount, items };
+};
+
+/**
+ * Apply a sale payment (journal + sale update) inside an existing session.
+ * The caller owns the transaction.
+ * @param {Object} data
+ * @param {string|null} performedBy
+ * @param {ClientSession} session
+ * @returns {Promise<SalePayment>}
+ */
+const applySalePayment = async (data, performedBy, session) => {
+  // Get the sale
+  let saleQuery;
+  if (mongoose.Types.ObjectId.isValid(data.sale)) {
+    saleQuery = { $or: [{ _id: data.sale }, { externalId: data.sale }], site: data.site };
+  } else {
+    saleQuery = { externalId: data.sale, site: data.site };
+  }
+
+  const sale = await Sale.findOne(saleQuery).session(session);
+
+  if (!sale) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
+  }
+
+  if (sale.status === SALE_STATUS.PAID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Sale is already fully paid');
+  }
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
+  }
+
+  // Check period lock before allowing payment creation
+  const lockedPeriod = await AccountingPeriod.findOne({
+    site: toObjectId(data.site, 'site'),
+    isActive: true,
+    deleted: false,
+    startDate: { $lte: moment(data.paymentDate).toDate() },
+    endDate: { $gte: moment(data.paymentDate).toDate() },
+  }).session(session);
+
+  if (lockedPeriod) {
+    const typeLabel = lockedPeriod.type === 'CLOSE' ? 'Tutup Buku' : 'Lock Period';
+    throw new ApiError(
+      httpStatus.FORBIDDEN,
+      `Tanggal pembayaran ${moment(data.paymentDate).format('DD/MM/YYYY')} berada dalam periode "${
+        lockedPeriod.name
+      }" (${typeLabel}). Pembuatan pembayaran tidak diizinkan.`
+    );
+  }
+
+  // Validate amount
+  if (data.amount <= 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
+  }
+  if (data.amount > sale.remainingAmount) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount exceeds remaining amount');
+  }
+
+  // Generate transaction number
+  if (!data.transactionNumber) {
+    try {
+      data.transactionNumber = await settingService.generateNextNumber(data.site, 'invoice');
+    } catch (err) {
+      data.transactionNumber = `PAY-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    }
+  }
+
+  // Upload attachments
+  let attachments = [];
+  if (data.attachments && data.attachments.length > 0) {
+    if (typeof data.attachments[0] === 'string' || mongoose.Types.ObjectId.isValid(data.attachments[0])) {
+      attachments = data.attachments;
+    } else {
+      const uploaded = await MediasModule.service.uploadFiles(data.attachments, data.site);
+      attachments = uploaded.map((a) => a._id);
+    }
+  }
+
+  // Fetch global AR mapping as fallback
+  const globalArMapping = await settingService.getAccountMappingByKey(data.site, 'accounts_receivable');
+  if (!globalArMapping || !globalArMapping.account) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Usaha" not configured');
+  }
+
+  // Handle Payment Method overrides
+  let debitAccount = data.depositAccount;
+  let adminFee = 0;
+  let feeAccount = null;
+
+  if (data.paymentMethod) {
+    let pmQuery;
+    if (mongoose.Types.ObjectId.isValid(data.paymentMethod)) {
+      pmQuery = {
+        $or: [{ _id: data.paymentMethod }, { external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+        site: data.site,
+      };
+    } else {
+      pmQuery = {
+        $or: [{ external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+        site: data.site,
+      };
+    }
+    const pm = await PaymentMethod.findOne(pmQuery).session(session);
+
+    if (pm) {
+      data.paymentMethod = pm._id; // Ensure it is stored as ObjectId
+      if (pm.defaultAccount) {
+        debitAccount = pm.defaultAccount._id || pm.defaultAccount;
+      }
+      if (pm.adminFee > 0) {
+        adminFee = pm.adminFee;
+        feeAccount = pm.feeAccount ? pm.feeAccount._id || pm.feeAccount : null;
+      }
+    } else {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment method not found');
+    }
+  }
+
+  // Fallback if depositAccount is not provided in body and payment method has no default account
+  if (!debitAccount) {
+    const globalDepositMapping = await settingService.getAccountMappingByKey(data.site, 'default_deposit_account');
+    if (globalDepositMapping && globalDepositMapping.account) {
+      debitAccount = globalDepositMapping.account._id || globalDepositMapping.account;
+    } else {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun penerimaan belum dipilih dan akun kas utama belum di-setting');
+    }
+  }
+
+  // If feeAccount is still null but we have adminFee, fallback to global admin fee expense
+  if (adminFee > 0 && !feeAccount) {
+    const globalFeeMapping = await settingService.getAccountMappingByKey(data.site, 'admin_fee_expense');
+    if (globalFeeMapping && globalFeeMapping.account) {
+      feeAccount = globalFeeMapping.account._id || globalFeeMapping.account;
+    } else {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping for Admin Fee Expense not configured');
+    }
+  }
+
+  // Calculate actual amount received in bank
+  const amountReceived = data.amount - adminFee;
+  if (amountReceived < 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount cannot be less than admin fee');
+  }
+
+  // Build journal transaction details
+  const transactionDetail = [];
+
+  // Debit: deposit account (bank/cash)
+  if (amountReceived > 0) {
+    transactionDetail.push({
+      account: debitAccount,
+      description: `Penerimaan pembayaran ${sale.transactionNumber}`,
+      debit: amountReceived,
+      credit: 0,
+    });
+  }
+
+  // Debit: admin fee expense
+  if (adminFee > 0) {
+    transactionDetail.push({
+      account: feeAccount,
+      description: `Biaya admin pembayaran ${sale.transactionNumber}`,
+      debit: adminFee,
+      credit: 0,
+    });
+  }
+
+  // 1. Determine allocation logic (Full vs Partial Payment)
+  let allocatedLateFee = 0;
+  const itemsToPay = []; // { saleItemIndex, amount, accountReceivable }
+  let isPartialPayment = data.amount < sale.remainingAmount;
+
+  // Safety check: if amount > remaining, treat as full (should be blocked by validation above though)
+  if (data.amount >= sale.remainingAmount) {
+    isPartialPayment = false;
+  }
+
+  if (isPartialPayment && data.autoAllocate && (!data.items || data.items.length === 0)) {
+    const generalSetting = await settingService.getGeneralSetting(data.site);
+    const allocation = autoAllocatePartialPayment(sale, data.amount, generalSetting.decimalPrecision ?? 2);
+
+    allocatedLateFee = allocation.lateFeeAmount;
+    allocation.items.forEach((it) => {
+      const saleItem = sale.items[it.saleItemIndex];
+      itemsToPay.push({
+        saleItemIndex: it.saleItemIndex,
+        amount: it.amount,
+        accountReceivable:
+          (saleItem && saleItem.accountReceivable) || globalArMapping.account._id || globalArMapping.account,
+      });
+    });
+
+    data.items = itemsToPay.map((it) => {
+      const saleItem = sale.items[it.saleItemIndex];
+      const extCode =
+        saleItem && saleItem.product && saleItem.product.external_code ? saleItem.product.external_code : 'UNKNOWN';
+      return {
+        productExternalCode: extCode,
+        amount: it.amount,
+      };
+    });
+    data.lateFeeAmount = allocatedLateFee;
+  } else if (isPartialPayment) {
+    if (!data.items || data.items.length === 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Produk yang dibayar harus dipilih untuk pembayaran parsial');
+    }
+
+    allocatedLateFee = data.lateFeeAmount || 0;
+    const sumItems = data.items.reduce((acc, item) => acc + item.amount, 0);
+
+    // Validate total amount
+    if (Math.abs(data.amount - (sumItems + allocatedLateFee)) > 0.01) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Total pembayaran harus sama dengan jumlah produk dan denda yang dipilih');
+    }
+
+    // Map frontend items to sale.items
+    for (const reqItem of data.items) {
+      // Find corresponding item in sale.items by product.external_code
+      const saleItemIndex = sale.items.findIndex((item) => {
+        const extCode = item.product && item.product.external_code ? item.product.external_code : null;
+        return extCode === reqItem.productExternalCode;
+      });
+
+      if (saleItemIndex === -1) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Produk dengan kode ${reqItem.productExternalCode} tidak ditemukan di invoice ini`
+        );
+      }
+
+      const saleItem = sale.items[saleItemIndex];
+
+      itemsToPay.push({
+        saleItemIndex,
+        amount: reqItem.amount,
+        accountReceivable: saleItem.accountReceivable || globalArMapping.account._id || globalArMapping.account,
+      });
+    }
+
+    const remainingLateFee = (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0);
+    if (allocatedLateFee > remainingLateFee) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pembayaran denda melebihi sisa tagihan denda');
+    }
+  } else {
+    // Full payment logic (Pay all remaining balances proportionally)
+    allocatedLateFee = (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0);
+    const amountForBase = data.amount - allocatedLateFee;
+
+    let totalSaleAR = 0;
+    sale.items.forEach((item) => {
+      totalSaleAR += (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+    });
+
+    if (amountForBase > 0) {
+      if (totalSaleAR === 0) {
+        // Fallback if totalSaleAR is 0 (e.g. custom items with 0 price but global adjustments)
+        itemsToPay.push({
+          saleItemIndex: 0,
+          amount: amountForBase,
+          accountReceivable: globalArMapping.account._id || globalArMapping.account,
+        });
+      } else {
+        let remainingCreditToAllocate = amountForBase;
+        for (let i = 0; i < sale.items.length; i++) {
+          const item = sale.items[i];
+          const itemBaseAmount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+
+          let allocatedCredit = 0;
+          if (i === sale.items.length - 1) {
+            allocatedCredit = remainingCreditToAllocate;
+          } else {
+            allocatedCredit = Math.round((itemBaseAmount / totalSaleAR) * amountForBase);
+            remainingCreditToAllocate -= allocatedCredit;
+          }
+
+          if (allocatedCredit > 0) {
+            itemsToPay.push({
+              saleItemIndex: i,
+              amount: allocatedCredit,
+              accountReceivable: item.accountReceivable || globalArMapping.account._id || globalArMapping.account,
+            });
+          }
+        }
+      }
+    }
+
+    // Update data.items for Full Payment so it's saved correctly
+    data.items = itemsToPay.map((it) => {
+      const saleItem = sale.items[it.saleItemIndex];
+      const extCode =
+        saleItem && saleItem.product && saleItem.product.external_code ? saleItem.product.external_code : 'UNKNOWN';
+      return {
+        productExternalCode: extCode,
+        amount: it.amount,
+      };
+    });
+    data.lateFeeAmount = allocatedLateFee;
+  }
+
+  // 2. Late Fee AR Allocation
+  if (allocatedLateFee > 0) {
+    const lateFeeReceivableMapping = await settingService.getAccountMappingByKey(data.site, 'late_fee_receivable');
+    if (!lateFeeReceivableMapping || !lateFeeReceivableMapping.account) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Denda" (late_fee_receivable) not configured');
+    }
+    transactionDetail.push({
+      account: lateFeeReceivableMapping.account._id || lateFeeReceivableMapping.account,
+      description: `Pembayaran piutang denda ${sale.transactionNumber}`,
+      debit: 0,
+      credit: allocatedLateFee,
+    });
+  }
+
+  // 3. Product AR Allocation
+  if (itemsToPay.length > 0) {
+    const creditAllocations = {};
+
+    for (const item of itemsToPay) {
+      const accountIdStr = item.accountReceivable.toString();
+      if (!creditAllocations[accountIdStr]) {
+        creditAllocations[accountIdStr] = 0;
+      }
+      creditAllocations[accountIdStr] += item.amount;
+    }
+
+    for (const [accountIdStr, allocatedCredit] of Object.entries(creditAllocations)) {
+      transactionDetail.push({
+        account: accountIdStr,
+        description: `Pembayaran piutang produk ${sale.transactionNumber}`,
+        debit: 0,
+        credit: allocatedCredit,
+      });
+    }
+  }
+
+  // Generate journal transaction number
+  const journalTrxNumber = await journalService.generateTransactionNumber(data.site, session);
+
+  const effectivePerformedBy = performedBy || (data.isApiToken ? 'API' : null);
+
+  // Create journal transaction
+  const journalTrx = await journalService.createJournalTransaction(
+    {
+      transactionNumber: journalTrxNumber,
+      transactionDate: data.paymentDate,
+      transactionType: 'DEFAULT',
+      transactionDetail,
+      notes: `Penerimaan pembayaran penjualan ${sale.transactionNumber}`,
+      site: data.site,
+    },
+    session,
+    effectivePerformedBy
+  );
+
+  const paymentData = {
+    ...data,
+    depositAccount: debitAccount,
+    paymentMethod: data.paymentMethod || null,
+    attachments: attachments.map((a) => a._id),
+    journalTransaction: journalTrx._id,
+  };
+
+  const [salePayment] = await SalePayment.create([paymentData], { session });
+
+  // Update sale payment tracking
+  sale.paidAmount += data.amount;
+  sale.remainingAmount = sale.finalAmount - sale.paidAmount;
+  sale.lateFeePaidAmount = (sale.lateFeePaidAmount || 0) + allocatedLateFee;
+
+  for (const item of itemsToPay) {
+    if (sale.items[item.saleItemIndex]) {
+      sale.items[item.saleItemIndex].paidAmount = (sale.items[item.saleItemIndex].paidAmount || 0) + item.amount;
+    }
+  }
+
+  if (sale.remainingAmount <= 0) {
+    sale.status = SALE_STATUS.PAID;
+    sale.remainingAmount = 0;
+  } else {
+    sale.status = SALE_STATUS.PARTIAL_PAID;
+  }
+
+  await sale.save({ session });
+
+  return salePayment;
+};
+
+/**
  * Create a sale payment and auto-create journal entry
  * @param {Object} data
  * @param {string|null} performedBy
@@ -37,357 +472,7 @@ const createSalePayment = async (data, performedBy = null) => {
   session.startTransaction();
 
   try {
-    // Get the sale
-    let saleQuery;
-    if (mongoose.Types.ObjectId.isValid(data.sale)) {
-      saleQuery = { $or: [{ _id: data.sale }, { externalId: data.sale }], site: data.site };
-    } else {
-      saleQuery = { externalId: data.sale, site: data.site };
-    }
-
-    const sale = await Sale.findOne(saleQuery).session(session);
-
-    if (!sale) {
-      throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
-    }
-
-    if (sale.status === SALE_STATUS.PAID) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Sale is already fully paid');
-    }
-    if (sale.status === SALE_STATUS.VOID) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
-    }
-
-    // Check period lock before allowing payment creation
-    const lockedPeriod = await AccountingPeriod.findOne({
-      site: toObjectId(data.site, 'site'),
-      isActive: true,
-      deleted: false,
-      startDate: { $lte: moment(data.paymentDate).toDate() },
-      endDate: { $gte: moment(data.paymentDate).toDate() },
-    }).session(session);
-
-    if (lockedPeriod) {
-      const typeLabel = lockedPeriod.type === 'CLOSE' ? 'Tutup Buku' : 'Lock Period';
-      throw new ApiError(
-        httpStatus.FORBIDDEN,
-        `Tanggal pembayaran ${moment(data.paymentDate).format('DD/MM/YYYY')} berada dalam periode "${
-          lockedPeriod.name
-        }" (${typeLabel}). Pembuatan pembayaran tidak diizinkan.`
-      );
-    }
-
-    // Validate amount
-    if (data.amount <= 0) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
-    }
-    if (data.amount > sale.remainingAmount) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount exceeds remaining amount');
-    }
-
-    // Generate transaction number
-    if (!data.transactionNumber) {
-      try {
-        data.transactionNumber = await settingService.generateNextNumber(data.site, 'invoice');
-      } catch (err) {
-        data.transactionNumber = `PAY-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-      }
-    }
-
-    // Upload attachments
-    let attachments = [];
-    if (data.attachments && data.attachments.length > 0) {
-      if (typeof data.attachments[0] === 'string' || mongoose.Types.ObjectId.isValid(data.attachments[0])) {
-        attachments = data.attachments;
-      } else {
-        const uploaded = await MediasModule.service.uploadFiles(data.attachments, data.site);
-        attachments = uploaded.map((a) => a._id);
-      }
-    }
-
-    // Fetch global AR mapping as fallback
-    const globalArMapping = await settingService.getAccountMappingByKey(data.site, 'accounts_receivable');
-    if (!globalArMapping || !globalArMapping.account) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Usaha" not configured');
-    }
-
-    // Handle Payment Method overrides
-    let debitAccount = data.depositAccount;
-    let adminFee = 0;
-    let feeAccount = null;
-
-    if (data.paymentMethod) {
-      let pmQuery;
-      if (mongoose.Types.ObjectId.isValid(data.paymentMethod)) {
-        pmQuery = {
-          $or: [{ _id: data.paymentMethod }, { external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
-          site: data.site,
-        };
-      } else {
-        pmQuery = {
-          $or: [{ external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
-          site: data.site,
-        };
-      }
-      const pm = await PaymentMethod.findOne(pmQuery).session(session);
-
-      if (pm) {
-        data.paymentMethod = pm._id; // Ensure it is stored as ObjectId
-        if (pm.defaultAccount) {
-          debitAccount = pm.defaultAccount._id || pm.defaultAccount;
-        }
-        if (pm.adminFee > 0) {
-          adminFee = pm.adminFee;
-          feeAccount = pm.feeAccount ? pm.feeAccount._id || pm.feeAccount : null;
-        }
-      } else {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Payment method not found');
-      }
-    }
-
-    // Fallback if depositAccount is not provided in body and payment method has no default account
-    if (!debitAccount) {
-      const globalDepositMapping = await settingService.getAccountMappingByKey(data.site, 'default_deposit_account');
-      if (globalDepositMapping && globalDepositMapping.account) {
-        debitAccount = globalDepositMapping.account._id || globalDepositMapping.account;
-      } else {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Akun penerimaan belum dipilih dan akun kas utama belum di-setting');
-      }
-    }
-
-    // If feeAccount is still null but we have adminFee, fallback to global admin fee expense
-    if (adminFee > 0 && !feeAccount) {
-      const globalFeeMapping = await settingService.getAccountMappingByKey(data.site, 'admin_fee_expense');
-      if (globalFeeMapping && globalFeeMapping.account) {
-        feeAccount = globalFeeMapping.account._id || globalFeeMapping.account;
-      } else {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping for Admin Fee Expense not configured');
-      }
-    }
-
-    // Calculate actual amount received in bank
-    const amountReceived = data.amount - adminFee;
-    if (amountReceived < 0) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount cannot be less than admin fee');
-    }
-
-    // Build journal transaction details
-    const transactionDetail = [];
-
-    // Debit: deposit account (bank/cash)
-    if (amountReceived > 0) {
-      transactionDetail.push({
-        account: debitAccount,
-        description: `Penerimaan pembayaran ${sale.transactionNumber}`,
-        debit: amountReceived,
-        credit: 0,
-      });
-    }
-
-    // Debit: admin fee expense
-    if (adminFee > 0) {
-      transactionDetail.push({
-        account: feeAccount,
-        description: `Biaya admin pembayaran ${sale.transactionNumber}`,
-        debit: adminFee,
-        credit: 0,
-      });
-    }
-
-    // 1. Determine allocation logic (Full vs Partial Payment)
-    let allocatedLateFee = 0;
-    const itemsToPay = []; // { saleItemIndex, amount, accountReceivable }
-    let isPartialPayment = data.amount < sale.remainingAmount;
-
-    // Safety check: if amount > remaining, treat as full (should be blocked by validation above though)
-    if (data.amount >= sale.remainingAmount) {
-      isPartialPayment = false;
-    }
-
-    if (isPartialPayment) {
-      if (!data.items || data.items.length === 0) {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Produk yang dibayar harus dipilih untuk pembayaran parsial');
-      }
-
-      allocatedLateFee = data.lateFeeAmount || 0;
-      const sumItems = data.items.reduce((acc, item) => acc + item.amount, 0);
-
-      // Validate total amount
-      if (Math.abs(data.amount - (sumItems + allocatedLateFee)) > 0.01) {
-        throw new ApiError(
-          httpStatus.BAD_REQUEST,
-          'Total pembayaran harus sama dengan jumlah produk dan denda yang dipilih'
-        );
-      }
-
-      // Map frontend items to sale.items
-      for (const reqItem of data.items) {
-        // Find corresponding item in sale.items by product.external_code
-        const saleItemIndex = sale.items.findIndex((item) => {
-          const extCode = item.product && item.product.external_code ? item.product.external_code : null;
-          return extCode === reqItem.productExternalCode;
-        });
-
-        if (saleItemIndex === -1) {
-          throw new ApiError(
-            httpStatus.BAD_REQUEST,
-            `Produk dengan kode ${reqItem.productExternalCode} tidak ditemukan di invoice ini`
-          );
-        }
-
-        const saleItem = sale.items[saleItemIndex];
-
-        itemsToPay.push({
-          saleItemIndex,
-          amount: reqItem.amount,
-          accountReceivable: saleItem.accountReceivable || globalArMapping.account._id || globalArMapping.account,
-        });
-      }
-
-      const remainingLateFee = (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0);
-      if (allocatedLateFee > remainingLateFee) {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Pembayaran denda melebihi sisa tagihan denda');
-      }
-    } else {
-      // Full payment logic (Pay all remaining balances proportionally)
-      allocatedLateFee = (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0);
-      const amountForBase = data.amount - allocatedLateFee;
-
-      let totalSaleAR = 0;
-      sale.items.forEach((item) => {
-        totalSaleAR += (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
-      });
-
-      if (amountForBase > 0) {
-        if (totalSaleAR === 0) {
-          // Fallback if totalSaleAR is 0 (e.g. custom items with 0 price but global adjustments)
-          itemsToPay.push({
-            saleItemIndex: 0,
-            amount: amountForBase,
-            accountReceivable: globalArMapping.account._id || globalArMapping.account,
-          });
-        } else {
-          let remainingCreditToAllocate = amountForBase;
-          for (let i = 0; i < sale.items.length; i++) {
-            const item = sale.items[i];
-            const itemBaseAmount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
-
-            let allocatedCredit = 0;
-            if (i === sale.items.length - 1) {
-              allocatedCredit = remainingCreditToAllocate;
-            } else {
-              allocatedCredit = Math.round((itemBaseAmount / totalSaleAR) * amountForBase);
-              remainingCreditToAllocate -= allocatedCredit;
-            }
-
-            if (allocatedCredit > 0) {
-              itemsToPay.push({
-                saleItemIndex: i,
-                amount: allocatedCredit,
-                accountReceivable: item.accountReceivable || globalArMapping.account._id || globalArMapping.account,
-              });
-            }
-          }
-        }
-      }
-
-      // Update data.items for Full Payment so it's saved correctly
-      data.items = itemsToPay.map((it) => {
-        const saleItem = sale.items[it.saleItemIndex];
-        const extCode =
-          saleItem && saleItem.product && saleItem.product.external_code ? saleItem.product.external_code : 'UNKNOWN';
-        return {
-          productExternalCode: extCode,
-          amount: it.amount,
-        };
-      });
-      data.lateFeeAmount = allocatedLateFee;
-    }
-
-    // 2. Late Fee AR Allocation
-    if (allocatedLateFee > 0) {
-      const lateFeeReceivableMapping = await settingService.getAccountMappingByKey(data.site, 'late_fee_receivable');
-      if (!lateFeeReceivableMapping || !lateFeeReceivableMapping.account) {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Account mapping "Piutang Denda" (late_fee_receivable) not configured');
-      }
-      transactionDetail.push({
-        account: lateFeeReceivableMapping.account._id || lateFeeReceivableMapping.account,
-        description: `Pembayaran piutang denda ${sale.transactionNumber}`,
-        debit: 0,
-        credit: allocatedLateFee,
-      });
-    }
-
-    // 3. Product AR Allocation
-    if (itemsToPay.length > 0) {
-      const creditAllocations = {};
-
-      for (const item of itemsToPay) {
-        const accountIdStr = item.accountReceivable.toString();
-        if (!creditAllocations[accountIdStr]) {
-          creditAllocations[accountIdStr] = 0;
-        }
-        creditAllocations[accountIdStr] += item.amount;
-      }
-
-      for (const [accountIdStr, allocatedCredit] of Object.entries(creditAllocations)) {
-        transactionDetail.push({
-          account: accountIdStr,
-          description: `Pembayaran piutang produk ${sale.transactionNumber}`,
-          debit: 0,
-          credit: allocatedCredit,
-        });
-      }
-    }
-
-    // Generate journal transaction number
-    const journalTrxNumber = await journalService.generateTransactionNumber(data.site);
-
-    const effectivePerformedBy = performedBy || (data.isApiToken ? 'API' : null);
-
-    // Create journal transaction
-    const journalTrx = await journalService.createJournalTransaction(
-      {
-        transactionNumber: journalTrxNumber,
-        transactionDate: data.paymentDate,
-        transactionType: 'DEFAULT',
-        transactionDetail,
-        notes: `Penerimaan pembayaran penjualan ${sale.transactionNumber}`,
-        site: data.site,
-      },
-      session,
-      effectivePerformedBy
-    );
-
-    const paymentData = {
-      ...data,
-      depositAccount: debitAccount,
-      paymentMethod: data.paymentMethod || null,
-      attachments: attachments.map((a) => a._id),
-      journalTransaction: journalTrx._id,
-    };
-
-    const [salePayment] = await SalePayment.create([paymentData], { session });
-
-    // Update sale payment tracking
-    sale.paidAmount += data.amount;
-    sale.remainingAmount = sale.finalAmount - sale.paidAmount;
-    sale.lateFeePaidAmount = (sale.lateFeePaidAmount || 0) + allocatedLateFee;
-
-    for (const item of itemsToPay) {
-      if (sale.items[item.saleItemIndex]) {
-        sale.items[item.saleItemIndex].paidAmount = (sale.items[item.saleItemIndex].paidAmount || 0) + item.amount;
-      }
-    }
-
-    if (sale.remainingAmount <= 0) {
-      sale.status = SALE_STATUS.PAID;
-      sale.remainingAmount = 0;
-    } else {
-      sale.status = SALE_STATUS.PARTIAL_PAID;
-    }
-
-    await sale.save({ session });
+    const salePayment = await applySalePayment(data, performedBy, session);
 
     await session.commitTransaction();
     logger.info(`Sale payment created: ${salePayment.transactionNumber}`, { id: salePayment._id });
@@ -498,6 +583,89 @@ const createExternalSalePayment = async (data) => {
   });
 
   logger.info(`External sale payment requested: ${data.transactionNumber} for Sale ${sale.transactionNumber}`);
+
+  return pendingChange;
+};
+
+/**
+ * Request a payment that is allocated across several sales (oldest first) via pending changes workflow
+ * @param {Object} data
+ * @returns {Promise<PendingChange>}
+ */
+const createExternalSaleAllocationPayment = async (data) => {
+  // eslint-disable-next-line global-require
+  const { PendingChange } = require('../pendingChange/pendingChange.model');
+
+  const existing = await PendingChange.findOne({
+    site: data.site,
+    type: PENDING_CHANGE_TYPE.SALE_PAYMENT_ALLOCATION,
+    'payload.idempotencyKey': data.idempotencyKey,
+  });
+  if (existing) {
+    logger.info(`Sale payment allocation already requested for idempotencyKey ${data.idempotencyKey}`);
+    return existing;
+  }
+
+  const saleExternalIds = data.sales.map(String);
+  const sales = await Sale.find({ externalId: { $in: saleExternalIds }, site: data.site }).select('externalId status');
+  const foundIds = new Set(sales.map((s) => s.externalId));
+  const missing = saleExternalIds.filter((id) => !foundIds.has(id));
+  if (missing.length > 0) {
+    throw new ApiError(httpStatus.NOT_FOUND, `Sale not found: ${missing.join(', ')}`);
+  }
+
+  // Validate payment method
+  if (data.paymentMethod) {
+    let pmQuery;
+    if (mongoose.Types.ObjectId.isValid(data.paymentMethod)) {
+      pmQuery = {
+        $or: [{ _id: data.paymentMethod }, { external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+        site: data.site,
+      };
+    } else {
+      pmQuery = {
+        $or: [{ external_id: data.paymentMethod }, { externalId: data.paymentMethod }],
+        site: data.site,
+      };
+    }
+    const pm = await PaymentMethod.findOne(pmQuery);
+
+    if (pm) {
+      data.paymentMethod = pm._id; // Ensure it is stored as ObjectId
+    } else {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Payment method not found');
+    }
+  }
+
+  const generalSetting = await settingService.getGeneralSetting(data.site);
+  const precision = generalSetting.decimalPrecision ?? 2;
+  data.amount = round(data.amount, precision);
+
+  if (data.amount <= 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
+  }
+
+  const payload = {
+    sales: saleExternalIds,
+    amount: data.amount,
+    paymentMethod: data.paymentMethod || null,
+    paymentDate: data.paymentDate,
+    memo: data.memo || null,
+    idempotencyKey: data.idempotencyKey,
+  };
+
+  // eslint-disable-next-line global-require
+  const pendingChangeService = require('../pendingChange/pendingChange.service');
+  const pendingChange = await pendingChangeService.createPendingChange({
+    site: data.site,
+    type: PENDING_CHANGE_TYPE.SALE_PAYMENT_ALLOCATION,
+    referenceModel: 'Sale',
+    referenceId: null,
+    notes: payload.memo || 'Alokasi Pembayaran Penjualan',
+    payload,
+  });
+
+  logger.info(`External sale payment allocation requested: ${data.idempotencyKey} across ${saleExternalIds.length} sale(s)`);
 
   return pendingChange;
 };
@@ -918,8 +1086,10 @@ const getSalePaymentJournal = async (paymentId, siteId) => {
 };
 
 module.exports = {
+  applySalePayment,
   createSalePayment,
   createExternalSalePayment,
+  createExternalSaleAllocationPayment,
   getSalePayments,
   getPaymentsBySale,
   getSalePaymentById,

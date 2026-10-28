@@ -26,6 +26,17 @@ module.exports.createExternalSalePayment = catchAsync(async (req, res) => {
   );
 });
 
+module.exports.createExternalSaleAllocationPayment = catchAsync(async (req, res) => {
+  const payload = { ...req.body, site: req.site.id };
+  const pendingChange = await salePaymentService.createExternalSaleAllocationPayment(payload);
+  return ApiResponse.success(
+    res,
+    httpStatus.CREATED,
+    'Sale payment allocation request submitted successfully as pending change',
+    pendingChange
+  );
+});
+
 module.exports.getSalePayments = catchAsync(async (req, res) => {
   const result = await salePaymentService.getSalePayments(req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payments success', result);

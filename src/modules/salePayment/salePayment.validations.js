@@ -24,6 +24,17 @@ module.exports.createSalePayment = {
   }),
 };
 
+module.exports.createSaleAllocationPayment = {
+  body: Joi.object().keys({
+    sales: Joi.array().items(Joi.string().required()).min(1).required(),
+    paymentMethod: Joi.string().allow('', null),
+    paymentDate: Joi.date().required(),
+    memo: Joi.string().trim().allow('', null),
+    amount: Joi.number().min(0.01).required(),
+    idempotencyKey: Joi.string().trim().required(),
+  }),
+};
+
 module.exports.getPaymentsBySale = {
   params: Joi.object().keys({
     saleId: Joi.string().required(),

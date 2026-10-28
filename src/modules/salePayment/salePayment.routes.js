@@ -80,6 +80,15 @@ router
   );
 
 router
+  .route('/external/allocate')
+  .post(
+    accessMiddleware(
+      validate(salePaymentValidation.createSaleAllocationPayment),
+      salePaymentController.createExternalSaleAllocationPayment
+    ).create
+  );
+
+router
   .route('/external/:externalId')
   .delete(
     accessMiddleware(

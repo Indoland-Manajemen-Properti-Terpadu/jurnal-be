@@ -3,6 +3,7 @@
 /* eslint-disable no-use-before-define */
 const httpStatus = require('http-status');
 const moment = require('moment');
+const mongoose = require('mongoose');
 const { PendingChange } = require('./pendingChange.model');
 const { PendingChangeSetting } = require('./pendingChangeSetting.model');
 const { PENDING_CHANGE_STATUS, PENDING_CHANGE_TYPE, EXECUTION_TYPE } = require('./pendingChange.constant');
@@ -215,6 +216,8 @@ const approvePendingChange = async (id, siteId, { isAutoApproved = false } = {})
     await _approveFineChange(pendingChange, siteId);
   } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_PAYMENT && pendingChange.referenceModel === 'Sale') {
     await _approveSalePaymentChange(pendingChange, siteId);
+  } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_PAYMENT_ALLOCATION && pendingChange.referenceModel === 'Sale') {
+    pendingChange.set('payload', await _approveSalePaymentAllocationChange(pendingChange, siteId));
   } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_ADJUSTMENT && pendingChange.referenceModel === 'Sale') {
     await _approveSaleAdjustmentChange(pendingChange, siteId);
   } else if (pendingChange.type === PENDING_CHANGE_TYPE.SALE_ADD_ITEM && pendingChange.referenceModel === 'Sale') {
@@ -382,6 +385,72 @@ const _approveSalePaymentChange = async (pendingChange, siteId) => {
     },
     'API'
   );
+};
+
+/**
+ * Internal function to handle SALE_PAYMENT_ALLOCATION approval.
+ * Pays the given sales in order (oldest first) until the amount is used up, in one transaction.
+ * @param {PendingChange} pendingChange
+ * @param {string} siteId
+ * @returns {Promise<Object>} payload enriched with allocations and unallocatedAmount
+ */
+const _approveSalePaymentAllocationChange = async (pendingChange, siteId) => {
+  const { payload } = pendingChange;
+  // eslint-disable-next-line global-require
+  const salePaymentService = require('../salePayment/salePayment.service');
+
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  const allocations = [];
+  let remaining = round(payload.amount, precision);
+
+  try {
+    for (const saleExternalId of payload.sales) {
+      if (remaining <= 0) break;
+
+      const sale = await Sale.findOne({ externalId: String(saleExternalId), site: siteId }).session(session);
+      const isPayable = sale && ![SALE_STATUS.PAID, SALE_STATUS.VOID].includes(sale.status) && sale.remainingAmount > 0;
+      const amount = isPayable ? round(Math.min(remaining, sale.remainingAmount), precision) : 0;
+
+      if (amount > 0) {
+        const salePayment = await salePaymentService.applySalePayment(
+          {
+            site: siteId,
+            sale: sale._id,
+            paymentMethod: payload.paymentMethod,
+            paymentDate: payload.paymentDate,
+            memo: payload.memo,
+            amount,
+            autoAllocate: true,
+          },
+          'API',
+          session
+        );
+
+        allocations.push({ sale: sale._id, externalId: sale.externalId, amount, salePayment: salePayment._id });
+        remaining = round(remaining - amount, precision);
+      }
+    }
+
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+
+  if (remaining > 0) {
+    logger.warn(
+      `Sale payment allocation ${pendingChange._id} has ${remaining} unallocated (idempotencyKey: ${payload.idempotencyKey})`
+    );
+  }
+
+  return { ...payload, allocations, unallocatedAmount: remaining };
 };
 
 /**

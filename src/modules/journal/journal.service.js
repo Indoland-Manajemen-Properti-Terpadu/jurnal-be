@@ -106,9 +106,9 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}) => 
   return paginatedJournal;
 };
 
-module.exports.generateTransactionNumber = async (site) => {
+module.exports.generateTransactionNumber = async (site, session = null) => {
   try {
-    const lastTransaction = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 });
+    const lastTransaction = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 }).session(session);
     const lastNumber = lastTransaction ? parseInt(lastTransaction.transactionNumber, 10) : 0;
     return lastNumber + 1;
   } catch (error) {
