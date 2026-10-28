@@ -79,10 +79,11 @@ const getUserById = async (id) => {
 /**
  * Get user by email
  * @param {string} email
+ * @param {ObjectId|string} [site] - when given, only a user of this site is returned
  * @returns {Promise<User>}
  */
-const getUserByEmail = async (email) => {
-  return User.findOne({ email });
+const getUserByEmail = async (email, site) => {
+  return User.findOne(site ? { email, site } : { email });
 };
 
 /**

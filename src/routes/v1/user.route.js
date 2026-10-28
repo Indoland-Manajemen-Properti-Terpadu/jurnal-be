@@ -8,14 +8,14 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 
 const router = express.Router();
 
-router.route('/get-id').get(userController.getUserByEmail);
-
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
   read: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.READ), ...additionalMiddlewares],
   update: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
   delete: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
+
+router.route('/get-id').get(auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.READ), userController.getUserByEmail);
 
 router
   .route('/')
@@ -27,8 +27,6 @@ router
   // .get(accessMiddleware(validate(userValidation.getUser), userController.getUser).read)
   .patch(accessMiddleware(validate(userValidation.updateUserSite), userController.updateUser).update);
 // .delete(accessMiddleware(validate(userValidation.deleteUser), userController.deleteUser).delete);
-
-router.route('/sync').post(auth(), userController.syncUsers);
 
 module.exports = router;
 

@@ -161,6 +161,34 @@ const dataPermission = [
   menuMigration.data.map(setCRUD([{ menuId: MENU.PRDCTN, parentMenuId: MENU.PRDCTN, ...allTrue }])),
 ];
 
+/**
+ * Custom (per site) access roles only get a permission for the menus that existed when
+ * they were saved. Give every menu without a permission an all-`false` one, so the
+ * permission matrix of existing roles stays complete when new menus are added.
+ */
+const backfillCustomRoles = async () => {
+  const menus = await Menu.find({});
+  const customRoles = await AccessRole.find({ isDefault: { $ne: true } });
+
+  for (const role of customRoles) {
+    const covered = new Set(
+      (role.menuAccessRolePermission || []).filter((perm) => perm && perm.menu).map((perm) => String(perm.menu.id))
+    );
+    const missing = menus.filter((menu) => !covered.has(String(menu.id)));
+
+    if (missing.length > 0) {
+      const created = await MenuAccessRolePermission.insertMany(
+        missing.map((menu) => ({ menu: menu.id, create: false, read: false, update: false, delete: false }))
+      );
+      await AccessRole.updateOne(
+        { _id: role.id },
+        { $push: { menuAccessRolePermission: { $each: created.map((c) => c.id) } } }
+      );
+      if (config.migration.log) console.log(`Backfilled ${missing.length} menu(s) for access role:`, role.name);
+    }
+  }
+};
+
 const migrate = async () => {
   console.log('Start migration `accessRole` and `menuAccessRolePermission`');
   try {
@@ -217,9 +245,7 @@ const migrate = async () => {
             await MenuAccessRolePermission.deleteMany({ _id: { $in: eAccessRole.menuAccessRolePermission } });
             const menuAccessRolePermission = _.map(nMenuAccessRolePermission, fieldMap('_id'));
             dtAccessRole.menuAccessRolePermission = menuAccessRolePermission;
-            nMenuAccessRolePermission.forEach(async (dt) => {
-              await dt.save();
-            });
+            await Promise.all(nMenuAccessRolePermission.map((dt) => dt.save()));
           }
           // ------------------------------------------------------------------
           await AccessRole.updateOne(f, dtAccessRole);
@@ -238,9 +264,7 @@ const migrate = async () => {
             })
         );
         nAccessRole.menuAccessRolePermission = _.map(nMenuAccessRolePermission, fieldMap('_id'));
-        nMenuAccessRolePermission.forEach(async (dt) => {
-          await dt.save();
-        });
+        await Promise.all(nMenuAccessRolePermission.map((dt) => dt.save()));
         await nAccessRole.save();
         if (config.migration.log) console.log('New access role:', nAccessRole.name);
       }
@@ -269,6 +293,8 @@ const migrate = async () => {
       if (config.migration.log)
         console.log('No access roles to remove; all access roles are up-to-date with the provided data.');
     }
+    // ------------------------------------------------------------------
+    await backfillCustomRoles();
     // ------------------------------------------------------------------
   } catch (e) {
     if (config.migration.log) console.error('Error migrating `accessRole` and `menuAccessRolePermission`:', e);
