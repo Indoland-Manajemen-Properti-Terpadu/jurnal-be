@@ -2,6 +2,7 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
+const checkPeriodLock = require('../../middlewares/checkPeriodLock');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { upload } = require('../../utils/multer');
 const saleController = require('./sale.controller');
@@ -37,9 +38,10 @@ router
         next();
       });
     },
-    validate(saleValidation.createSale),
     auth(),
     menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+    validate(saleValidation.createSale),
+    checkPeriodLock,
     saleController.createSale
   )
   .get(auth(), menuAccess(MENU.SALES, ACCESS_METHOD.READ), validate(saleValidation.getSales), saleController.getSales);
@@ -171,9 +173,9 @@ router
         next();
       });
     },
-    validate(saleValidation.updateSale),
     auth(),
     menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
+    validate(saleValidation.updateSale),
     saleController.updateSale
   )
   .delete(

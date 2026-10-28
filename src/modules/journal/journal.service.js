@@ -175,7 +175,7 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     session
   );
 
-  const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site));
+  const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site, session));
   const transactionData = {
     ...data,
     transactionNumber,

@@ -231,14 +231,17 @@ const createSale = async (data, performedBy = null) => {
     }
   }
 
-  // Check unique externalId
+  // Sales pushed from external systems are idempotent by externalId: a retry returns the sale created earlier
   if (saleData.externalId) {
     const existing = await Sale.findOne({
       externalId: saleData.externalId,
       site: saleData.site
     });
     if (existing) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'External ID already exists');
+      logger.info(`Sale with externalId ${saleData.externalId} already exists, returning existing sale`, {
+        id: existing._id
+      });
+      return existing;
     }
   }
 
@@ -260,16 +263,24 @@ const createSale = async (data, performedBy = null) => {
     status: SALE_STATUS.SENT,
   };
 
-  const sale = await Sale.create(finalSaleData);
+  const globalArMapping = await settingService.getAccountMappingByKey(saleData.site, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_revenue');
+  const globalTaxMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_tax_payable');
+
+  // Sales with an externalId come from an external system and must not exist without their journals,
+  // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
+  const isAtomic = Boolean(saleData.externalId);
+  const session = isAtomic ? await mongoose.startSession() : null;
+  if (session) session.startTransaction();
+
+  try {
+  const [sale] = await Sale.create([finalSaleData], { session });
   logger.info(`Sale created: ${sale.transactionNumber}`, {
     id: sale._id
   });
 
   // Auto Journal Logic
   let isSaleUpdated = false;
-  const globalArMapping = await settingService.getAccountMappingByKey(saleData.site, 'accounts_receivable');
-  const globalRevenueMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_revenue');
-  const globalTaxMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_tax_payable');
 
   for (let i = 0; i < sale.items.length; i++) {
     const item = sale.items[i];
@@ -335,12 +346,13 @@ const createSale = async (data, performedBy = null) => {
             transactionDate: sale.transactionDate,
             description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
             transactionDetail: journalDetails,
-          }, null, performedBy);
-          
+          }, session, performedBy);
+
           sale.items[i].journalTransaction = journal._id;
           isSaleUpdated = true;
           logger.info(`Auto journal created for Sale Item: ${sale.transactionNumber} - ${productName}`);
         } catch (error) {
+          if (isAtomic) throw error;
           logger.error(`Failed to create auto journal for Sale Item ${sale.transactionNumber} - ${productName}:`, error);
         }
       }
@@ -348,10 +360,22 @@ const createSale = async (data, performedBy = null) => {
   }
 
   if (isSaleUpdated) {
-    await sale.save();
+    await sale.save({ session });
   }
 
+  if (session) await session.commitTransaction();
   return sale;
+  } catch (error) {
+    if (session && session.inTransaction()) await session.abortTransaction();
+    // A concurrent request with the same externalId won the race on the unique index
+    if (isAtomic && error.code === 11000) {
+      const existing = await Sale.findOne({ externalId: saleData.externalId, site: saleData.site });
+      if (existing) return existing;
+    }
+    throw error;
+  } finally {
+    if (session) session.endSession();
+  }
 };
 
 /**

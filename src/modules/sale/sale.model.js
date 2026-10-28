@@ -301,6 +301,12 @@ saleSchema.pre('findById', function () {
   });
 });
 
+// Idempotency for invoices pushed from external systems (proapps): one sale per externalId per site
+saleSchema.index(
+  { site: 1, externalId: 1 },
+  { unique: true, partialFilterExpression: { deleted: false, externalId: { $type: 'string' } } }
+);
+
 const Sale = mongoose.model('Sale', saleSchema);
 
 module.exports = {
