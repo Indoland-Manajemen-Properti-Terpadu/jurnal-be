@@ -28,6 +28,7 @@ const SaleModule = require('../../modules/sale');
 const SalePaymentModule = require('../../modules/salePayment');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 const BackupModule = require('../../modules/backup');
+const PettyCashModule = require('../../modules/pettyCash');
 
 const router = express.Router();
 
@@ -131,6 +132,10 @@ const defaultRoutes = [
   {
     path: '/backups',
     route: BackupModule.routes,
+  },
+  {
+    path: '/petty-cash',
+    route: PettyCashModule.routes,
   },
   {
     path: '/',

@@ -126,6 +126,123 @@ const data = [
     },
     enabled: ['r', 'u'],
   },
+  {
+    menuId: MENU.PETTY_CASH,
+    name: 'Kas Kecil',
+    description:
+      'Pengelolaan dana kas kecil (petty cash) per lokasi/tim: pembentukan dana, pagu, custodian, buku kas kecil, laporan, dan audit log. Sub menu di bawahnya mengatur voucher, opname, reimbursement, dan kasbon.',
+    actions: {
+      create: 'Membentuk kas kecil baru (memindahkan dana dari bank ke kas kecil, dijurnal otomatis).',
+      read: 'Melihat daftar kas kecil beserta saldo, buku kas kecil, laporan (voucher belum diganti, rekap beban, kasbon per user, cek akhir periode, rekonsiliasi), dan audit log kas kecil.',
+      update:
+        'Mengubah pengaturan kas kecil (batas persetujuan, batas lampiran, wajib opname, aturan kasbon), mengganti custodian, menonaktifkan kas kecil, dan menaikkan atau menurunkan pagu (dijurnal ke bank).',
+      delete: 'Menutup kas kecil: seluruh pagu dikembalikan ke bank dan kas kecil tidak bisa dipakai lagi.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PETTY_CASH_VOUCHER,
+    name: 'Voucher Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Voucher pengeluaran kas kecil (BPKK) yang dibuat custodian untuk uang yang sudah dibayarkan. Voucher belum masuk buku besar sampai direimburse.',
+    actions: {
+      create: 'Membuat dan mengajukan voucher serta mengunggah bukti/nota.',
+      read: 'Melihat daftar dan detail voucher beserta lampirannya.',
+      update: 'Mengubah voucher yang masih draft atau ditolak.',
+      delete: 'Membatalkan (void) voucher yang belum direimburse dan menghapus lampiran voucher draft.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PETTY_CASH_COUNT,
+    name: 'Opname Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Penghitungan fisik uang kas kecil (Berita Acara Opname). Sistem menghitung selisih kurang/lebih secara otomatis; selisih dijurnal saat reimbursement.',
+    actions: {
+      create: 'Mencatat dan mengajukan hasil opname kas.',
+      read: 'Melihat riwayat opname dan selisih kas.',
+    },
+    enabled: ['c', 'r'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_REIMBURSEMENT,
+    name: 'Reimbursement Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Pengajuan penggantian (pengisian kembali) kas kecil dari bank sebesar voucher yang sudah dipakai, termasuk penyelesaian selisih opname.',
+    actions: {
+      create: 'Menyimulasikan dan mengajukan reimbursement dari voucher yang dipilih.',
+      read: 'Melihat daftar dan detail reimbursement.',
+      delete: 'Membatalkan reimbursement yang belum dicairkan (voucher kembali menunggu reimbursement).',
+    },
+    enabled: ['c', 'r', 'd'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_ADVANCE,
+    name: 'Kasbon',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Kasbon (uang muka) kas kecil untuk staf: ajukan uang dulu, lalu upload kwitansi/bukti bayar sebelum batas waktu. User yang terlambat upload otomatis tidak bisa mengajukan kasbon lagi.',
+    actions: {
+      create:
+        'Mengajukan kasbon, mengunggah kwitansi/bukti bayar, dan mengirim pertanggungjawaban kasbon sendiri (akun beban boleh dikosongkan, diisi custodian/Finance).',
+      read: 'Melihat kasbon dan status blokir milik sendiri.',
+      delete: 'Membatalkan pengajuan kasbon sendiri yang belum dicairkan.',
+    },
+    enabled: ['c', 'r', 'd'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_CUSTODIAN,
+    name: 'Kasir Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Tugas custodian (pemegang uang kas kecil) atas kasbon. Aksi hanya bisa dilakukan oleh custodian kas kecil yang bersangkutan.',
+    actions: {
+      read: 'Melihat semua kasbon dan status blokir user.',
+      update:
+        'Menyerahkan uang kasbon, memeriksa kwitansi pertanggungjawaban, mengisi akun beban yang dikosongkan pengaju, menerima sisa uang atau membayar kekurangannya, atau mengembalikan pertanggungjawaban ke pengaju.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL,
+    name: 'Persetujuan Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description: 'Persetujuan Finance atas kas kecil. Tidak bisa menyetujui dokumen yang dibuat sendiri (pemisahan tugas).',
+    actions: {
+      read: 'Melihat voucher, opname, reimbursement, dan kasbon yang menunggu persetujuan.',
+      update:
+        'Menyetujui atau menolak voucher di atas batas, opname kas, reimbursement, dan pengajuan kasbon; mengisi atau mengoreksi akun beban pertanggungjawaban kasbon; memverifikasi atau mengembalikan pertanggungjawaban kasbon (verifikasi Finance).',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_DISBURSE,
+    name: 'Pencairan Reimbursement',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Pembayaran reimbursement kas kecil dari rekening bank. Pencairan membuat jurnal beban dan bank keluar secara otomatis.',
+    actions: {
+      read: 'Melihat reimbursement yang siap dicairkan.',
+      update: 'Mencairkan reimbursement yang sudah disetujui (uang keluar dari bank, dijurnal otomatis).',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_ADVANCE_CONTROL,
+    name: 'Kontrol Kasbon',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Pengendalian kasbon lintas kas kecil: blokir user, pengecualian keterlambatan, dan penyelesaian kasbon yang tidak dipertanggungjawabkan.',
+    actions: {
+      read: 'Melihat status blokir dan rekap kasbon semua user.',
+      update:
+        'Memblokir atau membuka blokir user dari kasbon, memberi pengecualian sementara untuk user yang terlambat upload, dan menjadikan kasbon yang tidak dipertanggungjawabkan sebagai piutang karyawan (dijurnal ke bank).',
+    },
+    enabled: ['r', 'u'],
+  },
 ];
 
 const migrate = async () => {

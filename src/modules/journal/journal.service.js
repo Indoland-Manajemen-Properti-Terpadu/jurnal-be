@@ -19,8 +19,31 @@ const AccountModule = require('../account');
 const logger = require('../../config/logger');
 const auditLogService = require('./journalAuditLog.service');
 const { JournalAuditLog } = require('./journalAuditLog.model');
+const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 
 const { Account } = AccountModule.model;
+
+const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
+const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
+
+/**
+ * Accounts of an open petty cash fund may only move through the petty cash module, otherwise their
+ * general ledger balance stops being equal to the pagu.
+ */
+const assertNoPettyCashAccount = async (data, session) => {
+  if (isPettyCashJournal(data)) return;
+  const accountIds = data.transactionDetail.map((d) => d.account && (d.account._id || d.account)).filter(Boolean);
+  const fund = await PettyCashFund.findOne(
+    { site: data.site, account: { $in: accountIds }, status: { $ne: 'CLOSED' }, deleted: false },
+    { code: 1, name: 1 }
+  ).session(session);
+  if (fund) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun kas kecil ${fund.code} (${fund.name}) tidak boleh dipakai di jurnal manual. Gunakan menu Kas Kecil.`
+    );
+  }
+};
 
 module.exports.getJournalTransaction = async (filter) => {
   const data = await JournalTransaction.find({ ...filter, deleted: false });
@@ -155,11 +178,13 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction detail tidak boleh kosong');
   }
+  await assertNoPettyCashAccount(data, session);
 
   // get sum of debit and credit for each account, then make sure the transaction is balanced (total debit = total credit)
   const totalDebit = data.transactionDetail.reduce((sum, item) => sum + (item.debit || 0), 0);
   const totalCredit = data.transactionDetail.reduce((sum, item) => sum + (item.credit || 0), 0);
-  if (totalDebit !== totalCredit) {
+  // compared in cents: summing amounts with decimals leaves float noise (0.1 + 0.2 !== 0.3)
+  if (Math.round(totalDebit * 100) !== Math.round(totalCredit * 100)) {
     logger.info(`Total debit: ${totalDebit}, Total credit: ${totalCredit}`);
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction is not balanced. Total debit must be equal to total credit');
   }
@@ -226,6 +251,12 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null) =>
     }
     if (journal.status === 'VOID') {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Journal transaksi sudah dibatalkan');
+    }
+    if (isPettyCashJournal(journal)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.'
+      );
     }
 
     // Validasi pencegahan void untuk jurnal yang dibuat otomatis oleh API

@@ -1,0 +1,185 @@
+/**
+ * Pure petty cash formulas (no database access) so they can be unit tested in isolation.
+ *
+ * Imprest invariant kept by this module:
+ *   cashBalance + pendingVoucherAmount + outstandingAdvanceAmount - unsettledVariance = pagu
+ * where `unsettledVariance` is signed (short is negative).
+ */
+const moment = require('moment-timezone');
+const { DENOMINATIONS, VARIANCE_TYPE, APP_TIMEZONE } = require('./pettyCash.constant');
+
+/**
+ * Round a money amount to 2 decimals (half away from zero).
+ * @param {number} value
+ * @returns {number}
+ */
+const round2 = (value) => {
+  const n = Number(value) || 0;
+  return (Math.sign(n) * Math.round((Math.abs(n) + Number.EPSILON) * 100)) / 100;
+};
+
+/** Sum money amounts without accumulating float noise. */
+const sumMoney = (values) => round2(values.reduce((acc, v) => acc + Math.round((Number(v) || 0) * 100), 0) / 100);
+
+/**
+ * Total physical cash of a denomination count.
+ * @param {Object} denominations - e.g. { "100000": 12, "50000": 4, coins: { "500": 3 } }
+ * @returns {number}
+ */
+const totalDenominations = (denominations = {}) => {
+  const notes = DENOMINATIONS.notes.map((value) => Number(value) * (Number(denominations[value]) || 0));
+  const coins = DENOMINATIONS.coins.map((value) => Number(value) * (Number((denominations.coins || {})[value]) || 0));
+  return sumMoney([...notes, ...coins]);
+};
+
+/**
+ * Result of a cash count (opname).
+ * @param {Object} params
+ * @param {number} params.pagu
+ * @param {number} params.pendingVoucherTotal - vouchers handed out and not yet replenished
+ * @param {number} params.outstandingAdvanceTotal - cash advances not yet accounted for
+ * @param {number} params.physicalCash
+ * @returns {{ expectedCash: number, varianceAmount: number, varianceType: string }}
+ */
+const countResult = ({ pagu, pendingVoucherTotal, outstandingAdvanceTotal = 0, physicalCash }) => {
+  const expectedCash = round2(pagu - pendingVoucherTotal - outstandingAdvanceTotal);
+  const varianceAmount = round2(physicalCash - expectedCash);
+  let varianceType = VARIANCE_TYPE.BALANCED;
+  if (varianceAmount < 0) varianceType = VARIANCE_TYPE.SHORT;
+  if (varianceAmount > 0) varianceType = VARIANCE_TYPE.OVER;
+  return { expectedCash, varianceAmount, varianceType };
+};
+
+/**
+ * Bank amount of a reimbursement: the selected vouchers plus a short, minus an over.
+ * @param {number} voucherTotal
+ * @param {number} varianceAmount - signed, short is negative
+ * @returns {number}
+ */
+const reimbursementTotal = (voucherTotal, varianceAmount) => round2(voucherTotal - varianceAmount);
+
+/**
+ * Real-time balances of a fund.
+ * @param {Object} params
+ * @param {number} params.pagu
+ * @param {number} params.cashBalance - last running balance of the cash book (physical cash)
+ * @param {number} params.reservedAmount - vouchers waiting for approval and advances not yet handed out
+ * @param {number} params.pendingVoucherAmount
+ * @param {number} params.outstandingAdvanceAmount
+ * @param {number} params.unsettledVariance - signed
+ * @param {number} params.warningThresholdPct
+ */
+const fundBalances = ({
+  pagu,
+  cashBalance,
+  reservedAmount = 0,
+  pendingVoucherAmount = 0,
+  outstandingAdvanceAmount = 0,
+  unsettledVariance = 0,
+  warningThresholdPct = 20,
+}) => {
+  const availableCash = round2(cashBalance - reservedAmount);
+  // advances still out are not replenished: they are not an expense until the receipts come back
+  const replenishmentAmount = round2(pendingVoucherAmount - unsettledVariance);
+  return {
+    pagu: round2(pagu),
+    cashBalance: round2(cashBalance),
+    availableCash,
+    reservedAmount: round2(reservedAmount),
+    pendingVoucherAmount: round2(pendingVoucherAmount),
+    outstandingAdvanceAmount: round2(outstandingAdvanceAmount),
+    unsettledVariance: round2(unsettledVariance),
+    replenishmentAmount,
+    availableCashRatio: pagu > 0 ? round2((availableCash / pagu) * 100) : 0,
+    needsReplenishment: cashBalance <= (pagu * warningThresholdPct) / 100,
+    isBalanced: round2(cashBalance + pendingVoucherAmount + outstandingAdvanceAmount - unsettledVariance) === round2(pagu),
+  };
+};
+
+/**
+ * Deadline for uploading the receipts of a cash advance.
+ * Counts `days` days after the disbursement day, skipping the excluded weekdays, and ends at 23:59:59
+ * (timezone Asia/Jakarta) of the last counted day. `days = 0` means the end of the disbursement day.
+ * @param {Date|string} disbursedAt
+ * @param {Object} options
+ * @param {number} options.days
+ * @param {boolean} [options.excludeSaturday=false]
+ * @param {boolean} [options.excludeSunday=false]
+ * @returns {Date}
+ */
+const advanceDueDate = (disbursedAt, { days, excludeSaturday = false, excludeSunday = false }) => {
+  const isExcluded = (m) => (excludeSaturday && m.day() === 6) || (excludeSunday && m.day() === 0);
+  const due = moment(disbursedAt).tz(APP_TIMEZONE).startOf('day');
+  let counted = 0;
+  while (counted < days) {
+    due.add(1, 'day');
+    if (!isExcluded(due)) counted += 1;
+  }
+  return due.endOf('day').toDate();
+};
+
+/**
+ * Cash that changes hands when the custodian verifies a settlement: positive = the requester returns
+ * leftover cash to the fund, negative = the custodian pays the requester the extra spent.
+ * Only the difference with what was already moved in an earlier verification is posted.
+ * @param {number} advanceAmount
+ * @param {number} actualTotal
+ * @param {number} cashSettledNet - signed cash already moved by earlier verifications
+ * @returns {number} signed delta to post in the cash book
+ */
+const settlementCashDelta = (advanceAmount, actualTotal, cashSettledNet = 0) =>
+  round2(advanceAmount - actualTotal - cashSettledNet);
+
+/**
+ * Cash of an advance still in the hands of the requester.
+ * @param {number} amount
+ * @param {number} cashSettledNet
+ */
+const advanceOutstanding = (amount, cashSettledNet = 0) => round2(amount - cashSettledNet);
+
+/**
+ * Tax of a voucher line, computed from the tax rate.
+ * @param {number} amount
+ * @param {number} rate - percentage
+ */
+const lineTax = (amount, rate) => round2((amount * (Number(rate) || 0)) / 100);
+
+/**
+ * Debit/credit lines of a reimbursement journal.
+ * @param {Object} params
+ * @param {Array<{account: string, amount: number}>} params.expenses - per expense account (already grouped)
+ * @param {Array<{account: string, amount: number}>} params.taxes - per input VAT account (already grouped)
+ * @param {number} params.varianceAmount - signed, short is negative
+ * @param {string|null} params.varianceAccount
+ * @param {string} params.bankAccount
+ * @param {number} params.totalAmount
+ * @returns {Array<{account: string, debit: number, credit: number}>}
+ */
+const reimbursementJournalLines = ({ expenses, taxes, varianceAmount, varianceAccount, bankAccount, totalAmount }) => {
+  const lines = [
+    ...expenses.filter((e) => e.amount > 0).map((e) => ({ account: e.account, debit: round2(e.amount), credit: 0 })),
+    ...taxes.filter((t) => t.amount > 0).map((t) => ({ account: t.account, debit: round2(t.amount), credit: 0 })),
+  ];
+  if (varianceAmount < 0) lines.push({ account: varianceAccount, debit: round2(-varianceAmount), credit: 0 });
+  if (varianceAmount > 0) lines.push({ account: varianceAccount, debit: 0, credit: round2(varianceAmount) });
+  lines.push({ account: bankAccount, debit: 0, credit: round2(totalAmount) });
+  return lines;
+};
+
+/** Whether total debit equals total credit (compared in cents). */
+const isBalanced = (lines) => sumMoney(lines.map((l) => l.debit || 0)) === sumMoney(lines.map((l) => l.credit || 0));
+
+module.exports = {
+  round2,
+  sumMoney,
+  totalDenominations,
+  countResult,
+  reimbursementTotal,
+  fundBalances,
+  advanceDueDate,
+  settlementCashDelta,
+  advanceOutstanding,
+  lineTax,
+  reimbursementJournalLines,
+  isBalanced,
+};

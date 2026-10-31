@@ -1,0 +1,541 @@
+const httpStatus = require('http-status');
+const ApiError = require('../../utils/ApiError');
+const logger = require('../../config/logger');
+const { Account } = require('../account/account.model');
+const { Tax } = require('../tax/tax.model');
+const { PettyCashVoucher } = require('./pettyCashVoucher.model');
+const { PettyCashReimbursement } = require('./pettyCashReimbursement.model');
+const { PettyCashCount } = require('./pettyCashCount.model');
+const { PettyCashCashBook } = require('./pettyCashCashBook.model');
+const common = require('./pettyCash.common');
+const calc = require('./pettyCash.calc');
+const { isStale } = require('./pettyCashCount.service');
+const {
+  CASH_BOOK_TYPE,
+  COUNT_STATUS,
+  DIRECTION,
+  DOC_TYPE,
+  ERROR_CODE,
+  JOURNAL_SOURCE,
+  MAPPING_KEY,
+  REIMBURSEMENT_STATUS,
+  VARIANCE_TYPE,
+  VOUCHER_STATUS,
+} = require('./pettyCash.constant');
+
+const { fail } = common;
+
+const ACTIVE_STATUSES = [REIMBURSEMENT_STATUS.SUBMITTED, REIMBURSEMENT_STATUS.APPROVED];
+
+const REIMBURSEMENT_POPULATE = [
+  common.populateFund,
+  common.populateAccount('bankAccount'),
+  common.populateUser('submittedBy'),
+  common.populateUser('approvedBy'),
+  common.populateUser('disbursedBy'),
+  {
+    path: 'items.voucher',
+    select: 'voucherNumber transactionDate beneficiary totalAmount status',
+    options: { autopopulate: false },
+  },
+  { path: 'count', select: 'countNumber countedAt varianceAmount varianceType status', options: { autopopulate: false } },
+];
+
+const accountLabel = (account) => (account ? `${account.accountNumber} - ${account.name}` : '-');
+
+/**
+ * Compute a reimbursement from the server data: never from amounts sent by the client.
+ * @param {PettyCashFund} fund
+ * @param {Object} params - { vouchers, bankAccountId, countId, voucherStatus, reimbursementId }
+ * @param {ClientSession} [session]
+ * @returns {Promise<Object>} amounts, breakdown, journal lines and warnings
+ */
+const compute = async (fund, { voucherIds, bankAccountId, countId, voucherStatus, reimbursementId }, session) => {
+  if (!voucherIds || voucherIds.length === 0) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.EMPTY_VOUCHER_SELECTION, 'Pilih minimal satu voucher');
+  }
+  const uniqueIds = [...new Set(voucherIds.map(String))];
+  const vouchers = await PettyCashVoucher.find({
+    _id: { $in: uniqueIds.map(common.oid) },
+    fund: fund._id,
+    status: voucherStatus,
+    ...(reimbursementId && { reimbursement: reimbursementId }),
+  }).session(session || null);
+  if (vouchers.length !== uniqueIds.length) {
+    const found = new Set(vouchers.map((v) => String(v._id)));
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.VOUCHER_NOT_ELIGIBLE,
+      'Sebagian voucher tidak bisa direimburse (status bukan menunggu reimbursement atau beda kas kecil)',
+      uniqueIds.filter((id) => !found.has(id))
+    );
+  }
+  const warnings = [];
+  const bankAccount = await common.assertBankAccount(bankAccountId, fund.site, session);
+
+  // count: required by the fund, or the latest approved one when there is a variance to settle
+  const balances = await common.fundBalances(fund, session);
+  let count = null;
+  if (countId) {
+    count = await PettyCashCount.findOne({ _id: countId, fund: fund._id }).session(session || null);
+    if (!count || count.status !== COUNT_STATUS.APPROVED) {
+      throw fail(
+        httpStatus.BAD_REQUEST,
+        ERROR_CODE.COUNT_REQUIRED,
+        'Opname harus opname kas kecil ini yang sudah disetujui'
+      );
+    }
+  } else if (fund.requireCountBeforeReimbursement || balances.unsettledVariance !== 0) {
+    count = await PettyCashCount.findOne({ fund: fund._id, status: COUNT_STATUS.APPROVED })
+      .sort({ countedAt: -1 })
+      .session(session || null);
+    if (!count && fund.requireCountBeforeReimbursement) {
+      throw fail(
+        httpStatus.BAD_REQUEST,
+        ERROR_CODE.COUNT_REQUIRED,
+        'Reimbursement wajib menyertakan opname yang sudah disetujui'
+      );
+    }
+  }
+  if (count && (await isStale(count, session))) {
+    warnings.push({ code: ERROR_CODE.COUNT_STALE, message: `Ada transaksi kas setelah opname ${count.countNumber}` });
+  }
+
+  const voucherTotal = calc.sumMoney(vouchers.map((v) => v.totalAmount));
+  const varianceAmount = balances.unsettledVariance;
+  const totalAmount = calc.reimbursementTotal(voucherTotal, varianceAmount);
+  if (totalAmount <= 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Nominal reimbursement harus lebih dari 0. Pilih voucher lain.');
+  }
+  const varianceAccount =
+    varianceAmount !== 0 ? await common.mappedAccount(fund.site, MAPPING_KEY.VARIANCE, 'Selisih Kas', session) : null;
+
+  // expenses per account (tax excluded), input VAT per tax purchase account
+  const expenseByAccount = new Map();
+  const taxByTax = new Map();
+  vouchers.forEach((v) =>
+    v.lines.forEach((line) => {
+      const key = String(line.expenseAccount);
+      expenseByAccount.set(key, calc.round2((expenseByAccount.get(key) || 0) + line.amount));
+      if (line.tax && line.taxAmount > 0) {
+        const taxKey = String(line.tax);
+        taxByTax.set(taxKey, calc.round2((taxByTax.get(taxKey) || 0) + line.taxAmount));
+      }
+    })
+  );
+  const taxes = await Tax.find({ _id: { $in: [...taxByTax.keys()].map(common.oid) } })
+    .setOptions({ autopopulate: false })
+    .session(session || null);
+  const taxLines = taxes.map((t) => ({ account: String(t.purchaseAccount), amount: taxByTax.get(String(t._id)) }));
+  const expenseLines = [...expenseByAccount.entries()].map(([account, amount]) => ({ account, amount }));
+
+  const lines = calc.reimbursementJournalLines({
+    expenses: expenseLines,
+    taxes: taxLines,
+    varianceAmount,
+    varianceAccount: varianceAccount && String(varianceAccount),
+    bankAccount: String(bankAccount._id),
+    totalAmount,
+  });
+
+  const accounts = await Account.find(
+    { _id: { $in: lines.map((l) => common.oid(l.account)) } },
+    { accountNumber: 1, name: 1 }
+  )
+    .setOptions({ autopopulate: false })
+    .session(session || null);
+  const accountById = new Map(accounts.map((a) => [String(a._id), a]));
+
+  let varianceType = VARIANCE_TYPE.BALANCED;
+  if (varianceAmount < 0) varianceType = VARIANCE_TYPE.SHORT;
+  if (varianceAmount > 0) varianceType = VARIANCE_TYPE.OVER;
+
+  return {
+    vouchers,
+    count,
+    bankAccount,
+    voucherTotal,
+    varianceAmount,
+    varianceType,
+    totalAmount,
+    voucherCount: vouchers.length,
+    expenseBreakdown: expenseLines.map((e) => ({
+      accountId: e.account,
+      account: accountLabel(accountById.get(e.account)),
+      amount: e.amount,
+    })),
+    taxBreakdown: taxLines.map((t) => ({
+      accountId: t.account,
+      account: accountLabel(accountById.get(t.account)),
+      amount: t.amount,
+    })),
+    lines,
+    journalPreview: lines.map((l) => ({
+      account: accountLabel(accountById.get(String(l.account))),
+      debit: l.debit,
+      credit: l.credit,
+    })),
+    isBalanced: calc.isBalanced(lines),
+    cashAfterDisbursement: calc.round2(fund.cashBalance + totalAmount),
+    warnings,
+  };
+};
+
+const previewView = (result) => ({
+  voucherTotal: result.voucherTotal,
+  varianceAmount: result.varianceAmount,
+  varianceType: result.varianceType,
+  totalAmount: result.totalAmount,
+  voucherCount: result.voucherCount,
+  countId: result.count ? result.count.id : null,
+  expenseBreakdown: result.expenseBreakdown,
+  taxBreakdown: result.taxBreakdown,
+  journalPreview: result.journalPreview,
+  isBalanced: result.isBalanced,
+  cashAfterDisbursement: result.cashAfterDisbursement,
+  warnings: result.warnings,
+});
+
+/**
+ * Simulate a reimbursement. Nothing is saved.
+ * @param {Object} body - { fundId, voucherIds, bankAccountId, countId, disbursementDate }
+ */
+const previewReimbursement = async (body, ctx) => {
+  const fund = await common.readFund(body.fundId, ctx.site);
+  const result = await compute(fund, { ...body, voucherStatus: VOUCHER_STATUS.PENDING_REIMBURSE });
+  if (body.disbursementDate) {
+    try {
+      await common.assertDateAllowed(body.disbursementDate, ctx.site);
+    } catch (e) {
+      result.warnings.push({ code: e.data ? e.data.errorCode : ERROR_CODE.PERIOD_LOCKED, message: e.message });
+    }
+  }
+  return previewView(result);
+};
+
+const getReimbursement = async (reimbursementId, site) => {
+  const reimbursement = await PettyCashReimbursement.findOne({ _id: reimbursementId, site }).populate(
+    REIMBURSEMENT_POPULATE
+  );
+  if (!reimbursement) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Reimbursement tidak ditemukan');
+  return reimbursement;
+};
+
+/**
+ * @param {Object} query - { fundId, status, from, to, page, limit, sortBy }
+ */
+const getReimbursements = async (site, query) => {
+  const filter = { site, deleted: false };
+  if (query.fundId) filter.fund = query.fundId;
+  if (query.status) filter.status = { $in: query.status.split(',') };
+  const range = common.dateRange(query.from, query.to);
+  if (range) filter.requestDate = range;
+  return PettyCashReimbursement.paginate(filter, {
+    ...common.pageOptions(query, 'requestDate:desc,createdAt:desc'),
+    populate: [common.populateFund, common.populateAccount('bankAccount'), common.populateUser('submittedBy')],
+  });
+};
+
+/**
+ * Submit a reimbursement: the selected vouchers are locked (IN_REIMBURSEMENT) until it is disbursed,
+ * rejected or cancelled. One active reimbursement per fund, so a cash variance is settled only once.
+ */
+const createReimbursement = async (body, ctx) => {
+  const { site } = ctx;
+  const reimbursementId = await common.runInTransaction(async (session) => {
+    const txCtx = { ...ctx, session };
+    const fund = await common.lockFund(body.fundId, site, session);
+    const active = await PettyCashReimbursement.exists({ fund: fund._id, status: { $in: ACTIVE_STATUSES } }).session(
+      session
+    );
+    if (active) {
+      throw fail(
+        httpStatus.CONFLICT,
+        ERROR_CODE.PENDING_REIMBURSEMENT,
+        'Masih ada reimbursement kas kecil ini yang berjalan. Selesaikan atau batalkan dulu.'
+      );
+    }
+    const result = await compute(fund, { ...body, voucherStatus: VOUCHER_STATUS.PENDING_REIMBURSE }, session);
+    if (fund.requireCountBeforeReimbursement && result.warnings.some((w) => w.code === ERROR_CODE.COUNT_STALE)) {
+      throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.COUNT_STALE, 'Ada transaksi kas setelah opname. Lakukan opname ulang.');
+    }
+    if (!result.isBalanced) {
+      throw fail(httpStatus.INTERNAL_SERVER_ERROR, ERROR_CODE.UNBALANCED_JOURNAL, 'Jurnal reimbursement tidak seimbang');
+    }
+
+    const requestDate = common.toDate(common.today());
+    const [reimbursement] = await PettyCashReimbursement.create(
+      [
+        {
+          site,
+          fund: fund._id,
+          reimbursementNumber: await common.nextNumber(site, DOC_TYPE.REIMBURSEMENT, requestDate, session),
+          requestDate,
+          bankAccount: result.bankAccount._id,
+          count: result.count ? result.count._id : null,
+          items: result.vouchers.map((v) => ({ voucher: v._id, amount: v.totalAmount })),
+          voucherTotal: result.voucherTotal,
+          varianceAmount: result.varianceAmount,
+          totalAmount: result.totalAmount,
+          notes: body.notes || '',
+          submittedBy: ctx.actor.id,
+          submittedAt: new Date(),
+        },
+      ],
+      { session }
+    );
+    const locked = await PettyCashVoucher.updateMany(
+      { _id: { $in: result.vouchers.map((v) => v._id) }, status: VOUCHER_STATUS.PENDING_REIMBURSE },
+      { $set: { status: VOUCHER_STATUS.IN_REIMBURSEMENT, reimbursement: reimbursement._id } },
+      { session }
+    );
+    if (locked.modifiedCount !== result.vouchers.length) {
+      throw fail(
+        httpStatus.CONFLICT,
+        ERROR_CODE.VOUCHER_ALREADY_REIMBURSED,
+        'Sebagian voucher sudah masuk reimbursement lain'
+      );
+    }
+    await common.audit(
+      {
+        site,
+        entityType: 'REIMBURSEMENT',
+        entityId: reimbursement._id,
+        action: 'SUBMIT',
+        after: { totalAmount: result.totalAmount, vouchers: result.vouchers.length },
+      },
+      txCtx
+    );
+    return reimbursement._id;
+  });
+  logger.info('Petty cash reimbursement submitted', { reimbursementId: String(reimbursementId) });
+  return getReimbursement(reimbursementId, site);
+};
+
+const withLockedReimbursement = (reimbursementId, ctx, fn) =>
+  common.runInTransaction(async (session) => {
+    const find = async () => {
+      const reimbursement = await PettyCashReimbursement.findOne({ _id: reimbursementId, site: ctx.site }).session(session);
+      if (!reimbursement) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Reimbursement tidak ditemukan');
+      return reimbursement;
+    };
+    const fund = await common.lockFund((await find()).fund, ctx.site, session);
+    return fn(await find(), fund, { ...ctx, session });
+  });
+
+const approveReimbursement = async (reimbursementId, ctx) => {
+  await withLockedReimbursement(reimbursementId, ctx, async (reimbursement, fund, txCtx) => {
+    common.assertStatus(reimbursement, [REIMBURSEMENT_STATUS.SUBMITTED], 'Reimbursement');
+    await common.assertDifferentUsers(
+      fund,
+      reimbursement.submittedBy,
+      ctx.actor.id,
+      'Pengaju reimbursement tidak boleh menyetujui reimbursement sendiri',
+      txCtx
+    );
+    Object.assign(reimbursement, {
+      status: REIMBURSEMENT_STATUS.APPROVED,
+      approvedBy: ctx.actor.id,
+      approvedAt: new Date(),
+    });
+    await reimbursement.save({ session: txCtx.session });
+    await common.audit(
+      {
+        site: fund.site,
+        entityType: 'REIMBURSEMENT',
+        entityId: reimbursement._id,
+        action: 'APPROVE',
+        after: { status: reimbursement.status },
+      },
+      txCtx
+    );
+  });
+  return getReimbursement(reimbursementId, ctx.site);
+};
+
+const releaseVouchers = (reimbursement, session) =>
+  PettyCashVoucher.updateMany(
+    { reimbursement: reimbursement._id, status: VOUCHER_STATUS.IN_REIMBURSEMENT },
+    { $set: { status: VOUCHER_STATUS.PENDING_REIMBURSE, reimbursement: null } },
+    { session }
+  );
+
+/** Reject a submitted reimbursement: its vouchers wait for a new reimbursement again. */
+const rejectReimbursement = async (reimbursementId, reason, ctx) => {
+  await withLockedReimbursement(reimbursementId, ctx, async (reimbursement, fund, txCtx) => {
+    common.assertStatus(reimbursement, [REIMBURSEMENT_STATUS.SUBMITTED], 'Reimbursement');
+    await common.assertDifferentUsers(
+      fund,
+      reimbursement.submittedBy,
+      ctx.actor.id,
+      'Pengaju reimbursement tidak boleh menolak reimbursement sendiri',
+      txCtx
+    );
+    Object.assign(reimbursement, {
+      status: REIMBURSEMENT_STATUS.REJECTED,
+      rejectedBy: ctx.actor.id,
+      rejectedAt: new Date(),
+      rejectedReason: reason,
+    });
+    await reimbursement.save({ session: txCtx.session });
+    await releaseVouchers(reimbursement, txCtx.session);
+    await common.audit(
+      { site: fund.site, entityType: 'REIMBURSEMENT', entityId: reimbursement._id, action: 'REJECT', reason },
+      txCtx
+    );
+  });
+  return getReimbursement(reimbursementId, ctx.site);
+};
+
+/** Cancel a reimbursement before it is disbursed: its vouchers wait for a new reimbursement again. */
+const cancelReimbursement = async (reimbursementId, reason, ctx) => {
+  await withLockedReimbursement(reimbursementId, ctx, async (reimbursement, fund, txCtx) => {
+    common.assertStatus(reimbursement, ACTIVE_STATUSES, 'Reimbursement');
+    Object.assign(reimbursement, {
+      status: REIMBURSEMENT_STATUS.CANCELLED,
+      cancelledBy: ctx.actor.id,
+      cancelledAt: new Date(),
+      rejectedReason: reason,
+    });
+    await reimbursement.save({ session: txCtx.session });
+    await releaseVouchers(reimbursement, txCtx.session);
+    await common.audit(
+      { site: fund.site, entityType: 'REIMBURSEMENT', entityId: reimbursement._id, action: 'CANCEL', reason },
+      txCtx
+    );
+  });
+  return getReimbursement(reimbursementId, ctx.site);
+};
+
+/**
+ * Pay a reimbursement from the bank, all in one transaction: journal (Dr expenses, input VAT and a short,
+ * Cr an over and the bank), vouchers REIMBURSED, count and variance settled, cash book REPLENISHMENT.
+ * @param {Object} body - { disbursementDate, bankAccountId }
+ */
+const disburseReimbursement = async (reimbursementId, body, ctx) => {
+  await common.assertDateAllowed(body.disbursementDate, ctx.site);
+  await withLockedReimbursement(reimbursementId, ctx, async (reimbursement, fund, txCtx) => {
+    const { session } = txCtx;
+    common.assertStatus(reimbursement, [REIMBURSEMENT_STATUS.APPROVED], 'Reimbursement');
+    await common.assertDifferentUsers(
+      fund,
+      reimbursement.submittedBy,
+      ctx.actor.id,
+      'Pengaju reimbursement tidak boleh mencairkannya',
+      txCtx
+    );
+    await common.assertDifferentUsers(
+      fund,
+      reimbursement.approvedBy,
+      ctx.actor.id,
+      'Penyetuju reimbursement tidak boleh mencairkannya',
+      txCtx
+    );
+
+    const bankAccountId = body.bankAccountId || reimbursement.bankAccount;
+    // recomputed: a newer approved count may have changed the variance since the submission
+    const result = await compute(
+      fund,
+      {
+        voucherIds: reimbursement.items.map((i) => i.voucher),
+        bankAccountId,
+        countId: null,
+        voucherStatus: VOUCHER_STATUS.IN_REIMBURSEMENT,
+        reimbursementId: reimbursement._id,
+      },
+      session
+    );
+    if (!result.isBalanced) {
+      throw fail(httpStatus.INTERNAL_SERVER_ERROR, ERROR_CODE.UNBALANCED_JOURNAL, 'Jurnal reimbursement tidak seimbang');
+    }
+
+    const journal = await common.postJournal(
+      {
+        site: fund.site,
+        date: body.disbursementDate,
+        notes: `Reimbursement kas kecil ${fund.code} ${reimbursement.reimbursementNumber} (${result.voucherCount} voucher)`,
+        sourceType: JOURNAL_SOURCE.REIMBURSEMENT,
+        sourceId: reimbursement._id,
+        lines: result.lines.map((l) => ({ ...l, description: `Reimbursement ${reimbursement.reimbursementNumber}` })),
+      },
+      txCtx
+    );
+    await PettyCashVoucher.updateMany(
+      { reimbursement: reimbursement._id, status: VOUCHER_STATUS.IN_REIMBURSEMENT },
+      { $set: { status: VOUCHER_STATUS.REIMBURSED } },
+      { session }
+    );
+    await PettyCashCount.updateMany(
+      { fund: fund._id, status: COUNT_STATUS.APPROVED },
+      { $set: { status: COUNT_STATUS.SETTLED, settledByReimbursement: reimbursement._id } },
+      { session }
+    );
+    await PettyCashCashBook.updateMany(
+      { fund: fund._id, type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null },
+      { $set: { settledByReimbursement: reimbursement._id } },
+      { session }
+    );
+    await common.appendCashBook(
+      fund,
+      [
+        {
+          type: CASH_BOOK_TYPE.REPLENISHMENT,
+          direction: DIRECTION.IN,
+          amount: result.totalAmount,
+          txnDate: common.toDate(body.disbursementDate),
+          refType: 'REIMBURSEMENT',
+          refId: reimbursement._id,
+          journal: journal._id,
+          memo: reimbursement.reimbursementNumber,
+        },
+      ],
+      txCtx
+    );
+    const before = {
+      status: reimbursement.status,
+      totalAmount: reimbursement.totalAmount,
+      bankAccount: reimbursement.bankAccount,
+    };
+    Object.assign(reimbursement, {
+      status: REIMBURSEMENT_STATUS.DISBURSED,
+      bankAccount: result.bankAccount._id,
+      count: result.count ? result.count._id : reimbursement.count,
+      voucherTotal: result.voucherTotal,
+      varianceAmount: result.varianceAmount,
+      totalAmount: result.totalAmount,
+      disbursedBy: ctx.actor.id,
+      disbursedAt: new Date(),
+      disbursementDate: common.toDate(body.disbursementDate),
+      journal: journal._id,
+    });
+    await reimbursement.save({ session });
+    await common.audit(
+      {
+        site: fund.site,
+        entityType: 'REIMBURSEMENT',
+        entityId: reimbursement._id,
+        action: 'DISBURSE',
+        before,
+        after: { status: reimbursement.status, totalAmount: result.totalAmount, journal: journal._id },
+        ...(body.bankAccountId &&
+          !common.sameId(body.bankAccountId, before.bankAccount) && { reason: 'Akun bank pembayar diganti saat pencairan' }),
+      },
+      txCtx
+    );
+  });
+  logger.info('Petty cash reimbursement disbursed', { reimbursementId: String(reimbursementId) });
+  const reimbursement = await getReimbursement(reimbursementId, ctx.site);
+  const fund = await common.readFund(common.toId(reimbursement.fund), ctx.site);
+  return { ...reimbursement.toJSON(), cashBalanceAfter: fund.cashBalance };
+};
+
+module.exports = {
+  previewReimbursement,
+  getReimbursement,
+  getReimbursements,
+  createReimbursement,
+  approveReimbursement,
+  rejectReimbursement,
+  cancelReimbursement,
+  disburseReimbursement,
+};

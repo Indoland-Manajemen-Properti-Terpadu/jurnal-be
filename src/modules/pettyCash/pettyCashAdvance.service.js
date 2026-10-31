@@ -1,0 +1,751 @@
+/* eslint-disable no-param-reassign */
+const httpStatus = require('http-status');
+const ApiError = require('../../utils/ApiError');
+const logger = require('../../config/logger');
+const { User } = require('../../models/user.model');
+const { PettyCashAdvance } = require('./pettyCashAdvance.model');
+const { PettyCashVoucher } = require('./pettyCashVoucher.model');
+const { PettyCashUserRestriction } = require('./pettyCashSupport.model');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const common = require('./pettyCash.common');
+const calc = require('./pettyCash.calc');
+const attachmentService = require('./pettyCashAttachment.service');
+const {
+  ADVANCE_OUTSTANDING_STATUSES,
+  ADVANCE_STATUS,
+  ATTACHMENT_OWNER,
+  CASH_BOOK_TYPE,
+  DIRECTION,
+  DOC_TYPE,
+  ERROR_CODE,
+  JOURNAL_SOURCE,
+  MAPPING_KEY,
+  VOUCHER_SOURCE,
+  VOUCHER_STATUS,
+} = require('./pettyCash.constant');
+
+const { fail } = common;
+
+const ADVANCE_POPULATE = [
+  common.populateFund,
+  common.populateUser('requester'),
+  common.populateUser('approvedBy'),
+  common.populateUser('disbursedBy'),
+  common.populateUser('custodianVerifiedBy'),
+  common.populateUser('financeVerifiedBy'),
+  common.populateAccount('settlement.lines.expenseAccount'),
+  { path: 'voucher', select: 'voucherNumber status', options: { autopopulate: false } },
+];
+
+/** Overdue: cash handed out, receipts not submitted, deadline passed. */
+const isOverdue = (advance, now = new Date()) =>
+  advance.status === ADVANCE_STATUS.DISBURSED && !!advance.dueAt && advance.dueAt < now;
+
+const toView = (advance, attachments) => {
+  const json = advance.toJSON();
+  return {
+    ...json,
+    outstandingAmount: ADVANCE_OUTSTANDING_STATUSES.includes(advance.status)
+      ? calc.advanceOutstanding(advance.amount, advance.cashSettledNet)
+      : 0,
+    isOverdue: isOverdue(advance),
+    ...(attachments && { attachments }),
+  };
+};
+
+const getAdvance = async (advanceId, site) => {
+  const advance = await PettyCashAdvance.findOne({ _id: advanceId, site }).populate(ADVANCE_POPULATE);
+  if (!advance) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Kasbon tidak ditemukan');
+  return toView(advance, await attachmentService.listAttachments(ATTACHMENT_OWNER.ADVANCE, advance._id, site));
+};
+
+/**
+ * List and history of cash advances.
+ * @param {Object} query - { fundId, requesterId, status, overdue, from, to, search, page, limit, sortBy }
+ * @param {Object} [scope] - { requester } to only show the advances of one user
+ */
+const getAdvances = async (site, query, scope = {}) => {
+  const filter = { site, deleted: false };
+  if (query.fundId) filter.fund = query.fundId;
+  if (query.requesterId) filter.requester = query.requesterId;
+  if (scope.requester) filter.requester = scope.requester;
+  if (query.status) filter.status = { $in: query.status.split(',') };
+  if (query.overdue === true || query.overdue === 'true') {
+    filter.status = ADVANCE_STATUS.DISBURSED;
+    filter.dueAt = { $lt: new Date() };
+  }
+  const range = common.dateRange(query.from, query.to);
+  if (range) filter.createdAt = range;
+  if (query.search) {
+    const pattern = new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [{ advanceNumber: pattern }, { purpose: pattern }, { requesterName: pattern }];
+  }
+  const result = await PettyCashAdvance.paginate(filter, {
+    ...common.pageOptions(query),
+    populate: [common.populateFund, common.populateUser('requester')],
+  });
+  result.results = result.results.map((a) => toView(a));
+  return result;
+};
+
+const pushHistory = (advance, status, actor, note) => {
+  advance.status = status;
+  advance.statusHistory.push({ status, at: new Date(), by: actor ? actor.id : null, note: note || null });
+};
+
+const withLockedAdvance = (advanceId, ctx, fn) =>
+  common.runInTransaction(async (session) => {
+    const find = async () => {
+      const advance = await PettyCashAdvance.findOne({ _id: advanceId, site: ctx.site }).session(session);
+      if (!advance) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Kasbon tidak ditemukan');
+      return advance;
+    };
+    const fund = await common.lockFund((await find()).fund, ctx.site, session);
+    return fn(await find(), fund, { ...ctx, session });
+  });
+
+const auditAdvance = (advance, action, ctx, extra = {}) =>
+  common.audit(
+    {
+      site: advance.site,
+      entityType: 'ADVANCE',
+      entityId: advance._id,
+      action,
+      after: { status: advance.status },
+      ...extra,
+    },
+    ctx
+  );
+
+/**
+ * Request a cash advance. Rejected when the requester is blocked (manual block or an overdue advance in
+ * any fund), above the fund maximum, or above the cash available.
+ * @param {Object} body - { fundId, amount, purpose }
+ */
+const createAdvance = async (body, ctx) => {
+  const { site, actor } = ctx;
+  const advanceId = await common.runInTransaction(async (session) => {
+    const txCtx = { ...ctx, session };
+    const fund = await common.lockFund(body.fundId, site, session);
+    common.assertFundActive(fund);
+    await common.assertNotBlocked(site, actor.id, session);
+    const amount = calc.round2(body.amount);
+    if (fund.advanceMaxAmount !== null && amount > fund.advanceMaxAmount) {
+      throw fail(
+        httpStatus.BAD_REQUEST,
+        ERROR_CODE.ADVANCE_LIMIT_EXCEEDED,
+        `Maksimal kasbon per pengajuan di ${fund.code} adalah Rp${fund.advanceMaxAmount.toLocaleString('id-ID')}`
+      );
+    }
+    await common.assertAvailable(fund, amount, session);
+
+    const needsApproval = fund.advanceApprovalThreshold !== null && amount >= fund.advanceApprovalThreshold;
+    const advance = new PettyCashAdvance({
+      site,
+      fund: fund._id,
+      advanceNumber: await common.nextNumber(site, DOC_TYPE.ADVANCE, new Date(), session),
+      requester: actor.id,
+      requesterName: actor.name || (await common.userName(actor.id, session)),
+      purpose: body.purpose,
+      requestedAmount: amount,
+      amount,
+      status: ADVANCE_STATUS.PENDING_APPROVAL,
+    });
+    advance.statusHistory.push({ status: ADVANCE_STATUS.PENDING_APPROVAL, at: new Date(), by: actor.id, note: 'Diajukan' });
+    if (!needsApproval) {
+      pushHistory(advance, ADVANCE_STATUS.APPROVED, null, 'Disetujui otomatis (di bawah batas persetujuan)');
+      advance.approvedAt = new Date();
+    }
+    await advance.save({ session });
+    await auditAdvance(advance, 'CREATE', txCtx, { after: { status: advance.status, amount } });
+    return advance._id;
+  });
+  logger.info('Petty cash advance requested', { advanceId: String(advanceId) });
+  return getAdvance(advanceId, site);
+};
+
+/**
+ * Approve a request, optionally for a lower amount.
+ * @param {Object} body - { amount }
+ */
+const approveAdvance = async (advanceId, body, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.PENDING_APPROVAL], 'Kasbon');
+    await common.assertDifferentUsers(
+      fund,
+      advance.requester,
+      ctx.actor.id,
+      'Pengaju kasbon tidak boleh menyetujui kasbon sendiri',
+      txCtx
+    );
+    const amount = body.amount ? calc.round2(body.amount) : advance.amount;
+    if (amount > advance.requestedAmount) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Nominal disetujui tidak boleh melebihi nominal pengajuan');
+    }
+    const before = { status: advance.status, amount: advance.amount };
+    advance.amount = amount;
+    advance.approvedBy = ctx.actor.id;
+    advance.approvedAt = new Date();
+    pushHistory(advance, ADVANCE_STATUS.APPROVED, ctx.actor, body.note);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'APPROVE', txCtx, { before, after: { status: advance.status, amount } });
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+const rejectAdvance = async (advanceId, reason, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.PENDING_APPROVAL], 'Kasbon');
+    await common.assertDifferentUsers(
+      fund,
+      advance.requester,
+      ctx.actor.id,
+      'Pengaju kasbon tidak boleh menolak kasbon sendiri',
+      txCtx
+    );
+    advance.rejectedReason = reason;
+    pushHistory(advance, ADVANCE_STATUS.REJECTED, ctx.actor, reason);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'REJECT', txCtx, { reason });
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/** The requester cancels a request before the cash is handed out. */
+const cancelAdvance = async (advanceId, reason, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.PENDING_APPROVAL, ADVANCE_STATUS.APPROVED], 'Kasbon');
+    if (!common.sameId(advance.requester, ctx.actor.id)) {
+      throw new ApiError(httpStatus.FORBIDDEN, 'Hanya pengaju yang bisa membatalkan kasbon');
+    }
+    pushHistory(advance, ADVANCE_STATUS.CANCELLED, ctx.actor, reason);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'CANCEL', txCtx, { reason });
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+const dueDateFrom = (fund, from) =>
+  calc.advanceDueDate(from, {
+    days: fund.advanceSettlementDays,
+    excludeSaturday: fund.advanceExcludeSaturday,
+    excludeSunday: fund.advanceExcludeSunday,
+  });
+
+/**
+ * The custodian hands out the cash. The receipt deadline starts now.
+ */
+const disburseAdvance = async (advanceId, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.APPROVED], 'Kasbon');
+    common.assertFundActive(fund);
+    common.assertCustodian(fund, ctx.actor);
+    await common.assertDifferentUsers(
+      fund,
+      advance.requester,
+      ctx.actor.id,
+      'Custodian tidak boleh mencairkan kasbon untuk diri sendiri',
+      txCtx
+    );
+    await common.assertNotBlocked(fund.site, advance.requester, txCtx.session);
+    // the advance itself is already counted as reserved
+    await common.assertAvailable(fund, advance.amount, txCtx.session, advance.amount);
+
+    const now = new Date();
+    await common.appendCashBook(
+      fund,
+      [
+        {
+          type: CASH_BOOK_TYPE.ADVANCE,
+          direction: DIRECTION.OUT,
+          amount: advance.amount,
+          txnDate: common.toDate(common.today()),
+          refType: 'ADVANCE',
+          refId: advance._id,
+          memo: `${advance.advanceNumber} - ${advance.requesterName}`,
+        },
+      ],
+      txCtx
+    );
+    advance.disbursedBy = ctx.actor.id;
+    advance.disbursedAt = now;
+    advance.dueAt = dueDateFrom(fund, now);
+    pushHistory(advance, ADVANCE_STATUS.DISBURSED, ctx.actor);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'DISBURSE', txCtx, { after: { status: advance.status, dueAt: advance.dueAt } });
+  });
+  logger.info('Petty cash advance disbursed', { advanceId: String(advanceId) });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/**
+ * The requester reports what was spent (pertanggungjawaban) and uploads the receipts.
+ * Lines may be empty when nothing was spent (all cash is returned).
+ * @param {Object} body - { date, beneficiary, description, receiptNumber, taxInvoiceNumber, vendorTaxId, lines }
+ * @param {Array<Object>} files
+ */
+const submitSettlement = async (advanceId, body, files, ctx) => {
+  await common.assertDateAllowed(body.date, ctx.site);
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.DISBURSED], 'Kasbon');
+    if (!common.sameId(advance.requester, ctx.actor.id)) {
+      throw new ApiError(httpStatus.FORBIDDEN, 'Hanya pengaju yang bisa mengirim pertanggungjawaban kasbon');
+    }
+    const lines = body.lines || [];
+    const built =
+      lines.length > 0
+        ? await common.buildExpenseLines(lines, {
+            site: fund.site,
+            session: txCtx.session,
+            taxInvoiceNumber: body.taxInvoiceNumber,
+            // staff may not know the chart of accounts: the custodian or Finance sets the account
+            allowMissingAccount: true,
+          })
+        : { lines: [], total: 0 };
+
+    await attachmentService.saveAttachments(
+      files,
+      { ownerType: ATTACHMENT_OWNER.ADVANCE, ownerId: advance._id },
+      { ...txCtx, site: fund.site }
+    );
+    const attachments = await attachmentService.countAttachments(
+      ATTACHMENT_OWNER.ADVANCE,
+      advance._id,
+      fund.site,
+      txCtx.session
+    );
+    if (built.total > 0 && attachments === 0) {
+      throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.ATTACHMENT_REQUIRED, 'Kwitansi atau bukti bayar wajib diupload');
+    }
+
+    advance.settlement = {
+      beneficiary: body.beneficiary || '',
+      description: body.description || '',
+      receiptNumber: body.receiptNumber || null,
+      taxInvoiceNumber: body.taxInvoiceNumber || null,
+      vendorTaxId: body.vendorTaxId || null,
+      transactionDate: common.toDate(body.date),
+      lines: built.lines,
+      actualTotal: built.total,
+      submittedBy: ctx.actor.id,
+      submittedAt: new Date(),
+    };
+    advance.settlementRejectedReason = null;
+    const late = advance.dueAt && advance.dueAt < new Date();
+    pushHistory(advance, ADVANCE_STATUS.SETTLEMENT_SUBMITTED, ctx.actor, late ? 'Dikirim melewati batas waktu' : null);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'SUBMIT_SETTLEMENT', txCtx, {
+      after: { status: advance.status, actualTotal: built.total, late },
+    });
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/** Extra receipts while the advance is still with the requester or waiting for verification. */
+const addAttachments = async (advanceId, files, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.DISBURSED, ADVANCE_STATUS.SETTLEMENT_SUBMITTED], 'Kasbon');
+    if (!common.sameId(advance.requester, ctx.actor.id)) {
+      throw new ApiError(httpStatus.FORBIDDEN, 'Hanya pengaju yang bisa mengunggah bukti kasbon');
+    }
+    await attachmentService.saveAttachments(
+      files,
+      { ownerType: ATTACHMENT_OWNER.ADVANCE, ownerId: advance._id },
+      { ...txCtx, site: fund.site }
+    );
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/**
+ * The custodian checks the receipts and settles the cash difference with the requester: leftover cash
+ * comes back to the fund, or the custodian pays the extra spent.
+ */
+const custodianVerify = async (advanceId, body, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.SETTLEMENT_SUBMITTED], 'Kasbon');
+    common.assertCustodian(fund, ctx.actor);
+    await common.assertDifferentUsers(
+      fund,
+      advance.requester,
+      ctx.actor.id,
+      'Custodian tidak boleh memverifikasi kasbon sendiri',
+      txCtx
+    );
+
+    const delta = calc.settlementCashDelta(advance.amount, advance.settlement.actualTotal, advance.cashSettledNet);
+    if (delta < 0) await common.assertAvailable(fund, -delta, txCtx.session);
+    await common.appendCashBook(
+      fund,
+      [
+        {
+          type: delta > 0 ? CASH_BOOK_TYPE.ADVANCE_RETURN : CASH_BOOK_TYPE.ADVANCE_EXTRA,
+          direction: delta > 0 ? DIRECTION.IN : DIRECTION.OUT,
+          amount: Math.abs(delta),
+          txnDate: common.toDate(common.today()),
+          refType: 'ADVANCE',
+          refId: advance._id,
+          memo:
+            delta > 0
+              ? `Sisa kasbon ${advance.advanceNumber} dikembalikan`
+              : `Kekurangan kasbon ${advance.advanceNumber} dibayar`,
+        },
+      ],
+      txCtx
+    );
+    advance.cashSettledNet = calc.round2(advance.cashSettledNet + delta);
+    advance.custodianVerifiedBy = ctx.actor.id;
+    advance.custodianVerifiedAt = new Date();
+    pushHistory(advance, ADVANCE_STATUS.CUSTODIAN_VERIFIED, ctx.actor, body.note);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'CUSTODIAN_VERIFY', txCtx, {
+      after: { status: advance.status, cashMovement: delta, cashSettledNet: advance.cashSettledNet },
+    });
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/**
+ * Send the settlement back to the requester. The requester gets a fresh deadline from now
+ * (never shorter than the original one).
+ */
+const rejectSettlement = async (advance, fund, reason, txCtx, action) => {
+  advance.settlementRejectedReason = reason;
+  const freshDue = dueDateFrom(fund, new Date());
+  advance.dueAt = advance.dueAt && advance.dueAt > freshDue ? advance.dueAt : freshDue;
+  pushHistory(advance, ADVANCE_STATUS.DISBURSED, txCtx.actor, `Dikembalikan: ${reason}`);
+  await advance.save({ session: txCtx.session });
+  await auditAdvance(advance, action, txCtx, { reason, after: { status: advance.status, dueAt: advance.dueAt } });
+};
+
+const custodianReject = async (advanceId, reason, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.SETTLEMENT_SUBMITTED], 'Kasbon');
+    common.assertCustodian(fund, ctx.actor);
+    await rejectSettlement(advance, fund, reason, txCtx, 'CUSTODIAN_REJECT');
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/**
+ * Finance verifies the settlement: the receipts become a voucher waiting for reimbursement.
+ * The cash already moved, so the voucher makes no cash book entry.
+ */
+const financeVerify = async (advanceId, body, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.CUSTODIAN_VERIFIED], 'Kasbon');
+    await common.assertDifferentUsers(
+      fund,
+      advance.requester,
+      ctx.actor.id,
+      'Pengaju kasbon tidak boleh memverifikasi kasbon sendiri',
+      txCtx
+    );
+    await common.assertDifferentUsers(
+      fund,
+      advance.custodianVerifiedBy,
+      ctx.actor.id,
+      'Verifikasi Finance harus orang lain dari verifikator custodian',
+      txCtx
+    );
+    const { settlement } = advance;
+    const missing = settlement.lines.filter((l) => !l.expenseAccount).map((l) => l.lineNo);
+    if (missing.length > 0) {
+      throw fail(
+        httpStatus.BAD_REQUEST,
+        ERROR_CODE.EXPENSE_ACCOUNT_REQUIRED,
+        `Akun beban belum diisi di baris ${missing.join(', ')}. Isi akunnya dulu sebelum verifikasi.`,
+        missing
+      );
+    }
+    if (settlement.actualTotal > 0) {
+      await common.assertDateAllowed(settlement.transactionDate, fund.site);
+      const [voucher] = await PettyCashVoucher.create(
+        [
+          {
+            site: fund.site,
+            fund: fund._id,
+            voucherNumber: await common.nextNumber(fund.site, DOC_TYPE.VOUCHER, settlement.transactionDate, txCtx.session),
+            source: VOUCHER_SOURCE.ADVANCE,
+            advance: advance._id,
+            transactionDate: settlement.transactionDate,
+            beneficiary: settlement.beneficiary || advance.requesterName,
+            description: settlement.description || advance.purpose,
+            receiptNumber: settlement.receiptNumber,
+            taxInvoiceNumber: settlement.taxInvoiceNumber,
+            vendorTaxId: settlement.vendorTaxId,
+            lines: settlement.lines,
+            totalAmount: settlement.actualTotal,
+            status: VOUCHER_STATUS.PENDING_REIMBURSE,
+            requestedBy: advance.requester,
+            submittedAt: settlement.submittedAt,
+            approvedBy: ctx.actor.id,
+            approvedAt: new Date(),
+          },
+        ],
+        { session: txCtx.session }
+      );
+      advance.voucher = voucher._id;
+    }
+    advance.financeVerifiedBy = ctx.actor.id;
+    advance.financeVerifiedAt = new Date();
+    pushHistory(advance, ADVANCE_STATUS.SETTLED, ctx.actor, body.note);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'FINANCE_VERIFY', txCtx, { after: { status: advance.status, voucher: advance.voucher } });
+  });
+  logger.info('Petty cash advance settled', { advanceId: String(advanceId) });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/**
+ * The custodian or Finance sets or corrects the expense account of settlement lines (staff may leave it
+ * empty). Only before Finance verification; amounts and receipts stay as the requester sent them.
+ * @param {Object} body - { lines: [{ lineNo, expenseAccountId }] }
+ */
+const setSettlementAccounts = async (advanceId, body, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.SETTLEMENT_SUBMITTED, ADVANCE_STATUS.CUSTODIAN_VERIFIED], 'Kasbon');
+    const isCustodian = common.sameId(fund.custodian, ctx.actor.id);
+    if (!isCustodian && !common.hasRight(ctx.actor, MENU.PETTY_CASH_APPROVAL, ACCESS_METHOD.UPDATE)) {
+      throw fail(
+        httpStatus.FORBIDDEN,
+        ERROR_CODE.NOT_CUSTODIAN,
+        'Akun beban kasbon hanya bisa diisi custodian kas kecil ini atau Finance (Persetujuan Kas Kecil)'
+      );
+    }
+    await common.assertDifferentUsers(
+      fund,
+      advance.requester,
+      ctx.actor.id,
+      'Pengaju kasbon tidak boleh mengisi akun beban kasbonnya sendiri',
+      txCtx
+    );
+    const byLineNo = new Map(advance.settlement.lines.map((l) => [l.lineNo, l]));
+    const unknown = body.lines.filter((l) => !byLineNo.has(l.lineNo)).map((l) => l.lineNo);
+    if (unknown.length > 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `Baris ${unknown.join(', ')} tidak ada di pertanggungjawaban`);
+    }
+    await common.assertExpenseAccounts(
+      body.lines.map((l) => l.expenseAccountId),
+      fund.site,
+      txCtx.session
+    );
+    const before = advance.settlement.lines.map((l) => ({ lineNo: l.lineNo, expenseAccount: l.expenseAccount }));
+    body.lines.forEach((l) => {
+      byLineNo.get(l.lineNo).expenseAccount = common.oid(l.expenseAccountId);
+    });
+    advance.markModified('settlement.lines');
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'SET_SETTLEMENT_ACCOUNTS', txCtx, {
+      before: { lines: before },
+      after: {
+        status: advance.status,
+        lines: advance.settlement.lines.map((l) => ({ lineNo: l.lineNo, expenseAccount: l.expenseAccount })),
+      },
+    });
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+const financeReject = async (advanceId, reason, ctx) => {
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.CUSTODIAN_VERIFIED], 'Kasbon');
+    await common.assertDifferentUsers(
+      fund,
+      advance.requester,
+      ctx.actor.id,
+      'Pengaju kasbon tidak boleh menolak kasbon sendiri',
+      txCtx
+    );
+    await rejectSettlement(advance, fund, reason, txCtx, 'FINANCE_REJECT');
+  });
+  return getAdvance(advanceId, ctx.site);
+};
+
+/**
+ * An advance that will never be accounted for (e.g. the employee resigned) becomes an employee
+ * receivable: Dr Piutang Karyawan / Cr Bank, and the bank refills the fund (cash book IN).
+ * @param {Object} body - { bankAccountId, date, reason }
+ */
+const convertToReceivable = async (advanceId, body, ctx) => {
+  const date = body.date || common.today();
+  await common.assertDateAllowed(date, ctx.site);
+  await common.assertBankAccount(body.bankAccountId, ctx.site);
+  await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    common.assertStatus(advance, [ADVANCE_STATUS.DISBURSED], 'Kasbon');
+    const outstanding = calc.advanceOutstanding(advance.amount, advance.cashSettledNet);
+    if (outstanding <= 0)
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada sisa kasbon yang belum dipertanggungjawabkan');
+    const receivableAccount = await common.mappedAccount(
+      fund.site,
+      MAPPING_KEY.EMPLOYEE_RECEIVABLE,
+      'Piutang Karyawan',
+      txCtx.session
+    );
+    const description = `Kasbon ${advance.advanceNumber} (${advance.requesterName}) dijadikan piutang karyawan`;
+    const journal = await common.postJournal(
+      {
+        site: fund.site,
+        date,
+        notes: `${description}. ${body.reason}`,
+        sourceType: JOURNAL_SOURCE.ADVANCE_RECEIVABLE,
+        sourceId: advance._id,
+        lines: [
+          { account: receivableAccount, description, debit: outstanding },
+          { account: body.bankAccountId, description, credit: outstanding },
+        ],
+      },
+      txCtx
+    );
+    await common.appendCashBook(
+      fund,
+      [
+        {
+          type: CASH_BOOK_TYPE.ADVANCE_RECEIVABLE,
+          direction: DIRECTION.IN,
+          amount: outstanding,
+          txnDate: common.toDate(date),
+          refType: 'ADVANCE',
+          refId: advance._id,
+          journal: journal._id,
+          memo: description,
+        },
+      ],
+      txCtx
+    );
+    advance.receivableJournal = journal._id;
+    advance.receivableAmount = outstanding;
+    advance.convertedBy = ctx.actor.id;
+    advance.convertedAt = new Date();
+    pushHistory(advance, ADVANCE_STATUS.CONVERTED_TO_RECEIVABLE, ctx.actor, body.reason);
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'CONVERT_TO_RECEIVABLE', txCtx, {
+      reason: body.reason,
+      after: { status: advance.status, receivableAmount: outstanding, journal: journal._id },
+    });
+  });
+  logger.info('Petty cash advance converted to employee receivable', { advanceId: String(advanceId) });
+  return getAdvance(advanceId, ctx.site);
+};
+
+// ---------------------------------------------------------------------------
+// User restrictions (blocking across all funds)
+// ---------------------------------------------------------------------------
+
+const assertSiteUser = async (userId, site) => {
+  const user = await User.findOne({ _id: userId, site }, { name: 1, email: 1 }).setOptions({ autopopulate: false });
+  if (!user) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'User tidak ditemukan');
+  return user;
+};
+
+/**
+ * Whether a user can request a cash advance, with the advances still open.
+ */
+const getUserAdvanceStatus = async (userId, site) => {
+  const user = await assertSiteUser(userId, site);
+  const [restriction, open] = await Promise.all([
+    common.advanceRestriction(site, user._id),
+    PettyCashAdvance.find({
+      site,
+      requester: user._id,
+      status: { $in: [ADVANCE_STATUS.PENDING_APPROVAL, ADVANCE_STATUS.APPROVED, ...ADVANCE_OUTSTANDING_STATUSES] },
+    })
+      .populate(common.populateFund)
+      .sort({ createdAt: -1 }),
+  ]);
+  const openAdvances = open.map((a) => toView(a));
+  return {
+    user: { id: user.id, name: user.name, email: user.email },
+    isBlocked: restriction.isBlocked,
+    reasons: restriction.reasons,
+    restriction: restriction.restriction,
+    openAdvances,
+    outstandingAmount: calc.sumMoney(openAdvances.map((a) => a.outstandingAmount)),
+  };
+};
+
+const updateRestriction = async (userId, set, action, reason, ctx) => {
+  const user = await assertSiteUser(userId, ctx.site);
+  await common.runInTransaction(async (session) => {
+    const before = await PettyCashUserRestriction.findOne({ site: ctx.site, user: user._id }).session(session);
+    const restriction = await PettyCashUserRestriction.findOneAndUpdate(
+      { site: ctx.site, user: user._id },
+      { $set: set },
+      { new: true, upsert: true, session }
+    );
+    await common.audit(
+      {
+        site: ctx.site,
+        entityType: 'USER_RESTRICTION',
+        entityId: user._id,
+        action,
+        before: before ? before.toJSON() : null,
+        after: restriction.toJSON(),
+        reason,
+      },
+      { ...ctx, session }
+    );
+  });
+  logger.info(`Petty cash user restriction: ${action}`, { userId: String(userId) });
+  return getUserAdvanceStatus(userId, ctx.site);
+};
+
+/** Block a user from cash advances in every fund. */
+const blockUser = (userId, reason, ctx) =>
+  updateRestriction(
+    userId,
+    { isBlocked: true, blockReason: reason, blockedBy: ctx.actor.id, blockedAt: new Date() },
+    'BLOCK',
+    reason,
+    ctx
+  );
+
+/** Lift a manual block (an overdue advance still blocks unless overridden). */
+const unblockUser = (userId, reason, ctx) =>
+  updateRestriction(
+    userId,
+    { isBlocked: false, blockReason: null, blockedBy: null, blockedAt: null },
+    'UNBLOCK',
+    reason,
+    ctx
+  );
+
+/**
+ * Let a user with an overdue advance request again until `until` (or remove the override with `until = null`).
+ */
+const overrideOverdue = (userId, { until, reason }, ctx) =>
+  updateRestriction(
+    userId,
+    {
+      overdueOverrideUntil: until ? new Date(until) : null,
+      overrideReason: reason,
+      overrideBy: ctx.actor.id,
+      overrideAt: new Date(),
+    },
+    until ? 'OVERRIDE_OVERDUE' : 'REMOVE_OVERRIDE',
+    reason,
+    ctx
+  );
+
+module.exports = {
+  isOverdue,
+  getAdvance,
+  getAdvances,
+  createAdvance,
+  approveAdvance,
+  rejectAdvance,
+  cancelAdvance,
+  disburseAdvance,
+  submitSettlement,
+  addAttachments,
+  custodianVerify,
+  custodianReject,
+  financeVerify,
+  setSettlementAccounts,
+  financeReject,
+  convertToReceivable,
+  getUserAdvanceStatus,
+  blockUser,
+  unblockUser,
+  overrideOverdue,
+};

@@ -469,6 +469,22 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     isDebit: true,
     accountNumber: '8-10002',
   },
+  // ---- Kas Kecil ----
+  {
+    // one account both ways: debit = cash short, credit = cash over. No default: the COA has no such account yet
+    key: 'petty_cash_variance',
+    label: 'Selisih Kas (Kas Kecil)',
+    group: 'other',
+    isDebit: true,
+    accountNumber: null,
+  },
+  {
+    key: 'petty_cash_employee_receivable',
+    label: 'Piutang Karyawan (Kasbon Kas Kecil)',
+    group: 'other',
+    isDebit: true,
+    accountNumber: '1-10205',
+  },
 ];
 
 /**

@@ -43,37 +43,41 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
-    description: 'Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan) dan penjualan.',
+    description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan), penjualan, dan kas kecil.
+• Kas kecil: membentuk dan menutup dana, menyetujui voucher/opname/reimbursement/kasbon, verifikasi Finance kasbon, kontrol blokir kasbon
+• Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.BANKER,
     isDefault: true,
-    description: 'Belum memiliki hak akses karena fitur Bank & Cash belum tersedia.',
+    description: 'Mencairkan reimbursement kas kecil dari bank. Fitur Bank & Cash lainnya belum tersedia.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.REC_CLERK,
     isDefault: true,
-    description: 'Mengelola penjualan (invoice dan pembayaran), kontak, dan produk.',
+    description: 'Mengelola penjualan (invoice dan pembayaran), kontak, dan produk. Bisa mengajukan kasbon.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.PAY_CLERK,
     isDefault: true,
-    description: 'Mengelola kontak dan produk. Fitur pembelian (Purchase) belum tersedia.',
+    description: 'Mengelola kontak dan produk. Bisa mengajukan kasbon. Fitur pembelian (Purchase) belum tersedia.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.EXP_CLERK,
     isDefault: true,
-    description: 'Mengelola kontak. Fitur biaya (Cost) belum tersedia.',
+    description: `Mengelola kontak dan menjalankan kas kecil sebagai custodian.
+• Kas kecil: membuat voucher, opname, mengajukan reimbursement, menyerahkan dan memeriksa kasbon
+• Fitur biaya (Cost) belum tersedia`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.WAREHOUSING,
     isDefault: true,
-    description: 'Mengelola produk, kategori, satuan, dan pajak.',
+    description: 'Mengelola produk, kategori, satuan, dan pajak. Bisa mengajukan kasbon.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.PRODUCTION,
     isDefault: true,
-    description: 'Belum memiliki hak akses karena fitur Production belum tersedia.',
+    description: 'Bisa mengajukan kasbon. Fitur Production belum tersedia.',
   },
 ];
 
@@ -97,6 +101,9 @@ const setCRUD =
     return { menuId, ...maskByEnabled(rights, enabled) };
   };
 
+// every staff role may request a cash advance (kasbon); approving and paying it out are separate menus
+const advanceRequester = { menuId: MENU.PETTY_CASH_ADVANCE, ...allTrue };
+
 const dataPermission = [
   // 0 - Super Admin
   menuMigration.data.map(
@@ -106,25 +113,33 @@ const dataPermission = [
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
+      { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
     ])
   ),
   // 1 - Admin
   menuMigration.data.map(setCRUD([{ menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue }])),
-  // 2 - Accountant
+  // 2 - Accountant (Finance: approves and controls petty cash)
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
+      { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
     ])
   ),
-  // 3 - Banker (no feature yet)
-  menuMigration.data.map(setCRUD([])),
+  // 3 - Banker (pays reimbursements from the bank)
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.PETTY_CASH, read: tr },
+      { menuId: MENU.PETTY_CASH_DISBURSE, ...allTrue },
+    ])
+  ),
   // 4 - Receivable Clerk
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+      advanceRequester,
     ])
   ),
   // 5 - Payable Clerk
@@ -132,14 +147,25 @@ const dataPermission = [
     setCRUD([
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+      advanceRequester,
     ])
   ),
-  // 6 - Expenditure Clerk
-  menuMigration.data.map(setCRUD([{ menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue }])),
+  // 6 - Expenditure Clerk (petty cash custodian)
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
+      { menuId: MENU.PETTY_CASH, read: tr },
+      { menuId: MENU.PETTY_CASH_VOUCHER, ...allTrue },
+      { menuId: MENU.PETTY_CASH_COUNT, ...allTrue },
+      { menuId: MENU.PETTY_CASH_REIMBURSEMENT, ...allTrue },
+      { menuId: MENU.PETTY_CASH_CUSTODIAN, ...allTrue },
+      advanceRequester,
+    ])
+  ),
   // 7 - Warehousing
-  menuMigration.data.map(setCRUD([{ menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue }])),
+  menuMigration.data.map(setCRUD([{ menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue }, advanceRequester])),
   // 8 - Production (no feature yet)
-  menuMigration.data.map(setCRUD([])),
+  menuMigration.data.map(setCRUD([advanceRequester])),
 ];
 
 /** Comparable signature of permissions: `menuId:crud` per menu, sorted. */

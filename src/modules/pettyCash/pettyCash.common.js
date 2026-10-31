@@ -1,0 +1,614 @@
+const mongoose = require('mongoose');
+const httpStatus = require('http-status');
+const moment = require('moment-timezone');
+const ApiError = require('../../utils/ApiError');
+const { Account } = require('../account/account.model');
+const { Tax } = require('../tax/tax.model');
+const { AccountMapping } = require('../setting/setting.model');
+const { User } = require('../../models/user.model');
+const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
+const { PettyCashFund } = require('./pettyCashFund.model');
+const { PettyCashCashBook } = require('./pettyCashCashBook.model');
+const { PettyCashVoucher } = require('./pettyCashVoucher.model');
+const { PettyCashAdvance } = require('./pettyCashAdvance.model');
+const { PettyCashSequence, PettyCashAuditLog, PettyCashUserRestriction } = require('./pettyCashSupport.model');
+const calc = require('./pettyCash.calc');
+const {
+  APP_TIMEZONE,
+  CASH_BOOK_TYPE,
+  DIRECTION,
+  ERROR_CODE,
+  EXPENSE_CATEGORY_IDS,
+  FUND_STATUS,
+  VOUCHER_STATUS,
+  ADVANCE_STATUS,
+  ADVANCE_RESERVED_STATUSES,
+  ADVANCE_OUTSTANDING_STATUSES,
+} = require('./pettyCash.constant');
+
+const { ObjectId } = mongoose.Types;
+
+/**
+ * ApiError carrying a machine readable `errorCode` (in `data`).
+ * @param {number} status
+ * @param {string} errorCode - one of `ERROR_CODE`
+ * @param {string} message
+ * @param {*} [details]
+ */
+const fail = (status, errorCode, message, details) =>
+  new ApiError(status, message, { errorCode, ...(details !== undefined && { details }) });
+
+const toId = (value) => (value && value._id ? value._id : value);
+const sameId = (a, b) => !!a && !!b && String(toId(a)) === String(toId(b));
+const oid = (value) => new ObjectId(String(toId(value)));
+
+/**
+ * Run `fn(session)` in a MongoDB transaction; retried as a whole on transient write conflicts,
+ * which is how concurrent writes on the same fund are serialised (see `lockFund`).
+ * @template T
+ * @param {(session: import('mongoose').ClientSession) => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+const runInTransaction = async (fn) => {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await fn(session);
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+};
+
+/**
+ * Lock a fund for the rest of the transaction: the write makes any other transaction that also locks
+ * this fund conflict and retry, so balance checks and cash book sequences cannot interleave.
+ * @returns {Promise<PettyCashFund>}
+ */
+const lockFund = async (fundId, site, session) => {
+  if (!mongoose.Types.ObjectId.isValid(String(fundId))) {
+    throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Kas kecil tidak ditemukan');
+  }
+  const fund = await PettyCashFund.findOneAndUpdate(
+    { _id: fundId, site, deleted: false },
+    { $inc: { lockVersion: 1 } },
+    { new: true, session }
+  );
+  if (!fund) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Kas kecil tidak ditemukan');
+  return fund;
+};
+
+/** Fund for reads that need no lock (previews, responses). */
+const readFund = async (fundId, site) => {
+  const fund = mongoose.Types.ObjectId.isValid(String(fundId)) ? await PettyCashFund.findOne({ _id: fundId, site }) : null;
+  if (!fund) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Kas kecil tidak ditemukan');
+  return fund;
+};
+
+const assertFundActive = (fund) => {
+  if (fund.status !== FUND_STATUS.ACTIVE) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.FUND_NOT_ACTIVE, `Kas kecil ${fund.code} tidak aktif`);
+  }
+};
+
+/**
+ * Append entries to the cash book of a locked fund and update its cached balance.
+ * @param {PettyCashFund} fund - returned by `lockFund` in the same session
+ * @param {Array<Object>} entries - { type, direction, amount, txnDate, refType, refId, journal, memo }
+ * @param {Object} ctx - { session, actor }
+ * @returns {Promise<Array<PettyCashCashBook>>}
+ */
+const appendCashBook = async (fund, entries, { session, actor }) => {
+  let balance = calc.round2(fund.cashBalance);
+  let seq = fund.lastSeq;
+  const docs = entries
+    .filter((e) => calc.round2(e.amount) > 0)
+    .map((e) => {
+      const amount = calc.round2(e.amount);
+      balance = calc.round2(e.direction === DIRECTION.IN ? balance + amount : balance - amount);
+      if (balance < 0) {
+        throw fail(
+          httpStatus.BAD_REQUEST,
+          ERROR_CODE.INSUFFICIENT_BALANCE,
+          `Kas fisik ${fund.code} tidak cukup untuk transaksi ini`
+        );
+      }
+      seq += 1;
+      return {
+        site: fund.site,
+        fund: fund._id,
+        seq,
+        txnDate: e.txnDate,
+        type: e.type,
+        direction: e.direction,
+        amount,
+        runningBalance: balance,
+        refType: e.refType || null,
+        refId: e.refId || null,
+        journal: e.journal || null,
+        memo: e.memo || null,
+        createdBy: actor ? actor.id : null,
+      };
+    });
+  if (docs.length === 0) return [];
+  const created = await PettyCashCashBook.insertMany(docs, { session });
+  await PettyCashFund.updateOne({ _id: fund._id }, { $set: { cashBalance: balance, lastSeq: seq } }, { session });
+  // eslint-disable-next-line no-param-reassign
+  fund.cashBalance = balance;
+  // eslint-disable-next-line no-param-reassign
+  fund.lastSeq = seq;
+  return created;
+};
+
+/** Today (YYYY-MM-DD) in the application timezone. */
+const today = () => moment().tz(APP_TIMEZONE).format('YYYY-MM-DD');
+
+/** Accounting date (YYYY-MM-DD) stored as UTC midnight, like journal dates. */
+const toDate = (value) => new Date(`${moment.utc(value).format('YYYY-MM-DD')}T00:00:00.000Z`);
+const dateStr = (value) => moment.utc(value).format('YYYY-MM-DD');
+
+/**
+ * Gapless document number, e.g. `PCV/202610/0001`. Must run in the transaction that uses it, so an
+ * aborted transaction does not burn a number.
+ */
+const nextNumber = async (site, docType, date, session) => {
+  const period = moment.utc(date).format('YYYYMM');
+  const sequence = await PettyCashSequence.findOneAndUpdate(
+    { site, docType, period },
+    { $inc: { seq: 1 } },
+    { new: true, upsert: true, session }
+  );
+  return `${docType}/${period}/${String(sequence.seq).padStart(4, '0')}`;
+};
+
+/**
+ * Write an audit log entry (in the same transaction as the change).
+ * @param {Object} entry - { site, entityType, entityId, action, before, after, reason }
+ * @param {Object} ctx - { session, actor, ip }
+ */
+const audit = async (entry, { session, actor, ip }) => {
+  await PettyCashAuditLog.create(
+    [{ ...entry, performedBy: actor ? actor.id : null, ip: ip || null }],
+    session ? { session } : {}
+  );
+};
+
+/**
+ * Accounting date must not be in a locked/closed period, and (unless allowed) not in the future.
+ */
+const assertDateAllowed = async (date, site, { allowFuture = false } = {}) => {
+  const value = dateStr(date);
+  if (!allowFuture && value > today()) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.FUTURE_DATE_NOT_ALLOWED, 'Tanggal tidak boleh di masa depan');
+  }
+  const period = await accountingPeriodService.findActivePeriodForDate(toDate(value), site);
+  if (period) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.PERIOD_LOCKED,
+      `Tanggal ${moment.utc(value).format('DD/MM/YYYY')} berada dalam periode terkunci "${period.name}"`
+    );
+  }
+};
+
+const findAccounts = (ids, site, session) =>
+  Account.find({ _id: { $in: ids.map(oid) }, site, deleted: false })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } })
+    .session(session || null);
+
+const isPostable = (account) => account && !account.isArchived && account.level !== 'header';
+
+/** Account ids that hold an open (not closed) petty cash fund. */
+const openFundAccountIds = async (site, session) => {
+  const funds = await PettyCashFund.find({ site, status: { $ne: FUND_STATUS.CLOSED } }, { account: 1 }).session(
+    session || null
+  );
+  return funds.map((f) => String(f.account));
+};
+
+/**
+ * A Kas & Bank account that is not a petty cash fund account (used to fund or pay petty cash).
+ * @returns {Promise<Account>}
+ */
+const assertBankAccount = async (accountId, site, session) => {
+  const [account] = await findAccounts([accountId], site, session);
+  if (!isPostable(account) || !account.isBankAndCash) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.INVALID_BANK_ACCOUNT,
+      'Akun bank tidak ditemukan, tidak aktif, atau bukan tipe Kas & Bank'
+    );
+  }
+  if ((await openFundAccountIds(site, session)).includes(String(account._id))) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.INVALID_BANK_ACCOUNT, 'Akun bank tidak boleh akun kas kecil');
+  }
+  return account;
+};
+
+/**
+ * Account set in Settings > Pemetaan Akun for `key`.
+ * @returns {Promise<ObjectId>}
+ */
+const mappedAccount = async (site, key, label, session) => {
+  const mapping = await AccountMapping.findOne({ site, key })
+    .setOptions({ autopopulate: false })
+    .session(session || null);
+  if (!mapping || !mapping.account) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.DEFAULT_ACCOUNT_NOT_CONFIGURED,
+      `Akun "${label}" belum diatur di Pengaturan > Pemetaan Akun`
+    );
+  }
+  return mapping.account;
+};
+
+/**
+ * Reject accounts that are not active, postable expense accounts.
+ * @param {Array<string>} accountIds
+ */
+const assertExpenseAccounts = async (accountIds, site, session) => {
+  const ids = [...new Set(accountIds.map(String))];
+  const accounts = await findAccounts(ids, site, session);
+  const accountById = new Map(accounts.map((a) => [String(a._id), a]));
+  const invalid = ids.filter((id) => {
+    const account = accountById.get(id);
+    return !isPostable(account) || !account.category || !EXPENSE_CATEGORY_IDS.includes(account.category.categoryID);
+  });
+  if (invalid.length > 0) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.INVALID_EXPENSE_ACCOUNT,
+      'Akun beban tidak ditemukan, tidak aktif, atau bukan akun beban',
+      invalid
+    );
+  }
+};
+
+/**
+ * Validate expense lines and compute their tax. A tax code is only allowed when the document has a
+ * tax invoice number (faktur pajak); without it VAT is part of the expense amount.
+ * @param {Array<Object>} lines - { expenseAccountId, description, amount, taxId, tagIds }
+ * @param {Object} ctx - { site, session, taxInvoiceNumber, allowMissingAccount }
+ *   `allowMissingAccount`: lines may come without an expense account (cash advance settlements by staff;
+ *   the custodian or Finance fills it in before the settlement becomes a voucher)
+ * @returns {Promise<{ lines: Array<Object>, total: number }>}
+ */
+const buildExpenseLines = async (lines, { site, session, taxInvoiceNumber, allowMissingAccount = false }) => {
+  if (!allowMissingAccount && lines.some((l) => !l.expenseAccountId)) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.EXPENSE_ACCOUNT_REQUIRED, 'Akun beban wajib diisi di setiap baris');
+  }
+  await assertExpenseAccounts(
+    lines.filter((l) => l.expenseAccountId).map((l) => l.expenseAccountId),
+    site,
+    session
+  );
+
+  const taxIds = [...new Set(lines.filter((l) => l.taxId).map((l) => String(l.taxId)))];
+  if (taxIds.length > 0 && !taxInvoiceNumber) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.TAX_INVOICE_REQUIRED,
+      'Kode pajak hanya boleh dipakai jika ada nomor faktur pajak. Tanpa faktur, PPN masuk ke nominal beban.'
+    );
+  }
+  const taxes = await Tax.find({ _id: { $in: taxIds.map(oid) }, site })
+    .setOptions({ autopopulate: false })
+    .session(session || null);
+  const taxById = new Map(taxes.map((t) => [String(t._id), t]));
+  const missingTax = taxIds.find((id) => !taxById.has(id) || !taxById.get(id).purchaseAccount);
+  if (missingTax) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Kode pajak tidak ditemukan atau belum punya akun pajak pembelian');
+  }
+
+  const built = lines.map((l, i) => {
+    const tax = l.taxId ? taxById.get(String(l.taxId)) : null;
+    const amount = calc.round2(l.amount);
+    return {
+      lineNo: i + 1,
+      expenseAccount: l.expenseAccountId ? oid(l.expenseAccountId) : null,
+      description: l.description || '',
+      amount,
+      tax: tax ? tax._id : null,
+      taxAmount: tax ? calc.lineTax(amount, tax.rate) : 0,
+      tags: (l.tagIds || []).map(oid),
+    };
+  });
+  const total = calc.sumMoney(built.map((l) => l.amount + l.taxAmount));
+  return { lines: built, total };
+};
+
+/**
+ * Segregation of duties: two roles in a flow must be different people, unless the fund allows a single
+ * user to hold them (every such use is audited).
+ */
+const assertDifferentUsers = async (fund, firstUserId, secondUserId, message, ctx) => {
+  if (!sameId(firstUserId, secondUserId)) return;
+  if (!fund.singleUserOverride) {
+    throw fail(httpStatus.FORBIDDEN, ERROR_CODE.SOD_VIOLATION, message);
+  }
+  await audit(
+    {
+      site: fund.site,
+      entityType: 'FUND',
+      entityId: fund._id,
+      action: 'SOD_OVERRIDE',
+      reason: message,
+    },
+    ctx
+  );
+};
+
+const assertStatus = (doc, allowed, label) => {
+  if (!allowed.includes(doc.status)) {
+    throw fail(
+      httpStatus.CONFLICT,
+      ERROR_CODE.INVALID_STATE_TRANSITION,
+      `${label} berstatus ${doc.status} sehingga aksi ini tidak bisa dilakukan`
+    );
+  }
+};
+
+const sumBy = async (Model, match, field, session) => {
+  const rows = await Model.aggregate([{ $match: match }, { $group: { _id: '$fund', total: { $sum: field } } }]).session(
+    session || null
+  );
+  return new Map(rows.map((r) => [String(r._id), calc.round2(r.total)]));
+};
+
+/**
+ * Real-time amounts per fund that are not cached on the fund document.
+ * @param {Array<ObjectId>} fundIds
+ * @returns {Promise<Map<string, Object>>}
+ */
+const fundAmounts = async (fundIds, session) => {
+  const ids = fundIds.map(oid);
+  const [reservedVoucher, pendingVoucher, reservedAdvance, outstandingAdvance, variance] = await Promise.all([
+    sumBy(
+      PettyCashVoucher,
+      { fund: { $in: ids }, deleted: false, status: VOUCHER_STATUS.PENDING_APPROVAL },
+      '$totalAmount',
+      session
+    ),
+    sumBy(
+      PettyCashVoucher,
+      {
+        fund: { $in: ids },
+        deleted: false,
+        status: { $in: [VOUCHER_STATUS.PENDING_REIMBURSE, VOUCHER_STATUS.IN_REIMBURSEMENT] },
+      },
+      '$totalAmount',
+      session
+    ),
+    sumBy(
+      PettyCashAdvance,
+      { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_RESERVED_STATUSES } },
+      '$amount',
+      session
+    ),
+    sumBy(
+      PettyCashAdvance,
+      { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_OUTSTANDING_STATUSES } },
+      { $subtract: ['$amount', '$cashSettledNet'] },
+      session
+    ),
+    sumBy(
+      PettyCashCashBook,
+      { fund: { $in: ids }, type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null },
+      { $cond: [{ $eq: ['$direction', DIRECTION.IN] }, '$amount', { $multiply: ['$amount', -1] }] },
+      session
+    ),
+  ]);
+  return new Map(
+    ids.map((id) => {
+      const key = String(id);
+      return [
+        key,
+        {
+          reservedAmount: calc.round2((reservedVoucher.get(key) || 0) + (reservedAdvance.get(key) || 0)),
+          pendingVoucherAmount: pendingVoucher.get(key) || 0,
+          outstandingAdvanceAmount: outstandingAdvance.get(key) || 0,
+          unsettledVariance: variance.get(key) || 0,
+        },
+      ];
+    })
+  );
+};
+
+/** Balances of one fund (see `calc.fundBalances`). */
+const fundBalances = async (fund, session) => {
+  const amounts = (await fundAmounts([fund._id], session)).get(String(fund._id));
+  return calc.fundBalances({
+    pagu: fund.pagu,
+    cashBalance: fund.cashBalance,
+    warningThresholdPct: fund.warningThresholdPct,
+    ...amounts,
+  });
+};
+
+/**
+ * Reject when `amount` is more than the cash that can still be handed out.
+ * @param {number} [alreadyReserved=0] - part of `amount` that is already counted as reserved
+ */
+const assertAvailable = async (fund, amount, session, alreadyReserved = 0) => {
+  const balances = await fundBalances(fund, session);
+  const available = calc.round2(balances.availableCash + alreadyReserved);
+  if (calc.round2(amount) > available) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.INSUFFICIENT_BALANCE,
+      `Nominal melebihi kas tersedia (Rp${available.toLocaleString('id-ID')})`,
+      { availableCash: available }
+    );
+  }
+  return balances;
+};
+
+/**
+ * Whether a user may request or receive a cash advance (checked across all funds of the site).
+ * @returns {Promise<{ isBlocked: boolean, reasons: Array<Object>, overdueAdvances: Array<Object>, restriction: Object|null }>}
+ */
+const advanceRestriction = async (site, userId, session) => {
+  const now = new Date();
+  const [restriction, overdueAdvances] = await Promise.all([
+    PettyCashUserRestriction.findOne({ site, user: userId }).session(session || null),
+    PettyCashAdvance.find(
+      { site, requester: userId, status: ADVANCE_STATUS.DISBURSED, dueAt: { $lt: now } },
+      { advanceNumber: 1, amount: 1, dueAt: 1, fund: 1 }
+    ).session(session || null),
+  ]);
+  const reasons = [];
+  if (restriction && restriction.isBlocked) {
+    reasons.push({ type: 'MANUAL', reason: restriction.blockReason, since: restriction.blockedAt });
+  }
+  const overrideActive = restriction && restriction.overdueOverrideUntil && restriction.overdueOverrideUntil > now;
+  if (overdueAdvances.length > 0 && !overrideActive) {
+    reasons.push({
+      type: 'OVERDUE',
+      reason: 'Bukti bayar kasbon belum diupload melewati batas waktu',
+      advances: overdueAdvances.map((a) => a.advanceNumber),
+    });
+  }
+  return { isBlocked: reasons.length > 0, reasons, overdueAdvances, restriction };
+};
+
+const assertNotBlocked = async (site, userId, session) => {
+  const status = await advanceRestriction(site, userId, session);
+  if (status.isBlocked) {
+    const reason = status.reasons
+      .map((r) =>
+        r.type === 'MANUAL' ? `diblokir manual (${r.reason || '-'})` : `kasbon terlambat ${r.advances.join(', ')}`
+      )
+      .join('; ');
+    throw fail(
+      httpStatus.FORBIDDEN,
+      ERROR_CODE.USER_BLOCKED,
+      `User tidak bisa mengajukan kasbon: ${reason}`,
+      status.reasons
+    );
+  }
+};
+
+const userName = async (userId, session) => {
+  const user = await User.findById(userId, { name: 1 })
+    .setOptions({ autopopulate: false })
+    .session(session || null);
+  return user ? user.name : '';
+};
+
+/** Whether the logged-in user has `method` on `menuId` (super admin always has). */
+const hasRight = (user, menuId, method) =>
+  user.role === 'superadmin' ||
+  (user.mergedPermissions || []).some((e) => e.menu && e.menu.menuId === menuId && e[method] === true);
+
+/** Group journal lines per account (net), so an account is updated once per journal. */
+const netByAccount = (lines) => {
+  const byAccount = new Map();
+  lines.forEach((l) => {
+    const key = String(l.account);
+    const current = byAccount.get(key) || { account: l.account, description: l.description, net: 0 };
+    current.net = calc.round2(current.net + (l.debit || 0) - (l.credit || 0));
+    byAccount.set(key, current);
+  });
+  return [...byAccount.values()]
+    .filter((l) => l.net !== 0)
+    .map((l) => ({
+      account: l.account,
+      description: l.description,
+      debit: l.net > 0 ? l.net : 0,
+      credit: l.net < 0 ? -l.net : 0,
+    }));
+};
+
+/**
+ * Post a journal created by petty cash. `sourceType` marks it so it shows in bank reconciliation as a
+ * petty cash document and cannot be created or voided from the manual journal screens.
+ * @param {Object} params - { site, date, lines, notes, sourceType, sourceId }
+ * @param {Object} ctx - { session, actor }
+ * @returns {Promise<JournalTransaction>}
+ */
+const postJournal = async ({ site, date, lines, notes, sourceType, sourceId }, { session, actor }) => {
+  const transactionDetail = netByAccount(lines);
+  if (!calc.isBalanced(transactionDetail)) {
+    throw fail(httpStatus.INTERNAL_SERVER_ERROR, ERROR_CODE.UNBALANCED_JOURNAL, 'Jurnal tidak seimbang');
+  }
+  // required here (not at the top) because the journal service checks petty cash funds itself
+  // eslint-disable-next-line global-require
+  const journalService = require('../journal/journal.service');
+  return journalService.createJournalTransaction(
+    { site, transactionDate: dateStr(date), transactionDetail, notes, sourceType, sourceId },
+    session,
+    actor ? actor.id : null
+  );
+};
+
+/** Only the custodian of the fund holds its cash. */
+const assertCustodian = (fund, actor) => {
+  if (!sameId(fund.custodian, actor.id) && actor.role !== 'superadmin') {
+    throw fail(httpStatus.FORBIDDEN, ERROR_CODE.NOT_CUSTODIAN, 'Aksi ini hanya untuk kasir (custodian) kas kecil ini');
+  }
+};
+
+const USER_SELECT = 'name email';
+const ACCOUNT_SELECT = 'accountNumber name';
+const populateUser = (path) => ({ path, select: USER_SELECT, options: { autopopulate: false } });
+const populateAccount = (path) => ({ path, select: ACCOUNT_SELECT, options: { autopopulate: false } });
+const populateFund = { path: 'fund', select: 'code name custodian', options: { autopopulate: false } };
+
+/** Pagination options from a query (`page`, `limit`, `sortBy`). */
+const pageOptions = (query, defaultSort = 'createdAt:desc') => ({
+  page: query.page,
+  limit: Math.min(Number(query.limit) || 25, 100),
+  sortBy: query.sortBy || defaultSort,
+});
+
+/** `{ $gte, $lte }` for `from`/`to` (YYYY-MM-DD) or undefined. */
+const dateRange = (from, to) => {
+  if (!from && !to) return undefined;
+  return { ...(from && { $gte: toDate(from) }), ...(to && { $lte: toDate(to) }) };
+};
+
+module.exports = {
+  fail,
+  postJournal,
+  assertCustodian,
+  populateUser,
+  populateAccount,
+  populateFund,
+  pageOptions,
+  dateRange,
+  toId,
+  sameId,
+  oid,
+  runInTransaction,
+  lockFund,
+  readFund,
+  assertFundActive,
+  appendCashBook,
+  today,
+  toDate,
+  dateStr,
+  nextNumber,
+  audit,
+  assertDateAllowed,
+  findAccounts,
+  isPostable,
+  openFundAccountIds,
+  assertBankAccount,
+  mappedAccount,
+  assertExpenseAccounts,
+  buildExpenseLines,
+  assertDifferentUsers,
+  assertStatus,
+  fundAmounts,
+  fundBalances,
+  assertAvailable,
+  advanceRestriction,
+  assertNotBlocked,
+  userName,
+  hasRight,
+  netByAccount,
+};

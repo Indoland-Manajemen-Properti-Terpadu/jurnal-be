@@ -177,7 +177,8 @@ userSchema.methods.mergeMenuAccessRolePermissions = function () {
 async function mergePermissionsMiddleware(doc) {
   if (doc) {
     if (Array.isArray(doc)) {
-      doc.forEach((d) => (d.mergedPermissions = d.mergeMenuAccessRolePermissions()));
+      // `accessRole` is missing when users are loaded with a projection (e.g. populate with `select`)
+      doc.forEach((d) => d && d.accessRole && (d.mergedPermissions = d.mergeMenuAccessRolePermissions()));
     } else if (doc?.accessRole) {
       doc.mergedPermissions = doc.mergeMenuAccessRolePermissions();
     }

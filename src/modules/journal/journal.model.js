@@ -51,6 +51,16 @@ const journalTransactionSchema = mongoose.Schema(
       type: String,
       trim: true,
     },
+    // module that created this journal automatically (e.g. `PETTY_CASH_REIMBURSEMENT`); null = manual journal
+    sourceType: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    sourceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',
