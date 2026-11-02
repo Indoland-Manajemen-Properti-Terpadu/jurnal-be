@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate } = require('../../models/plugins');
-const { CASH_BOOK_TYPE, DIRECTION } = require('./pettyCash.constant');
+const { CASH_BOOK_TYPE, CASH_POCKET, DIRECTION } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -19,7 +19,11 @@ const pettyCashCashBookSchema = mongoose.Schema(
     type: { type: String, enum: Object.values(CASH_BOOK_TYPE), required: true },
     direction: { type: String, enum: Object.values(DIRECTION), required: true },
     amount: { type: Number, required: true, min: 0.01 },
+    // fund balance (all pockets) after this entry
     runningBalance: { type: Number, required: true },
+    pocket: { type: String, default: CASH_POCKET },
+    // balance of `pocket` after this entry
+    pocketBalance: { type: Number, default: null },
     refType: { type: String, default: null, trim: true },
     refId: { type: ObjectId, default: null },
     journal: { type: ObjectId, ref: 'JournalTransaction', default: null },

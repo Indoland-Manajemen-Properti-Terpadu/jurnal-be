@@ -1,6 +1,6 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { DENOMINATIONS, FUND_STATUS } = require('./pettyCash.constant');
+const { CASH_POCKET, DENOMINATIONS, FUND_STATUS, POCKET_TYPE } = require('./pettyCash.constant');
 
 const id = () => Joi.string().custom(objectId);
 const date = () => Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
@@ -40,6 +40,25 @@ const fundSettings = {
 
 const denomination = Joi.number().integer().min(0);
 
+// pocket codes: letters, digits, - and _ (stored upper case)
+const pocketCode = () =>
+  Joi.string()
+    .trim()
+    .uppercase()
+    .pattern(/^[A-Z0-9_-]{2,20}$/, 'kode kantong');
+const pocketDetails = {
+  name: Joi.string().trim().max(100),
+  provider: Joi.string().trim().max(100).allow('', null),
+  accountNumber: Joi.string().trim().max(50).allow('', null),
+  accountHolder: Joi.string().trim().max(100).allow('', null),
+};
+const nonCashPocket = Joi.object().keys({
+  code: pocketCode().invalid(CASH_POCKET).required(),
+  type: Joi.string().valid(POCKET_TYPE.BANK, POCKET_TYPE.EWALLET).required(),
+  ...pocketDetails,
+  name: pocketDetails.name.required(),
+});
+
 // ----------------------------------------------------------------- funds
 
 module.exports.getFunds = {
@@ -63,6 +82,12 @@ module.exports.createFund = {
     custodianId: id().required(),
     fundingBankAccountId: id().allow(null),
     fundingDate: date(),
+    // non-cash pockets besides cash (petty cash bank account, e-wallet, prepaid card)
+    pockets: Joi.array().items(nonCashPocket).unique('code'),
+    // how the pagu is split over the pockets; default all in cash
+    fundingAllocation: Joi.array()
+      .items(Joi.object().keys({ pocket: pocketCode().required(), amount: money().required() }))
+      .unique('pocket'),
     ...fundSettings,
   }),
 };
@@ -85,6 +110,8 @@ module.exports.adjustPagu = {
   body: Joi.object().keys({
     newPagu: money().required(),
     bankAccountId: id().required(),
+    // pocket that receives an increase or gives a decrease (default cash)
+    pocket: pocketCode(),
     date: date(),
     reason: Joi.string().trim().max(255).required(),
   }),
@@ -101,13 +128,38 @@ module.exports.closeFund = {
 
 module.exports.getCashBook = {
   params: Joi.object().keys({ fundId: id().required() }),
-  query: Joi.object().keys({ ...listQuery, from: date(), to: date() }),
+  query: Joi.object().keys({ ...listQuery, pocket: pocketCode(), from: date(), to: date() }),
+};
+
+module.exports.addPocket = {
+  params: Joi.object().keys({ fundId: id().required() }),
+  body: nonCashPocket,
+};
+
+module.exports.updatePocket = {
+  params: Joi.object().keys({ fundId: id().required(), pocketCode: pocketCode().required() }),
+  body: Joi.object()
+    .keys({ ...pocketDetails, isActive: Joi.boolean(), reason: Joi.string().trim().max(255) })
+    .min(1),
+};
+
+module.exports.transferPocket = {
+  params: Joi.object().keys({ fundId: id().required() }),
+  body: Joi.object().keys({
+    fromPocket: pocketCode().required(),
+    toPocket: pocketCode().required(),
+    amount: money().required(),
+    date: date(),
+    memo: Joi.string().trim().max(255).allow(''),
+  }),
 };
 
 // ----------------------------------------------------------------- vouchers
 
 const voucherBody = {
   date: date().required(),
+  // pocket the money was paid from (default cash)
+  pocket: pocketCode(),
   beneficiary: Joi.string().trim().max(150).required(),
   description: Joi.string().trim().allow(''),
   receiptNumber: Joi.string().trim().max(100).allow('', null),
@@ -183,6 +235,10 @@ module.exports.createCount = {
         coins: Joi.object().keys(Object.fromEntries(DENOMINATIONS.coins.map((value) => [value, denomination]))),
       })
       .required(),
+    // balance read from the bank / e-wallet / card of every active non-cash pocket
+    nonCashBalances: Joi.array()
+      .items(Joi.object().keys({ pocket: pocketCode().required(), balance: Joi.number().precision(2).min(0).required() }))
+      .unique('pocket'),
     reason: Joi.string().trim().max(500).allow('', null),
     submit: Joi.boolean().default(false),
   }),
@@ -212,7 +268,8 @@ module.exports.previewReimbursement = {
 };
 
 module.exports.createReimbursement = {
-  body: Joi.object().keys({ ...reimbursementBody, notes: Joi.string().trim().allow('') }),
+  // pocket: where the money will land (default cash)
+  body: Joi.object().keys({ ...reimbursementBody, pocket: pocketCode(), notes: Joi.string().trim().allow('') }),
 };
 
 module.exports.getReimbursements = {
@@ -230,7 +287,18 @@ module.exports.reimbursementReason = {
 
 module.exports.disburseReimbursement = {
   params: Joi.object().keys({ reimbursementId: id().required() }),
-  body: Joi.object().keys({ disbursementDate: date().required(), bankAccountId: id() }),
+  body: Joi.object().keys({
+    disbursementDate: date().required(),
+    bankAccountId: id(),
+    pocket: pocketCode(),
+    // amount shown to the person confirming (from the disbursement preview)
+    expectedTotalAmount: Joi.number().precision(2).min(0),
+  }),
+};
+
+module.exports.previewDisbursement = {
+  params: Joi.object().keys({ reimbursementId: id().required() }),
+  query: Joi.object().keys({ bankAccountId: id(), pocket: pocketCode(), disbursementDate: date() }),
 };
 
 // ----------------------------------------------------------------- cash advances
@@ -270,6 +338,18 @@ module.exports.advanceNote = {
   body: Joi.object().keys({ note: Joi.string().trim().max(255) }),
 };
 
+module.exports.disburseAdvance = {
+  params: Joi.object().keys({ advanceId: id().required() }),
+  // pocket the cash or transfer comes from (default cash)
+  body: Joi.object().keys({ pocket: pocketCode() }),
+};
+
+module.exports.custodianVerify = {
+  params: Joi.object().keys({ advanceId: id().required() }),
+  // pocket that receives the leftover or pays the extra (default: that of the disbursement)
+  body: Joi.object().keys({ note: Joi.string().trim().max(255), pocket: pocketCode() }),
+};
+
 module.exports.advanceReason = {
   params: Joi.object().keys({ advanceId: id().required() }),
   body: reasonBody,
@@ -305,6 +385,8 @@ module.exports.convertToReceivable = {
     bankAccountId: id().required(),
     date: date(),
     reason: Joi.string().trim().max(255).required(),
+    // pocket refilled by the bank (default: that of the disbursement)
+    pocket: pocketCode(),
   }),
 };
 

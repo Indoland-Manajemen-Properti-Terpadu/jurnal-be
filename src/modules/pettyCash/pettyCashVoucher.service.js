@@ -123,6 +123,7 @@ const submitInSession = async (voucher, fund, ctx) => {
           direction: DIRECTION.OUT,
           amount: voucher.totalAmount,
           txnDate: voucher.transactionDate,
+          pocket: voucher.pocket,
           refType: 'VOUCHER',
           refId: voucher._id,
           memo: voucher.voucherNumber,
@@ -153,6 +154,7 @@ const voucherFields = async (body, fund, ctx) => {
   if (total <= 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Total voucher harus lebih dari 0');
   return {
     transactionDate: common.toDate(body.date),
+    pocket: common.findPocket(fund, body.pocket).code,
     beneficiary: body.beneficiary,
     description: body.description || '',
     receiptNumber: body.receiptNumber || null,
@@ -294,6 +296,7 @@ const approveVoucher = async (voucherId, ctx) => {
           direction: DIRECTION.OUT,
           amount: voucher.totalAmount,
           txnDate: voucher.transactionDate,
+          pocket: voucher.pocket,
           refType: 'VOUCHER',
           refId: voucher._id,
           memo: voucher.voucherNumber,
@@ -384,6 +387,7 @@ const voidVoucher = async (voucherId, reason, ctx) => {
             direction: DIRECTION.IN,
             amount: voucher.totalAmount,
             txnDate: common.toDate(common.today()),
+            pocket: voucher.pocket,
             refType: 'VOUCHER',
             refId: voucher._id,
             memo: `Void ${voucher.voucherNumber}: ${reason}`,

@@ -44,13 +44,15 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
     description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan), penjualan, dan kas kecil.
+• Opname dan reimbursement kas kecil: disetujui Accountant bila bukan property management; untuk property management oleh Building Manager lalu Chief Finance
 • Kas kecil: membentuk dan menutup dana, menyetujui voucher/opname/reimbursement/kasbon, verifikasi Finance kasbon, kontrol blokir kasbon
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.BANKER,
     isDefault: true,
-    description: 'Mencairkan reimbursement kas kecil dari bank. Fitur Bank & Cash lainnya belum tersedia.',
+    description:
+      'Mencatat dana reimbursement kas kecil diterima (pembayaran dari bank). Fitur Bank & Cash lainnya belum tersedia.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.REC_CLERK,
@@ -78,6 +80,18 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.PRODUCTION,
     isDefault: true,
     description: 'Bisa mengajukan kasbon. Fitur Production belum tersedia.',
+  },
+  {
+    name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
+    isDefault: true,
+    description: `Persetujuan tahap pertama opname kas dan reimbursement (top-up) kas kecil.
+• Bisa mengajukan kasbon`,
+  },
+  {
+    name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
+    isDefault: true,
+    description: `Persetujuan tahap akhir opname kas dan reimbursement (top-up) kas kecil, setelah Building Manager.
+• Bisa mengajukan kasbon`,
   },
 ];
 
@@ -124,6 +138,9 @@ const dataPermission = [
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
+      // the two approval levels of counts and reimbursements belong to Building Manager and Chief Finance
+      { menuId: MENU.PETTY_CASH_APPROVAL_BM },
+      { menuId: MENU.PETTY_CASH_APPROVAL_CF },
     ])
   ),
   // 3 - Banker (pays reimbursements from the bank)
@@ -166,6 +183,14 @@ const dataPermission = [
   menuMigration.data.map(setCRUD([{ menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue }, advanceRequester])),
   // 8 - Production (no feature yet)
   menuMigration.data.map(setCRUD([advanceRequester])),
+  // 9 - Building Manager (first approval of petty cash counts and reimbursements)
+  menuMigration.data.map(
+    setCRUD([{ menuId: MENU.PETTY_CASH, read: tr }, { menuId: MENU.PETTY_CASH_APPROVAL_BM, ...allTrue }, advanceRequester])
+  ),
+  // 10 - Chief Finance (last approval of petty cash counts and reimbursements)
+  menuMigration.data.map(
+    setCRUD([{ menuId: MENU.PETTY_CASH, read: tr }, { menuId: MENU.PETTY_CASH_APPROVAL_CF, ...allTrue }, advanceRequester])
+  ),
 ];
 
 /** Comparable signature of permissions: `menuId:crud` per menu, sorted. */

@@ -50,6 +50,35 @@ const countResult = ({ pagu, pendingVoucherTotal, outstandingAdvanceTotal = 0, p
   return { expectedCash, varianceAmount, varianceType };
 };
 
+const varianceTypeOf = (variance) => {
+  if (variance < 0) return VARIANCE_TYPE.SHORT;
+  if (variance > 0) return VARIANCE_TYPE.OVER;
+  return VARIANCE_TYPE.BALANCED;
+};
+
+/**
+ * Result of a count over all pockets of a fund. Each pocket is expected to hold its cash book balance
+ * minus the variance an earlier, not yet settled count already put in the cash book. The total expected
+ * equals `pagu - pending vouchers - outstanding advances` (see `countResult`) while the invariant holds.
+ * @param {Array<{ pocket: string, bookBalance: number, unsettledVariance: number, counted: number }>} pockets
+ * @returns {{ pockets: Array<Object>, expectedCash: number, totalCounted: number, varianceAmount: number, varianceType: string }}
+ */
+const pocketCountResult = (pockets) => {
+  const results = pockets.map((p) => {
+    const expected = round2(p.bookBalance - (p.unsettledVariance || 0));
+    const counted = round2(p.counted);
+    return { ...p, bookBalance: round2(p.bookBalance), expected, counted, variance: round2(counted - expected) };
+  });
+  const varianceAmount = sumMoney(results.map((r) => r.variance));
+  return {
+    pockets: results,
+    expectedCash: sumMoney(results.map((r) => r.expected)),
+    totalCounted: sumMoney(results.map((r) => r.counted)),
+    varianceAmount,
+    varianceType: varianceTypeOf(varianceAmount),
+  };
+};
+
 /**
  * Bank amount of a reimbursement: the selected vouchers plus a short, minus an over.
  * @param {number} voucherTotal
@@ -174,6 +203,7 @@ module.exports = {
   sumMoney,
   totalDenominations,
   countResult,
+  pocketCountResult,
   reimbursementTotal,
   fundBalances,
   advanceDueDate,

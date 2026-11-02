@@ -70,6 +70,7 @@ module.exports.batchUpdateAccountMappings = {
 module.exports.updateGeneralSetting = {
   body: Joi.object().keys({
     decimalPrecision: Joi.number().integer().min(0).max(4),
+    isPropertyManagement: Joi.boolean(),
   }),
 };
 

@@ -266,7 +266,7 @@ const getPeriodEndCheck = async (site, date) => {
 
 /**
  * Integrity check per open fund: GL balance of the fund account equals the pagu, the cached cash balance
- * equals the cash book, and the imprest invariant holds.
+ * equals the cash book, the pockets add up to it, and the imprest invariant holds.
  */
 const getReconciliation = async (site) => {
   const funds = await PettyCashFund.find({ site, status: { $ne: FUND_STATUS.CLOSED } }).populate(
@@ -298,6 +298,8 @@ const getReconciliation = async (site) => {
       warningThresholdPct: fund.warningThresholdPct,
       ...amounts.get(key),
     });
+    const pockets = common.pocketsOf(fund);
+    const pocketDifference = calc.round2(calc.sumMoney(pockets.map((p) => p.balance)) - fund.cashBalance);
     return {
       fund: { id: key, code: fund.code, name: fund.name, account: fund.account },
       pagu: fund.pagu,
@@ -306,9 +308,15 @@ const getReconciliation = async (site) => {
       cashBalance: fund.cashBalance,
       cashBookBalance: cashBook,
       cashBookDifference: calc.round2(cashBook - fund.cashBalance),
+      // the pockets must add up to the fund's cash book balance
+      pockets,
+      pocketDifference,
       isImprestBalanced: balances.isBalanced,
       isOk:
-        calc.round2(glBalance - fund.pagu) === 0 && calc.round2(cashBook - fund.cashBalance) === 0 && balances.isBalanced,
+        calc.round2(glBalance - fund.pagu) === 0 &&
+        calc.round2(cashBook - fund.cashBalance) === 0 &&
+        pocketDifference === 0 &&
+        balances.isBalanced,
       ...balances,
     };
   });

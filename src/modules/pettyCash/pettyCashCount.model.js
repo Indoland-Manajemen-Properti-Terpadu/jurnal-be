@@ -1,10 +1,36 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { COUNT_STATUS, VARIANCE_TYPE } = require('./pettyCash.constant');
+const { APPROVAL_LEVEL, COUNT_STATUS, VARIANCE_TYPE } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
 
-/** Berita Acara Opname: physical cash count of a fund. */
+/** One approval level given (see `APPROVAL_FLOWS`). */
+const approvalSchema = mongoose.Schema(
+  {
+    level: { type: String, enum: Object.values(APPROVAL_LEVEL), required: true },
+    by: { type: ObjectId, ref: 'User', required: true },
+    at: { type: Date, required: true },
+  },
+  { _id: false }
+);
+
+/** Count result of one pocket: cash is counted by denomination, non-cash pockets by their reported balance. */
+const pocketResultSchema = mongoose.Schema(
+  {
+    pocket: { type: String, required: true },
+    name: { type: String, default: '' },
+    type: { type: String, required: true },
+    // cash book balance at the count, and the part of it that is an earlier, not yet settled variance
+    bookBalance: { type: Number, required: true },
+    expected: { type: Number, required: true },
+    counted: { type: Number, required: true },
+    // signed: negative = short
+    variance: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
+/** Berita Acara Opname: physical cash count of a fund (cash by denomination, non-cash by balance). */
 const pettyCashCountSchema = mongoose.Schema(
   {
     site: { type: ObjectId, ref: 'Site', required: true },
@@ -17,7 +43,11 @@ const pettyCashCountSchema = mongoose.Schema(
     custodianName: { type: String, trim: true, default: '' },
     // { "100000": 12, ..., coins: { "500": 3 } }
     denominations: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // cash pocket counted by denomination
     totalPhysicalCash: { type: Number, required: true },
+    // all pockets: cash + reported non-cash balances
+    totalCounted: { type: Number, default: null },
+    pocketResults: { type: [pocketResultSchema], default: [] },
     pendingVoucherTotal: { type: Number, required: true },
     outstandingAdvanceTotal: { type: Number, default: 0 },
     expectedCash: { type: Number, required: true },
@@ -27,6 +57,12 @@ const pettyCashCountSchema = mongoose.Schema(
     reason: { type: String, trim: true, default: null, maxlength: 500 },
     status: { type: String, enum: Object.values(COUNT_STATUS), default: COUNT_STATUS.DRAFT },
     submittedAt: { type: Date, default: null },
+    // approval levels of this document, in order (BM then CF, or FINANCE); empty on documents submitted
+    // before the setting existed, which follow BM then CF
+    approvalFlow: { type: [{ type: String, enum: Object.values(APPROVAL_LEVEL) }], default: [] },
+    // next approval level while SUBMITTED; null once approved
+    approvalStage: { type: String, enum: Object.values(APPROVAL_LEVEL), default: null },
+    approvals: { type: [approvalSchema], default: [] },
     approvedBy: { type: ObjectId, ref: 'User', default: null },
     approvedAt: { type: Date, default: null },
     rejectedBy: { type: ObjectId, ref: 'User', default: null },

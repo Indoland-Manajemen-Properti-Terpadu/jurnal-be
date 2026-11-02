@@ -4,8 +4,9 @@ const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const { Account } = require('../account/account.model');
 const { Tax } = require('../tax/tax.model');
-const { AccountMapping } = require('../setting/setting.model');
+const { AccountMapping, GeneralSetting } = require('../setting/setting.model');
 const { User } = require('../../models/user.model');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
 const { PettyCashFund } = require('./pettyCashFund.model');
 const { PettyCashCashBook } = require('./pettyCashCashBook.model');
@@ -15,7 +16,12 @@ const { PettyCashSequence, PettyCashAuditLog, PettyCashUserRestriction } = requi
 const calc = require('./pettyCash.calc');
 const {
   APP_TIMEZONE,
+  APPROVAL_FLOWS,
+  APPROVAL_LEVEL,
+  APPROVAL_LEVEL_LABEL,
   CASH_BOOK_TYPE,
+  CASH_POCKET,
+  POCKET_TYPE,
   DIRECTION,
   ERROR_CODE,
   EXPENSE_CATEGORY_IDS,
@@ -94,25 +100,75 @@ const assertFundActive = (fund) => {
 };
 
 /**
- * Append entries to the cash book of a locked fund and update its cached balance.
+ * Pockets of a fund as plain objects. Funds created before pockets existed only have the cash pocket,
+ * holding the whole cash book balance.
+ * @param {PettyCashFund} fund
+ * @returns {Array<Object>}
+ */
+const pocketsOf = (fund) => {
+  if (fund.pockets && fund.pockets.length > 0) {
+    return fund.pockets.map((p) => (typeof p.toObject === 'function' ? p.toObject() : { ...p }));
+  }
+  return [
+    { code: CASH_POCKET, name: 'Tunai', type: POCKET_TYPE.CASH, isActive: true, balance: calc.round2(fund.cashBalance) },
+  ];
+};
+
+/**
+ * A pocket of the fund; by default it must be active (new money may only move through active pockets).
+ * @param {PettyCashFund} fund
+ * @param {string} [code=CASH_POCKET]
+ * @param {Object} [options] - { requireActive: true }
+ */
+const findPocket = (fund, code = CASH_POCKET, { requireActive = true } = {}) => {
+  const pocket = pocketsOf(fund).find((p) => p.code === String(code || CASH_POCKET).toUpperCase());
+  if (!pocket) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.POCKET_NOT_FOUND, `Kantong ${code} tidak ada di kas kecil ${fund.code}`);
+  }
+  if (requireActive && !pocket.isActive) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.POCKET_INACTIVE, `Kantong ${pocket.name} tidak aktif`);
+  }
+  return pocket;
+};
+
+/** Cash book filter for one pocket (entries written before pockets existed belong to the cash pocket). */
+const pocketFilter = (code) => (code === CASH_POCKET ? { pocket: { $in: [CASH_POCKET, null] } } : { pocket: code });
+
+/**
+ * Append entries to the cash book of a locked fund and update its cached balances (fund and pocket).
+ * Neither a pocket nor the fund may go below zero.
  * @param {PettyCashFund} fund - returned by `lockFund` in the same session
- * @param {Array<Object>} entries - { type, direction, amount, txnDate, refType, refId, journal, memo }
+ * @param {Array<Object>} entries - { type, direction, amount, txnDate, pocket, refType, refId, journal, memo }
+ *   `pocket` defaults to the cash pocket
  * @param {Object} ctx - { session, actor }
  * @returns {Promise<Array<PettyCashCashBook>>}
  */
 const appendCashBook = async (fund, entries, { session, actor }) => {
+  const pockets = pocketsOf(fund);
+  const pocketByCode = new Map(pockets.map((p) => [p.code, p]));
   let balance = calc.round2(fund.cashBalance);
   let seq = fund.lastSeq;
   const docs = entries
     .filter((e) => calc.round2(e.amount) > 0)
     .map((e) => {
       const amount = calc.round2(e.amount);
-      balance = calc.round2(e.direction === DIRECTION.IN ? balance + amount : balance - amount);
-      if (balance < 0) {
+      const pocket = pocketByCode.get(String(e.pocket || CASH_POCKET).toUpperCase());
+      if (!pocket) {
+        throw fail(
+          httpStatus.BAD_REQUEST,
+          ERROR_CODE.POCKET_NOT_FOUND,
+          `Kantong ${e.pocket} tidak ada di kas kecil ${fund.code}`
+        );
+      }
+      const sign = e.direction === DIRECTION.IN ? 1 : -1;
+      pocket.balance = calc.round2(pocket.balance + sign * amount);
+      balance = calc.round2(balance + sign * amount);
+      if (pocket.balance < 0 || balance < 0) {
         throw fail(
           httpStatus.BAD_REQUEST,
           ERROR_CODE.INSUFFICIENT_BALANCE,
-          `Kas fisik ${fund.code} tidak cukup untuk transaksi ini`
+          `Saldo kantong ${pocket.name} di ${fund.code} tidak cukup untuk transaksi ini`,
+          { pocket: pocket.code }
         );
       }
       seq += 1;
@@ -125,6 +181,8 @@ const appendCashBook = async (fund, entries, { session, actor }) => {
         direction: e.direction,
         amount,
         runningBalance: balance,
+        pocket: pocket.code,
+        pocketBalance: pocket.balance,
         refType: e.refType || null,
         refId: e.refId || null,
         journal: e.journal || null,
@@ -134,12 +192,32 @@ const appendCashBook = async (fund, entries, { session, actor }) => {
     });
   if (docs.length === 0) return [];
   const created = await PettyCashCashBook.insertMany(docs, { session });
-  await PettyCashFund.updateOne({ _id: fund._id }, { $set: { cashBalance: balance, lastSeq: seq } }, { session });
+  await PettyCashFund.updateOne({ _id: fund._id }, { $set: { cashBalance: balance, lastSeq: seq, pockets } }, { session });
   // eslint-disable-next-line no-param-reassign
   fund.cashBalance = balance;
   // eslint-disable-next-line no-param-reassign
   fund.lastSeq = seq;
+  // eslint-disable-next-line no-param-reassign
+  fund.pockets = pockets;
   return created;
+};
+
+/**
+ * Variance already put in the cash book by approved counts and not yet settled by a reimbursement,
+ * per pocket (signed: short is negative).
+ * @returns {Promise<Map<string, number>>}
+ */
+const unsettledVarianceByPocket = async (fundId, session) => {
+  const rows = await PettyCashCashBook.aggregate([
+    { $match: { fund: oid(fundId), type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null } },
+    {
+      $group: {
+        _id: { $ifNull: ['$pocket', CASH_POCKET] },
+        total: { $sum: { $cond: [{ $eq: ['$direction', DIRECTION.IN] }, '$amount', { $multiply: ['$amount', -1] }] } },
+      },
+    },
+  ]).session(session || null);
+  return new Map(rows.map((r) => [r._id, calc.round2(r.total)]));
 };
 
 /** Today (YYYY-MM-DD) in the application timezone. */
@@ -504,6 +582,79 @@ const hasRight = (user, menuId, method) =>
   user.role === 'superadmin' ||
   (user.mergedPermissions || []).some((e) => e.menu && e.menu.menuId === menuId && e[method] === true);
 
+/** Permission of each approval level. */
+const APPROVAL_MENU = {
+  [APPROVAL_LEVEL.FINANCE]: MENU.PETTY_CASH_APPROVAL,
+  [APPROVAL_LEVEL.BM]: MENU.PETTY_CASH_APPROVAL_BM,
+  [APPROVAL_LEVEL.CF]: MENU.PETTY_CASH_APPROVAL_CF,
+};
+
+/**
+ * Approval levels for a count or reimbursement submitted now: Building Manager then Chief Finance when
+ * the site is a property management business (Settings > General, default yes), otherwise Finance alone.
+ * @returns {Promise<Array<string>>}
+ */
+const approvalFlowFor = async (site, session) => {
+  const setting = await GeneralSetting.findOne({ site }, { isPropertyManagement: 1 }).session(session || null);
+  return setting && setting.isPropertyManagement === false ? APPROVAL_FLOWS.DEFAULT : APPROVAL_FLOWS.PROPERTY_MANAGEMENT;
+};
+
+/** Approval levels of a document (documents submitted before the setting existed follow BM then CF). */
+const approvalFlowOf = (doc) =>
+  doc.approvalFlow && doc.approvalFlow.length > 0 ? doc.approvalFlow : APPROVAL_FLOWS.PROPERTY_MANAGEMENT;
+
+/** Level a submitted count or reimbursement is waiting for. */
+const approvalStageOf = (doc) => doc.approvalStage || approvalFlowOf(doc)[0];
+
+/** Only a holder of the waiting level's permission may approve or reject at that level. */
+const assertApprovalLevel = (doc, actor) => {
+  const level = approvalStageOf(doc);
+  if (!hasRight(actor, APPROVAL_MENU[level], ACCESS_METHOD.UPDATE)) {
+    throw fail(
+      httpStatus.FORBIDDEN,
+      ERROR_CODE.APPROVAL_LEVEL_FORBIDDEN,
+      `Dokumen ini sedang menunggu persetujuan ${APPROVAL_LEVEL_LABEL[level]}`,
+      { approvalStage: level }
+    );
+  }
+  return level;
+};
+
+/**
+ * Give the waiting approval level of a count or reimbursement. Each level must be a different person,
+ * and not one of `excluded` (the people who made the document).
+ * @param {Document} doc - count or reimbursement, status SUBMITTED
+ * @param {PettyCashFund} fund
+ * @param {Array<[userId, message]>} excluded
+ * @param {Object} ctx - { actor, session }
+ * @returns {Promise<boolean>} true when this was the last level
+ */
+const recordApproval = async (doc, fund, excluded, ctx) => {
+  const level = assertApprovalLevel(doc, ctx.actor);
+  // eslint-disable-next-line no-restricted-syntax
+  for (const [userId, message] of excluded) {
+    // eslint-disable-next-line no-await-in-loop
+    await assertDifferentUsers(fund, userId, ctx.actor.id, message, ctx);
+  }
+  // eslint-disable-next-line no-restricted-syntax
+  for (const approval of doc.approvals || []) {
+    // eslint-disable-next-line no-await-in-loop
+    await assertDifferentUsers(
+      fund,
+      approval.by,
+      ctx.actor.id,
+      'Setiap tahap persetujuan harus oleh orang yang berbeda',
+      ctx
+    );
+  }
+  doc.approvals.push({ level, by: ctx.actor.id, at: new Date() });
+  const flow = approvalFlowOf(doc);
+  const next = flow[flow.indexOf(level) + 1] || null;
+  // eslint-disable-next-line no-param-reassign
+  doc.approvalStage = next;
+  return next === null;
+};
+
 /** Group journal lines per account (net), so an account is updated once per journal. */
 const netByAccount = (lines) => {
   const byAccount = new Map();
@@ -587,7 +738,11 @@ module.exports = {
   lockFund,
   readFund,
   assertFundActive,
+  pocketsOf,
+  findPocket,
+  pocketFilter,
   appendCashBook,
+  unsettledVarianceByPocket,
   today,
   toDate,
   dateStr,
@@ -610,5 +765,9 @@ module.exports = {
   assertNotBlocked,
   userName,
   hasRight,
+  approvalFlowFor,
+  approvalStageOf,
+  assertApprovalLevel,
+  recordApproval,
   netByAccount,
 };

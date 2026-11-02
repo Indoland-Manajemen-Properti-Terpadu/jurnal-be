@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { FUND_STATUS } = require('./pettyCash.constant');
+const { FUND_STATUS, POCKET_TYPE } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -12,6 +12,23 @@ const custodianHistorySchema = mongoose.Schema(
     custodian: { type: ObjectId, ref: 'User', required: true },
     from: { type: Date, required: true },
     changedBy: { type: ObjectId, ref: 'User', default: null },
+  },
+  { _id: false }
+);
+
+/** Cash or non-cash place where the fund's money is kept (see `POCKET_TYPE`). */
+const pocketSchema = mongoose.Schema(
+  {
+    code: { type: String, required: true, trim: true, uppercase: true, maxlength: 20 },
+    name: { type: String, required: true, trim: true, maxlength: 100 },
+    type: { type: String, enum: Object.values(POCKET_TYPE), required: true },
+    // bank or e-wallet/card provider, account or card number, and holder name (non-cash pockets)
+    provider: { type: String, trim: true, default: null, maxlength: 100 },
+    accountNumber: { type: String, trim: true, default: null, maxlength: 50 },
+    accountHolder: { type: String, trim: true, default: null, maxlength: 100 },
+    isActive: { type: Boolean, default: true },
+    // cache of the pocket's cash book balance, written together with each cash book entry
+    balance: { type: Number, default: 0 },
   },
   { _id: false }
 );
@@ -28,6 +45,8 @@ const pettyCashFundSchema = mongoose.Schema(
     pagu: { type: Number, required: true, min: 0 },
     custodian: { type: ObjectId, ref: 'User', required: true },
     custodianHistory: { type: [custodianHistorySchema], default: [] },
+    // empty on funds created before pockets existed: they only have the cash pocket (see `pocketsOf`)
+    pockets: { type: [pocketSchema], default: [] },
     warningThresholdPct: { type: Number, default: 20, min: 1, max: 100 },
     // vouchers with total >= threshold need approval before the cash is handed out; null = no approval
     voucherApprovalThreshold: { type: Number, default: null, min: 0 },

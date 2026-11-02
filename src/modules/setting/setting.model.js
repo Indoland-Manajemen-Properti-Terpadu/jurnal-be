@@ -94,6 +94,9 @@ const generalSettingSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     decimalPrecision: { type: Number, default: 2, min: 0, max: 4 },
+    // the app runs a property management business: petty cash counts and reimbursements are approved by
+    // the Building Manager, then the Chief Finance; otherwise by Finance alone (Persetujuan Kas Kecil)
+    isPropertyManagement: { type: Boolean, default: true },
   },
   {
     timestamps: true,

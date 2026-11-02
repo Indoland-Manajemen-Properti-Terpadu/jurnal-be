@@ -6,7 +6,15 @@ const { PettyCashCount } = require('./pettyCashCount.model');
 const { PettyCashCashBook } = require('./pettyCashCashBook.model');
 const common = require('./pettyCash.common');
 const calc = require('./pettyCash.calc');
-const { CASH_BOOK_TYPE, COUNT_STATUS, DIRECTION, DOC_TYPE, ERROR_CODE } = require('./pettyCash.constant');
+const {
+  CASH_BOOK_TYPE,
+  CASH_POCKET,
+  COUNT_STATUS,
+  DIRECTION,
+  DOC_TYPE,
+  ERROR_CODE,
+  POCKET_TYPE,
+} = require('./pettyCash.constant');
 
 const { fail } = common;
 
@@ -16,6 +24,7 @@ const COUNT_POPULATE = [
   common.populateUser('witnessedBy'),
   common.populateUser('custodian'),
   common.populateUser('approvedBy'),
+  common.populateUser('approvals.by'),
 ];
 
 /**
@@ -80,8 +89,55 @@ const assertReason = (count) => {
 };
 
 /**
+ * What is counted in each pocket: cash by denomination, every active non-cash pocket by the balance
+ * the custodian reads from the bank, e-wallet or card (all of them are required).
+ * @param {PettyCashFund} fund
+ * @param {number} physicalCash
+ * @param {Array<{ pocket: string, balance: number }>} nonCashBalances
+ */
+const pocketCounts = async (fund, physicalCash, nonCashBalances, session) => {
+  const pockets = common.pocketsOf(fund);
+  const reported = new Map(nonCashBalances.map((b) => [String(b.pocket).toUpperCase(), b.balance]));
+  const unknown = [...reported.keys()].filter(
+    (code) => !pockets.some((p) => p.code === code && p.type !== POCKET_TYPE.CASH)
+  );
+  if (unknown.length > 0) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.POCKET_NOT_FOUND, `Kantong non-tunai ${unknown.join(', ')} tidak ada`);
+  }
+  const missing = pockets.filter((p) => p.type !== POCKET_TYPE.CASH && p.isActive && !reported.has(p.code));
+  if (missing.length > 0) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.POCKET_BALANCES_REQUIRED,
+      `Isi saldo kantong ${missing.map((p) => p.name).join(', ')} sesuai rekening/aplikasi`,
+      missing.map((p) => p.code)
+    );
+  }
+  const unsettled = await common.unsettledVarianceByPocket(fund._id, session);
+  return pockets
+    .filter((p) => p.code === CASH_POCKET || p.isActive || reported.has(p.code))
+    .map((p) => ({
+      pocket: p.code,
+      name: p.name,
+      type: p.type,
+      bookBalance: p.balance,
+      unsettledVariance: unsettled.get(p.code) || 0,
+      counted: p.code === CASH_POCKET ? physicalCash : Number(reported.get(p.code)) || 0,
+    }));
+};
+
+/** Send a count for approval (Building Manager then Chief Finance, or Finance: see `approvalFlowFor`). */
+const submit = async (count, session) => {
+  count.status = COUNT_STATUS.SUBMITTED;
+  count.submittedAt = new Date();
+  count.approvalFlow = await common.approvalFlowFor(count.site, session);
+  [count.approvalStage] = count.approvalFlow;
+  count.approvals = [];
+};
+
+/**
  * Record a cash count. The expected cash and the variance are computed by the server.
- * @param {Object} body - { fundId, countedAt, witnessedBy, denominations, reason, submit }
+ * @param {Object} body - { fundId, countedAt, witnessedBy, denominations, nonCashBalances, reason, submit }
  */
 const createCount = async (body, ctx) => {
   const { site } = ctx;
@@ -96,12 +152,7 @@ const createCount = async (body, ctx) => {
 
     const balances = await common.fundBalances(fund, session);
     const totalPhysicalCash = calc.totalDenominations(body.denominations);
-    const result = calc.countResult({
-      pagu: fund.pagu,
-      pendingVoucherTotal: balances.pendingVoucherAmount,
-      outstandingAdvanceTotal: balances.outstandingAdvanceAmount,
-      physicalCash: totalPhysicalCash,
-    });
+    const result = calc.pocketCountResult(await pocketCounts(fund, totalPhysicalCash, body.nonCashBalances || [], session));
     const [count] = await PettyCashCount.create(
       [
         {
@@ -115,9 +166,13 @@ const createCount = async (body, ctx) => {
           custodianName: await common.userName(fund.custodian, session),
           denominations: body.denominations,
           totalPhysicalCash,
+          totalCounted: result.totalCounted,
+          pocketResults: result.pockets,
           pendingVoucherTotal: balances.pendingVoucherAmount,
           outstandingAdvanceTotal: balances.outstandingAdvanceAmount,
-          ...result,
+          expectedCash: result.expectedCash,
+          varianceAmount: result.varianceAmount,
+          varianceType: result.varianceType,
           reason: body.reason || null,
           status: COUNT_STATUS.DRAFT,
         },
@@ -130,8 +185,7 @@ const createCount = async (body, ctx) => {
     );
     if (body.submit) {
       assertReason(count);
-      count.status = COUNT_STATUS.SUBMITTED;
-      count.submittedAt = new Date();
+      await submit(count, session);
       await count.save({ session });
     }
     return count._id;
@@ -158,8 +212,7 @@ const submitCount = async (countId, body, ctx) => {
     if (await isStale(count, txCtx.session)) {
       throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.COUNT_STALE, 'Ada transaksi kas setelah opname. Lakukan opname ulang.');
     }
-    count.status = COUNT_STATUS.SUBMITTED;
-    count.submittedAt = new Date();
+    await submit(count, txCtx.session);
     await count.save({ session: txCtx.session });
     await common.audit(
       { site: fund.site, entityType: 'COUNT', entityId: count._id, action: 'SUBMIT', after: { status: count.status } },
@@ -170,75 +223,81 @@ const submitCount = async (countId, body, ctx) => {
 };
 
 /**
- * Approve a count. Earlier approved counts of the fund that are not settled yet are superseded, and the
- * cash book is adjusted so its balance equals the physical cash. No journal: the variance goes to the
- * general ledger with the next reimbursement.
+ * Approve a count, one level at a time (Building Manager, then Chief Finance). At the last level earlier
+ * approved counts of the fund that are not settled yet are superseded, and the cash book of each pocket is
+ * adjusted to what was counted. No journal: the variance goes to the general ledger with the next reimbursement.
  */
 const approveCount = async (countId, ctx) => {
   await withLockedCount(countId, ctx, async (count, fund, txCtx) => {
     common.assertStatus(count, [COUNT_STATUS.SUBMITTED], 'Opname');
-    await common.assertDifferentUsers(
-      fund,
-      count.custodian,
-      ctx.actor.id,
-      'Custodian tidak boleh menyetujui opname kas sendiri',
-      txCtx
-    );
-    await common.assertDifferentUsers(
-      fund,
-      count.countedBy,
-      ctx.actor.id,
-      'Penghitung opname tidak boleh menyetujui opnamenya',
-      txCtx
-    );
     if (await isStale(count, txCtx.session)) {
       throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.COUNT_STALE, 'Ada transaksi kas setelah opname. Lakukan opname ulang.');
     }
-
-    await PettyCashCount.updateMany(
-      { fund: fund._id, _id: { $ne: count._id }, status: COUNT_STATUS.APPROVED },
-      { $set: { status: COUNT_STATUS.SUPERSEDED } },
-      { session: txCtx.session }
-    );
-    const balances = await common.fundBalances(fund, txCtx.session);
-    const delta = calc.round2(count.varianceAmount - balances.unsettledVariance);
-    await common.appendCashBook(
+    const level = common.approvalStageOf(count);
+    const isLast = await common.recordApproval(
+      count,
       fund,
       [
-        {
-          type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT,
-          direction: delta > 0 ? DIRECTION.IN : DIRECTION.OUT,
-          amount: Math.abs(delta),
-          txnDate: common.toDate(common.dateStr(count.countedAt)),
-          refType: 'COUNT',
-          refId: count._id,
-          memo: `Selisih opname ${count.countNumber}`,
-        },
+        [count.custodian, 'Custodian tidak boleh menyetujui opname kas sendiri'],
+        [count.countedBy, 'Penghitung opname tidak boleh menyetujui opnamenya'],
       ],
       txCtx
     );
-    Object.assign(count, { status: COUNT_STATUS.APPROVED, approvedBy: ctx.actor.id, approvedAt: new Date() });
+
+    if (isLast) {
+      await PettyCashCount.updateMany(
+        { fund: fund._id, _id: { $ne: count._id }, status: COUNT_STATUS.APPROVED },
+        { $set: { status: COUNT_STATUS.SUPERSEDED } },
+        { session: txCtx.session }
+      );
+      const unsettled = await common.unsettledVarianceByPocket(fund._id, txCtx.session);
+      // counts made before pockets existed only have the cash total
+      const results =
+        count.pocketResults && count.pocketResults.length > 0
+          ? count.pocketResults
+          : [{ pocket: CASH_POCKET, variance: count.varianceAmount }];
+      await common.appendCashBook(
+        fund,
+        results.map((r) => {
+          const delta = calc.round2(r.variance - (unsettled.get(r.pocket) || 0));
+          return {
+            type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT,
+            direction: delta > 0 ? DIRECTION.IN : DIRECTION.OUT,
+            amount: Math.abs(delta),
+            pocket: r.pocket,
+            txnDate: common.toDate(common.dateStr(count.countedAt)),
+            refType: 'COUNT',
+            refId: count._id,
+            memo: `Selisih opname ${count.countNumber}`,
+          };
+        }),
+        txCtx
+      );
+      Object.assign(count, { status: COUNT_STATUS.APPROVED, approvedBy: ctx.actor.id, approvedAt: new Date() });
+    }
     await count.save({ session: txCtx.session });
     await common.audit(
       {
         site: fund.site,
         entityType: 'COUNT',
         entityId: count._id,
-        action: 'APPROVE',
-        after: { status: count.status, variance: count.varianceAmount },
+        action: `APPROVE_${level}`,
+        after: { status: count.status, approvalStage: count.approvalStage, variance: count.varianceAmount },
       },
       txCtx
     );
   });
-  logger.info('Petty cash count approved', { countId: String(countId) });
+  logger.info('Petty cash count approval', { countId: String(countId) });
   return getCount(countId, ctx.site);
 };
 
 const rejectCount = async (countId, reason, ctx) => {
   await withLockedCount(countId, ctx, async (count, fund, txCtx) => {
     common.assertStatus(count, [COUNT_STATUS.SUBMITTED], 'Opname');
+    common.assertApprovalLevel(count, ctx.actor);
     Object.assign(count, {
       status: COUNT_STATUS.REJECTED,
+      approvalStage: null,
       rejectedBy: ctx.actor.id,
       rejectedAt: new Date(),
       rejectedReason: reason,

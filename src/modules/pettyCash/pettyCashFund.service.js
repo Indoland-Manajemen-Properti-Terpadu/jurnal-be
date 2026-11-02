@@ -13,6 +13,8 @@ const calc = require('./pettyCash.calc');
 const {
   ADVANCE_STATUS,
   CASH_BOOK_TYPE,
+  CASH_POCKET,
+  POCKET_TYPE,
   COUNT_STATUS,
   DIRECTION,
   ERROR_CODE,
@@ -47,6 +49,49 @@ const assertSiteUser = async (userId, site, label) => {
   return user;
 };
 
+const POCKET_DETAIL_FIELDS = ['name', 'provider', 'accountNumber', 'accountHolder'];
+
+/**
+ * Pockets of a new fund: the cash pocket plus the non-cash pockets in the request.
+ * @param {Array<Object>} [definitions] - { code, name, type, provider, accountNumber, accountHolder }
+ */
+const buildPockets = (definitions = []) => {
+  const pockets = [{ code: CASH_POCKET, name: 'Tunai', type: POCKET_TYPE.CASH, isActive: true, balance: 0 }];
+  definitions.forEach((d) => {
+    const code = d.code.toUpperCase();
+    if (pockets.some((p) => p.code === code)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `Kode kantong ${code} dipakai lebih dari sekali`);
+    }
+    pockets.push({
+      code,
+      type: d.type,
+      ...Object.fromEntries(POCKET_DETAIL_FIELDS.map((f) => [f, d[f] === undefined ? null : d[f]])),
+      isActive: true,
+      balance: 0,
+    });
+  });
+  return pockets;
+};
+
+/**
+ * How the pagu of a new fund is split over its pockets (default: all in cash).
+ * @returns {Array<{ pocket: string, amount: number }>}
+ */
+const fundingSplit = (pockets, pagu, allocation) => {
+  const split = (allocation && allocation.length > 0 ? allocation : [{ pocket: CASH_POCKET, amount: pagu }]).map((a) => ({
+    pocket: String(a.pocket).toUpperCase(),
+    amount: calc.round2(a.amount),
+  }));
+  const unknown = split.filter((a) => !pockets.some((p) => p.code === a.pocket)).map((a) => a.pocket);
+  if (unknown.length > 0) {
+    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.POCKET_NOT_FOUND, `Kantong ${unknown.join(', ')} tidak ada`);
+  }
+  if (calc.sumMoney(split.map((a) => a.amount)) !== pagu) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pembagian pagu ke kantong harus berjumlah sama dengan pagu');
+  }
+  return split;
+};
+
 /** Fund as returned by the API: settings, custodian, account and real-time balances. */
 const toView = async (funds) => {
   const list = Array.isArray(funds) ? funds : [funds];
@@ -64,6 +109,7 @@ const toView = async (funds) => {
   const lastCountByFund = new Map(lastCounts.map((c) => [String(c._id), c.lastCountAt]));
   const views = list.map((fund) => ({
     ...fund.toJSON(),
+    pockets: common.pocketsOf(fund),
     ...calc.fundBalances({
       pagu: fund.pagu,
       cashBalance: fund.cashBalance,
@@ -106,6 +152,8 @@ const createFund = async (body, ctx) => {
   if ((await common.openFundAccountIds(site)).includes(String(account._id))) {
     throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.INVALID_FUND_ACCOUNT, 'Akun ini sudah dipakai kas kecil lain');
   }
+  const pockets = buildPockets(body.pockets);
+  const split = fundingSplit(pockets, pagu, body.fundingAllocation);
   const accountBalance = calc.round2(account.amount);
   if (body.fundingBankAccountId) {
     await common.assertBankAccount(body.fundingBankAccountId, site);
@@ -138,6 +186,7 @@ const createFund = async (body, ctx) => {
           pagu,
           custodian: body.custodianId,
           custodianHistory: [{ custodian: body.custodianId, from: new Date(), changedBy: ctx.actor.id }],
+          pockets,
           ...Object.fromEntries(FUND_SETTING_FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, body[f]])),
           createdBy: ctx.actor.id,
         },
@@ -166,22 +215,21 @@ const createFund = async (body, ctx) => {
     }
     await common.appendCashBook(
       fund,
-      [
-        {
-          type: CASH_BOOK_TYPE.FUNDING,
-          direction: DIRECTION.IN,
-          amount: pagu,
-          txnDate: common.toDate(fundingDate),
-          refType: 'FUND',
-          refId: fund._id,
-          journal: journal ? journal._id : null,
-          memo: journal ? 'Pembentukan dari bank' : 'Pembentukan dari saldo akun yang sudah ada',
-        },
-      ],
+      split.map((a) => ({
+        type: CASH_BOOK_TYPE.FUNDING,
+        direction: DIRECTION.IN,
+        amount: a.amount,
+        pocket: a.pocket,
+        txnDate: common.toDate(fundingDate),
+        refType: 'FUND',
+        refId: fund._id,
+        journal: journal ? journal._id : null,
+        memo: journal ? 'Pembentukan dari bank' : 'Pembentukan dari saldo akun yang sudah ada',
+      })),
       txCtx
     );
     await common.audit(
-      { site, entityType: 'FUND', entityId: fund._id, action: 'CREATE', after: { code: fund.code, pagu } },
+      { site, entityType: 'FUND', entityId: fund._id, action: 'CREATE', after: { code: fund.code, pagu, pockets: split } },
       txCtx
     );
     return fund._id;
@@ -295,6 +343,7 @@ const adjustPagu = async (fundId, body, ctx) => {
     const increase = diff > 0;
     const amount = Math.abs(diff);
     if (!increase) await common.assertAvailable(fund, amount, session);
+    const pocket = common.findPocket(fund, body.pocket, { requireActive: increase });
 
     const description = `${increase ? 'Kenaikan' : 'Penurunan'} pagu kas kecil ${fund.code}`;
     const journal = await common.postJournal(
@@ -323,6 +372,7 @@ const adjustPagu = async (fundId, body, ctx) => {
           type: increase ? CASH_BOOK_TYPE.PAGU_INCREASE : CASH_BOOK_TYPE.PAGU_DECREASE,
           direction: increase ? DIRECTION.IN : DIRECTION.OUT,
           amount,
+          pocket: pocket.code,
           txnDate: common.toDate(date),
           refType: 'FUND',
           refId: fund._id,
@@ -445,20 +495,20 @@ const closeFund = async (fundId, body, ctx) => {
       },
       txCtx
     );
+    // every pocket is emptied back to the bank
     await common.appendCashBook(
       fund,
-      [
-        {
-          type: CASH_BOOK_TYPE.CLOSE,
-          direction: DIRECTION.OUT,
-          amount: fund.cashBalance,
-          txnDate: common.toDate(date),
-          refType: 'FUND',
-          refId: fund._id,
-          journal: journal._id,
-          memo: body.reason,
-        },
-      ],
+      common.pocketsOf(fund).map((p) => ({
+        type: CASH_BOOK_TYPE.CLOSE,
+        direction: DIRECTION.OUT,
+        amount: p.balance,
+        pocket: p.code,
+        txnDate: common.toDate(date),
+        refType: 'FUND',
+        refId: fund._id,
+        journal: journal._id,
+        memo: body.reason,
+      })),
       txCtx
     );
     await PettyCashFund.updateOne(
@@ -483,12 +533,13 @@ const closeFund = async (fundId, body, ctx) => {
 };
 
 /**
- * Cash book of a fund for a date range.
- * @param {Object} query - { from, to, page, limit }
+ * Cash book of a fund (or of one pocket) for a date range.
+ * @param {Object} query - { pocket, from, to, page, limit }
  */
 const getCashBook = async (fundId, site, query) => {
   const fund = await findFund(fundId, site);
-  const filter = { fund: fund._id };
+  const pocket = query.pocket ? common.findPocket(fund, query.pocket, { requireActive: false }) : null;
+  const filter = { fund: fund._id, ...(pocket && common.pocketFilter(pocket.code)) };
   const txnDate = common.dateRange(query.from, query.to);
   if (txnDate) filter.txnDate = txnDate;
 
@@ -496,7 +547,7 @@ const getCashBook = async (fundId, site, query) => {
   // sequence is not the balance at a date)
   const signedSum = async (txnDateFilter) => {
     const [row] = await PettyCashCashBook.aggregate([
-      { $match: { fund: fund._id, ...(txnDateFilter && { txnDate: txnDateFilter }) } },
+      { $match: { ...filter, txnDate: txnDateFilter || { $exists: true } } },
       {
         $group: {
           _id: null,
@@ -514,13 +565,141 @@ const getCashBook = async (fundId, site, query) => {
   ]);
   return {
     fund: { id: fund.id, code: fund.code, name: fund.name },
+    pocket: pocket ? { code: pocket.code, name: pocket.name, type: pocket.type } : null,
     openingBalance,
     closingBalance,
     ...result,
   };
 };
 
+const assertOpen = (fund) => {
+  if (fund.status === FUND_STATUS.CLOSED) {
+    throw fail(httpStatus.CONFLICT, ERROR_CODE.INVALID_STATE_TRANSITION, 'Kas kecil sudah ditutup');
+  }
+};
+
+/**
+ * Add a non-cash pocket (petty cash bank account, e-wallet or prepaid card). It starts empty:
+ * money comes in through a pocket transfer, a pagu increase or a reimbursement.
+ * @param {Object} body - { code, name, type, provider, accountNumber, accountHolder }
+ */
+const addPocket = async (fundId, body, ctx) => {
+  await common.runInTransaction(async (session) => {
+    const fund = await common.lockFund(fundId, ctx.site, session);
+    assertOpen(fund);
+    const pockets = common.pocketsOf(fund);
+    const code = body.code.toUpperCase();
+    if (pockets.some((p) => p.code === code)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `Kode kantong ${code} sudah ada di ${fund.code}`);
+    }
+    const pocket = {
+      code,
+      type: body.type,
+      ...Object.fromEntries(POCKET_DETAIL_FIELDS.map((f) => [f, body[f] === undefined ? null : body[f]])),
+      isActive: true,
+      balance: 0,
+    };
+    await PettyCashFund.updateOne(
+      { _id: fund._id },
+      { $set: { pockets: [...pockets, pocket], updatedBy: ctx.actor.id } },
+      { session }
+    );
+    await common.audit(
+      { site: ctx.site, entityType: 'FUND', entityId: fund._id, action: 'ADD_POCKET', after: pocket },
+      { ...ctx, session }
+    );
+  });
+  return getFund(fundId, ctx.site);
+};
+
+/**
+ * Change the details of a pocket, or (de)activate it. A pocket can only be deactivated when empty,
+ * and the cash pocket always stays active.
+ * @param {Object} body - { name, provider, accountNumber, accountHolder, isActive, reason }
+ */
+const updatePocket = async (fundId, code, body, ctx) => {
+  await common.runInTransaction(async (session) => {
+    const fund = await common.lockFund(fundId, ctx.site, session);
+    assertOpen(fund);
+    const pockets = common.pocketsOf(fund);
+    const pocket = common.findPocket(fund, code, { requireActive: false });
+    const target = pockets.find((p) => p.code === pocket.code);
+    if (body.isActive === false) {
+      if (target.code === CASH_POCKET) throw new ApiError(httpStatus.BAD_REQUEST, 'Kantong tunai tidak bisa dinonaktifkan');
+      if (calc.round2(target.balance) !== 0) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Kosongkan saldo kantong ${target.name} dulu (pindahkan ke kantong lain)`
+        );
+      }
+    }
+    const before = { ...target };
+    [...POCKET_DETAIL_FIELDS, 'isActive'].forEach((f) => {
+      if (body[f] !== undefined) target[f] = body[f];
+    });
+    await PettyCashFund.updateOne({ _id: fund._id }, { $set: { pockets, updatedBy: ctx.actor.id } }, { session });
+    await common.audit(
+      {
+        site: ctx.site,
+        entityType: 'FUND',
+        entityId: fund._id,
+        action: 'UPDATE_POCKET',
+        before,
+        after: target,
+        reason: body.reason,
+      },
+      { ...ctx, session }
+    );
+  });
+  return getFund(fundId, ctx.site);
+};
+
+/**
+ * Move money between two pockets of the same fund, e.g. a cash withdrawal from the petty cash bank
+ * account. No journal: all pockets are in the fund's one COA account.
+ * @param {Object} body - { fromPocket, toPocket, amount, date, memo }
+ */
+const transferPocket = async (fundId, body, ctx) => {
+  const date = body.date || common.today();
+  await common.assertDateAllowed(date, ctx.site);
+  await common.runInTransaction(async (session) => {
+    const txCtx = { ...ctx, session };
+    const fund = await common.lockFund(fundId, ctx.site, session);
+    common.assertFundActive(fund);
+    common.assertCustodian(fund, ctx.actor);
+    const from = common.findPocket(fund, body.fromPocket);
+    const to = common.findPocket(fund, body.toPocket);
+    if (from.code === to.code) throw new ApiError(httpStatus.BAD_REQUEST, 'Kantong asal dan tujuan harus berbeda');
+    const amount = calc.round2(body.amount);
+    const memo = body.memo || `Pindah dana ${from.name} ke ${to.name}`;
+    await common.appendCashBook(
+      fund,
+      [
+        { type: CASH_BOOK_TYPE.POCKET_TRANSFER, direction: DIRECTION.OUT, amount, pocket: from.code, memo },
+        { type: CASH_BOOK_TYPE.POCKET_TRANSFER, direction: DIRECTION.IN, amount, pocket: to.code, memo },
+      ].map((e) => ({ ...e, txnDate: common.toDate(date), refType: 'FUND', refId: fund._id })),
+      txCtx
+    );
+    await common.audit(
+      {
+        site: ctx.site,
+        entityType: 'FUND',
+        entityId: fund._id,
+        action: 'POCKET_TRANSFER',
+        after: { from: from.code, to: to.code, amount },
+        reason: body.memo,
+      },
+      txCtx
+    );
+  });
+  logger.info('Petty cash pocket transfer', { fundId: String(fundId), from: body.fromPocket, to: body.toPocket });
+  return getFund(fundId, ctx.site);
+};
+
 module.exports = {
+  addPocket,
+  updatePocket,
+  transferPocket,
   createFund,
   getFunds,
   getFund,

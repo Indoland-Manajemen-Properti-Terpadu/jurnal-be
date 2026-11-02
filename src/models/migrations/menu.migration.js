@@ -83,7 +83,8 @@ const data = [
     actions: {
       create: 'Menambah tag, termin pembayaran, metode pembayaran, dan format nomor, serta mengisi data awal pemetaan akun.',
       read: 'Melihat semua pengaturan tersebut.',
-      update: 'Mengubah semua pengaturan tersebut.',
+      update:
+        'Mengubah semua pengaturan tersebut, termasuk pengaturan umum apakah aplikasi dipakai untuk property management (menentukan persetujuan opname dan reimbursement kas kecil).',
       delete: 'Menghapus tag, termin pembayaran, metode pembayaran, dan format nomor.',
     },
     enabled: allEnabled,
@@ -130,12 +131,12 @@ const data = [
     menuId: MENU.PETTY_CASH,
     name: 'Kas Kecil',
     description:
-      'Pengelolaan dana kas kecil (petty cash) per lokasi/tim: pembentukan dana, pagu, custodian, buku kas kecil, laporan, dan audit log. Sub menu di bawahnya mengatur voucher, opname, reimbursement, dan kasbon.',
+      'Pengelolaan dana kas kecil (petty cash) per lokasi/tim: pembentukan dana, pagu, custodian, kantong saldo (tunai, rekening bank kas kecil, e-wallet/kartu), buku kas kecil, laporan, dan audit log. Sub menu di bawahnya mengatur voucher, opname, reimbursement, dan kasbon.',
     actions: {
       create: 'Membentuk kas kecil baru (memindahkan dana dari bank ke kas kecil, dijurnal otomatis).',
       read: 'Melihat daftar kas kecil beserta saldo, buku kas kecil, laporan (voucher belum diganti, rekap beban, kasbon per user, cek akhir periode, rekonsiliasi), dan audit log kas kecil.',
       update:
-        'Mengubah pengaturan kas kecil (batas persetujuan, batas lampiran, wajib opname, aturan kasbon), mengganti custodian, menonaktifkan kas kecil, dan menaikkan atau menurunkan pagu (dijurnal ke bank).',
+        'Mengubah pengaturan kas kecil (batas persetujuan, batas lampiran, wajib opname, aturan kasbon), mengganti custodian, menambah atau menonaktifkan kantong saldo non-tunai, menonaktifkan kas kecil, dan menaikkan atau menurunkan pagu (dijurnal ke bank).',
       delete: 'Menutup kas kecil: seluruh pagu dikembalikan ke bank dan kas kecil tidak bisa dipakai lagi.',
     },
     enabled: allEnabled,
@@ -198,11 +199,11 @@ const data = [
     name: 'Kasir Kas Kecil',
     parentMenuId: MENU.PETTY_CASH,
     description:
-      'Tugas custodian (pemegang uang kas kecil) atas kasbon. Aksi hanya bisa dilakukan oleh custodian kas kecil yang bersangkutan.',
+      'Tugas custodian (pemegang uang kas kecil) atas kasbon dan kantong saldo. Aksi hanya bisa dilakukan oleh custodian kas kecil yang bersangkutan.',
     actions: {
       read: 'Melihat semua kasbon dan status blokir user.',
       update:
-        'Menyerahkan uang kasbon, memeriksa kwitansi pertanggungjawaban, mengisi akun beban yang dikosongkan pengaju, menerima sisa uang atau membayar kekurangannya, atau mengembalikan pertanggungjawaban ke pengaju.',
+        'Memindahkan dana antar kantong (mis. tarik tunai dari rekening kas kecil), menyerahkan uang kasbon, memeriksa kwitansi pertanggungjawaban, mengisi akun beban yang dikosongkan pengaju, menerima sisa uang atau membayar kekurangannya, atau mengembalikan pertanggungjawaban ke pengaju.',
     },
     enabled: ['r', 'u'],
   },
@@ -210,23 +211,50 @@ const data = [
     menuId: MENU.PETTY_CASH_APPROVAL,
     name: 'Persetujuan Kas Kecil',
     parentMenuId: MENU.PETTY_CASH,
-    description: 'Persetujuan Finance atas kas kecil. Tidak bisa menyetujui dokumen yang dibuat sendiri (pemisahan tugas).',
+    description:
+      'Persetujuan Finance atas voucher dan kasbon, serta opname dan reimbursement bila aplikasi tidak dipakai untuk property management (Pengaturan > Umum). Untuk property management, opname dan reimbursement disetujui lewat menu Persetujuan Building Manager dan Chief Finance. Tidak bisa menyetujui dokumen yang dibuat sendiri (pemisahan tugas).',
     actions: {
-      read: 'Melihat voucher, opname, reimbursement, dan kasbon yang menunggu persetujuan.',
+      read: 'Melihat voucher, kasbon, opname, dan reimbursement yang menunggu persetujuan.',
       update:
-        'Menyetujui atau menolak voucher di atas batas, opname kas, reimbursement, dan pengajuan kasbon; mengisi atau mengoreksi akun beban pertanggungjawaban kasbon; memverifikasi atau mengembalikan pertanggungjawaban kasbon (verifikasi Finance).',
+        'Menyetujui atau menolak voucher di atas batas dan pengajuan kasbon; menyetujui atau menolak opname dan reimbursement bila aplikasi tidak dipakai untuk property management; mengisi atau mengoreksi akun beban pertanggungjawaban kasbon; memverifikasi atau mengembalikan pertanggungjawaban kasbon (verifikasi Finance).',
     },
     enabled: ['r', 'u'],
   },
   {
     menuId: MENU.PETTY_CASH_DISBURSE,
-    name: 'Pencairan Reimbursement',
+    name: 'Terima Dana Reimbursement',
     parentMenuId: MENU.PETTY_CASH,
     description:
-      'Pembayaran reimbursement kas kecil dari rekening bank. Pencairan membuat jurnal beban dan bank keluar secara otomatis.',
+      'Mencatat dana reimbursement yang sudah disetujui diterima kas kecil (tunai atau ke rekening kas kecil). Langkah ini membuat jurnal beban dan bank keluar secara otomatis.',
     actions: {
-      read: 'Melihat reimbursement yang siap dicairkan.',
-      update: 'Mencairkan reimbursement yang sudah disetujui (uang keluar dari bank, dijurnal otomatis).',
+      read: 'Melihat reimbursement yang menunggu dana diterima.',
+      update:
+        'Menandai dana reimbursement diterima: memilih rekening bank pembayar dan kantong penerima, lalu uang keluar dari bank dijurnal otomatis.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL_BM,
+    name: 'Persetujuan Building Manager',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Khusus property management (Pengaturan > Umum): persetujuan tahap pertama untuk opname kas dan reimbursement (top-up) kas kecil, sebelum Chief Finance. Tidak bisa menyetujui dokumen yang dibuat atau dihitung sendiri.',
+    actions: {
+      read: 'Melihat opname dan reimbursement yang menunggu persetujuan.',
+      update: 'Menyetujui atau menolak opname kas dan reimbursement pada tahap Building Manager.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL_CF,
+    name: 'Persetujuan Chief Finance',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Khusus property management (Pengaturan > Umum): persetujuan tahap akhir untuk opname kas dan reimbursement (top-up) kas kecil, setelah Building Manager. Harus orang yang berbeda dari penyetuju Building Manager.',
+    actions: {
+      read: 'Melihat opname dan reimbursement yang menunggu persetujuan.',
+      update:
+        'Menyetujui atau menolak opname kas dan reimbursement pada tahap Chief Finance. Opname yang disetujui di tahap ini menyesuaikan buku kas; reimbursement siap diterima dananya.',
     },
     enabled: ['r', 'u'],
   },

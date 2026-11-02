@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { REIMBURSEMENT_STATUS } = require('./pettyCash.constant');
+const { APPROVAL_LEVEL, CASH_POCKET, REIMBURSEMENT_STATUS } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -12,6 +12,16 @@ const reimbursementItemSchema = mongoose.Schema(
   { _id: false }
 );
 
+/** One approval level given (see `APPROVAL_FLOWS`). */
+const approvalSchema = mongoose.Schema(
+  {
+    level: { type: String, enum: Object.values(APPROVAL_LEVEL), required: true },
+    by: { type: ObjectId, ref: 'User', required: true },
+    at: { type: Date, required: true },
+  },
+  { _id: false }
+);
+
 const pettyCashReimbursementSchema = mongoose.Schema(
   {
     site: { type: ObjectId, ref: 'Site', required: true },
@@ -19,6 +29,8 @@ const pettyCashReimbursementSchema = mongoose.Schema(
     reimbursementNumber: { type: String, required: true, trim: true },
     requestDate: { type: Date, required: true },
     bankAccount: { type: ObjectId, ref: 'Account', required: true },
+    // pocket of the fund that receives the money (cash or the petty cash bank account)
+    pocket: { type: String, default: CASH_POCKET },
     // approved cash count settled by this reimbursement
     count: { type: ObjectId, ref: 'PettyCashCount', default: null },
     items: { type: [reimbursementItemSchema], default: [] },
@@ -31,6 +43,12 @@ const pettyCashReimbursementSchema = mongoose.Schema(
     notes: { type: String, trim: true, default: '' },
     submittedBy: { type: ObjectId, ref: 'User', required: true },
     submittedAt: { type: Date, required: true },
+    // approval levels of this document, in order (BM then CF, or FINANCE); empty on documents submitted
+    // before the setting existed, which follow BM then CF
+    approvalFlow: { type: [{ type: String, enum: Object.values(APPROVAL_LEVEL) }], default: [] },
+    // next approval level while SUBMITTED; null once approved
+    approvalStage: { type: String, enum: Object.values(APPROVAL_LEVEL), default: null },
+    approvals: { type: [approvalSchema], default: [] },
     approvedBy: { type: ObjectId, ref: 'User', default: null },
     approvedAt: { type: Date, default: null },
     rejectedBy: { type: ObjectId, ref: 'User', default: null },

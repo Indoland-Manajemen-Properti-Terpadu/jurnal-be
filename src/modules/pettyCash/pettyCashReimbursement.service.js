@@ -33,6 +33,7 @@ const REIMBURSEMENT_POPULATE = [
   common.populateUser('submittedBy'),
   common.populateUser('approvedBy'),
   common.populateUser('disbursedBy'),
+  common.populateUser('approvals.by'),
   {
     path: 'items.voucher',
     select: 'voucherNumber transactionDate beneficiary totalAmount status',
@@ -213,6 +214,51 @@ const previewReimbursement = async (body, ctx) => {
   return previewView(result);
 };
 
+/**
+ * What "Terima dana" would post for a submitted or approved reimbursement right now: the amount is
+ * recomputed because a count approved after the submission may have changed the variance. Nothing is saved.
+ * @param {Object} query - { bankAccountId, pocket, disbursementDate }
+ */
+const previewDisbursement = async (reimbursementId, query, ctx) => {
+  const reimbursement = await PettyCashReimbursement.findOne({ _id: reimbursementId, site: ctx.site });
+  if (!reimbursement) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Reimbursement tidak ditemukan');
+  common.assertStatus(reimbursement, ACTIVE_STATUSES, 'Reimbursement');
+  const fund = await common.readFund(reimbursement.fund, ctx.site);
+  const pocket = common.findPocket(fund, query.pocket || reimbursement.pocket);
+  const result = await compute(fund, {
+    voucherIds: reimbursement.items.map((i) => i.voucher),
+    bankAccountId: query.bankAccountId || reimbursement.bankAccount,
+    countId: null,
+    voucherStatus: VOUCHER_STATUS.IN_REIMBURSEMENT,
+    reimbursementId: reimbursement._id,
+  });
+  const changedSinceSubmission = result.totalAmount !== calc.round2(reimbursement.totalAmount);
+  if (changedSinceSubmission) {
+    result.warnings.push({
+      code: ERROR_CODE.REIMBURSEMENT_AMOUNT_CHANGED,
+      message: `Nominal berubah dari Rp${reimbursement.totalAmount.toLocaleString(
+        'id-ID'
+      )} menjadi Rp${result.totalAmount.toLocaleString('id-ID')} karena selisih opname yang disetujui setelah pengajuan`,
+    });
+  }
+  if (query.disbursementDate) {
+    try {
+      await common.assertDateAllowed(query.disbursementDate, ctx.site);
+    } catch (e) {
+      result.warnings.push({ code: e.data ? e.data.errorCode : ERROR_CODE.PERIOD_LOCKED, message: e.message });
+    }
+  }
+  return {
+    ...previewView(result),
+    reimbursementId: reimbursement.id,
+    status: reimbursement.status,
+    pocket: { code: pocket.code, name: pocket.name, type: pocket.type },
+    bankAccountId: String(result.bankAccount._id),
+    submittedTotalAmount: reimbursement.totalAmount,
+    changedSinceSubmission,
+  };
+};
+
 const getReimbursement = async (reimbursementId, site) => {
   const reimbursement = await PettyCashReimbursement.findOne({ _id: reimbursementId, site }).populate(
     REIMBURSEMENT_POPULATE
@@ -264,6 +310,7 @@ const createReimbursement = async (body, ctx) => {
     }
 
     const requestDate = common.toDate(common.today());
+    const approvalFlow = await common.approvalFlowFor(site, session);
     const [reimbursement] = await PettyCashReimbursement.create(
       [
         {
@@ -272,6 +319,8 @@ const createReimbursement = async (body, ctx) => {
           reimbursementNumber: await common.nextNumber(site, DOC_TYPE.REIMBURSEMENT, requestDate, session),
           requestDate,
           bankAccount: result.bankAccount._id,
+          // where the money will land: cash, or the petty cash bank account for a transfer
+          pocket: common.findPocket(fund, body.pocket).code,
           count: result.count ? result.count._id : null,
           items: result.vouchers.map((v) => ({ voucher: v._id, amount: v.totalAmount })),
           voucherTotal: result.voucherTotal,
@@ -280,6 +329,9 @@ const createReimbursement = async (body, ctx) => {
           notes: body.notes || '',
           submittedBy: ctx.actor.id,
           submittedAt: new Date(),
+          // Building Manager then Chief Finance, or Finance alone (Settings > General)
+          approvalFlow,
+          approvalStage: approvalFlow[0],
         },
       ],
       { session }
@@ -323,29 +375,34 @@ const withLockedReimbursement = (reimbursementId, ctx, fn) =>
     return fn(await find(), fund, { ...ctx, session });
   });
 
+/**
+ * Approve a reimbursement (top-up), one level at a time: Building Manager, then Chief Finance.
+ */
 const approveReimbursement = async (reimbursementId, ctx) => {
   await withLockedReimbursement(reimbursementId, ctx, async (reimbursement, fund, txCtx) => {
     common.assertStatus(reimbursement, [REIMBURSEMENT_STATUS.SUBMITTED], 'Reimbursement');
-    await common.assertDifferentUsers(
+    const level = common.approvalStageOf(reimbursement);
+    const isLast = await common.recordApproval(
+      reimbursement,
       fund,
-      reimbursement.submittedBy,
-      ctx.actor.id,
-      'Pengaju reimbursement tidak boleh menyetujui reimbursement sendiri',
+      [[reimbursement.submittedBy, 'Pengaju reimbursement tidak boleh menyetujui reimbursement sendiri']],
       txCtx
     );
-    Object.assign(reimbursement, {
-      status: REIMBURSEMENT_STATUS.APPROVED,
-      approvedBy: ctx.actor.id,
-      approvedAt: new Date(),
-    });
+    if (isLast) {
+      Object.assign(reimbursement, {
+        status: REIMBURSEMENT_STATUS.APPROVED,
+        approvedBy: ctx.actor.id,
+        approvedAt: new Date(),
+      });
+    }
     await reimbursement.save({ session: txCtx.session });
     await common.audit(
       {
         site: fund.site,
         entityType: 'REIMBURSEMENT',
         entityId: reimbursement._id,
-        action: 'APPROVE',
-        after: { status: reimbursement.status },
+        action: `APPROVE_${level}`,
+        after: { status: reimbursement.status, approvalStage: reimbursement.approvalStage },
       },
       txCtx
     );
@@ -364,6 +421,7 @@ const releaseVouchers = (reimbursement, session) =>
 const rejectReimbursement = async (reimbursementId, reason, ctx) => {
   await withLockedReimbursement(reimbursementId, ctx, async (reimbursement, fund, txCtx) => {
     common.assertStatus(reimbursement, [REIMBURSEMENT_STATUS.SUBMITTED], 'Reimbursement');
+    common.assertApprovalLevel(reimbursement, ctx.actor);
     await common.assertDifferentUsers(
       fund,
       reimbursement.submittedBy,
@@ -373,6 +431,7 @@ const rejectReimbursement = async (reimbursementId, reason, ctx) => {
     );
     Object.assign(reimbursement, {
       status: REIMBURSEMENT_STATUS.REJECTED,
+      approvalStage: null,
       rejectedBy: ctx.actor.id,
       rejectedAt: new Date(),
       rejectedReason: reason,
@@ -408,9 +467,11 @@ const cancelReimbursement = async (reimbursementId, reason, ctx) => {
 };
 
 /**
- * Pay a reimbursement from the bank, all in one transaction: journal (Dr expenses, input VAT and a short,
- * Cr an over and the bank), vouchers REIMBURSED, count and variance settled, cash book REPLENISHMENT.
- * @param {Object} body - { disbursementDate, bankAccountId }
+ * "Terima dana": the fund receives the money of an approved reimbursement from the bank, all in one
+ * transaction: journal (Dr expenses, input VAT and a short, Cr an over and the bank), vouchers REIMBURSED,
+ * count and variance settled, cash book REPLENISHMENT into the receiving pocket.
+ * @param {Object} body - { disbursementDate, bankAccountId, pocket, expectedTotalAmount }
+ *   `expectedTotalAmount` (from `previewDisbursement`): rejected with REIMBURSEMENT_AMOUNT_CHANGED when it no longer matches
  */
 const disburseReimbursement = async (reimbursementId, body, ctx) => {
   await common.assertDateAllowed(body.disbursementDate, ctx.site);
@@ -424,15 +485,20 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
       'Pengaju reimbursement tidak boleh mencairkannya',
       txCtx
     );
-    await common.assertDifferentUsers(
-      fund,
-      reimbursement.approvedBy,
-      ctx.actor.id,
-      'Penyetuju reimbursement tidak boleh mencairkannya',
-      txCtx
-    );
+    // eslint-disable-next-line no-restricted-syntax
+    for (const by of [reimbursement.approvedBy, ...(reimbursement.approvals || []).map((a) => a.by)]) {
+      // eslint-disable-next-line no-await-in-loop
+      await common.assertDifferentUsers(
+        fund,
+        by,
+        ctx.actor.id,
+        'Penyetuju reimbursement tidak boleh menerima dananya',
+        txCtx
+      );
+    }
 
     const bankAccountId = body.bankAccountId || reimbursement.bankAccount;
+    const pocket = common.findPocket(fund, body.pocket || reimbursement.pocket);
     // recomputed: a newer approved count may have changed the variance since the submission
     const result = await compute(
       fund,
@@ -447,6 +513,17 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
     );
     if (!result.isBalanced) {
       throw fail(httpStatus.INTERNAL_SERVER_ERROR, ERROR_CODE.UNBALANCED_JOURNAL, 'Jurnal reimbursement tidak seimbang');
+    }
+    // the amount the person confirming saw (from the disbursement preview) must still be the amount posted
+    if (body.expectedTotalAmount !== undefined && calc.round2(body.expectedTotalAmount) !== result.totalAmount) {
+      throw fail(
+        httpStatus.CONFLICT,
+        ERROR_CODE.REIMBURSEMENT_AMOUNT_CHANGED,
+        `Nominal reimbursement sekarang Rp${result.totalAmount.toLocaleString('id-ID')}, bukan Rp${calc
+          .round2(body.expectedTotalAmount)
+          .toLocaleString('id-ID')}. Periksa ulang sebelum menerima dana.`,
+        { totalAmount: result.totalAmount, varianceAmount: result.varianceAmount }
+      );
     }
 
     const journal = await common.postJournal(
@@ -482,6 +559,7 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
           type: CASH_BOOK_TYPE.REPLENISHMENT,
           direction: DIRECTION.IN,
           amount: result.totalAmount,
+          pocket: pocket.code,
           txnDate: common.toDate(body.disbursementDate),
           refType: 'REIMBURSEMENT',
           refId: reimbursement._id,
@@ -499,6 +577,7 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
     Object.assign(reimbursement, {
       status: REIMBURSEMENT_STATUS.DISBURSED,
       bankAccount: result.bankAccount._id,
+      pocket: pocket.code,
       count: result.count ? result.count._id : reimbursement.count,
       voucherTotal: result.voucherTotal,
       varianceAmount: result.varianceAmount,
@@ -531,6 +610,7 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
 
 module.exports = {
   previewReimbursement,
+  previewDisbursement,
   getReimbursement,
   getReimbursements,
   createReimbursement,

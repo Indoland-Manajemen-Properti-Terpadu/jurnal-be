@@ -1,3 +1,41 @@
+/**
+ * Where the money of a fund is kept. Every fund has the cash pocket (`CASH_POCKET`); non-cash pockets
+ * (petty cash bank account, e-wallet or prepaid card) are added per fund. All pockets share the fund's
+ * single COA account: pockets only split the cash book, so the GL balance of the fund stays = pagu.
+ */
+const POCKET_TYPE = {
+  CASH: 'CASH',
+  BANK: 'BANK',
+  EWALLET: 'EWALLET',
+};
+
+const CASH_POCKET = 'TUNAI';
+
+/**
+ * Approval levels of cash counts and reimbursements (top-up). Each level is its own permission
+ * (see `APPROVAL_MENU` in `pettyCash.common.js`).
+ */
+const APPROVAL_LEVEL = {
+  FINANCE: 'FINANCE',
+  BM: 'BM',
+  CF: 'CF',
+};
+
+/**
+ * Levels in order, chosen by Settings > General `isPropertyManagement` when a document is submitted
+ * (and kept on the document, so changing the setting does not affect documents already submitted).
+ */
+const APPROVAL_FLOWS = {
+  PROPERTY_MANAGEMENT: [APPROVAL_LEVEL.BM, APPROVAL_LEVEL.CF],
+  DEFAULT: [APPROVAL_LEVEL.FINANCE],
+};
+
+const APPROVAL_LEVEL_LABEL = {
+  FINANCE: 'Finance',
+  BM: 'Building Manager',
+  CF: 'Chief Finance',
+};
+
 const FUND_STATUS = {
   ACTIVE: 'ACTIVE',
   INACTIVE: 'INACTIVE',
@@ -19,6 +57,8 @@ const CASH_BOOK_TYPE = {
   ADVANCE_RETURN: 'ADVANCE_RETURN',
   ADVANCE_EXTRA: 'ADVANCE_EXTRA',
   ADVANCE_RECEIVABLE: 'ADVANCE_RECEIVABLE',
+  // moving money between pockets of the same fund (e.g. cash withdrawal from the petty cash bank account)
+  POCKET_TRANSFER: 'POCKET_TRANSFER',
 };
 
 const DIRECTION = {
@@ -90,6 +130,14 @@ const ADVANCE_OUTSTANDING_STATUSES = [
   ADVANCE_STATUS.CUSTODIAN_VERIFIED,
 ];
 
+/** Finished advances: listed after the open ones. */
+const ADVANCE_FINAL_STATUSES = [
+  ADVANCE_STATUS.SETTLED,
+  ADVANCE_STATUS.REJECTED,
+  ADVANCE_STATUS.CANCELLED,
+  ADVANCE_STATUS.CONVERTED_TO_RECEIVABLE,
+];
+
 const ATTACHMENT_OWNER = {
   VOUCHER: 'VOUCHER',
   ADVANCE: 'ADVANCE',
@@ -147,6 +195,11 @@ const ERROR_CODE = {
   USER_BLOCKED: 'PETTY_CASH_USER_BLOCKED',
   NOT_CUSTODIAN: 'NOT_CUSTODIAN',
   NOT_FOUND: 'NOT_FOUND',
+  POCKET_NOT_FOUND: 'POCKET_NOT_FOUND',
+  POCKET_INACTIVE: 'POCKET_INACTIVE',
+  POCKET_BALANCES_REQUIRED: 'POCKET_BALANCES_REQUIRED',
+  APPROVAL_LEVEL_FORBIDDEN: 'APPROVAL_LEVEL_FORBIDDEN',
+  REIMBURSEMENT_AMOUNT_CHANGED: 'REIMBURSEMENT_AMOUNT_CHANGED',
 };
 
 const DENOMINATIONS = {
@@ -163,6 +216,11 @@ const ATTACHMENT_DIR = './private-uploads/petty-cash';
 const APP_TIMEZONE = 'Asia/Jakarta';
 
 module.exports = {
+  APPROVAL_LEVEL,
+  APPROVAL_FLOWS,
+  APPROVAL_LEVEL_LABEL,
+  POCKET_TYPE,
+  CASH_POCKET,
   FUND_STATUS,
   CASH_BOOK_TYPE,
   DIRECTION,
@@ -174,6 +232,7 @@ module.exports = {
   ADVANCE_STATUS,
   ADVANCE_RESERVED_STATUSES,
   ADVANCE_OUTSTANDING_STATUSES,
+  ADVANCE_FINAL_STATUSES,
   ATTACHMENT_OWNER,
   DOC_TYPE,
   JOURNAL_SOURCE,

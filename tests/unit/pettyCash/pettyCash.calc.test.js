@@ -41,6 +41,40 @@ describe('petty cash formulas', () => {
     });
   });
 
+  describe('count per pocket (cash + non-cash)', () => {
+    test('variance per pocket; total matches the pagu formula', () => {
+      // pagu 5jt split: cash 4jt, bank 1jt; vouchers 900rb paid in cash; bank shows 1jt; cash short 20rb
+      const result = calc.pocketCountResult([
+        { pocket: 'TUNAI', bookBalance: 3100000, unsettledVariance: 0, counted: 3080000 },
+        { pocket: 'BCA-KK', bookBalance: 1000000, unsettledVariance: 0, counted: 1000000 },
+      ]);
+      expect(result.pockets.map((p) => p.variance)).toEqual([-20000, 0]);
+      expect(result.varianceAmount).toBe(-20000);
+      expect(result.varianceType).toBe(VARIANCE_TYPE.SHORT);
+      expect(result.totalCounted).toBe(4080000);
+      const single = calc.countResult({ pagu: PAGU, pendingVoucherTotal: VOUCHERS, physicalCash: 4080000 });
+      expect(result.expectedCash).toBe(single.expectedCash);
+    });
+
+    test('a bank fee shows as a short on the bank pocket only', () => {
+      const result = calc.pocketCountResult([
+        { pocket: 'TUNAI', bookBalance: 3100000, unsettledVariance: 0, counted: 3100000 },
+        { pocket: 'BCA-KK', bookBalance: 1000000, unsettledVariance: 0, counted: 993500 },
+      ]);
+      expect(result.pockets[1].variance).toBe(-6500);
+      expect(result.varianceAmount).toBe(-6500);
+    });
+
+    test('a variance already in the cash book is not counted twice', () => {
+      // an earlier approved count (not yet reimbursed) already took the 20rb short out of the cash book
+      const result = calc.pocketCountResult([
+        { pocket: 'TUNAI', bookBalance: 3080000, unsettledVariance: -20000, counted: 3080000 },
+      ]);
+      expect(result.expectedCash).toBe(3100000);
+      expect(result.varianceAmount).toBe(-20000);
+    });
+  });
+
   describe('reimbursement journal', () => {
     const expenses = [
       { account: 'bensin', amount: 150000 },

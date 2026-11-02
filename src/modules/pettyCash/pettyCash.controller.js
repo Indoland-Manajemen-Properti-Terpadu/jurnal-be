@@ -66,6 +66,21 @@ module.exports.closeFund = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Kas kecil berhasil ditutup', data);
 });
 
+module.exports.addPocket = catchAsync(async (req, res) => {
+  const data = await fundService.addPocket(req.params.fundId, req.body, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.CREATED, 'Kantong saldo berhasil ditambahkan', data);
+});
+
+module.exports.updatePocket = catchAsync(async (req, res) => {
+  const data = await fundService.updatePocket(req.params.fundId, req.params.pocketCode, req.body, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Kantong saldo berhasil diubah', data);
+});
+
+module.exports.transferPocket = catchAsync(async (req, res) => {
+  const data = await fundService.transferPocket(req.params.fundId, req.body, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Dana berhasil dipindahkan antar kantong', data);
+});
+
 module.exports.getCashBook = catchAsync(async (req, res) => {
   const data = await fundService.getCashBook(req.params.fundId, req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Get petty cash book success', data);
@@ -180,7 +195,7 @@ module.exports.submitCount = catchAsync(async (req, res) => {
 
 module.exports.approveCount = catchAsync(async (req, res) => {
   const data = await countService.approveCount(req.params.countId, ctxOf(req));
-  return ApiResponse.success(res, httpStatus.OK, 'Opname disetujui', data);
+  return ApiResponse.success(res, httpStatus.OK, 'Persetujuan opname tersimpan', data);
 });
 
 module.exports.rejectCount = catchAsync(async (req, res) => {
@@ -193,6 +208,11 @@ module.exports.rejectCount = catchAsync(async (req, res) => {
 module.exports.previewReimbursement = catchAsync(async (req, res) => {
   const data = await reimbursementService.previewReimbursement(req.body, ctxOf(req));
   return ApiResponse.success(res, httpStatus.OK, 'Preview reimbursement success', data);
+});
+
+module.exports.previewDisbursement = catchAsync(async (req, res) => {
+  const data = await reimbursementService.previewDisbursement(req.params.reimbursementId, req.query, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Preview terima dana success', data);
 });
 
 module.exports.createReimbursement = catchAsync(async (req, res) => {
@@ -212,7 +232,7 @@ module.exports.getReimbursement = catchAsync(async (req, res) => {
 
 module.exports.approveReimbursement = catchAsync(async (req, res) => {
   const data = await reimbursementService.approveReimbursement(req.params.reimbursementId, ctxOf(req));
-  return ApiResponse.success(res, httpStatus.OK, 'Reimbursement disetujui', data);
+  return ApiResponse.success(res, httpStatus.OK, 'Persetujuan reimbursement tersimpan', data);
 });
 
 module.exports.rejectReimbursement = catchAsync(async (req, res) => {
@@ -227,7 +247,7 @@ module.exports.cancelReimbursement = catchAsync(async (req, res) => {
 
 module.exports.disburseReimbursement = catchAsync(async (req, res) => {
   const data = await reimbursementService.disburseReimbursement(req.params.reimbursementId, req.body, ctxOf(req));
-  return ApiResponse.success(res, httpStatus.OK, 'Reimbursement berhasil dicairkan', data);
+  return ApiResponse.success(res, httpStatus.OK, 'Dana reimbursement diterima', data);
 });
 
 // ----------------------------------------------------------------- cash advances
@@ -265,7 +285,7 @@ module.exports.cancelAdvance = catchAsync(async (req, res) => {
 });
 
 module.exports.disburseAdvance = catchAsync(async (req, res) => {
-  const data = await advanceService.disburseAdvance(req.params.advanceId, ctxOf(req));
+  const data = await advanceService.disburseAdvance(req.params.advanceId, req.body, ctxOf(req));
   return ApiResponse.success(res, httpStatus.OK, 'Uang kasbon diserahkan', data);
 });
 

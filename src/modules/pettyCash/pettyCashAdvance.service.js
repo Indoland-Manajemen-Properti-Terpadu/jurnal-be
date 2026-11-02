@@ -12,6 +12,7 @@ const calc = require('./pettyCash.calc');
 const attachmentService = require('./pettyCashAttachment.service');
 const {
   ADVANCE_OUTSTANDING_STATUSES,
+  ADVANCE_FINAL_STATUSES,
   ADVANCE_STATUS,
   ATTACHMENT_OWNER,
   CASH_BOOK_TYPE,
@@ -80,8 +81,11 @@ const getAdvances = async (site, query, scope = {}) => {
     const pattern = new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     filter.$or = [{ advanceNumber: pattern }, { purpose: pattern }, { requesterName: pattern }];
   }
+  const options = common.pageOptions(query);
   const result = await PettyCashAdvance.paginate(filter, {
-    ...common.pageOptions(query),
+    ...options,
+    // finished advances (settled, rejected, cancelled, receivable) always come after the open ones
+    sortBy: `sortRank:asc,${options.sortBy}`,
     populate: [common.populateFund, common.populateUser('requester')],
   });
   result.results = result.results.map((a) => toView(a));
@@ -90,6 +94,7 @@ const getAdvances = async (site, query, scope = {}) => {
 
 const pushHistory = (advance, status, actor, note) => {
   advance.status = status;
+  advance.sortRank = ADVANCE_FINAL_STATUSES.includes(status) ? 1 : 0;
   advance.statusHistory.push({ status, at: new Date(), by: actor ? actor.id : null, note: note || null });
 };
 
@@ -233,9 +238,10 @@ const dueDateFrom = (fund, from) =>
   });
 
 /**
- * The custodian hands out the cash. The receipt deadline starts now.
+ * The custodian hands out the cash (or transfers it from a non-cash pocket). The receipt deadline starts now.
+ * @param {Object} body - { pocket } (default: cash)
  */
-const disburseAdvance = async (advanceId, ctx) => {
+const disburseAdvance = async (advanceId, body, ctx) => {
   await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
     common.assertStatus(advance, [ADVANCE_STATUS.APPROVED], 'Kasbon');
     common.assertFundActive(fund);
@@ -250,6 +256,7 @@ const disburseAdvance = async (advanceId, ctx) => {
     await common.assertNotBlocked(fund.site, advance.requester, txCtx.session);
     // the advance itself is already counted as reserved
     await common.assertAvailable(fund, advance.amount, txCtx.session, advance.amount);
+    const pocket = common.findPocket(fund, body.pocket);
 
     const now = new Date();
     await common.appendCashBook(
@@ -259,6 +266,7 @@ const disburseAdvance = async (advanceId, ctx) => {
           type: CASH_BOOK_TYPE.ADVANCE,
           direction: DIRECTION.OUT,
           amount: advance.amount,
+          pocket: pocket.code,
           txnDate: common.toDate(common.today()),
           refType: 'ADVANCE',
           refId: advance._id,
@@ -269,6 +277,7 @@ const disburseAdvance = async (advanceId, ctx) => {
     );
     advance.disbursedBy = ctx.actor.id;
     advance.disbursedAt = now;
+    advance.disbursePocket = pocket.code;
     advance.dueAt = dueDateFrom(fund, now);
     pushHistory(advance, ADVANCE_STATUS.DISBURSED, ctx.actor);
     await advance.save({ session: txCtx.session });
@@ -375,6 +384,8 @@ const custodianVerify = async (advanceId, body, ctx) => {
 
     const delta = calc.settlementCashDelta(advance.amount, advance.settlement.actualTotal, advance.cashSettledNet);
     if (delta < 0) await common.assertAvailable(fund, -delta, txCtx.session);
+    // leftover comes back to (or the extra is paid from) the pocket of the disbursement unless stated
+    const pocket = common.findPocket(fund, body.pocket || advance.disbursePocket);
     await common.appendCashBook(
       fund,
       [
@@ -382,6 +393,7 @@ const custodianVerify = async (advanceId, body, ctx) => {
           type: delta > 0 ? CASH_BOOK_TYPE.ADVANCE_RETURN : CASH_BOOK_TYPE.ADVANCE_EXTRA,
           direction: delta > 0 ? DIRECTION.IN : DIRECTION.OUT,
           amount: Math.abs(delta),
+          pocket: pocket.code,
           txnDate: common.toDate(common.today()),
           refType: 'ADVANCE',
           refId: advance._id,
@@ -467,6 +479,7 @@ const financeVerify = async (advanceId, body, ctx) => {
             fund: fund._id,
             voucherNumber: await common.nextNumber(fund.site, DOC_TYPE.VOUCHER, settlement.transactionDate, txCtx.session),
             source: VOUCHER_SOURCE.ADVANCE,
+            pocket: advance.disbursePocket,
             advance: advance._id,
             transactionDate: settlement.transactionDate,
             beneficiary: settlement.beneficiary || advance.requesterName,
@@ -565,7 +578,7 @@ const financeReject = async (advanceId, reason, ctx) => {
 /**
  * An advance that will never be accounted for (e.g. the employee resigned) becomes an employee
  * receivable: Dr Piutang Karyawan / Cr Bank, and the bank refills the fund (cash book IN).
- * @param {Object} body - { bankAccountId, date, reason }
+ * @param {Object} body - { bankAccountId, date, reason, pocket } (pocket refilled, default: that of the disbursement)
  */
 const convertToReceivable = async (advanceId, body, ctx) => {
   const date = body.date || common.today();
@@ -604,6 +617,7 @@ const convertToReceivable = async (advanceId, body, ctx) => {
           type: CASH_BOOK_TYPE.ADVANCE_RECEIVABLE,
           direction: DIRECTION.IN,
           amount: outstanding,
+          pocket: common.findPocket(fund, body.pocket || advance.disbursePocket).code,
           txnDate: common.toDate(date),
           refType: 'ADVANCE',
           refId: advance._id,

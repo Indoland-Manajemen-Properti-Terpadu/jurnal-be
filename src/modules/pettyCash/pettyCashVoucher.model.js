@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { VOUCHER_STATUS, VOUCHER_SOURCE } = require('./pettyCash.constant');
+const { CASH_POCKET, VOUCHER_STATUS, VOUCHER_SOURCE } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -30,6 +30,8 @@ const pettyCashVoucherSchema = mongoose.Schema(
     // cash advance this voucher accounts for (source = ADVANCE)
     advance: { type: ObjectId, ref: 'PettyCashAdvance', default: null },
     transactionDate: { type: Date, required: true },
+    // pocket the money was paid from
+    pocket: { type: String, default: CASH_POCKET },
     beneficiary: { type: String, trim: true, required: true, maxlength: 150 },
     description: { type: String, trim: true, default: '' },
     receiptNumber: { type: String, trim: true, default: null, maxlength: 100 },

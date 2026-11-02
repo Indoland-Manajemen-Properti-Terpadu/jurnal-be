@@ -19,6 +19,7 @@ const accountMappingMigration = require('./accountMapping.migration');
 const productMasterMigration = require('./productMaster.migration');
 const saleAdjustedAmountMigration = require('./saleAdjustedAmount.migration');
 const userExternalIndexMigration = require('./userExternalIndex.migration');
+const pettyCashAdvanceSortMigration = require('./pettyCashAdvanceSort.migration');
 
 const startMigration = validate(async () => {
   console.log('--- Running Migrations ---');
@@ -45,6 +46,7 @@ const startMigration = validate(async () => {
   await saleAdjustedAmountMigration.migrate();
   // the User index must be fixed before users are created
   await userExternalIndexMigration.migrate();
+  await pettyCashAdvanceSortMigration.migrate();
 
   console.log('--- All Migrations Finished ---');
 });

@@ -23,6 +23,8 @@ const MENU = {
   PETTY_CASH_APPROVAL: 'JP-PC-APR',
   PETTY_CASH_DISBURSE: 'JP-PC-DSB',
   PETTY_CASH_ADVANCE_CONTROL: 'JP-PC-CTL',
+  PETTY_CASH_APPROVAL_BM: 'JP-PC-APR-BM',
+  PETTY_CASH_APPROVAL_CF: 'JP-PC-APR-CF',
 };
 
 const ACCESS_METHOD = {
@@ -42,6 +44,8 @@ const ACCESS_ROLE_DEFAULT = {
   EXP_CLERK: 'Expenditure Clerk',
   WAREHOUSING: 'Warehousing',
   PRODUCTION: 'Production',
+  BUILDING_MANAGER: 'Building Manager',
+  CHIEF_FINANCE: 'Chief Finance',
 };
 
 module.exports = { MENU, ACCESS_METHOD, ACCESS_ROLE_DEFAULT };

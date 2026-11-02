@@ -21,8 +21,25 @@ const {
   PETTY_CASH_APPROVAL: APPROVAL,
   PETTY_CASH_DISBURSE: DISBURSE,
   PETTY_CASH_ADVANCE_CONTROL: CONTROL,
+  PETTY_CASH_APPROVAL_BM: APPROVAL_BM,
+  PETTY_CASH_APPROVAL_CF: APPROVAL_CF,
 } = MENU;
-const ALL_PETTY_CASH = [FUND, VOUCHER, COUNT, REIMBURSEMENT, ADVANCE, CUSTODIAN, APPROVAL, DISBURSE, CONTROL];
+const ALL_PETTY_CASH = [
+  FUND,
+  VOUCHER,
+  COUNT,
+  REIMBURSEMENT,
+  ADVANCE,
+  CUSTODIAN,
+  APPROVAL,
+  DISBURSE,
+  CONTROL,
+  APPROVAL_BM,
+  APPROVAL_CF,
+];
+// counts and reimbursements: Building Manager then Chief Finance on property management sites, Finance
+// otherwise (Settings > General); the service checks the level the document is waiting for
+const LEVEL_APPROVERS = [APPROVAL, APPROVAL_BM, APPROVAL_CF];
 
 const guard = (menuId, method) => [auth(), menuAccess(menuId, method)];
 const guardAny = (menuIds, method) => [auth(), menuAccess.any(menuIds, method)];
@@ -61,17 +78,27 @@ router
   .route('/funds/:fundId/close')
   .post(...guard(FUND, DELETE), validate(validation.closeFund), idempotency(), controller.closeFund);
 
+router.route('/funds/:fundId/pockets').post(...guard(FUND, UPDATE), validate(validation.addPocket), controller.addPocket);
+
+router
+  .route('/funds/:fundId/pockets/:pocketCode')
+  .patch(...guard(FUND, UPDATE), validate(validation.updatePocket), controller.updatePocket);
+
+router
+  .route('/funds/:fundId/pocket-transfers')
+  .post(...guard(CUSTODIAN, UPDATE), validate(validation.transferPocket), idempotency(), controller.transferPocket);
+
 router
   .route('/funds/:fundId/cash-book')
   .get(
-    ...guardAny([FUND, VOUCHER, COUNT, CUSTODIAN, APPROVAL, DISBURSE], READ),
+    ...guardAny([FUND, VOUCHER, COUNT, CUSTODIAN, APPROVAL, DISBURSE, APPROVAL_BM, APPROVAL_CF], READ),
     validate(validation.getCashBook),
     controller.getCashBook
   );
 
 // ----------------------------------------------------------------- vouchers
 
-const VOUCHER_READERS = [FUND, VOUCHER, APPROVAL, REIMBURSEMENT, DISBURSE];
+const VOUCHER_READERS = [FUND, VOUCHER, APPROVAL, REIMBURSEMENT, DISBURSE, APPROVAL_BM, APPROVAL_CF];
 
 router
   .route('/vouchers')
@@ -121,7 +148,7 @@ router.route('/attachments/:attachmentId/file').get(validate(validation.attachme
 
 // ----------------------------------------------------------------- counts
 
-const COUNT_READERS = [FUND, COUNT, APPROVAL];
+const COUNT_READERS = [FUND, COUNT, APPROVAL, APPROVAL_BM, APPROVAL_CF];
 
 router
   .route('/counts')
@@ -136,15 +163,15 @@ router
 
 router
   .route('/counts/:countId/approve')
-  .post(...guard(APPROVAL, UPDATE), validate(validation.countParam), idempotency(), controller.approveCount);
+  .post(...guardAny(LEVEL_APPROVERS, UPDATE), validate(validation.countParam), idempotency(), controller.approveCount);
 
 router
   .route('/counts/:countId/reject')
-  .post(...guard(APPROVAL, UPDATE), validate(validation.countReason), idempotency(), controller.rejectCount);
+  .post(...guardAny(LEVEL_APPROVERS, UPDATE), validate(validation.countReason), idempotency(), controller.rejectCount);
 
 // ----------------------------------------------------------------- reimbursements
 
-const REIMBURSEMENT_READERS = [FUND, REIMBURSEMENT, APPROVAL, DISBURSE];
+const REIMBURSEMENT_READERS = [FUND, REIMBURSEMENT, DISBURSE, APPROVAL, APPROVAL_BM, APPROVAL_CF];
 
 router
   .route('/reimbursements/preview')
@@ -164,13 +191,28 @@ router
   .route('/reimbursements/:reimbursementId')
   .get(...guardAny(REIMBURSEMENT_READERS, READ), validate(validation.reimbursementParam), controller.getReimbursement);
 
+// final amount and journal "Terima dana" would post now (shown in its confirmation dialog)
+router
+  .route('/reimbursements/:reimbursementId/disbursement-preview')
+  .get(...guardAny(REIMBURSEMENT_READERS, READ), validate(validation.previewDisbursement), controller.previewDisbursement);
+
 router
   .route('/reimbursements/:reimbursementId/approve')
-  .post(...guard(APPROVAL, UPDATE), validate(validation.reimbursementParam), idempotency(), controller.approveReimbursement);
+  .post(
+    ...guardAny(LEVEL_APPROVERS, UPDATE),
+    validate(validation.reimbursementParam),
+    idempotency(),
+    controller.approveReimbursement
+  );
 
 router
   .route('/reimbursements/:reimbursementId/reject')
-  .post(...guard(APPROVAL, UPDATE), validate(validation.reimbursementReason), idempotency(), controller.rejectReimbursement);
+  .post(
+    ...guardAny(LEVEL_APPROVERS, UPDATE),
+    validate(validation.reimbursementReason),
+    idempotency(),
+    controller.rejectReimbursement
+  );
 
 router
   .route('/reimbursements/:reimbursementId/cancel')
@@ -217,7 +259,7 @@ router
 
 router
   .route('/advances/:advanceId/disburse')
-  .post(...guard(CUSTODIAN, UPDATE), validate(validation.advanceParam), idempotency(), controller.disburseAdvance);
+  .post(...guard(CUSTODIAN, UPDATE), validate(validation.disburseAdvance), idempotency(), controller.disburseAdvance);
 
 router
   .route('/advances/:advanceId/settlement')
@@ -232,7 +274,7 @@ router
 
 router
   .route('/advances/:advanceId/custodian-verify')
-  .post(...guard(CUSTODIAN, UPDATE), validate(validation.advanceNote), idempotency(), controller.custodianVerify);
+  .post(...guard(CUSTODIAN, UPDATE), validate(validation.custodianVerify), idempotency(), controller.custodianVerify);
 
 router
   .route('/advances/:advanceId/custodian-reject')
