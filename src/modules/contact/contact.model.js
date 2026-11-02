@@ -105,13 +105,18 @@ contactSchema.pre('validate', async function (next) {
   next();
 });
 
-contactSchema.pre('find', function () {
-  this.where({ deleted: false });
-});
+// Soft-deleted (archived) contacts are hidden unless the query sets `deleted` explicitly.
+const excludeArchived = function () {
+  if (this.getQuery().deleted === undefined) {
+    this.where({ deleted: false });
+  }
+};
 
-contactSchema.pre('findOne', function () {
-  this.where({ deleted: false });
-});
+contactSchema.pre('find', excludeArchived);
+
+contactSchema.pre('findOne', excludeArchived);
+
+contactSchema.pre('countDocuments', excludeArchived);
 
 contactSchema.pre('findById', function () {
   this.where({ deleted: false });

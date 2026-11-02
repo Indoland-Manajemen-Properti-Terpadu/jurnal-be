@@ -69,9 +69,9 @@ const data = [
     description: 'Master kontak (customer dan supplier) beserta grup kontak.',
     actions: {
       create: 'Menambah kontak dan grup kontak, import kontak, dan sinkronisasi kontak.',
-      read: 'Melihat daftar dan detail kontak, grup kontak, serta export dan template import kontak.',
+      read: 'Melihat daftar (termasuk kontak yang diarsipkan) dan detail kontak, grup kontak, serta export dan template import kontak.',
       update: 'Mengubah kontak dan grup kontak.',
-      delete: 'Menghapus grup kontak dan mengarsipkan kontak.',
+      delete: 'Menghapus grup kontak, mengarsipkan kontak, dan mengembalikan (unarchive) kontak yang diarsipkan.',
     },
     enabled: allEnabled,
   },

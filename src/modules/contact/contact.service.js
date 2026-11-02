@@ -606,12 +606,20 @@ module.exports.createContact = async (payload) => {
 };
 
 module.exports.getContacts = async (siteId, options = {}) => {
-  const { page = 1, limit = 10, search = '', contactType = '', sortBy = 'createdAt', sortOrder = 'desc' } = options;
+  const {
+    page = 1,
+    limit = 10,
+    search = '',
+    contactType = '',
+    sortBy = 'createdAt',
+    sortOrder = 'desc',
+    archived = false,
+  } = options;
 
   const parsedSiteId = toObjectId(siteId, 'siteId');
   const skip = (page - 1) * limit;
 
-  const query = { site: parsedSiteId };
+  const query = { site: parsedSiteId, deleted: archived === true };
 
   // Search filter
   if (search.trim()) {
@@ -745,6 +753,29 @@ module.exports.archiveContactById = async (id, siteId) => {
   }
 
   await contact.delete();
+  return contact;
+};
+
+module.exports.unarchiveContactById = async (id, siteId) => {
+  const parsedSiteId = toObjectId(siteId, 'siteId');
+  const contact = await Contact.findOne({
+    _id: toObjectId(id, 'contactId'),
+    site: parsedSiteId,
+    deleted: true,
+  });
+
+  if (!contact) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Archived contact not found');
+  }
+
+  if (contact.external_id) {
+    const duplicate = await Contact.exists({ site: parsedSiteId, external_id: contact.external_id, deleted: false });
+    if (duplicate) {
+      throw new ApiError(httpStatus.CONFLICT, 'Another active contact already uses the same external ID');
+    }
+  }
+
+  await contact.restore();
   return contact;
 };
 

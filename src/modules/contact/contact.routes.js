@@ -63,4 +63,8 @@ router
   .route('/:contactId/archive')
   .patch(accessMiddleware(validate(contactValidation.archiveContact), contactController.archiveContact).delete);
 
+router
+  .route('/:contactId/unarchive')
+  .patch(accessMiddleware(validate(contactValidation.unarchiveContact), contactController.unarchiveContact).delete);
+
 module.exports = router;

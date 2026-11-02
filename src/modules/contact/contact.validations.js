@@ -110,6 +110,7 @@ module.exports.getContacts = {
     contactType: Joi.string().trim().allow(''),
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
+    archived: Joi.boolean().default(false),
   }),
 };
 
@@ -135,6 +136,12 @@ module.exports.getContactDetailByExternalId = {
 };
 
 module.exports.archiveContact = {
+  params: Joi.object().keys({
+    contactId: Joi.string().custom(objectId).required(),
+  }),
+};
+
+module.exports.unarchiveContact = {
   params: Joi.object().keys({
     contactId: Joi.string().custom(objectId).required(),
   }),
