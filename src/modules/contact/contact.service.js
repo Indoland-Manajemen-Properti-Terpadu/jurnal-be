@@ -708,6 +708,8 @@ module.exports.getContactById = async (id, siteId) => {
   const contact = await Contact.findOne({
     _id: toObjectId(id, 'contactId'),
     site: toObjectId(siteId, 'siteId'),
+    // archived contacts stay viewable (the list includes them); `deleted` must be explicit to bypass the model hook
+    deleted: { $in: [true, false] },
   })
     .setOptions({ autopopulate: false })
     .populate({ path: 'contactGroups', select: 'name', options: { autopopulate: false } })
