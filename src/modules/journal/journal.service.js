@@ -20,6 +20,7 @@ const logger = require('../../config/logger');
 const auditLogService = require('./journalAuditLog.service');
 const { JournalAuditLog } = require('./journalAuditLog.model');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
+const { API_ACTOR } = require('../../constant/actor');
 
 const { Account } = AccountModule.model;
 
@@ -263,9 +264,9 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null) =>
     const createLog = await JournalAuditLog.findOne({
       journal: journalId,
       action: 'CREATE',
-      performedBy: 'API'
+      performedBy: API_ACTOR
     });
-    if (createLog && performedBy !== 'API') {
+    if (createLog && performedBy !== API_ACTOR) {
       throw new ApiError(
         httpStatus.BAD_REQUEST,
         'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.'

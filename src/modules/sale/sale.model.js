@@ -79,6 +79,11 @@ const saleSchema = mongoose.Schema(
       default: null,
       index: true,
     },
+    // Created through the external-app API token (proapps); only that channel may delete or void it
+    createdByApi: {
+      type: Boolean,
+      default: false,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',

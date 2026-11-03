@@ -16,6 +16,7 @@ const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const { API_ACTOR } = require('../../constant/actor');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -413,7 +414,7 @@ const applySalePayment = async (data, performedBy, session) => {
   // Generate journal transaction number
   const journalTrxNumber = await journalService.generateTransactionNumber(data.site, session);
 
-  const effectivePerformedBy = performedBy || (data.isApiToken ? 'API' : null);
+  const effectivePerformedBy = performedBy || (data.isApiToken ? API_ACTOR : null);
 
   // Create journal transaction
   const journalTrx = await journalService.createJournalTransaction(

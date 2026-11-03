@@ -10,6 +10,7 @@ const { Sale } = require('../../src/modules/sale/sale.model');
 const { JournalTransaction } = require('../../src/modules/journal/journal.model');
 const saleService = require('../../src/modules/sale/sale.service');
 const journalService = require('../../src/modules/journal/journal.service');
+const { API_ACTOR } = require('../../src/constant/actor');
 
 // Register every module model so autopopulate refs resolve
 const modulesDir = path.join(__dirname, '../../src/modules');
@@ -75,7 +76,7 @@ describe('Sale create with externalId (external system sync)', () => {
   });
 
   test('creates the sale together with its journal', async () => {
-    const sale = await saleService.createSale(payload(), 'API');
+    const sale = await saleService.createSale(payload(), API_ACTOR);
 
     expect(sale.externalId).toBe('9001');
     expect(sale.items[0].journalTransaction).toBeTruthy();
@@ -83,8 +84,8 @@ describe('Sale create with externalId (external system sync)', () => {
   });
 
   test('is idempotent: the same externalId returns the existing sale without a second journal', async () => {
-    const first = await saleService.createSale(payload(), 'API');
-    const second = await saleService.createSale(payload({ transactionNumber: 'LEASE/2026/000002' }), 'API');
+    const first = await saleService.createSale(payload(), API_ACTOR);
+    const second = await saleService.createSale(payload({ transactionNumber: 'LEASE/2026/000002' }), API_ACTOR);
 
     expect(second._id.toString()).toBe(first._id.toString());
     expect(await Sale.countDocuments({ site: site._id })).toBe(1);
@@ -94,7 +95,7 @@ describe('Sale create with externalId (external system sync)', () => {
   test('rolls the sale back when the journal cannot be created', async () => {
     jest.spyOn(journalService, 'createJournalTransaction').mockRejectedValue(new Error('journal failed'));
 
-    await expect(saleService.createSale(payload(), 'API')).rejects.toThrow('journal failed');
+    await expect(saleService.createSale(payload(), API_ACTOR)).rejects.toThrow('journal failed');
     expect(await Sale.countDocuments({ site: site._id })).toBe(0);
   });
 

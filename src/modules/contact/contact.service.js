@@ -619,7 +619,9 @@ module.exports.getContacts = async (siteId, options = {}) => {
   const parsedSiteId = toObjectId(siteId, 'siteId');
   const skip = (page - 1) * limit;
 
-  const query = { site: parsedSiteId, deleted: archived === true };
+  // archived=true includes archived contacts alongside active ones. The model hook hides
+  // archived contacts unless `deleted` is set explicitly, so it must be set here.
+  const query = { site: parsedSiteId, deleted: archived === true ? { $in: [true, false] } : false };
 
   // Search filter
   if (search.trim()) {

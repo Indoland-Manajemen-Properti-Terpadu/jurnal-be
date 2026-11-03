@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const { JournalAuditLog } = require('./journalAuditLog.model');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
+const { API_ACTOR } = require('../../constant/actor');
 
 /**
  * Write an audit log entry for a journal action (fire-and-forget safe)
@@ -28,7 +29,7 @@ module.exports.writeAuditLog = async ({
       journal,
       site,
       performedBy,
-      performedByModel: performedBy === 'API' ? null : 'User',
+      performedByModel: performedBy === API_ACTOR ? null : 'User',
       snapshot,
       meta,
     });

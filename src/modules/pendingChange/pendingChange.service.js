@@ -15,6 +15,7 @@ const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const { API_ACTOR } = require('../../constant/actor');
 
 /**
  * Get or create pending change setting for a site
@@ -356,7 +357,7 @@ const _approveFineChange = async (pendingChange, siteId) => {
         transactionDetail: journalDetails,
       },
       null,
-      'API'
+      API_ACTOR
     );
 
     // 3. Update Sale
@@ -383,7 +384,7 @@ const _approveSalePaymentChange = async (pendingChange, siteId) => {
       ...payload,
       site: siteId,
     },
-    'API'
+    API_ACTOR
   );
 };
 
@@ -427,7 +428,7 @@ const _approveSalePaymentAllocationChange = async (pendingChange, siteId) => {
             amount,
             autoAllocate: true,
           },
-          'API',
+          API_ACTOR,
           session
         );
 
@@ -658,7 +659,7 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
       transactionDetail: journalDetails,
     },
     null,
-    'API'
+    API_ACTOR
   );
 
   await sale.save();
@@ -771,7 +772,7 @@ const _approveSaleAddItemChange = async (pendingChange, siteId) => {
         transactionDetail: journalDetails,
       },
       null,
-      'API'
+      API_ACTOR
     );
     journalId = journal._id;
   }
@@ -887,7 +888,7 @@ const _approveSaleRemoveItemChange = async (pendingChange, siteId) => {
   if (itemToRemove.journalTransaction) {
     const journalId = itemToRemove.journalTransaction._id || itemToRemove.journalTransaction;
     try {
-      await journalService.voidJournalTransaction(journalId, 'API');
+      await journalService.voidJournalTransaction(journalId, API_ACTOR);
     } catch (err) {
       logger.error(`Failed to void journal ${journalId} for removed item:`, err);
     }
@@ -919,7 +920,7 @@ const _approveSaleRemoveItemChange = async (pendingChange, siteId) => {
           ],
         },
         null,
-        'API'
+        API_ACTOR
       );
     }
   }
@@ -966,7 +967,7 @@ const _approveJournalChange = async (pendingChange, siteId) => {
     site: siteId,
   };
 
-  const createdJournal = await journalService.createJournalTransaction(journalData, null, 'API');
+  const createdJournal = await journalService.createJournalTransaction(journalData, null, API_ACTOR);
   pendingChange.referenceId = createdJournal._id;
   logger.info(`Journal #${createdJournal.transactionNumber} created on pending change approval (${pendingChange._id})`);
   return createdJournal;

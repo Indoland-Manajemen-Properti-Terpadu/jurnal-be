@@ -28,6 +28,7 @@ const settingService = require('../setting/setting.service');
 const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
+const { API_ACTOR } = require('../../constant/actor');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const {
@@ -261,6 +262,7 @@ const createSale = async (data, performedBy = null) => {
     paidAmount: 0,
     attachments: attachments.map((a) => a._id),
     status: SALE_STATUS.SENT,
+    createdByApi: performedBy === API_ACTOR,
   };
 
   const globalArMapping = await settingService.getAccountMappingByKey(saleData.site, 'accounts_receivable');
@@ -706,14 +708,31 @@ const getSaleByTransactionNumber = async (transactionNumber, siteId) => {
 };
 
 /**
+ * A sale created through the API token (proapps) may only be updated, deleted or voided through that same channel,
+ * mirroring the rule on its journals.
+ * @param {Sale} sale
+ * @param {string|null} performedBy
+ */
+const assertManageableByActor = (sale, performedBy) => {
+  if (sale.createdByApi && performedBy !== API_ACTOR) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Penjualan tidak dapat diubah, dihapus, atau dibatalkan secara manual karena dibuat lewat integrasi API. Lakukan melalui jalur API.'
+    );
+  }
+};
+
+/**
  * Update sale by id
  * @param {string} saleId
  * @param {Object} data
  * @param {string} siteId
+ * @param {string|null} performedBy
  * @returns {Promise<Sale>}
  */
-const updateSaleById = async (saleId, data, siteId) => {
+const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
   const sale = await getSaleById(saleId, siteId);
+  assertManageableByActor(sale, performedBy);
 
   // Create a copy to avoid mutating the input parameter
   const updateData = {
@@ -766,8 +785,9 @@ const updateSaleById = async (saleId, data, siteId) => {
  * @param {string} siteId
  * @returns {Promise<Sale>}
  */
-const deleteSaleById = async (saleId, siteId) => {
+const deleteSaleById = async (saleId, siteId, performedBy = null) => {
   const sale = await getSaleById(saleId, siteId);
+  assertManageableByActor(sale, performedBy);
   if (sale.paidAmount > 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot delete a sale that has payments');
   }
@@ -786,6 +806,7 @@ const deleteSaleById = async (saleId, siteId) => {
  */
 const voidSaleById = async (saleId, siteId, performedBy = null) => {
   const sale = await getSaleById(saleId, siteId);
+  assertManageableByActor(sale, performedBy);
 
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Sale is already voided');

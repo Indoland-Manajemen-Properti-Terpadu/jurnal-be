@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const salePaymentService = require('./salePayment.service');
+const { API_ACTOR } = require('../../constant/actor');
 
 module.exports.createSalePayment = catchAsync(async (req, res) => {
   const payload = {
@@ -10,7 +11,7 @@ module.exports.createSalePayment = catchAsync(async (req, res) => {
     attachments: req.files || [],
     isApiToken: req.user?.isApiToken,
   };
-  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   const payment = await salePaymentService.createSalePayment(payload, performedBy);
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale payment created successfully', payment);
 });
@@ -58,13 +59,13 @@ module.exports.getSalePaymentJournal = catchAsync(async (req, res) => {
 });
 
 module.exports.deleteSalePayment = catchAsync(async (req, res) => {
-  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   await salePaymentService.deleteSalePayment(req.params.paymentId, req.site.id, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Sale payment deleted successfully');
 });
 
 module.exports.deleteLatestPaymentByExternalSaleId = catchAsync(async (req, res) => {
-  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   const externalId = req.params.externalId || req.params.saleId;
   const payment = await salePaymentService.deleteLatestPaymentByExternalSaleId(externalId, req.site.id, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Sale payment deleted successfully', payment);

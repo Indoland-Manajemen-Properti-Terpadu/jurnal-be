@@ -7,11 +7,12 @@ const { csvHasError } = require('../../utils/csvHasError');
 const pick = require('../../utils/pick');
 const { ld } = require('../../utils/lodash');
 const ApiResponse = require('../../utils/ApiResponse');
+const { API_ACTOR } = require('../../constant/actor');
 // const { csvHasError } = require('../../utils/csvHasError');
 
 module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   const body = { ...req.body, site: req.site.id, attachments: req.files };
-  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   const data = await journalTransactionService.createJournalTransaction(body, null, performedBy);
 
   return ApiResponse.success(res, httpStatus.CREATED, 'Journal transaction created successfully', data);
@@ -37,7 +38,7 @@ module.exports.createExternalJournalTransaction = catchAsync(async (req, res) =>
 
 module.exports.voidJournalTransaction = catchAsync(async (req, res) => {
   const { journalId } = pick(req.params, ['journalId']);
-  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   await journalTransactionService.voidJournalTransaction(journalId, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Journal transaction voided and reversed successfully');
 });

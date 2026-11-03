@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const saleService = require('./sale.service');
+const { API_ACTOR } = require('../../constant/actor');
 
 module.exports.createSale = catchAsync(async (req, res) => {
   const payload = {
@@ -10,7 +11,7 @@ module.exports.createSale = catchAsync(async (req, res) => {
     attachments: req.files || [],
     isApiToken: req.user?.isApiToken,
   };
-  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   const sale = await saleService.createSale(payload, performedBy);
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', sale);
 });
@@ -48,12 +49,14 @@ module.exports.updateSale = catchAsync(async (req, res) => {
     ...req.body,
     attachments: req.files || [],
   };
-  const sale = await saleService.updateSaleById(req.params.saleId, payload, req.site.id);
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  const sale = await saleService.updateSaleById(req.params.saleId, payload, req.site.id, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Sale updated successfully', sale);
 });
 
 module.exports.deleteSale = catchAsync(async (req, res) => {
-  await saleService.deleteSaleById(req.params.saleId, req.site.id);
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  await saleService.deleteSaleById(req.params.saleId, req.site.id, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Sale deleted successfully');
 });
 
@@ -80,7 +83,7 @@ module.exports.getPublicInvoice = catchAsync(async (req, res) => {
 });
 
 module.exports.voidSale = catchAsync(async (req, res) => {
-  const performedBy = req.user?.isApiToken ? 'API' : req.user?.id;
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   const sale = await saleService.voidSaleById(req.params.saleId, req.site.id, performedBy);
   return ApiResponse.success(res, httpStatus.OK, 'Void sale success', sale);
 });
