@@ -15,7 +15,10 @@ const addressDetail = Joi.object().keys({
 const contactBody = Joi.object().keys({
   external_id: Joi.string().allow('', null),
   displayName: Joi.string().required(),
-  contactType: Joi.array().items(Joi.string().valid('Pelanggan', 'Supplier', 'Karyawan', 'Unit', 'Lainnya')),
+  contactType: Joi.array()
+    .items(Joi.string().valid('Pelanggan', 'Supplier', 'Karyawan', 'Unit', 'Lainnya'))
+    .min(1)
+    .required(),
   contactGroups: Joi.array().items(Joi.string().custom(objectId)).max(3),
   fullName: Joi.object()
     .keys({
@@ -31,7 +34,7 @@ const contactBody = Joi.object().keys({
       number: Joi.string().allow('', null),
     })
     .allow(null),
-  emails: Joi.array().items(Joi.string().email()),
+  emails: Joi.array().items(Joi.string().email()).min(1).required(),
   companyName: Joi.string().allow('', null),
   phones: Joi.object()
     .keys({
@@ -85,20 +88,22 @@ module.exports.updateContact = {
   params: Joi.object().keys({
     contactId: Joi.string().custom(objectId).required(),
   }),
-  body: contactBody.fork(['displayName'], (schema) => schema.optional()),
+  body: contactBody.fork(['displayName', 'contactType', 'emails'], (schema) => schema.optional()),
 };
 
 module.exports.updateContactByExternalId = {
   params: Joi.object().keys({
     externalId: Joi.string().required(),
   }),
-  body: contactBody.fork(['displayName'], (schema) => schema.optional()),
+  body: contactBody.fork(['displayName', 'contactType', 'emails'], (schema) => schema.optional()),
 };
 
 module.exports.syncContact = {
-  body: contactBody.keys({
-    external_id: Joi.string().required(),
-  }),
+  body: contactBody
+    .fork(['contactType', 'emails'], (schema) => schema.optional())
+    .keys({
+      external_id: Joi.string().required(),
+    }),
 };
 
 module.exports.getContacts = {

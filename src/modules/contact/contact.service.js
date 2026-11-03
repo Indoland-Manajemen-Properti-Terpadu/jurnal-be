@@ -53,7 +53,9 @@ const TEMPLATE_COLUMNS = [
   'Default Payment Term',
 ];
 
-const REQUIRED_TEMPLATE_COLUMNS = ['Display Name'];
+const REQUIRED_TEMPLATE_COLUMNS = ['Display Name', 'Contact Type', 'Emails'];
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const TEMPLATE_SHEET_NAME = 'Contacts Template';
 const TEMPLATE_HEADER_ROW = 5;
@@ -318,7 +320,7 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
   templateSheet.mergeCells(2, 1, 2, lastColumn);
   const subtitleCell = templateSheet.getCell(2, 1);
   subtitleCell.value =
-    'Columns with (*) are mandatory. Province, City, Bank Name and Default Payment Term use dropdowns. See the "Reference & Options Guide" sheet for details.';
+    'Columns with (*) are mandatory (Display Name, Contact Type, Emails). Province, City, Bank Name and Default Payment Term use dropdowns. See the "Reference & Options Guide" sheet for details.';
   subtitleCell.font = { name: 'Calibri', italic: true, size: 10, color: { argb: 'FF64748B' } };
   subtitleCell.alignment = { horizontal: 'left', vertical: 'middle' };
   templateSheet.getRow(2).height = 20;
@@ -496,7 +498,12 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
 
   const guideRows = [
     ['Display Name', 'Free text', 'Mandatory', 'PT Maju Jaya'],
-    ['Contact Type', contactTypeOptions.join(', '), 'Dropdown List. Multiple values separated by comma', 'Pelanggan'],
+    [
+      'Contact Type',
+      contactTypeOptions.join(', '),
+      'Dropdown List (Mandatory). Multiple values separated by comma',
+      'Pelanggan',
+    ],
     [
       'Contact Groups',
       groupOptions.join(', ') || '(no contact group yet)',
@@ -505,7 +512,7 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
     ],
     ['Prefix', 'Free text', 'Optional', 'Bapak'],
     ['Identity Type', identityTypeOptions.join(', '), 'Dropdown List', 'KTP'],
-    ['Emails', 'Free text', 'Multiple emails separated by comma', 'a@mail.com, b@mail.com'],
+    ['Emails', 'Valid email addresses', 'Mandatory. Multiple emails separated by comma', 'a@mail.com, b@mail.com'],
     ['Billing / Shipping Province', 'All Indonesian provinces', 'Dropdown List', 'Jawa Barat'],
     [
       'Billing / Shipping City',
@@ -1126,6 +1133,13 @@ module.exports.importContacts = async (file, siteId) => {
           if (payload.emails && typeof payload.emails === 'object' && payload.emails.text) {
             payload.emails = payload.emails.text;
           }
+
+          const emailList = (Array.isArray(payload.emails) ? payload.emails : splitByComma(payload.emails)).filter(Boolean);
+          if (!emailList.length) throw new Error('Emails is required');
+          const invalidEmail = emailList.find((email) => !EMAIL_PATTERN.test(email));
+          if (invalidEmail) throw new Error(`Emails "${invalidEmail}" is not a valid email address`);
+          payload.emails = emailList;
+          if (!payload.contactType.length) throw new Error('Contact Type is required');
 
           const doc = new Contact(payload);
           const err = doc.validateSync();
