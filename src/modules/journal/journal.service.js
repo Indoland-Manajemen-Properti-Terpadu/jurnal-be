@@ -21,6 +21,7 @@ const auditLogService = require('./journalAuditLog.service');
 const { JournalAuditLog } = require('./journalAuditLog.model');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { API_ACTOR } = require('../../constant/actor');
+const { Tag } = require('../tag/tag.model');
 
 const { Account } = AccountModule.model;
 
@@ -142,10 +143,27 @@ module.exports.generateTransactionNumber = async (site, session = null) => {
 };
 
 /**
+ * Make sure every tag id exists on the site, returns the de-duplicated ids
+ * @param {Array<String>} tags
+ * @param {String} site
+ * @returns {Promise<Array<String>>}
+ */
+const resolveTags = async (tags, site) => {
+  const ids = [...new Set((tags || []).map(String))];
+  if (ids.length === 0) return [];
+  const count = await Tag.countDocuments({ _id: { $in: ids }, site, deleted: false });
+  if (count !== ids.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Satu atau lebih tag tidak ditemukan');
+  }
+  return ids;
+};
+
+/**
  * Create journal transaction
  * @param {Object} data
  * @param {Array<Object>} data.transactionDetail
  * @param {Array<Object>} data.attachments
+ * @param {Array<String>} [data.tags]
  * @param {String} data.site
  * @param {String} data.transactionNumber
  * @param {String} data.transactionDate
@@ -163,6 +181,8 @@ module.exports.createJournalTransaction = async (data, session = null, performed
       attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
     }
   }
+
+  const tags = await resolveTags(data.tags, data.site);
 
   if (data.transactionNumber) {
     const journalTransaction = await JournalTransaction.findOne({
@@ -208,6 +228,7 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
+    tags,
   };
   const created = await JournalTransaction.create([transactionData], { session }).then((res) => res[0]);
 
@@ -566,6 +587,8 @@ module.exports.createExternalJournalTransaction = async (data) => {
     }
   }
 
+  const tags = await resolveTags(data.tags, data.site);
+
   // Upload attachments if provided
   let attachmentIds = [];
   if (data.attachments && data.attachments.length > 0) {
@@ -579,6 +602,7 @@ module.exports.createExternalJournalTransaction = async (data) => {
     transactionDetail: data.transactionDetail,
     notes: data.notes,
     attachments: attachmentIds,
+    tags,
   };
 
   // eslint-disable-next-line global-require

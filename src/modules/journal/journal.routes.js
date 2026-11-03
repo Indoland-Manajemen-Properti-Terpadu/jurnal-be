@@ -21,6 +21,23 @@ const parseJournalPayload = (req, _, next) => {
       // let Joi validation catch format errors
     }
   }
+  // multipart sends tags as a JSON array string, a comma separated string, or a single/repeated field
+  const { tags } = req.body || {};
+  if (typeof tags === 'string') {
+    const trimmed = tags.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        req.body.tags = JSON.parse(trimmed);
+      } catch (e) {
+        // let Joi validation catch format errors
+      }
+    } else {
+      req.body.tags = trimmed
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean);
+    }
+  }
   next();
 };
 

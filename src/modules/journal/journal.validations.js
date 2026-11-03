@@ -43,7 +43,7 @@ module.exports.createJournal = {
       .items(
         Joi.object().keys({
           account: Joi.required().custom(objectId),
-          description: Joi.string(),
+          description: Joi.string().allow('', null),
           debit: Joi.alternatives().conditional('credit', {
             is: Joi.exist(),
             then: Joi.number(),
@@ -59,6 +59,7 @@ module.exports.createJournal = {
       .required()
       .min(2),
     notes: Joi.string(),
+    tags: Joi.array().items(Joi.string().custom(objectId)).unique().default([]),
   }),
 };
 

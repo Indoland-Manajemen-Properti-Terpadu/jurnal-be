@@ -47,6 +47,13 @@ const journalTransactionSchema = mongoose.Schema(
         trim: true,
       },
     ],
+    tags: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Tag',
+        autopopulate: true,
+      },
+    ],
     notes: {
       type: String,
       trim: true,
