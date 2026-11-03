@@ -62,13 +62,15 @@ module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {
   if (!ldQuery.isEmpty().value()) {
     filter.transactionDetail = ldQuery.value();
   }
-  const data = await journalTransactionService.getJournalTransactionByAccount(filter, options);
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  const data = await journalTransactionService.getJournalTransactionByAccount(filter, options, performedBy);
 
   return ApiResponse.success(res, httpStatus.OK, 'Get journal transaction by account success', data);
 });
 
 module.exports.getJournalTransactionDetail = catchAsync(async (req, res) => {
-  const data = await journalTransactionService.getJournalTransactionDetail(req.params.id, req.site.id);
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  const data = await journalTransactionService.getJournalTransactionDetail(req.params.id, req.site.id, performedBy);
 
   return ApiResponse.success(res, httpStatus.OK, 'Get journal transaction detail success', data);
 });

@@ -61,7 +61,7 @@ const contactSchema = mongoose.Schema(
     contactType: [{ type: String, enum: ['Pelanggan', 'Supplier', 'Karyawan', 'Unit', 'Lainnya'] }],
     contactGroups: [{ type: mongoose.Schema.Types.ObjectId, ref: 'ContactGroup', autopopulate: true }],
     fullName: {
-      prefix: { type: String, enum: ['Bapak', 'Ibu', 'Nona'] },
+      prefix: { type: String, trim: true },
       firstName: { type: String },
       middleName: { type: String },
       lastName: { type: String },

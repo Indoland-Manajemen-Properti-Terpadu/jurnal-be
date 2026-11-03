@@ -22,11 +22,60 @@ const { JournalAuditLog } = require('./journalAuditLog.model');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { API_ACTOR } = require('../../constant/actor');
 const { Tag } = require('../tag/tag.model');
+const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
 const { Account } = AccountModule.model;
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
+
+const VOID_BLOCK_REASON = {
+  ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
+  PETTY_CASH:
+    'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.',
+  API_CREATED:
+    'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.',
+  RECONCILED:
+    'Jurnal tidak dapat dibatalkan karena sudah melalui proses rekonsiliasi bank. Lakukan Un-Reconcile terlebih dahulu.',
+  PERIOD_LOCKED: 'Tanggal jurnal berada dalam periode yang dikunci atau ditutup buku.',
+};
+
+/**
+ * Work out which journals can be voided, using the same rules as voidJournalTransaction and the period lock middleware.
+ * @param {Array<Object>} journals - plain journals ({ id, status, sourceType, transactionDate, transactionDetail: [id] })
+ * @param {String} site
+ * @param {String} [performedBy] - requester, API_ACTOR when called through an API token
+ * @returns {Promise<Map<String, {canVoid: Boolean, voidBlockedReason: String|null}>>}
+ */
+const getVoidability = async (journals, site, performedBy = null) => {
+  const journalIds = journals.map((j) => String(j.id || j._id));
+  const detailIds = journals.flatMap((j) => (j.transactionDetail || []).map((d) => String(d.id || d._id || d)));
+
+  const [reconciledDetails, apiLogs, periods] = await Promise.all([
+    JournalTransactionDetail.find({ _id: { $in: detailIds }, isReconciled: true }, { _id: 1 }, { autopopulate: false }).lean(),
+    performedBy === API_ACTOR
+      ? []
+      : JournalAuditLog.find({ journal: { $in: journalIds }, action: 'CREATE', performedBy: API_ACTOR }, { journal: 1 }).lean(),
+    AccountingPeriod.find({ site, isActive: true, deleted: false }, { startDate: 1, endDate: 1 }).lean(),
+  ]);
+  const reconciledIds = new Set(reconciledDetails.map((d) => String(d._id)));
+  const apiJournalIds = new Set(apiLogs.map((l) => String(l.journal)));
+
+  return new Map(
+    journals.map((journal) => {
+      const id = String(journal.id || journal._id);
+      const date = moment(journal.transactionDate).toDate();
+      let reason = null;
+      if (journal.status === 'VOID') reason = VOID_BLOCK_REASON.ALREADY_VOID;
+      else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
+      else if (apiJournalIds.has(id)) reason = VOID_BLOCK_REASON.API_CREATED;
+      else if ((journal.transactionDetail || []).some((d) => reconciledIds.has(String(d.id || d._id || d))))
+        reason = VOID_BLOCK_REASON.RECONCILED;
+      else if (periods.some((p) => p.startDate <= date && p.endDate >= date)) reason = VOID_BLOCK_REASON.PERIOD_LOCKED;
+      return [id, { canVoid: !reason, voidBlockedReason: reason }];
+    })
+  );
+};
 
 /**
  * Accounts of an open petty cash fund may only move through the petty cash module, otherwise their
@@ -52,15 +101,17 @@ module.exports.getJournalTransaction = async (filter) => {
   return data;
 };
 
-module.exports.getJournalTransactionDetail = async (id, site) => {
+module.exports.getJournalTransactionDetail = async (id, site, performedBy = null) => {
   const data = await JournalTransaction.findOne({ _id: id, site, deleted: false });
   if (!data) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data journal detail tidak ditemukan');
   }
-  return data;
+  const journal = data.toJSON();
+  const voidability = await getVoidability([journal], site, performedBy);
+  return { ...journal, ...voidability.get(String(journal.id)) };
 };
 
-module.exports.getJournalTransactionByAccount = async (filter, options = {}) => {
+module.exports.getJournalTransactionByAccount = async (filter, options = {}, performedBy = null) => {
   const { transactionDetail, ...transactionFilterBase } = filter;
   const accountId = transactionDetail.account;
 
@@ -127,6 +178,12 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}) => 
       balance,
     };
   });
+
+  const voidability = await getVoidability(paginatedJournal.results, filter.site, performedBy);
+  paginatedJournal.results = paginatedJournal.results.map((journal) => ({
+    ...journal,
+    ...voidability.get(String(journal.id)),
+  }));
 
   return paginatedJournal;
 };
@@ -272,13 +329,10 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null) =>
       throw new ApiError(httpStatus.NOT_FOUND, 'Journal transaksi tidak ditemukan');
     }
     if (journal.status === 'VOID') {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Journal transaksi sudah dibatalkan');
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.ALREADY_VOID);
     }
     if (isPettyCashJournal(journal)) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.'
-      );
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PETTY_CASH);
     }
 
     // Validasi pencegahan void untuk jurnal yang dibuat otomatis oleh API
@@ -288,10 +342,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null) =>
       performedBy: API_ACTOR
     });
     if (createLog && performedBy !== API_ACTOR) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.'
-      );
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.API_CREATED);
     }
 
     const snapshot = { transactionNumber: journal.transactionNumber, transactionDate: journal.transactionDate, site: journal.site };
@@ -300,10 +351,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null) =>
     // Pengecekan Rekonsiliasi Bank
     const isReconciled = jouralDetails.some((jd) => jd.isReconciled === true);
     if (isReconciled) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Jurnal tidak dapat dibatalkan karena sudah melalui proses rekonsiliasi bank. Lakukan Un-Reconcile terlebih dahulu.'
-      );
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.RECONCILED);
     }
 
     // Buat data untuk jurnal pembalik

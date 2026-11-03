@@ -19,7 +19,7 @@ const contactBody = Joi.object().keys({
   contactGroups: Joi.array().items(Joi.string().custom(objectId)).max(3),
   fullName: Joi.object()
     .keys({
-      prefix: Joi.string().valid('Bapak', 'Ibu', 'Nona').allow('', null),
+      prefix: Joi.string().trim().allow('', null),
       firstName: Joi.string().allow('', null),
       middleName: Joi.string().allow('', null),
       lastName: Joi.string().allow('', null),

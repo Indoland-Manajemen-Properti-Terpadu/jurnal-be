@@ -8,6 +8,9 @@ const { Account } = require('../account/account.model');
 const { AccountMapping } = require('../setting/setting.model');
 const ApiError = require('../../utils/ApiError');
 const { removeFile } = require('../../utils/multer');
+const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
+const { BANK_NAMES, DEFAULT_PAYMENT_TERM_DAYS } = require('./contact.constant');
+const INDONESIA_REGIONS = require('./data/indonesiaRegions.json');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -32,26 +35,15 @@ const TEMPLATE_COLUMNS = [
   'Telephone',
   'Fax',
   'NPWP',
-  'Billing Address',
-  'Billing No',
-  'Billing RT',
-  'Billing RW',
+  'Billing Alamat Lengkap',
   'Billing Zip Code',
-  'Billing Kelurahan',
-  'Billing Kecamatan',
-  'Billing City',
   'Billing Province',
+  'Billing City',
   'Shipping Same As Billing',
-  'Shipping Address',
-  'Shipping No',
-  'Shipping RT',
-  'Shipping RW',
+  'Shipping Alamat Lengkap',
   'Shipping Zip Code',
-  'Shipping Kelurahan',
-  'Shipping Kecamatan',
-  'Shipping City',
   'Shipping Province',
-  'Other Info',
+  'Shipping City',
   'Bank Name',
   'Bank Branch',
   'Bank Account Holder',
@@ -62,6 +54,53 @@ const TEMPLATE_COLUMNS = [
 ];
 
 const REQUIRED_TEMPLATE_COLUMNS = ['Display Name'];
+
+const TEMPLATE_SHEET_NAME = 'Contacts Template';
+const TEMPLATE_HEADER_ROW = 5;
+const TEMPLATE_FIRST_DATA_ROW = TEMPLATE_HEADER_ROW + 1;
+const TEMPLATE_MIN_ROWS = 100;
+
+const TEMPLATE_GROUPS = [
+  { title: 'STEP 1: CONTACT & IDENTITY', from: 'Display Name', to: 'NPWP', color: 'FF002B7F' },
+  { title: 'STEP 2: BILLING ADDRESS', from: 'Billing Alamat Lengkap', to: 'Billing City', color: 'FF0284C7' },
+  { title: 'STEP 3: SHIPPING ADDRESS', from: 'Shipping Same As Billing', to: 'Shipping City', color: 'FF002B7F' },
+  { title: 'STEP 4: BANK & ACCOUNTING', from: 'Bank Name', to: 'Default Payment Term', color: 'FF0284C7' },
+];
+
+const TEMPLATE_WIDE_COLUMNS = ['Billing Alamat Lengkap', 'Shipping Alamat Lengkap'];
+const TEMPLATE_LEFT_ALIGNED_COLUMNS = ['Display Name', ...TEMPLATE_WIDE_COLUMNS];
+
+const BORDER_COLOR_HEADER = 'FFCBD5E1';
+const BORDER_COLOR_BODY = 'FFE2E8F0';
+const thinBorder = (argb) => ({
+  top: { style: 'thin', color: { argb } },
+  left: { style: 'thin', color: { argb } },
+  bottom: { style: 'thin', color: { argb } },
+  right: { style: 'thin', color: { argb } },
+});
+
+const PROVINCE_NAMES = Object.keys(INDONESIA_REGIONS);
+
+const normalizeKey = (value) =>
+  String(value || '')
+    .trim()
+    .toLowerCase();
+
+/** Named range for a province's city list on the hidden Options sheet (province names only contain letters/digits/spaces). */
+const provinceRangeName = (province) => `P_${province.replace(/ /g, '_')}`;
+
+const findProvince = (value) => PROVINCE_NAMES.find((name) => normalizeKey(name) === normalizeKey(value)) || null;
+
+const toColumnLetter = (index) => {
+  let n = index;
+  let letter = '';
+  while (n > 0) {
+    const mod = (n - 1) % 26;
+    letter = String.fromCharCode(65 + mod) + letter;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letter;
+};
 
 const splitByComma = (value) =>
   String(value || '')
@@ -82,12 +121,6 @@ const toBoolean = (value, fallback = false) => {
     return ['true', '1', 'yes', 'ya', 'y'].includes(normalized);
   }
   return fallback;
-};
-
-const toNumber = (value, fallback = 0) => {
-  if (value === '' || value === null || value === undefined) return fallback;
-  const parsed = Number(value);
-  return Number.isNaN(parsed) ? fallback : parsed;
 };
 
 const getSiteContactGroups = async (siteObjectId) => {
@@ -265,41 +298,98 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
   };
 };
 
-const createTemplateWorkbook = (contactGroupNames = []) => {
+const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], dataRowCount = TEMPLATE_MIN_ROWS) => {
   const workbook = new ExcelJS.Workbook();
-  const templateSheet = workbook.addWorksheet('Contacts Template');
-  templateSheet.addRow(TEMPLATE_COLUMNS);
-  templateSheet.columns = TEMPLATE_COLUMNS.map((header) => ({ header, key: header, width: 24 }));
+  const templateSheet = workbook.addWorksheet(TEMPLATE_SHEET_NAME);
+  const lastColumn = TEMPLATE_COLUMNS.length;
+  const columnIndexOf = (header) => TEMPLATE_COLUMNS.indexOf(header) + 1;
 
-  const headerRow = templateSheet.getRow(1);
-  TEMPLATE_COLUMNS.forEach((header, index) => {
-    const columnIndex = index + 1;
-    const isRequired = REQUIRED_TEMPLATE_COLUMNS.includes(header);
-    const cell = headerRow.getCell(columnIndex);
+  templateSheet.columns = TEMPLATE_COLUMNS.map((header) => ({
+    width: TEMPLATE_WIDE_COLUMNS.includes(header) ? 38 : Math.max(18, header.length + 6),
+  }));
 
-    cell.value = isRequired ? `${header} *` : header;
-    cell.font = isRequired ? { bold: true, color: { argb: 'FFC62828' } } : { bold: true };
+  templateSheet.mergeCells(1, 1, 1, lastColumn);
+  const titleCell = templateSheet.getCell(1, 1);
+  titleCell.value = 'PROAPPS — CONTACT BATCH IMPORT TEMPLATE';
+  titleCell.font = { name: 'Calibri', bold: true, size: 14, color: { argb: 'FF1E3A8A' } };
+  titleCell.alignment = { horizontal: 'left', vertical: 'middle' };
+  templateSheet.getRow(1).height = 26;
 
-    if (isRequired) {
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FFFFEBEE' },
-      };
-      cell.note = 'Required field';
+  templateSheet.mergeCells(2, 1, 2, lastColumn);
+  const subtitleCell = templateSheet.getCell(2, 1);
+  subtitleCell.value =
+    'Columns with (*) are mandatory. Province, City, Bank Name and Default Payment Term use dropdowns. See the "Reference & Options Guide" sheet for details.';
+  subtitleCell.font = { name: 'Calibri', italic: true, size: 10, color: { argb: 'FF64748B' } };
+  subtitleCell.alignment = { horizontal: 'left', vertical: 'middle' };
+  templateSheet.getRow(2).height = 20;
+
+  const groupColorByColumn = {};
+  TEMPLATE_GROUPS.forEach((group) => {
+    const from = columnIndexOf(group.from);
+    const to = columnIndexOf(group.to);
+    templateSheet.mergeCells(TEMPLATE_HEADER_ROW - 1, from, TEMPLATE_HEADER_ROW - 1, to);
+    const bandCell = templateSheet.getCell(TEMPLATE_HEADER_ROW - 1, from);
+    bandCell.value = group.title;
+    for (let col = from; col <= to; col += 1) {
+      groupColorByColumn[col] = group.color;
+      const cell = templateSheet.getCell(TEMPLATE_HEADER_ROW - 1, col);
+      cell.font = { name: 'Calibri', bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: group.color } };
+      cell.border = thinBorder(BORDER_COLOR_HEADER);
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
     }
   });
+  templateSheet.getRow(TEMPLATE_HEADER_ROW - 1).height = 24;
+
+  const headerRow = templateSheet.getRow(TEMPLATE_HEADER_ROW);
+  headerRow.height = 28;
+  TEMPLATE_COLUMNS.forEach((header, index) => {
+    const columnIndex = index + 1;
+    const cell = headerRow.getCell(columnIndex);
+    cell.value = REQUIRED_TEMPLATE_COLUMNS.includes(header) ? `${header} *` : header;
+    cell.font = { name: 'Calibri', bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: groupColorByColumn[columnIndex] || 'FF002B7F' } };
+    cell.border = thinBorder(BORDER_COLOR_HEADER);
+    cell.alignment = {
+      horizontal: TEMPLATE_LEFT_ALIGNED_COLUMNS.includes(header) ? 'left' : 'center',
+      vertical: 'middle',
+      wrapText: true,
+    };
+  });
+
+  const lastDataRow = TEMPLATE_HEADER_ROW + dataRowCount;
+  for (let rowNumber = TEMPLATE_FIRST_DATA_ROW; rowNumber <= lastDataRow; rowNumber += 1) {
+    const row = templateSheet.getRow(rowNumber);
+    row.height = 24;
+    const fillArgb = (rowNumber - TEMPLATE_FIRST_DATA_ROW) % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC';
+    TEMPLATE_COLUMNS.forEach((header, index) => {
+      const cell = row.getCell(index + 1);
+      cell.font = { name: 'Calibri', size: 10, bold: header === 'Display Name', color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillArgb } };
+      cell.border = thinBorder(BORDER_COLOR_BODY);
+      cell.alignment = {
+        horizontal: TEMPLATE_LEFT_ALIGNED_COLUMNS.includes(header) ? 'left' : 'center',
+        vertical: 'middle',
+      };
+    });
+  }
+
+  templateSheet.views = [
+    { state: 'frozen', xSplit: 1, ySplit: TEMPLATE_HEADER_ROW, topLeftCell: `B${TEMPLATE_FIRST_DATA_ROW}` },
+  ];
+  templateSheet.autoFilter = {
+    from: { row: TEMPLATE_HEADER_ROW, column: 1 },
+    to: { row: TEMPLATE_HEADER_ROW, column: lastColumn },
+  };
 
   const optionsSheet = workbook.addWorksheet('Options');
   optionsSheet.state = 'hidden';
 
-  const rowCount = 100;
-
   const contactTypeOptions = ['Pelanggan', 'Supplier', 'Karyawan', 'Lainnya'];
   const identityTypeOptions = ['KTP', 'SIM', 'Passport', 'Other'];
-  const prefixOptions = ['Bapak', 'Ibu', 'Nona'];
   const booleanOptions = ['TRUE', 'FALSE'];
   const groupOptions = [...new Set(contactGroupNames.filter(Boolean))];
+  const paymentTermOptions = [...new Set(paymentTermNames.filter(Boolean))];
 
   contactTypeOptions.forEach((value, index) => {
     optionsSheet.getCell(`A${index + 1}`).value = value;
@@ -317,22 +407,48 @@ const createTemplateWorkbook = (contactGroupNames = []) => {
     optionsSheet.getCell(`D${index + 1}`).value = value;
   });
 
-  prefixOptions.forEach((value, index) => {
-    optionsSheet.getCell(`E${index + 1}`).value = value;
+  BANK_NAMES.forEach((value, index) => {
+    optionsSheet.getCell(`F${index + 1}`).value = value;
+  });
+
+  paymentTermOptions.forEach((value, index) => {
+    optionsSheet.getCell(`G${index + 1}`).value = value;
+  });
+
+  // Column H lists provinces; each province's cities get their own column (from I) with a named range,
+  // so the city dropdown can follow the selected province via INDIRECT.
+  PROVINCE_NAMES.forEach((province, index) => {
+    optionsSheet.getCell(`H${index + 1}`).value = province;
+
+    const cities = INDONESIA_REGIONS[province];
+    const letter = toColumnLetter(9 + index);
+    cities.forEach((city, cityIndex) => {
+      optionsSheet.getCell(`${letter}${cityIndex + 1}`).value = city;
+    });
+    workbook.definedNames.add(`'Options'!$${letter}$1:$${letter}$${cities.length}`, provinceRangeName(province));
   });
 
   const applyValidation = (columnName, formula, error) => {
     const col = TEMPLATE_COLUMNS.indexOf(columnName) + 1;
-    for (let i = 2; i <= rowCount; i++) {
+    for (let i = TEMPLATE_FIRST_DATA_ROW; i <= lastDataRow; i += 1) {
       templateSheet.getCell(i, col).dataValidation = {
         type: 'list',
         allowBlank: true,
-        formulae: [formula],
+        formulae: [typeof formula === 'function' ? formula(i) : formula],
         showErrorMessage: true,
         errorTitle: 'Invalid value',
         error,
       };
     }
+  };
+
+  const applyCityValidation = (cityColumn, provinceColumn) => {
+    const provinceLetter = toColumnLetter(TEMPLATE_COLUMNS.indexOf(provinceColumn) + 1);
+    applyValidation(
+      cityColumn,
+      (row) => `INDIRECT("P_"&SUBSTITUTE($${provinceLetter}${row}," ","_"))`,
+      'Pilih kota/kabupaten sesuai provinsi yang dipilih'
+    );
   };
 
   applyValidation('Contact Type', `'Options'!$A$1:$A$${contactTypeOptions.length}`, 'Pilih jenis kontak yang tersedia');
@@ -345,20 +461,82 @@ const createTemplateWorkbook = (contactGroupNames = []) => {
   }
   applyValidation('Shipping Same As Billing', `'Options'!$C$1:$C$${booleanOptions.length}`, 'Pilih TRUE, FALSE');
   applyValidation('Identity Type', `'Options'!$D$1:$D$${identityTypeOptions.length}`, 'Pilih jenis identitas yang tersedia');
-  applyValidation('Prefix', `'Options'!$E$1:$E$${prefixOptions.length}`, 'Pilih prefix yang tersedia');
+  applyValidation('Bank Name', `'Options'!$F$1:$F$${BANK_NAMES.length}`, 'Pilih nama bank yang tersedia');
+  if (paymentTermOptions.length) {
+    applyValidation(
+      'Default Payment Term',
+      `'Options'!$G$1:$G$${paymentTermOptions.length}`,
+      'Pilih Payment Term dari master data'
+    );
+  }
+  ['Billing', 'Shipping'].forEach((prefix) => {
+    applyValidation(`${prefix} Province`, `'Options'!$H$1:$H$${PROVINCE_NAMES.length}`, 'Pilih provinsi yang tersedia');
+    applyCityValidation(`${prefix} City`, `${prefix} Province`);
+  });
 
-  const instructionSheet = workbook.addWorksheet('Instructions');
-  instructionSheet.addRows([
-    ['Instructions'],
-    ['1. Column with * (red header) is required.'],
-    ['2. Contact Type: separate multiple values by comma (Pelanggan, Supplier, Karyawan, Lainnya).'],
-    ['3. Contact Groups: maximum 3 values and must match Contact Group master data.'],
-    ['4. Emails: separate multiple emails by comma.'],
-    ['5. AR Account Code / AP Account Code must match Account Number in the same site.'],
-    ['6. Shipping Same As Billing: use TRUE/FALSE.'],
-    ['7. If one row fails validation, all rows will be canceled.'],
-  ]);
-  instructionSheet.state = 'hidden';
+  const guideSheet = workbook.addWorksheet('Reference & Options Guide', { properties: { tabColor: { argb: 'FF0284C7' } } });
+  guideSheet.columns = [{ width: 28 }, { width: 56 }, { width: 38 }, { width: 28 }];
+  guideSheet.mergeCells('A1:D1');
+  const guideTitle = guideSheet.getCell('A1');
+  guideTitle.value = 'PROAPPS — CONTACT OPTIONS & VALIDATION REFERENCE';
+  guideTitle.font = { name: 'Calibri', bold: true, size: 13, color: { argb: 'FF1E3A8A' } };
+  guideTitle.alignment = { horizontal: 'left', vertical: 'middle' };
+  guideSheet.getRow(1).height = 24;
+
+  const guideHeader = guideSheet.getRow(3);
+  guideHeader.height = 26;
+  ['Field Name', 'Available Standard Options', 'Input Rule', 'Example Value'].forEach((title, index) => {
+    const cell = guideHeader.getCell(index + 1);
+    cell.value = title;
+    cell.font = { name: 'Calibri', bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+    cell.border = thinBorder(BORDER_COLOR_HEADER);
+    cell.alignment = { horizontal: 'left', vertical: 'middle' };
+  });
+
+  const guideRows = [
+    ['Display Name', 'Free text', 'Mandatory', 'PT Maju Jaya'],
+    ['Contact Type', contactTypeOptions.join(', '), 'Dropdown List. Multiple values separated by comma', 'Pelanggan'],
+    [
+      'Contact Groups',
+      groupOptions.join(', ') || '(no contact group yet)',
+      'Dropdown List. Maximum 3, separated by comma',
+      groupOptions[0] || '',
+    ],
+    ['Prefix', 'Free text', 'Optional', 'Bapak'],
+    ['Identity Type', identityTypeOptions.join(', '), 'Dropdown List', 'KTP'],
+    ['Emails', 'Free text', 'Multiple emails separated by comma', 'a@mail.com, b@mail.com'],
+    ['Billing / Shipping Province', 'All Indonesian provinces', 'Dropdown List', 'Jawa Barat'],
+    [
+      'Billing / Shipping City',
+      'Cities/regencies of the selected province',
+      'Dropdown List (choose Province first)',
+      'Kota Bandung',
+    ],
+    ['Shipping Same As Billing', booleanOptions.join(', '), 'Dropdown List. TRUE copies the billing address', 'TRUE'],
+    ['Bank Name', BANK_NAMES.join(', '), 'Dropdown List', BANK_NAMES[0]],
+    ['AR / AP Account Code', 'Account Number from Chart of Accounts', 'Must match an account of the same site', '1-10200'],
+    [
+      'Default Payment Term',
+      paymentTermOptions.join(', ') || '(no payment term yet)',
+      'Dropdown List. Empty = 30 days',
+      paymentTermOptions[0] || '',
+    ],
+    ['Import Behaviour', 'All rows or nothing', 'If one row fails validation, all rows are canceled', '-'],
+  ];
+  guideRows.forEach((values, rowIndex) => {
+    const row = guideSheet.getRow(4 + rowIndex);
+    row.height = 22;
+    const fillArgb = rowIndex % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC';
+    values.forEach((value, index) => {
+      const cell = row.getCell(index + 1);
+      cell.value = value;
+      cell.font = { name: 'Calibri', size: 10, bold: index === 0, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillArgb } };
+      cell.border = thinBorder(BORDER_COLOR_BODY);
+      cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    });
+  });
 
   return workbook;
 };
@@ -375,7 +553,19 @@ const parseFileRows = async (filePath) => {
   const worksheet = workbook.worksheets[0];
   if (!worksheet) return [];
 
-  const headerRow = worksheet.getRow(1);
+  // The header row is row 5 in the styled template (title/band rows above it) and row 1 in plain/legacy files.
+  let headerRowNumber = 1;
+  for (let rowNumber = 1; rowNumber <= Math.min(10, worksheet.rowCount); rowNumber += 1) {
+    const hasDisplayName = (worksheet.getRow(rowNumber).values || []).some(
+      (value) => typeof value === 'string' && /^Display Name\s*\**$/.test(value.trim())
+    );
+    if (hasDisplayName) {
+      headerRowNumber = rowNumber;
+      break;
+    }
+  }
+
+  const headerRow = worksheet.getRow(headerRowNumber);
   const headerMap = {};
   const normalizeHeader = (value) =>
     String(value || '')
@@ -386,7 +576,7 @@ const parseFileRows = async (filePath) => {
   });
 
   return worksheet
-    .getRows(2, Math.max(worksheet.rowCount - 1, 0))
+    .getRows(headerRowNumber + 1, Math.max(worksheet.rowCount - headerRowNumber, 0))
     ?.map((row) => {
       const getCell = (header) => {
         const col = headerMap[header];
@@ -394,6 +584,7 @@ const parseFileRows = async (filePath) => {
       };
 
       return {
+        rowNumber: row.number,
         displayName: getCell('Display Name'),
         contactType: getCell('Contact Type'),
         contactGroups: getCell('Contact Groups'),
@@ -417,34 +608,23 @@ const parseFileRows = async (filePath) => {
         npwp: getCell('NPWP'),
         addresses: {
           billing: {
-            general: getCell('Billing Address'),
+            general: getCell('Billing Alamat Lengkap') ?? getCell('Billing Address'),
             detail: {
-              no: getCell('Billing No'),
-              rt: getCell('Billing RT'),
-              rw: getCell('Billing RW'),
               zipCode: getCell('Billing Zip Code'),
-              kelurahan: getCell('Billing Kelurahan'),
-              kecamatan: getCell('Billing Kecamatan'),
               city: getCell('Billing City'),
               province: getCell('Billing Province'),
             },
           },
           shipping: {
             isSameAsBilling: toBoolean(getCell('Shipping Same As Billing'), true),
-            general: getCell('Shipping Address'),
+            general: getCell('Shipping Alamat Lengkap') ?? getCell('Shipping Address'),
             detail: {
-              no: getCell('Shipping No'),
-              rt: getCell('Shipping RT'),
-              rw: getCell('Shipping RW'),
               zipCode: getCell('Shipping Zip Code'),
-              kelurahan: getCell('Shipping Kelurahan'),
-              kecamatan: getCell('Shipping Kecamatan'),
               city: getCell('Shipping City'),
               province: getCell('Shipping Province'),
             },
           },
         },
-        otherInfo: getCell('Other Info'),
         bankAccounts: [
           {
             bankName: getCell('Bank Name'),
@@ -456,11 +636,38 @@ const parseFileRows = async (filePath) => {
         mappingAccount: {
           arAccountCode: getCell('AR Account Code'),
           apAccountCode: getCell('AP Account Code'),
-          defaultPaymentTerm: toNumber(getCell('Default Payment Term'), 30),
+          defaultPaymentTerm: getCell('Default Payment Term'),
         },
       };
     })
     .filter((row) => row.displayName);
+};
+
+const getSitePaymentTerms = async (siteObjectId) => PaymentTerm.find({ site: siteObjectId }).sort({ days: 1, name: 1 });
+
+const resolvePaymentTermDays = (value, paymentTerms) => {
+  if (value === null || value === undefined || String(value).trim() === '') return DEFAULT_PAYMENT_TERM_DAYS;
+  const term = paymentTerms.find((item) => normalizeKey(item.name) === normalizeKey(value));
+  if (term) return term.days;
+  throw new Error(`Default Payment Term "${value}" not found`);
+};
+
+/** Validates Province/City against the Indonesia region list and returns canonical names. */
+const resolveRegion = (label, detail = {}) => {
+  const provinceValue = String(detail.province || '').trim();
+  const cityValue = String(detail.city || '').trim();
+  if (!provinceValue && !cityValue) return { province: '', city: '' };
+
+  const province = provinceValue ? findProvince(provinceValue) : null;
+  if (provinceValue && !province) throw new Error(`${label} Province "${provinceValue}" not found`);
+  if (!cityValue) return { province: province || '', city: '' };
+
+  const cities = province ? INDONESIA_REGIONS[province] : Object.values(INDONESIA_REGIONS).flat();
+  const city = cities.find((name) => normalizeKey(name) === normalizeKey(cityValue));
+  if (!city) {
+    throw new Error(`${label} City "${cityValue}" not found${province ? ` in ${province}` : ''}`);
+  }
+  return { province: province || '', city };
 };
 
 const resolveAccountMapping = async (siteId, rows) => {
@@ -843,8 +1050,15 @@ module.exports.syncContact = async (payload, siteId) => {
 };
 
 module.exports.getTemplateBuffer = async (siteId) => {
-  const contactGroups = await ContactGroup.find({ site: toObjectId(siteId, 'siteId') }).sort({ name: 1 });
-  const workbook = createTemplateWorkbook(contactGroups.map((group) => group.name));
+  const parsedSiteId = toObjectId(siteId, 'siteId');
+  const [contactGroups, paymentTerms] = await Promise.all([
+    ContactGroup.find({ site: parsedSiteId }).sort({ name: 1 }),
+    getSitePaymentTerms(parsedSiteId),
+  ]);
+  const workbook = createTemplateWorkbook(
+    contactGroups.map((group) => group.name),
+    paymentTerms.map((term) => term.name)
+  );
   return workbook.xlsx.writeBuffer();
 };
 
@@ -862,12 +1076,27 @@ module.exports.importContacts = async (file, siteId) => {
     const parsedSiteId = toObjectId(siteId, 'siteId');
     const accountByCode = await resolveAccountMapping(parsedSiteId, rows);
     const contactGroupByName = await resolveContactGroupMapping(parsedSiteId, rows);
+    const paymentTerms = await getSitePaymentTerms(parsedSiteId);
     const rowResults = await Promise.all(
       rows.map(async (row, index) => {
         try {
           const mappingAccount = {
-            defaultPaymentTerm: row.mappingAccount?.defaultPaymentTerm || 30,
+            defaultPaymentTerm: resolvePaymentTermDays(row.mappingAccount?.defaultPaymentTerm, paymentTerms),
           };
+
+          const billingRegion = resolveRegion('Billing', row.addresses.billing.detail);
+          row.addresses.billing.detail = { ...row.addresses.billing.detail, ...billingRegion };
+          if (!row.addresses.shipping.isSameAsBilling) {
+            const shippingRegion = resolveRegion('Shipping', row.addresses.shipping.detail);
+            row.addresses.shipping.detail = { ...row.addresses.shipping.detail, ...shippingRegion };
+          }
+
+          const bankName = row.bankAccounts[0]?.bankName;
+          if (bankName) {
+            const bank = BANK_NAMES.find((name) => normalizeKey(name) === normalizeKey(bankName));
+            if (!bank) throw new Error(`Bank Name "${bankName}" not found`);
+            row.bankAccounts[0].bankName = bank;
+          }
 
           if (row.mappingAccount.arAccountCode) {
             const arAccount = accountByCode[String(row.mappingAccount.arAccountCode).trim()];
@@ -909,7 +1138,7 @@ module.exports.importContacts = async (file, siteId) => {
           return {
             doc: null,
             error: {
-              row: index + 2,
+              row: rows[index].rowNumber,
               message: err.message,
             },
             index,
@@ -944,16 +1173,27 @@ module.exports.importContacts = async (file, siteId) => {
 
 module.exports.exportContacts = async (siteId) => {
   const parsedSiteId = toObjectId(siteId, 'siteId');
-  const [contacts, contactGroups] = await Promise.all([
+  const [contacts, contactGroups, paymentTerms] = await Promise.all([
     Contact.find({ site: parsedSiteId })
       .populate('mappingAccount.arAccount mappingAccount.apAccount')
       .populate('contactGroups')
       .sort({ createdAt: -1 }),
     ContactGroup.find({ site: parsedSiteId }).sort({ name: 1 }),
+    getSitePaymentTerms(parsedSiteId),
   ]);
 
-  const workbook = createTemplateWorkbook(contactGroups.map((group) => group.name));
-  const worksheet = workbook.getWorksheet('Contacts Template');
+  const workbook = createTemplateWorkbook(
+    contactGroups.map((group) => group.name),
+    paymentTerms.map((term) => term.name),
+    Math.max(TEMPLATE_MIN_ROWS, contacts.length)
+  );
+  const worksheet = workbook.getWorksheet(TEMPLATE_SHEET_NAME);
+
+  const paymentTermLabel = (days) => {
+    const value = days ?? DEFAULT_PAYMENT_TERM_DAYS;
+    const term = paymentTerms.find((item) => item.days === value);
+    return term ? term.name : String(value);
+  };
 
   contacts.forEach((contact, index) => {
     console.log('Exporting contact:', contact.displayName);
@@ -965,8 +1205,8 @@ module.exports.exportContacts = async (siteId) => {
       .map((group) => (typeof group === 'string' ? group : group?.name || ''))
       .filter(Boolean);
 
-    const row = worksheet.getRow(index + 2);
-    row.values = [
+    const row = worksheet.getRow(TEMPLATE_FIRST_DATA_ROW + index);
+    const rowValues = [
       contact.displayName || '',
       (contact.contactType || []).join(', '),
       contactGroupNames.join(', '),
@@ -983,33 +1223,26 @@ module.exports.exportContacts = async (siteId) => {
       contact.phones?.fax || '',
       contact.npwp || '',
       billing.general || '',
-      billing.detail?.no || '',
-      billing.detail?.rt || '',
-      billing.detail?.rw || '',
       billing.detail?.zipCode || '',
-      billing.detail?.kelurahan || '',
-      billing.detail?.kecamatan || '',
-      billing.detail?.city || '',
       billing.detail?.province || '',
+      billing.detail?.city || '',
       shipping.isSameAsBilling !== undefined ? String(shipping.isSameAsBilling) : 'true',
       shipping.general || '',
-      shipping.detail?.no || '',
-      shipping.detail?.rt || '',
-      shipping.detail?.rw || '',
       shipping.detail?.zipCode || '',
-      shipping.detail?.kelurahan || '',
-      shipping.detail?.kecamatan || '',
-      shipping.detail?.city || '',
       shipping.detail?.province || '',
-      contact.otherInfo || '',
+      shipping.detail?.city || '',
       bankAccount.bankName || '',
       bankAccount.branch || '',
       bankAccount.accountHolder || '',
       bankAccount.accountNumber || '',
       contact.mappingAccount?.arAccount?.accountNumber || '',
       contact.mappingAccount?.apAccount?.accountNumber || '',
-      contact.mappingAccount?.defaultPaymentTerm || 30,
+      paymentTermLabel(contact.mappingAccount?.defaultPaymentTerm),
     ];
+    // Assign per cell so the pre-styled template row keeps its fill and borders.
+    rowValues.forEach((value, columnIndex) => {
+      row.getCell(columnIndex + 1).value = value;
+    });
   });
 
   return workbook.xlsx.writeBuffer();
