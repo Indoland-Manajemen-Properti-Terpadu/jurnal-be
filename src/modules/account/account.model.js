@@ -1,5 +1,8 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
+
+const BANK_AND_CASH_CATEGORY_ID = 'KB';
 
 const accountSchema = mongoose.Schema(
   {
@@ -146,6 +149,16 @@ accountSchema.statics.getMaxAccountNumber = async function (categoryId, siteId) 
   ).lean();
   return result ? result.accountNumber : null;
 };
+
+// `isBankAndCash` is never set by callers: it is true exactly when the account's category is Kas & Bank.
+accountSchema.pre('validate', async function () {
+  if (!this.isNew && !this.isModified('category') && !this.isModified('isBankAndCash')) return;
+  const categoryId = this.category && this.category._id ? this.category._id : this.category;
+  const category = categoryId
+    ? await CategoryAccount.findById(categoryId).setOptions({ autopopulate: false }).session(this.$session())
+    : null;
+  this.isBankAndCash = category?.categoryID === BANK_AND_CASH_CATEGORY_ID;
+});
 
 // Automatically exclude soft-deleted documents from find queries
 accountSchema.pre('find', function () {

@@ -12,7 +12,8 @@ const createAccount = {
     allowedUsers: Joi.array().items(Joi.string().hex().length(24)).optional(),
     isAllRole: Joi.bool(),
     allowedRoles: Joi.array().items(Joi.string().hex().length(24)).optional(),
-    isBankAndCash: Joi.bool().default(false),
+    // derived from the category (Kas & Bank); client input is ignored
+    isBankAndCash: Joi.any().strip(),
     isContra: Joi.bool().default(false),
   }),
 };
@@ -33,7 +34,8 @@ const updateAccount = {
     category: Joi.string().required(),
     headAccount: Joi.custom(objectId),
     subAccount: Joi.array().items(Joi.string().hex().length(24)).optional(),
-    isBankAndCash: Joi.bool().default(false),
+    // derived from the category (Kas & Bank); client input is ignored
+    isBankAndCash: Joi.any().strip(),
     isContra: Joi.bool().default(false),
   }),
 };

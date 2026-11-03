@@ -6,7 +6,8 @@ module.exports.createAccount = {
     name: Joi.string().required(),
     accountNumber: Joi.string().required(),
     category: Joi.string().custom(objectId),
-    isBankAndCash: Joi.boolean().default(false),
+    // derived from the category (Kas & Bank); client input is ignored
+    isBankAndCash: Joi.any().strip(),
     isContra: Joi.boolean().default(false),
     taxType: Joi.string().allow('', null),
     desc: Joi.string().allow('', null),
@@ -28,7 +29,8 @@ module.exports.updateAccount = {
     name: Joi.string(),
     accountNumber: Joi.string(),
     category: Joi.string().custom(objectId),
-    isBankAndCash: Joi.boolean(),
+    // derived from the category (Kas & Bank); client input is ignored
+    isBankAndCash: Joi.any().strip(),
     isContra: Joi.boolean(),
     taxType: Joi.string().allow('', null),
     desc: Joi.string().allow('', null),
