@@ -389,6 +389,20 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     isDebit: true,
     accountNumber: '1-10407',
   },
+  {
+    key: 'purchase_discount',
+    label: 'Diskon Pembelian',
+    group: 'purchase',
+    isDebit: false,
+    accountNumber: '5-10003',
+  },
+  {
+    key: 'purchase_withholding_payable',
+    label: 'Hutang PPh Pembelian (Dipotong dari Vendor)',
+    group: 'purchase',
+    isDebit: false,
+    accountNumber: '2-50003',
+  },
   // AR/AP
   {
     key: 'accounts_receivable',

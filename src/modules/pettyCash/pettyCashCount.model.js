@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { APPROVAL_LEVEL, COUNT_STATUS, VARIANCE_TYPE } = require('./pettyCash.constant');
+const { APPROVAL_LEVEL, pendingApproversOf, COUNT_STATUS, VARIANCE_TYPE } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -76,6 +76,13 @@ const pettyCashCountSchema = mongoose.Schema(
 pettyCashCountSchema.index({ site: 1, countNumber: 1 }, { unique: true });
 pettyCashCountSchema.index({ site: 1, fund: 1, status: 1 });
 
+// `approvalStage` is absent when the document is populated with a narrow `select`; skip it then
+pettyCashCountSchema.options.toJSON = {
+  transform: (doc, ret) => {
+    if (ret.approvalStage !== undefined) ret.pendingApprovers = pendingApproversOf(ret); // eslint-disable-line no-param-reassign
+    return ret;
+  },
+};
 pettyCashCountSchema.plugin(toJSON);
 pettyCashCountSchema.plugin(paginate);
 pettyCashCountSchema.plugin(mongooseDelete, { deletedAt: true });

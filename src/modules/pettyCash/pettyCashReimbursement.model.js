@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { APPROVAL_LEVEL, CASH_POCKET, REIMBURSEMENT_STATUS } = require('./pettyCash.constant');
+const { APPROVAL_LEVEL, pendingApproversOf, CASH_POCKET, REIMBURSEMENT_STATUS } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -68,6 +68,13 @@ const pettyCashReimbursementSchema = mongoose.Schema(
 pettyCashReimbursementSchema.index({ site: 1, reimbursementNumber: 1 }, { unique: true });
 pettyCashReimbursementSchema.index({ site: 1, fund: 1, status: 1 });
 
+// `approvalStage` is absent when the document is populated with a narrow `select`; skip it then
+pettyCashReimbursementSchema.options.toJSON = {
+  transform: (doc, ret) => {
+    if (ret.approvalStage !== undefined) ret.pendingApprovers = pendingApproversOf(ret); // eslint-disable-line no-param-reassign
+    return ret;
+  },
+};
 pettyCashReimbursementSchema.plugin(toJSON);
 pettyCashReimbursementSchema.plugin(paginate);
 pettyCashReimbursementSchema.plugin(mongooseDelete, { deletedAt: true });

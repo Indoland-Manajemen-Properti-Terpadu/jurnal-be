@@ -29,10 +29,15 @@ const { Account } = AccountModule.model;
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
 
+const PURCHASE_SOURCE_PREFIX = 'PURCHASE';
+const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWith(PURCHASE_SOURCE_PREFIX);
+
 const VOID_BLOCK_REASON = {
   ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
   PETTY_CASH:
     'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.',
+  PURCHASE:
+    'Jurnal ini dibuat oleh modul Pembelian dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) tagihan atau payment voucher yang bersangkutan di menu Pembelian.',
   API_CREATED:
     'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.',
   RECONCILED:
@@ -68,6 +73,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       let reason = null;
       if (journal.status === 'VOID') reason = VOID_BLOCK_REASON.ALREADY_VOID;
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
+      else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
       else if (apiJournalIds.has(id)) reason = VOID_BLOCK_REASON.API_CREATED;
       else if ((journal.transactionDetail || []).some((d) => reconciledIds.has(String(d.id || d._id || d))))
         reason = VOID_BLOCK_REASON.RECONCILED;
@@ -322,9 +328,19 @@ module.exports.createInitCashTransaction = async (data, session = null) => {
   }
 };
 
-module.exports.voidJournalTransaction = async (journalId, performedBy = null) => {
+/**
+ * Void a journal by posting a reversal journal.
+ * @param {String} journalId
+ * @param {String} [performedBy]
+ * @param {Object} [options]
+ * @param {ClientSession} [options.session] - run inside the caller's transaction
+ * @param {Boolean} [options.bypassSourceBlock] - set only by the module that owns the journal (purchase),
+ *   which voids it together with its own document; the journal menu never sets it
+ */
+module.exports.voidJournalTransaction = async (journalId, performedBy = null, options = {}) => {
+  const { session = null, bypassSourceBlock = false } = options;
   try {
-    const journal = await JournalTransaction.findOne({ _id: journalId });
+    const journal = await JournalTransaction.findOne({ _id: journalId }).session(session);
     if (!journal) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Journal transaksi tidak ditemukan');
     }
@@ -334,19 +350,22 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null) =>
     if (isPettyCashJournal(journal)) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PETTY_CASH);
     }
+    if (isPurchaseJournal(journal) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PURCHASE);
+    }
 
     // Validasi pencegahan void untuk jurnal yang dibuat otomatis oleh API
     const createLog = await JournalAuditLog.findOne({
       journal: journalId,
       action: 'CREATE',
       performedBy: API_ACTOR
-    });
+    }).session(session);
     if (createLog && performedBy !== API_ACTOR) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.API_CREATED);
     }
 
     const snapshot = { transactionNumber: journal.transactionNumber, transactionDate: journal.transactionDate, site: journal.site };
-    const jouralDetails = await JournalTransactionDetail.find({ _id: { $in: journal.transactionDetail } });
+    const jouralDetails = await JournalTransactionDetail.find({ _id: { $in: journal.transactionDetail } }).session(session);
 
     // Pengecekan Rekonsiliasi Bank
     const isReconciled = jouralDetails.some((jd) => jd.isReconciled === true);
@@ -372,15 +391,15 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null) =>
     };
 
     // Buat Jurnal Pembalik
-    const reversalJournal = await this.createJournalTransaction(reversalData, null, performedBy);
+    const reversalJournal = await this.createJournalTransaction(reversalData, session, performedBy);
     reversalJournal.status = 'REVERSAL';
     reversalJournal.reverses = journal._id;
-    await reversalJournal.save();
+    await reversalJournal.save({ session });
 
     // Update status jurnal asli menjadi VOID
     journal.status = 'VOID';
     journal.reversedBy = reversalJournal._id;
-    await journal.save();
+    await journal.save({ session });
 
     // Write audit log (fire-and-forget)
     auditLogService.writeAuditLog({

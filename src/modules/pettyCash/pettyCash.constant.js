@@ -36,6 +36,19 @@ const APPROVAL_LEVEL_LABEL = {
   CF: 'Chief Finance',
 };
 
+/**
+ * Approval levels a SUBMITTED count or reimbursement still waits for, in order (first = current turn);
+ * empty once it is no longer SUBMITTED. Pure on purpose: the models use it in their JSON output.
+ * @param {Object} doc - plain count or reimbursement
+ * @returns {Array<{level: string, label: string}>}
+ */
+const pendingApproversOf = (doc) => {
+  if (doc.status !== 'SUBMITTED') return [];
+  const flow = doc.approvalFlow && doc.approvalFlow.length > 0 ? doc.approvalFlow : APPROVAL_FLOWS.PROPERTY_MANAGEMENT;
+  const given = (doc.approvals || []).map((a) => a.level);
+  return flow.filter((level) => !given.includes(level)).map((level) => ({ level, label: APPROVAL_LEVEL_LABEL[level] }));
+};
+
 const FUND_STATUS = {
   ACTIVE: 'ACTIVE',
   INACTIVE: 'INACTIVE',
@@ -219,6 +232,7 @@ module.exports = {
   APPROVAL_LEVEL,
   APPROVAL_FLOWS,
   APPROVAL_LEVEL_LABEL,
+  pendingApproversOf,
   POCKET_TYPE,
   CASH_POCKET,
   FUND_STATUS,

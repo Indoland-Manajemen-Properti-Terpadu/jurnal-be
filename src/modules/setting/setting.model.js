@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { PURCHASE_NUMBER_TYPES } = require('../purchase/purchase.constant');
 
 /**
  * Number Format Schema — for invoice and transaction number formats
@@ -7,7 +8,7 @@ const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models
 const numberFormatSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
-    type: { type: String, enum: ['invoice', 'transaction'], required: true },
+    type: { type: String, enum: ['invoice', 'transaction', ...PURCHASE_NUMBER_TYPES], required: true },
     prefix: { type: String, trim: true, default: '' },
     suffix: { type: String, trim: true, default: '' },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
@@ -97,6 +98,12 @@ const generalSettingSchema = mongoose.Schema(
     // the app runs a property management business: petty cash counts and reimbursements are approved by
     // the Building Manager, then the Chief Finance; otherwise by Finance alone (Persetujuan Kas Kecil)
     isPropertyManagement: { type: Boolean, default: true },
+    // a PO or payment voucher of this amount or more also needs the high-value approval level (0: off)
+    purchaseHighValueLimit: { type: Number, default: 0, min: 0 },
+    // separation of duties in purchasing: the maker of a document cannot approve it, verify the bill, pay the voucher or
+    // post the return, and one person cannot give two approval levels. Off by default (small teams); a company that
+    // needs the control switches it on.
+    purchaseSegregationOfDuties: { type: Boolean, default: false },
   },
   {
     timestamps: true,

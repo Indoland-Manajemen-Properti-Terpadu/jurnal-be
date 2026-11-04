@@ -1,0 +1,144 @@
+const mongoose = require('mongoose');
+const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
+const { BILL_STATUS, VARIANCE_TYPE, CREDIT_SOURCE } = require('./purchaseBill.constant');
+
+const billItemSchema = mongoose.Schema({
+  // the PO item this line bills
+  purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId, required: true },
+  product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
+  description: { type: String, trim: true, default: '' },
+  quantity: { type: Number, required: true, min: 0.01 },
+  unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
+  unitPrice: { type: Number, required: true, min: 0 },
+  tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
+  // false: the tax cannot be credited (vendor without tax invoice or not a taxable entrepreneur), so it is part of the cost
+  isTaxCreditable: { type: Boolean, default: true },
+  // share of the document discount (the tax is worked out after it)
+  discountAmount: { type: Number, default: 0 },
+  taxAmount: { type: Number, default: 0 },
+  // base amount (without tax)
+  amount: { type: Number, required: true, min: 0 },
+  // unbilled payable this line cleared when the bill was verified (0 for a draft)
+  accrualCleared: { type: Number, default: 0 },
+  // quantity returned to the vendor (purchase returns)
+  returnedQty: { type: Number, default: 0, min: 0 },
+});
+
+const varianceSchema = mongoose.Schema(
+  {
+    type: { type: String, enum: Object.values(VARIANCE_TYPE), required: true },
+    // empty for a difference in the invoice total
+    purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId },
+    expected: { type: Number, required: true },
+    actual: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
+const purchaseBillSchema = mongoose.Schema(
+  {
+    site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    transactionNumber: { type: String, required: true, trim: true },
+    transactionDate: { type: Date, required: true },
+    // number printed on the vendor's invoice
+    vendorInvoiceNumber: { type: String, trim: true, default: '' },
+    // total printed on the vendor's invoice (with tax, before our withholding); compared with the worked out total
+    vendorInvoiceTotal: { type: Number, default: null, min: 0 },
+    vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
+    purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', required: true, autopopulate: false },
+    paymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: true, default: null },
+    dueDate: { type: Date, required: true },
+    isPriceIncludeTax: { type: Boolean, default: false },
+    items: { type: [billItemSchema], default: [] },
+    subtotal: { type: Number, default: 0 },
+    discountType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },
+    discountValue: { type: Number, default: 0, min: 0 },
+    discountAmount: { type: Number, default: 0 },
+    taxAmount: { type: Number, default: 0 },
+    total: { type: Number, default: 0 },
+    withholdingType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },
+    withholdingValue: { type: Number, default: 0, min: 0 },
+    withholdingAmount: { type: Number, default: 0 },
+    // account the PPh is credited to (default: the `purchase_withholding_payable` mapping) and its code, e.g. PPh23
+    withholdingAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    withholdingTaxCode: { type: String, trim: true, default: '' },
+    // total - withholding: what the vendor is finally owed
+    finalAmount: { type: Number, default: 0 },
+    paidAmount: { type: Number, default: 0, min: 0 },
+    // returns applied to this bill (what the return took off what is owed)
+    returnedAmount: { type: Number, default: 0, min: 0 },
+    // net amount and withholding returned so far: the withholding of a return follows the returned net amount
+    returnedNet: { type: Number, default: 0, min: 0 },
+    returnedWithholding: { type: Number, default: 0, min: 0 },
+    // advances and credit of other returns applied to this bill
+    creditAppliedAmount: { type: Number, default: 0, min: 0 },
+    creditApplications: {
+      type: [
+        {
+          source: { type: String, enum: Object.values(CREDIT_SOURCE), required: true },
+          // the advance voucher or the purchase return the credit comes from
+          sourceId: { type: mongoose.Schema.Types.ObjectId, required: true },
+          amount: { type: Number, required: true, min: 0.01 },
+          appliedAt: { type: Date, required: true },
+          appliedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+          // journal of an advance applied (a credit of a return needs none)
+          journalTransaction: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'JournalTransaction',
+            autopopulate: false,
+            default: null,
+          },
+          voided: { type: Boolean, default: false },
+        },
+      ],
+      default: [],
+    },
+    remainingAmount: { type: Number, default: 0, min: 0 },
+    status: { type: String, enum: Object.values(BILL_STATUS), default: BILL_STATUS.DRAFT },
+    // differences from the PO found when the bill was made; AP must confirm them when verifying
+    variances: { type: [varianceSchema], default: [] },
+    varianceAcknowledgedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    // accounts payable account of the verification journal; payments debit the same account
+    payableAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    journalTransaction: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      autopopulate: false,
+      default: null,
+    },
+    verifiedAt: { type: Date },
+    verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: false }],
+    memo: { type: String, trim: true, default: '' },
+    attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+    voidReason: { type: String, trim: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+  },
+  { timestamps: true }
+);
+
+purchaseBillSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
+purchaseBillSchema.index({ site: 1, status: 1, dueDate: 1 });
+purchaseBillSchema.index({ site: 1, vendor: 1 });
+purchaseBillSchema.index({ site: 1, purchaseOrder: 1 });
+
+purchaseBillSchema.plugin(toJSON);
+purchaseBillSchema.plugin(paginate);
+purchaseBillSchema.plugin(autoPopulate);
+purchaseBillSchema.plugin(mongooseDelete, { deletedAt: true });
+
+purchaseBillSchema.pre('find', function () {
+  this.where({ deleted: false });
+});
+purchaseBillSchema.pre('findOne', function () {
+  this.where({ deleted: false });
+});
+purchaseBillSchema.pre('countDocuments', function () {
+  this.where({ deleted: false });
+});
+
+const PurchaseBill = mongoose.model('PurchaseBill', purchaseBillSchema);
+
+module.exports = { PurchaseBill, purchaseBillSchema };

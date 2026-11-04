@@ -26,6 +26,12 @@ const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
 const SaleModule = require('../../modules/sale');
 const SalePaymentModule = require('../../modules/salePayment');
+const PurchaseRequestModule = require('../../modules/purchaseRequest');
+const PurchaseOrderModule = require('../../modules/purchaseOrder');
+const GoodsReceiptModule = require('../../modules/goodsReceipt');
+const PurchaseBillModule = require('../../modules/purchaseBill');
+const PurchasePaymentModule = require('../../modules/purchasePayment');
+const PurchaseReturnModule = require('../../modules/purchaseReturn');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 const BackupModule = require('../../modules/backup');
 const PettyCashModule = require('../../modules/pettyCash');
@@ -128,6 +134,30 @@ const defaultRoutes = [
   {
     path: '/sale-payments',
     route: SalePaymentModule.routes,
+  },
+  {
+    path: '/purchase-requests',
+    route: PurchaseRequestModule.routes,
+  },
+  {
+    path: '/purchase-orders',
+    route: PurchaseOrderModule.routes,
+  },
+  {
+    path: '/goods-receipts',
+    route: GoodsReceiptModule.routes,
+  },
+  {
+    path: '/purchase-bills',
+    route: PurchaseBillModule.routes,
+  },
+  {
+    path: '/purchase-payments',
+    route: PurchasePaymentModule.routes,
+  },
+  {
+    path: '/purchase-returns',
+    route: PurchaseReturnModule.routes,
   },
   {
     path: '/backups',

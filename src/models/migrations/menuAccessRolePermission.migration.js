@@ -43,7 +43,8 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
-    description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan), penjualan, dan kas kecil.
+    description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
+• Pembelian: semua dokumen dan laporan hutang; menyetujui pembayaran vendor (bukan PR dan PO)
 • Opname dan reimbursement kas kecil: disetujui Accountant bila bukan property management; untuk property management oleh Building Manager lalu Chief Finance
 • Kas kecil: membentuk dan menutup dana, menyetujui voucher/opname/reimbursement/kasbon, verifikasi Finance kasbon, kontrol blokir kasbon
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
@@ -62,7 +63,8 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.PAY_CLERK,
     isDefault: true,
-    description: 'Mengelola kontak dan produk. Bisa mengajukan kasbon. Fitur pembelian (Purchase) belum tersedia.',
+    description: `Mengelola pembelian (PR, PO, penerimaan, tagihan vendor, dan payment voucher), kontak, dan produk. Bisa mengajukan kasbon.
+• Tidak bisa menyetujui PR, PO, atau pembayaran, dan tidak bisa membatalkan dokumen pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.EXP_CLERK,
@@ -85,12 +87,14 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
     isDefault: true,
     description: `Persetujuan tahap pertama opname kas dan reimbursement (top-up) kas kecil.
+• Menyetujui purchase request (PR) dan melihat dokumen pembelian
 • Bisa mengajukan kasbon`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Persetujuan tahap akhir opname kas dan reimbursement (top-up) kas kecil, setelah Building Manager.
+• Menyetujui PO dan pembayaran vendor (termasuk persetujuan nominal besar), serta melihat laporan hutang
 • Bisa mengajukan kasbon`,
   },
 ];
@@ -128,6 +132,7 @@ const dataPermission = [
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
+      { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
     ])
   ),
   // 1 - Admin
@@ -141,6 +146,11 @@ const dataPermission = [
       // the two approval levels of counts and reimbursements belong to Building Manager and Chief Finance
       { menuId: MENU.PETTY_CASH_APPROVAL_BM },
       { menuId: MENU.PETTY_CASH_APPROVAL_CF },
+      // purchase: everything except approving PRs and POs (approved by Building Manager and Chief Finance)
+      { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.PURCHASE_APPROVAL_PR },
+      { menuId: MENU.PURCHASE_APPROVAL_PO },
+      { menuId: MENU.PURCHASE_APPROVAL_HIGH },
     ])
   ),
   // 3 - Banker (pays reimbursements from the bank)
@@ -159,11 +169,16 @@ const dataPermission = [
       advanceRequester,
     ])
   ),
-  // 5 - Payable Clerk
+  // 5 - Payable Clerk (prepares purchase documents; cannot void or approve)
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+      { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, create: tr, read: tr, update: tr },
+      { menuId: MENU.PURCHASE_APPROVAL_PR },
+      { menuId: MENU.PURCHASE_APPROVAL_PO },
+      { menuId: MENU.PURCHASE_APPROVAL_PAY },
+      { menuId: MENU.PURCHASE_APPROVAL_HIGH },
       advanceRequester,
     ])
   ),
@@ -185,11 +200,26 @@ const dataPermission = [
   menuMigration.data.map(setCRUD([advanceRequester])),
   // 9 - Building Manager (first approval of petty cash counts and reimbursements)
   menuMigration.data.map(
-    setCRUD([{ menuId: MENU.PETTY_CASH, read: tr }, { menuId: MENU.PETTY_CASH_APPROVAL_BM, ...allTrue }, advanceRequester])
+    setCRUD([
+      { menuId: MENU.PETTY_CASH, read: tr },
+      { menuId: MENU.PETTY_CASH_APPROVAL_BM, ...allTrue },
+      { menuId: MENU.PURCHASE, read: tr },
+      { menuId: MENU.PURCHASE_APPROVAL_PR, read: tr, update: tr },
+      advanceRequester,
+    ])
   ),
   // 10 - Chief Finance (last approval of petty cash counts and reimbursements)
   menuMigration.data.map(
-    setCRUD([{ menuId: MENU.PETTY_CASH, read: tr }, { menuId: MENU.PETTY_CASH_APPROVAL_CF, ...allTrue }, advanceRequester])
+    setCRUD([
+      { menuId: MENU.PETTY_CASH, read: tr },
+      { menuId: MENU.PETTY_CASH_APPROVAL_CF, ...allTrue },
+      { menuId: MENU.PURCHASE, read: tr },
+      { menuId: MENU.PURCHASE_APPROVAL_PO, read: tr, update: tr },
+      { menuId: MENU.PURCHASE_APPROVAL_PAY, read: tr, update: tr },
+      { menuId: MENU.PURCHASE_APPROVAL_HIGH, read: tr, update: tr },
+      { menuId: MENU.PURCHASE_REPORT, read: tr },
+      advanceRequester,
+    ])
   ),
 ];
 

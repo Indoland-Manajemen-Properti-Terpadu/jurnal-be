@@ -1,0 +1,4539 @@
+{
+  "info": {
+    "name": "Jurnal BE - Pembelian (Procure-to-Pay)",
+    "description": "PR -> Approval PR -> (penawaran vendor) -> PO -> Approval PO -> Penerimaan -> Tagihan + verifikasi AP -> Payment Voucher -> Approval pembayaran -> Bayar (jurnal).\n\nPakai environment \"Jurnal BE - Pembelian\". Isi `token` (user pembuat) dan `approverToken` (user kedua dengan hak persetujuan PR/PO/pembayaran; mis. Super Admin). Pemisahan tugas (Pengaturan > Umum > `purchaseSegregationOfDuties`) default NONAKTIF: bila nonaktif, `approverToken` boleh diisi sama dengan `token`. Bila diaktifkan, pembuat tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri, dan langkah-langkah itu butuh user kedua, serta id master data (`vendorId` bertipe Supplier, `productId`, `taxId`, `paymentMethodId`). Jangan menyimpan token di file ini.\n\nJalankan folder \"1. Alur lengkap\" atau \"2. Cabang dengan penawaran\" berurutan dengan Collection Runner; id antar request diteruskan lewat variabel koleksi.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "prId",
+      "value": ""
+    },
+    {
+      "key": "requestItemId",
+      "value": ""
+    },
+    {
+      "key": "quotationId",
+      "value": ""
+    },
+    {
+      "key": "poId",
+      "value": ""
+    },
+    {
+      "key": "poItemId",
+      "value": ""
+    },
+    {
+      "key": "grId",
+      "value": ""
+    },
+    {
+      "key": "billId",
+      "value": ""
+    },
+    {
+      "key": "billItemId",
+      "value": ""
+    },
+    {
+      "key": "billFinalAmount",
+      "value": ""
+    },
+    {
+      "key": "paymentId",
+      "value": ""
+    },
+    {
+      "key": "returnId",
+      "value": ""
+    },
+    {
+      "key": "advanceId",
+      "value": ""
+    },
+    {
+      "key": "creditApplicationId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Alur lengkap (tanpa penawaran / DIRECT)",
+      "description": "Satu siklus penuh sampai tagihan lunas. Jalankan berurutan.",
+      "item": [
+        {
+          "name": "PR: buat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan prId', () => pm.expect(_value, 'nilai prId').to.be.ok);",
+                  "  pm.collectionVariables.set('prId', _value);",
+                  "}",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data.items[0]);",
+                  "  pm.test('menyimpan requestItemId', () => pm.expect(_value, 'nilai requestItemId').to.be.ok);",
+                  "  pm.collectionVariables.set('requestItemId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PENDING_APPROVAL', () => pm.expect(pm.response.json().data.status).to.eql('PENDING_APPROVAL'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: setujui (approver)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"OK\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen APPROVED', () => pm.expect(pm.response.json().data.status).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PO: buat dari PR",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequest\": \"{{prId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"expectedDate\": \"2026-11-10\",\n  \"vendor\": \"{{vendorId}}\",\n  \"deliveryAddress\": \"Gudang utama\",\n  \"isPriceIncludeTax\": false,\n  \"discountType\": \"percentage\",\n  \"discountValue\": 5,\n  \"withholdingType\": \"percentage\",\n  \"withholdingValue\": 2,\n  \"withholdingTaxCode\": \"PPh23\",\n  \"items\": [\n    {\n      \"requestItem\": \"{{requestItemId}}\",\n      \"unitPrice\": 50000,\n      \"tax\": \"{{taxId}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan poId', () => pm.expect(_value, 'nilai poId').to.be.ok);",
+                  "  pm.collectionVariables.set('poId', _value);",
+                  "}",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data.items[0]);",
+                  "  pm.test('menyimpan poItemId', () => pm.expect(_value, 'nilai poItemId').to.be.ok);",
+                  "  pm.collectionVariables.set('poItemId', _value);",
+                  "}",
+                  "pm.test('total dihitung', () => pm.expect(pm.response.json().data.finalAmount).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PO: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PENDING_APPROVAL', () => pm.expect(pm.response.json().data.status).to.eql('PENDING_APPROVAL'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PO: setujui (approver)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"OK\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen APPROVED', () => pm.expect(pm.response.json().data.status).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Penerimaan: catat penuh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/goods-receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "goods-receipts"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"deliveryNote\": \"SJ-001\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 10\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen POSTED', () => pm.expect(pm.response.json().data.status).to.eql('POSTED'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan grId', () => pm.expect(_value, 'nilai grId').to.be.ok);",
+                  "  pm.collectionVariables.set('grId', _value);",
+                  "}",
+                  "pm.test('akrual hutang belum ditagih dijurnal', () => pm.expect(pm.response.json().data.journalTransaction).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PO: status RECEIVED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen RECEIVED', () => pm.expect(pm.response.json().data.status).to.eql('RECEIVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tagihan: buat dari PO",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"vendorInvoiceNumber\": \"INV-VENDOR-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan billId', () => pm.expect(_value, 'nilai billId').to.be.ok);",
+                  "  pm.collectionVariables.set('billId', _value);",
+                  "}",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data.items[0]);",
+                  "  pm.test('menyimpan billItemId', () => pm.expect(_value, 'nilai billItemId').to.be.ok);",
+                  "  pm.collectionVariables.set('billItemId', _value);",
+                  "}",
+                  "pm.test('belum ada selisih harga', () => pm.expect(pm.response.json().data.variances).to.have.lengthOf(0));",
+                  "pm.collectionVariables.set('billFinalAmount', pm.response.json().data.finalAmount);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tagihan: verifikasi (terjurnal, user lain dari pembuat)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "verify"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acknowledgeVariance\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen VERIFIED', () => pm.expect(pm.response.json().data.status).to.eql('VERIFIED'));",
+                  "pm.test('jurnal dibuat', () => pm.expect(pm.response.json().data.journalTransaction).to.be.ok);",
+                  "pm.test('sisa hutang = total', () => pm.expect(pm.response.json().data.remainingAmount).to.eql(pm.response.json().data.finalAmount));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Laporan: hutang per vendor",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/payables/by-supplier",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "payables",
+                "by-supplier"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('ada rows dan totals', () => { const d = pm.response.json().data; pm.expect(d).to.have.property('rows'); pm.expect(d).to.have.property('totals'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Voucher: buat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"vendor\": \"{{vendorId}}\",\n  \"paymentMethod\": \"{{paymentMethodId}}\",\n  \"referenceNumber\": \"TRF-001\",\n  \"items\": [\n    {\n      \"bill\": \"{{billId}}\",\n      \"amount\": \"{{billFinalAmount}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan paymentId', () => pm.expect(_value, 'nilai paymentId').to.be.ok);",
+                  "  pm.collectionVariables.set('paymentId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Voucher: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{paymentId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PENDING_APPROVAL', () => pm.expect(pm.response.json().data.status).to.eql('PENDING_APPROVAL'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Voucher: setujui (approver)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{paymentId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"OK\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen APPROVED', () => pm.expect(pm.response.json().data.status).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Voucher: bayar (terjurnal, user lain dari pembuat)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{paymentId}}",
+                "pay"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PAID', () => pm.expect(pm.response.json().data.status).to.eql('PAID'));",
+                  "pm.test('jurnal pembayaran dibuat', () => pm.expect(pm.response.json().data.journalTransaction).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tagihan: status PAID, sisa 0",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PAID', () => pm.expect(pm.response.json().data.status).to.eql('PAID'));",
+                  "pm.test('sisa 0', () => pm.expect(pm.response.json().data.remainingAmount).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Cabang dengan penawaran (WITH_QUOTATION)",
+      "description": "Vendor dan harga PO diambil dari penawaran terpilih.",
+      "item": [
+        {
+          "name": "PR: buat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"WITH_QUOTATION\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan prId', () => pm.expect(_value, 'nilai prId').to.be.ok);",
+                  "  pm.collectionVariables.set('prId', _value);",
+                  "}",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data.items[0]);",
+                  "  pm.test('menyimpan requestItemId', () => pm.expect(_value, 'nilai requestItemId').to.be.ok);",
+                  "  pm.collectionVariables.set('requestItemId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PENDING_APPROVAL', () => pm.expect(pm.response.json().data.status).to.eql('PENDING_APPROVAL'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: setujui (approver)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"OK\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen APPROVED', () => pm.expect(pm.response.json().data.status).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: isi penawaran vendor",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/quotations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "quotations"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quotations\": [\n    {\n      \"vendor\": \"{{vendorId}}\",\n      \"quotationNumber\": \"QT-001\",\n      \"quotationDate\": \"2026-11-03\",\n      \"validUntil\": \"2026-11-30\",\n      \"items\": [\n        {\n          \"requestItem\": \"{{requestItemId}}\",\n          \"quantity\": 10,\n          \"unitPrice\": 48000\n        }\n      ],\n      \"notes\": \"Harga termasuk pengiriman\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('total penawaran dihitung', () => pm.expect(pm.response.json().data.quotations[0].total).to.eql(480000));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data.quotations[0]);",
+                  "  pm.test('menyimpan quotationId', () => pm.expect(_value, 'nilai quotationId').to.be.ok);",
+                  "  pm.collectionVariables.set('quotationId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: pilih vendor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/select-quotation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "select-quotation"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quotationId\": \"{{quotationId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen VENDOR_SELECTED', () => pm.expect(pm.response.json().data.status).to.eql('VENDOR_SELECTED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PO: buat dari PR",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequest\": \"{{prId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"expectedDate\": \"2026-11-10\",\n  \"deliveryAddress\": \"Gudang utama\",\n  \"isPriceIncludeTax\": false,\n  \"discountType\": \"percentage\",\n  \"discountValue\": 5,\n  \"withholdingType\": \"percentage\",\n  \"withholdingValue\": 2,\n  \"withholdingTaxCode\": \"PPh23\",\n  \"items\": [\n    {\n      \"requestItem\": \"{{requestItemId}}\",\n      \"unitPrice\": 50000,\n      \"tax\": \"{{taxId}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan poId', () => pm.expect(_value, 'nilai poId').to.be.ok);",
+                  "  pm.collectionVariables.set('poId', _value);",
+                  "}",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data.items[0]);",
+                  "  pm.test('menyimpan poItemId', () => pm.expect(_value, 'nilai poItemId').to.be.ok);",
+                  "  pm.collectionVariables.set('poItemId', _value);",
+                  "}",
+                  "pm.test('total dihitung', () => pm.expect(pm.response.json().data.finalAmount).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PO: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PENDING_APPROVAL', () => pm.expect(pm.response.json().data.status).to.eql('PENDING_APPROVAL'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PO: setujui (approver)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"OK\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen APPROVED', () => pm.expect(pm.response.json().data.status).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: sudah CONVERTED",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen CONVERTED', () => pm.expect(pm.response.json().data.status).to.eql('CONVERTED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Skenario negatif",
+      "description": "Beberapa langkah bergantung pada hasil folder 1; jalankan folder 1 dulu.",
+      "item": [
+        {
+          "name": "PR: buat (untuk uji pembuat = penyetuju)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan prId', () => pm.expect(_value, 'nilai prId').to.be.ok);",
+                  "  pm.collectionVariables.set('prId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: tolak tanpa alasan -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "reject"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: tolak dengan alasan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "reject"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Anggaran belum tersedia\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen REJECTED', () => pm.expect(pm.response.json().data.status).to.eql('REJECTED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: buat PO dari PR yang belum disetujui -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseRequest\": \"{{prId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"expectedDate\": \"2026-11-10\",\n  \"vendor\": \"{{vendorId}}\",\n  \"deliveryAddress\": \"Gudang utama\",\n  \"isPriceIncludeTax\": false,\n  \"discountType\": \"percentage\",\n  \"discountValue\": 5,\n  \"withholdingType\": \"percentage\",\n  \"withholdingValue\": 2,\n  \"withholdingTaxCode\": \"PPh23\",\n  \"items\": [\n    {\n      \"requestItem\": \"{{requestItemId}}\",\n      \"unitPrice\": 50000,\n      \"tax\": \"{{taxId}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tagihan: tanpa token -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{noToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Penerimaan: melebihi sisa PO -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/goods-receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "goods-receipts"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Jalankan setelah folder 1 (poId terisi dan PO disetujui). Harus ditolak karena melebihi sisa.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"deliveryNote\": \"SJ-001\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 1000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Voucher: bayar melebihi sisa hutang -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Jalankan setelah tagihan diverifikasi.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"vendor\": \"{{vendorId}}\",\n  \"paymentMethod\": \"{{paymentMethodId}}\",\n  \"referenceNumber\": \"TRF-001\",\n  \"items\": [\n    {\n      \"bill\": \"{{billId}}\",\n      \"amount\": 999999999\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('pesan memuat \"melebihi sisa hutang\"', () => pm.expect(pm.response.json().message).to.include('melebihi sisa hutang'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tagihan: void setelah dibayar -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/void",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "void"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Jalankan setelah folder 1 selesai (tagihan sudah PAID).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Uji void setelah bayar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Retur, uang muka, dan kredit vendor",
+      "description": "Butuh folder 1 selesai. Retur dan uang muka memakai approverToken untuk memposting dan membayar (boleh user yang sama bila pemisahan tugas nonaktif).",
+      "item": [
+        {
+          "name": "Retur: buat atas tagihan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-returns",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-returns"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Jalankan setelah folder 1 (tagihan terverifikasi, boleh sudah lunas).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bill\": \"{{billId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"reason\": \"Barang rusak\",\n  \"items\": [\n    {\n      \"billItem\": \"{{billItemId}}\",\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan returnId', () => pm.expect(_value, 'nilai returnId').to.be.ok);",
+                  "  pm.collectionVariables.set('returnId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Retur: posting (user lain, terjurnal)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-returns/{{returnId}}/post",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-returns",
+                "{{returnId}}",
+                "post"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen POSTED', () => pm.expect(pm.response.json().data.status).to.eql('POSTED'));",
+                  "pm.test('jurnal debit note dibuat', () => pm.expect(pm.response.json().data.journalTransaction).to.be.ok);",
+                  "pm.test('bagian ke tagihan + sisa kredit = total retur', () => { const d = pm.response.json().data; pm.expect(Math.round((d.appliedToBill + d.creditRemaining) * 100)).to.eql(Math.round(d.finalAmount * 100)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Retur: melebihi jumlah ditagih -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-returns",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-returns"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bill\": \"{{billId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"reason\": \"Uji lebih\",\n  \"items\": [\n    {\n      \"billItem\": \"{{billItemId}}\",\n      \"quantity\": 9999\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('pesan memuat \"melebihi\"', () => pm.expect(pm.response.json().message).to.include('melebihi'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Uang muka: buat voucher",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"ADVANCE\",\n  \"vendor\": \"{{vendorId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"amount\": 100000,\n  \"paymentMethod\": \"{{paymentMethodId}}\",\n  \"purchaseOrder\": \"{{poId}}\",\n  \"memo\": \"Uang muka PO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan advanceId', () => pm.expect(_value, 'nilai advanceId').to.be.ok);",
+                  "  pm.collectionVariables.set('advanceId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Uang muka: bertagihan -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"ADVANCE\",\n  \"vendor\": \"{{vendorId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"amount\": 1000,\n  \"items\": [\n    {\n      \"bill\": \"{{billId}}\",\n      \"amount\": 1000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Uang muka: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{advanceId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{advanceId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PENDING_APPROVAL', () => pm.expect(pm.response.json().data.status).to.eql('PENDING_APPROVAL'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Uang muka: setujui (approver)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{advanceId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{advanceId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen APPROVED', () => pm.expect(pm.response.json().data.status).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Uang muka: bayar (user lain, terjurnal)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{advanceId}}/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{advanceId}}",
+                "pay"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen PAID', () => pm.expect(pm.response.json().data.status).to.eql('PAID'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kredit vendor: daftar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/vendor-credits?vendor={{vendorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "vendor-credits"
+              ],
+              "query": [
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('ada advances dan returns', () => { const d = pm.response.json().data; pm.expect(d).to.have.property('advances'); pm.expect(d).to.have.property('returns'); pm.expect(d).to.have.property('total'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kredit: alokasikan uang muka ke tagihan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/credit-applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "credit-applications"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Butuh tagihan terverifikasi yang masih punya sisa hutang (buat tagihan baru bila yang lama sudah lunas).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"ADVANCE\",\n  \"sourceId\": \"{{advanceId}}\",\n  \"amount\": 50000,\n  \"transactionDate\": \"2026-11-03\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('kredit tercatat', () => pm.expect(pm.response.json().data.creditAppliedAmount).to.be.above(0));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data.creditApplications[_json.data.creditApplications.length - 1]);",
+                  "  pm.test('menyimpan creditApplicationId', () => pm.expect(_value, 'nilai creditApplicationId').to.be.ok);",
+                  "  pm.collectionVariables.set('creditApplicationId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kredit: melebihi sisa -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/credit-applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "credit-applications"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"ADVANCE\",\n  \"sourceId\": \"{{advanceId}}\",\n  \"amount\": 999999999,\n  \"transactionDate\": \"2026-11-03\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kredit: batalkan alokasi",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/credit-applications/{{creditApplicationId}}/void",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "credit-applications",
+                "{{creditApplicationId}}",
+                "void"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Retur: batalkan (membalik jurnal)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-returns/{{returnId}}/void",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-returns",
+                "{{returnId}}",
+                "void"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Uji void retur\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen VOID', () => pm.expect(pm.response.json().data.status).to.eql('VOID'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Pemisahan tugas (aktifkan dulu di Pengaturan > Umum)",
+      "description": "Bila aktif, pembuat juga tidak bisa memverifikasi tagihan, membayar voucher, atau memposting retur miliknya sendiri (403). Dengan pengaturan nonaktif (default) semua itu boleh.",
+      "item": [
+        {
+          "name": "Pengaturan: aktifkan pemisahan tugas",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings/general-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings",
+                "general-settings"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Butuh hak ubah Pengaturan. Kembalikan ke false setelah folder ini bila tidak dipakai.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseSegregationOfDuties\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: buat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const _json = pm.response.json();",
+                  "  const _value = idOf(_json.data);",
+                  "  pm.test('menyimpan prId', () => pm.expect(_value, 'nilai prId').to.be.ok);",
+                  "  pm.collectionVariables.set('prId', _value);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: ajukan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "submit"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: pembuat menyetujui dokumennya sendiri -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('pesan memuat \"dibuat sendiri\"', () => pm.expect(pm.response.json().message).to.include('dibuat sendiri'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PR: user lain menyetujui",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "approve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('status dokumen APPROVED', () => pm.expect(pm.response.json().data.status).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pengaturan: nonaktifkan lagi",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings/general-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings",
+                "general-settings"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseSegregationOfDuties\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Referensi endpoint",
+      "item": [
+        {
+          "name": "Purchase Request",
+          "item": [
+            {
+              "name": "Daftar",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-requests?status=APPROVED&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-requests"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "APPROVED"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Detail",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-requests/{{prId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-requests",
+                    "{{prId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Ubah (draft/ditolak)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-requests/{{prId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-requests",
+                    "{{prId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"memo\": \"Revisi\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Batalkan",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-requests/{{prId}}/cancel",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-requests",
+                    "{{prId}}",
+                    "cancel"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Tidak jadi\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen CANCELLED', () => pm.expect(pm.response.json().data.status).to.eql('CANCELLED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Lampiran",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-requests/{{prId}}/attachments",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-requests",
+                    "{{prId}}",
+                    "attachments"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "attachments",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Purchase Order",
+          "item": [
+            {
+              "name": "Daftar",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-orders?status=APPROVED&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-orders"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "APPROVED"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Detail",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-orders/{{poId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-orders",
+                    "{{poId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Ubah (draft/ditolak)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-orders/{{poId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-orders",
+                    "{{poId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"memo\": \"Revisi\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tolak",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-orders/{{poId}}/reject",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-orders",
+                    "{{poId}}",
+                    "reject"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{approverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Harga terlalu tinggi\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen REJECTED', () => pm.expect(pm.response.json().data.status).to.eql('REJECTED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tutup",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-orders/{{poId}}/close",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-orders",
+                    "{{poId}}",
+                    "close"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen CLOSED', () => pm.expect(pm.response.json().data.status).to.eql('CLOSED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Void",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-orders/{{poId}}/void",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-orders",
+                    "{{poId}}",
+                    "void"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Salah input\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen VOID', () => pm.expect(pm.response.json().data.status).to.eql('VOID'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cetak PDF",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-orders/{{poId}}/print",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-orders",
+                    "{{poId}}",
+                    "print"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('PDF', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Goods Receipt",
+          "item": [
+            {
+              "name": "Daftar",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/goods-receipts?purchaseOrder={{poId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "goods-receipts"
+                  ],
+                  "query": [
+                    {
+                      "key": "purchaseOrder",
+                      "value": "{{poId}}"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Detail",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/goods-receipts/{{grId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "goods-receipts",
+                    "{{grId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Void",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/goods-receipts/{{grId}}/void",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "goods-receipts",
+                    "{{grId}}",
+                    "void"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Barang retur\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen VOID', () => pm.expect(pm.response.json().data.status).to.eql('VOID'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Tagihan Vendor",
+          "item": [
+            {
+              "name": "Daftar",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills?status=VERIFIED&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "VERIFIED"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Daftar jatuh tempo",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills?overdue=true",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills"
+                  ],
+                  "query": [
+                    {
+                      "key": "overdue",
+                      "value": "true"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Detail",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills/{{billId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills",
+                    "{{billId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Ubah (draft)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills/{{billId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills",
+                    "{{billId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"memo\": \"Revisi\",\n  \"vendorInvoiceTotal\": 525000\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Verifikasi dengan selisih harga",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills/{{billId}}/verify",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills",
+                    "{{billId}}",
+                    "verify"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"acknowledgeVariance\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Void",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills/{{billId}}/void",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills",
+                    "{{billId}}",
+                    "void"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Faktur salah\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen VOID', () => pm.expect(pm.response.json().data.status).to.eql('VOID'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Laporan hutang per vendor",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills/payables/by-supplier?asOf=2026-11-03",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills",
+                    "payables",
+                    "by-supplier"
+                  ],
+                  "query": [
+                    {
+                      "key": "asOf",
+                      "value": "2026-11-03"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Export Excel hutang per vendor",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-bills/payables/by-supplier/export",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-bills",
+                    "payables",
+                    "by-supplier",
+                    "export"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('xlsx', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Payment Voucher",
+          "item": [
+            {
+              "name": "Daftar",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-payments?status=PENDING_APPROVAL",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-payments"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "PENDING_APPROVAL"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Detail",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-payments",
+                    "{{paymentId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Ubah (draft/ditolak)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-payments",
+                    "{{paymentId}}"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"memo\": \"Revisi\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tolak",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/reject",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-payments",
+                    "{{paymentId}}",
+                    "reject"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{approverToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Rekening tujuan salah\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen REJECTED', () => pm.expect(pm.response.json().data.status).to.eql('REJECTED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Void (membalik jurnal bila sudah dibayar)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/void",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-payments",
+                    "{{paymentId}}",
+                    "void"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Salah bayar\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('format respons {code, message}', () => {",
+                      "  const json = pm.response.json();",
+                      "  pm.expect(json).to.have.property('code');",
+                      "  pm.expect(json).to.have.property('message');",
+                      "});",
+                      "pm.test('status dokumen VOID', () => pm.expect(pm.response.json().data.status).to.eql('VOID'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cetak PDF",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/print",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "purchase-payments",
+                    "{{paymentId}}",
+                    "print"
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('PDF', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

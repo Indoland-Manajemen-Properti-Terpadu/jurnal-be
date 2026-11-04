@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const crypto = require('crypto');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 
 const addressDetailSchema = new mongoose.Schema(
@@ -98,11 +97,49 @@ contactSchema.plugin(mongooseDelete, {
   deletedAt: true,
 });
 
-contactSchema.pre('validate', async function (next) {
+/**
+ * Daily running counter backing the default contact number (YYYYMMDD-0001).
+ * The counter is global because `contactNumber` is unique across all sites.
+ */
+const contactCounterSchema = new mongoose.Schema({
+  _id: { type: String },
+  seq: { type: Number, default: 0 },
+});
+
+const ContactCounter = mongoose.model('ContactCounter', contactCounterSchema);
+
+const APP_TIMEZONE = 'Asia/Jakarta';
+
+const getDateStamp = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: APP_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const pick = (type) => parts.find((part) => part.type === type).value;
+  return `${pick('year')}${pick('month')}${pick('day')}`;
+};
+
+/**
+ * Generate the next default contact number for today, e.g. `20261103-0001`.
+ * The increment is atomic, so concurrent creates and batch imports never get the same number.
+ * @returns {Promise<string>}
+ */
+const generateContactNumber = async () => {
+  const stamp = getDateStamp();
+  const counter = await ContactCounter.findOneAndUpdate(
+    { _id: stamp },
+    { $inc: { seq: 1 } },
+    { new: true, upsert: true, setDefaultsOnInsert: true }
+  );
+  return `${stamp}-${String(counter.seq).padStart(4, '0')}`;
+};
+
+contactSchema.pre('validate', async function () {
   if (!this.contactNumber) {
-    this.contactNumber = `CNT-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    this.contactNumber = await generateContactNumber();
   }
-  next();
 });
 
 // Soft-deleted (archived) contacts are hidden unless the query sets `deleted` explicitly.
@@ -129,4 +166,4 @@ contactSchema.index(
 
 const Contact = mongoose.model('Contact', contactSchema);
 
-module.exports = { Contact, contactSchema };
+module.exports = { Contact, contactSchema, ContactCounter, generateContactNumber };

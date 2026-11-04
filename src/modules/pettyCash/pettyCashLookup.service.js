@@ -4,7 +4,13 @@ const { Tax } = require('../tax/tax.model');
 const { Tag } = require('../tag/tag.model');
 const { User } = require('../../models/user.model');
 const common = require('./pettyCash.common');
-const { EXPENSE_CATEGORY_IDS } = require('./pettyCash.constant');
+const { EXPENSE_CATEGORY_IDS, POCKET_TYPE } = require('./pettyCash.constant');
+
+/** Types a user can pick when adding a pocket to a fund (the cash pocket is created with the fund). */
+const POCKET_TYPE_OPTIONS = [
+  { value: POCKET_TYPE.BANK, label: 'Rekening Bank' },
+  { value: POCKET_TYPE.EWALLET, label: 'E-Wallet / Kartu Prabayar' },
+];
 
 const toOption = (account) => ({ id: account.id, accountNumber: account.accountNumber, name: account.name });
 
@@ -17,6 +23,7 @@ const toOption = (account) => ({ id: account.id, accountNumber: account.accountN
  * - taxes: taxes with a purchase account (only usable with a tax invoice number)
  * - tags: expense line tags
  * - users: active users of the site (custodian, witness)
+ * - pocketTypes: types of a non-cash pocket of a fund (`type` of a pocket)
  * @param {string} site
  */
 const getLookups = async (site) => {
@@ -50,6 +57,7 @@ const getLookups = async (site) => {
     taxes: taxes.map((t) => ({ id: t.id, name: t.name, rate: t.rate })),
     tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),
     users: users.map((u) => ({ id: u.id, name: u.name, email: u.email })),
+    pocketTypes: POCKET_TYPE_OPTIONS,
   };
 };
 
