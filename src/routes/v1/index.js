@@ -21,6 +21,7 @@ const TaxModule = require('../../modules/tax');
 const ProductCategoryModule = require('../../modules/productCategory');
 const ProductModule = require('../../modules/product');
 const TagModule = require('../../modules/tag');
+const AssetModule = require('../../modules/asset');
 const PaymentTermModule = require('../../modules/paymentTerm');
 const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
@@ -114,6 +115,10 @@ const defaultRoutes = [
   {
     path: '/tags',
     route: TagModule.routes,
+  },
+  {
+    path: '/assets',
+    route: AssetModule.routes,
   },
   {
     path: '/payment-terms',

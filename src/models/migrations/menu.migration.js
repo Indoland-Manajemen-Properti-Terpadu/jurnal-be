@@ -360,6 +360,14 @@ const data = [
     actions: { read: 'Melihat dan mengekspor laporan hutang per vendor dan umur hutang.' },
     enabled: ['r'],
   },
+  {
+    menuId: MENU.ASSET,
+    name: 'Aset Tetap',
+    description:
+      'Daftar aset tetap beserta nilai buku, akumulasi penyusutan, dan jadwal penyusutan. Data dikelola di proapps dan dikirim ke sini, jadi menu ini hanya untuk dilihat.',
+    actions: { read: 'Melihat daftar aset tetap, ringkasan nilai buku, detail aset, dan jadwal penyusutan.' },
+    enabled: ['r'],
+  },
 ];
 
 const migrate = async () => {

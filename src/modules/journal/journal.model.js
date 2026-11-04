@@ -68,6 +68,12 @@ const journalTransactionSchema = mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       default: null,
     },
+    // idempotency key sent by an external app (e.g. proapps asset sync); null = journal not created externally
+    externalId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',
@@ -81,6 +87,7 @@ const journalTransactionSchema = mongoose.Schema(
 );
 
 journalTransactionSchema.index({ transactionDetail: 1 });
+journalTransactionSchema.index({ site: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 
 // add plugin that converts mongoose to json
 journalTransactionSchema.plugin(paginate);

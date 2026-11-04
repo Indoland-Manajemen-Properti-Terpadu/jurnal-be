@@ -59,6 +59,7 @@ module.exports.createJournal = {
       .required()
       .min(2),
     notes: Joi.string(),
+    externalId: Joi.string().trim().max(100),
     tags: Joi.array().items(Joi.string().custom(objectId)).unique().default([]),
   }),
 };

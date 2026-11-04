@@ -11,7 +11,7 @@ const API_SITE_HEADER = 'x-site-id';
 // Routes (prefixes) that external apps (proapps) may reach with the API token.
 // Everything else (users, access roles, backups, pending changes, ...) is JWT only.
 const API_TOKEN_ROUTES =
-  /^\/v[12]\/(contacts|products|product-categories|accounts|settings|sales|sale-payments|journal|tags|payment-methods)(\/|$)/;
+  /^\/v[12]\/(contacts|products|product-categories|accounts|settings|sales|sale-payments|journal|tags|payment-methods|assets)(\/|$)/;
 
 const normalizeIp = (ip = '') => (ip.startsWith('::ffff:') ? ip.slice(7) : ip);
 

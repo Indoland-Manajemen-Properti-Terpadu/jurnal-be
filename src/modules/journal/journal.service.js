@@ -654,6 +654,25 @@ module.exports.createExternalJournalTransaction = async (data) => {
     }
   }
 
+  // eslint-disable-next-line global-require
+  const pendingChangeService = require('../pendingChange/pendingChange.service');
+  // eslint-disable-next-line global-require
+  const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
+  // eslint-disable-next-line global-require
+  const { PendingChange } = require('../pendingChange/pendingChange.model');
+
+  // idempotent retry: the same externalId returns the request already submitted instead of a duplicate journal
+  if (data.externalId) {
+    const existingPendingChange = await PendingChange.findOne({
+      site: data.site,
+      type: PENDING_CHANGE_TYPE.JOURNAL,
+      'payload.externalId': data.externalId,
+    });
+    if (existingPendingChange) {
+      return existingPendingChange;
+    }
+  }
+
   const tags = await resolveTags(data.tags, data.site);
 
   // Upload attachments if provided
@@ -668,14 +687,10 @@ module.exports.createExternalJournalTransaction = async (data) => {
     transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
     transactionDetail: data.transactionDetail,
     notes: data.notes,
+    externalId: data.externalId,
     attachments: attachmentIds,
     tags,
   };
-
-  // eslint-disable-next-line global-require
-  const pendingChangeService = require('../pendingChange/pendingChange.service');
-  // eslint-disable-next-line global-require
-  const { PENDING_CHANGE_TYPE } = require('../pendingChange/pendingChange.constant');
 
   const pendingChange = await pendingChangeService.createPendingChange({
     site: data.site,
