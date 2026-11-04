@@ -528,72 +528,24 @@ module.exports.migrateAccount = async (site, session = null) => {
   }
 };
 
-module.exports.getDraftCashAccount = async (filter) => {
-  const draftAccount = await AccountDraft.findOne(filter);
-
-  if (!draftAccount) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Draft account not found');
-  }
-
-  const savedAccounts = draftAccount.accounts || [];
-  const allAccounts = await Account.find({ site: filter.site }, 'name accountNumber credit debit level')
+/**
+ * First regular (non opening-balance) active journal of the site, or null.
+ * @param {string} site
+ * @param {Object} [session]
+ * @returns {Promise<{transactionDate: Date, transactionNumber: number}|null>}
+ */
+const findFirstRegularTransaction = async (site, session = null) =>
+  JournalTransaction.findOne({
+    site,
+    deleted: false,
+    status: 'ACTIVE',
+    transactionType: { $ne: 'OPENING_BALANCE' },
+  })
     .setOptions({ autopopulate: false })
-    .lean();
-
-  const joinedAccounts = allAccounts.map((account) => {
-    const savedAccount = savedAccounts.find((saved) => saved.account._id.toString() === account._id.toString());
-    return {
-      ...account,
-      debit: savedAccount?.debit || 0,
-      credit: savedAccount?.credit || 0,
-    };
-  });
-
-  // Total includes both draft-saved values and previously published account balances
-  const totalDebit = joinedAccounts.reduce((a, b) => a + (b.debit || 0), 0);
-  const totalCredit = joinedAccounts.reduce((a, b) => a + (b.credit || 0), 0);
-
-  return {
-    id: draftAccount.id,
-    period: draftAccount.period,
-    publishedDate: draftAccount.publishedDate,
-    isPublished: !!draftAccount.publishedDate,
-    totalDebit,
-    totalCredit,
-    accounts: joinedAccounts,
-  };
-};
-
-module.exports.draftCashAccount = async ({ balances, period }, site, session = null) => {
-  // Prevent drafting if opening balance has already been published
-  const existingDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
-  if (existingDraft && existingDraft.publishedDate) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Saldo awal sudah dipublish dan tidak dapat di-draft ulang');
-  }
-
-  const currentAccounts = await Account.find({ _id: { $in: balances.map(accountMap) }, site }, '_id')
+    .sort({ transactionDate: 1 })
+    .select('transactionDate transactionNumber')
     .session(session)
     .lean();
-  if (currentAccounts.length !== balances.length) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid account data');
-  }
-
-  if (!existingDraft) {
-    const createdAccountDraft = new AccountDraft({ accounts: balances, period, site });
-    return createdAccountDraft.save({ session });
-  }
-
-  existingDraft.accounts = balances;
-  existingDraft.period = period;
-  await existingDraft.save({ session });
-  return existingDraft;
-};
-
-module.exports.resetDraftCashAccount = async (data, site) => {
-  const deleteAccountDraft = await AccountDraft.delete({ period: data.period, site });
-
-  return deleteAccountDraft;
-};
 
 /**
  * Opening balance date rules: it cannot fall in a locked/closed accounting period, and it cannot be
@@ -633,17 +585,7 @@ const assertOpeningBalanceDate = async (date, site, session = null) => {
     );
   }
 
-  const firstTransaction = await JournalTransaction.findOne({
-    site,
-    deleted: false,
-    status: 'ACTIVE',
-    transactionType: { $ne: 'OPENING_BALANCE' },
-  })
-    .setOptions({ autopopulate: false })
-    .sort({ transactionDate: 1 })
-    .select('transactionDate transactionNumber')
-    .session(session)
-    .lean();
+  const firstTransaction = await findFirstRegularTransaction(site, session);
   if (firstTransaction && moment(firstTransaction.transactionDate).isBefore(targetDate)) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -670,6 +612,80 @@ const getOpeningBalanceEquityAccountId = async (site, session = null) => {
     );
   }
   return accountId;
+};
+
+module.exports.getDraftCashAccount = async (filter) => {
+  const draftAccount = await AccountDraft.findOne(filter);
+
+  if (!draftAccount) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Draft account not found');
+  }
+
+  const savedAccounts = draftAccount.accounts || [];
+  const allAccounts = await Account.find({ site: filter.site }, 'name accountNumber credit debit level')
+    .setOptions({ autopopulate: false })
+    .lean();
+
+  const joinedAccounts = allAccounts.map((account) => {
+    const savedAccount = savedAccounts.find((saved) => saved.account._id.toString() === account._id.toString());
+    // After publish the draft rows are cleared; the published balances live on the account (debit/credit snapshot)
+    const publishedFallback = draftAccount.publishedDate ? account : null;
+    return {
+      ...account,
+      debit: savedAccount?.debit ?? publishedFallback?.debit ?? 0,
+      credit: savedAccount?.credit ?? publishedFallback?.credit ?? 0,
+    };
+  });
+
+  // Total includes both draft-saved values and previously published account balances
+  const firstTransaction = await findFirstRegularTransaction(filter.site);
+  const totalDebit = joinedAccounts.reduce((a, b) => a + (b.debit || 0), 0);
+  const totalCredit = joinedAccounts.reduce((a, b) => a + (b.credit || 0), 0);
+
+  return {
+    id: draftAccount.id,
+    period: draftAccount.period,
+    publishedDate: draftAccount.publishedDate,
+    isPublished: !!draftAccount.publishedDate,
+    totalDebit,
+    totalCredit,
+    // opening balance date must not be later than this (null when there are no regular transactions yet)
+    firstTransactionDate: firstTransaction ? firstTransaction.transactionDate : null,
+    accounts: joinedAccounts,
+  };
+};
+
+module.exports.draftCashAccount = async ({ balances, period }, site, session = null) => {
+  // Prevent drafting if opening balance has already been published
+  const existingDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
+  if (existingDraft && existingDraft.publishedDate) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Saldo awal sudah dipublish dan tidak dapat di-draft ulang');
+  }
+
+  await assertOpeningBalanceDate(period, site, session);
+
+  const currentAccounts = await Account.find({ _id: { $in: balances.map(accountMap) }, site }, '_id')
+    .session(session)
+    .lean();
+  if (currentAccounts.length !== balances.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid account data');
+  }
+
+  if (!existingDraft) {
+    const createdAccountDraft = new AccountDraft({ accounts: balances, period, site });
+    return createdAccountDraft.save({ session });
+  }
+
+  existingDraft.accounts = balances;
+  existingDraft.period = period;
+  await existingDraft.save({ session });
+  return existingDraft;
+};
+
+module.exports.resetDraftCashAccount = async (data, site) => {
+  const deleteAccountDraft = await AccountDraft.delete({ period: data.period, site });
+
+  return deleteAccountDraft;
 };
 
 module.exports.commitCashAccount = async ({ balances, period }, site, userId = null) => {
@@ -759,6 +775,7 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
 
     const publishedDate = moment().toDate();
     accountDraft.publishedDate = publishedDate;
+    accountDraft.period = period;
     accountDraft.accounts = [];
     await accountDraft.save({ session });
 
