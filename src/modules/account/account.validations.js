@@ -50,13 +50,15 @@ module.exports.deleteAccount = {
 module.exports.draftInitCashAccount = {
   body: Joi.object().keys({
     period: Joi.string().required(),
-    balances: Joi.array().items(
-      Joi.object().keys({
-        account: Joi.string().required().custom(objectId),
-        debit: Joi.number().min(0).default(0),
-        credit: Joi.number().min(0).default(0),
-      })
-    ),
+    balances: Joi.array()
+      .items(
+        Joi.object().keys({
+          account: Joi.string().required().custom(objectId),
+          debit: Joi.number().min(0).default(0),
+          credit: Joi.number().min(0).default(0),
+        })
+      )
+      .default([]),
   }),
 };
 

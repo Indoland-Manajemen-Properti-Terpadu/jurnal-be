@@ -110,13 +110,7 @@ module.exports.getAccountDraftLogs = catchAsync(async (req, res) => {
 });
 
 module.exports.draftCashAccount = catchAsync(async (req, res) => {
-  const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
-  const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
-
-  if (totalDebit !== totalCredit) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
-  }
-
+  // a draft may be unbalanced (work in progress); publish books any difference to opening balance equity
   const accounts = await accountService.draftCashAccount(req.body, getSiteId(req));
   return ApiResponse.success(res, httpStatus.OK, 'Draft cash account saved', accounts);
 });
