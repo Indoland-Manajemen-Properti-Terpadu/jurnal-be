@@ -73,7 +73,7 @@ Catatan:
 
 ### 3.1 Purchase Request (PR)
 
-1. **Buat** PR (`DRAFT`): tanggal, tanggal dibutuhkan, departemen, keperluan, mode pengadaan, dan item (produk atau deskripsi, qty, satuan, estimasi harga). Item harus punya produk **atau** deskripsi (jasa tidak punya produk).
+1. **Buat** PR (`DRAFT`): tanggal, tanggal dibutuhkan, departemen, keperluan, mode pengadaan, dan item (produk atau deskripsi, qty, satuan). PR tidak membawa harga. Item harus punya produk **atau** deskripsi (jasa tidak punya produk).
 2. **Ajukan** (`PENDING_APPROVAL`). Alur persetujuan PR dipilih saat ini dan disalin ke dokumen ([bagian 4](#4-persetujuan-alur-persetujuan)).
 3. **Setujui** (`APPROVED`) atau **tolak** (`REJECTED`, wajib alasan, kembali ke pembuat).
 4. Dua mode pengadaan:
@@ -87,13 +87,13 @@ Vendor harus kontak bertipe **Supplier**.
 ### 3.2 Purchase Order (PO)
 
 1. **Buat dari PR** (`POST /purchase-orders` dengan `purchaseRequest`). PR harus `APPROVED` (mode `DIRECT`) atau `VENDOR_SELECTED` (mode `WITH_QUOTATION`). PR berubah menjadi `CONVERTED`.
-2. Item PO disalin dari PR atau dari penawaran terpilih. Body hanya perlu memberi harga dan pajak per item (opsional), diskon, PPh, dan alamat pengiriman.
+2. Item PO disalin dari PR atau dari penawaran terpilih. Body wajib memberi harga satuan per item (kecuali harga datang dari penawaran terpilih) dan boleh memberi pajak per item, selain diskon, PPh, dan alamat pengiriman.
 3. Total dihitung otomatis ([bagian 5](#5-perhitungan-nominal)). PO boleh diedit selama `DRAFT` atau `REJECTED`.
 4. **Ajukan, setujui, tolak** seperti PR. Setelah `APPROVED`, barang bisa diterima.
 5. **Tutup** (`CLOSED`): tidak ada lagi penerimaan yang akan datang. **Void** (`VOID`): hanya bila belum ada barang diterima dan belum ada tagihan; PR kembali ke `APPROVED` atau `VENDOR_SELECTED` sehingga bisa dibuatkan PO baru.
 6. Status berpindah otomatis ke `PARTIAL_RECEIVED` dan `RECEIVED` mengikuti jumlah yang diterima.
 
-Setiap item PO menyimpan `receivedQty`, `billedQty`, nilai akrual (`accruedAmount`, `accrualClearedAmount`, `clearedQty`), dan flag `isTaxCreditable`.
+Setiap item PO menyimpan `receivedQty`, `billedQty`, nilai akrual (`accruedAmount`, `accrualClearedAmount`, `clearedQty`).
 
 ### 3.3 Penerimaan barang/jasa (Goods Receipt)
 
@@ -214,8 +214,6 @@ Pembulatan mengikuti **Pengaturan Umum > `decimalPrecision`** (default 2).
 
 PPh punya `withholdingAccount` (akun hutang PPh; default mapping `purchase_withholding_payable`) dan `withholdingTaxCode` (mis. `PPh23`) per dokumen. Tagihan mewarisinya dari PO.
 
-Item bisa ditandai **`isTaxCreditable: false`** untuk vendor non-PKP atau tanpa faktur pajak yang sah. Pajaknya lalu menjadi bagian dari harga perolehan, bukan PPN masukan.
-
 ## 6. Jurnal akuntansi
 
 Semua jurnal pembelian punya `sourceType` berawalan `PURCHASE_` dan **tidak bisa di-void dari menu Jurnal**. Pembatalan dilakukan lewat dokumen sumbernya.
@@ -241,10 +239,10 @@ Sumber: `PURCHASE_BILL`.
 |---|---|
 | Beban / persediaan: biaya tagihan dikurangi akrual (selisih harga, bisa jadi kredit) | Hutang usaha: `finalAmount` |
 | Hutang Belum Ditagih: akrual yang dilunasi | Diskon pembelian (`purchase_discount`): diskon item non-persediaan |
-| PPN masukan: pajak yang dapat dikreditkan | Hutang PPh (`purchase_withholding_payable` atau akun di dokumen) |
+| PPN masukan | Hutang PPh (`purchase_withholding_payable` atau akun di dokumen) |
 
 - **Diskon item persediaan** mengurangi harga perolehan persediaan (didebit sebesar jumlah dikurangi diskon). Diskon item lain ditampilkan di akun Diskon Pembelian.
-- **PPN masukan**: akun pajak (`Tax.purchaseAccount`), lalu mapping `purchase_tax`. Pajak yang tidak dapat dikreditkan masuk ke biaya item.
+- **PPN masukan**: akun pajak (`Tax.purchaseAccount`), lalu mapping `purchase_tax`.
 - **Hutang usaha**: akun AP vendor (`mappingAccount.apAccount`), lalu mapping `accounts_payable`. Akun yang dipakai disimpan di tagihan (`payableAccount`) supaya pembayaran mendebit akun yang sama.
 - **Pelunasan akrual** dihitung dari total berjalan: setelah semua barang diterima dan ditagih, akun Hutang Belum Ditagih kembali tepat nol.
 
@@ -508,6 +506,7 @@ Tanpa migrasi, akun Super Admin tidak punya hak menu pembelian di database itu (
 
 **Batasan yang diketahui**
 
+- Semua PPN pembelian diperlakukan sebagai PPN masukan yang dapat dikreditkan. Tidak ada pilihan per item untuk pajak yang tidak dapat dikreditkan (vendor non-PKP): untuk kasus itu, jangan pilih pajak di PO.
 - Persediaan hanya dalam nilai, tanpa buku besar stok atau gudang. Saldo akun persediaan bisa menyimpang dari stok fisik.
 - Tidak ada mata uang asing.
 - Persetujuan kas kecil belum dipindah ke mesin Alur Persetujuan. Mesinnya sudah generik: cukup mendaftarkan langkahnya di `approval.catalog.js`.

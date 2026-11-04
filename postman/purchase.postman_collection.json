@@ -112,7 +112,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1016,7 +1016,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"WITH_QUOTATION\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"WITH_QUOTATION\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1542,7 +1542,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2781,7 +2781,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10,\n      \"estimatedPrice\": 50000\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-11-10\",\n  \"department\": \"Operasional\",\n  \"purpose\": \"Pengadaan ATK bulanan\",\n  \"procurementMode\": \"DIRECT\",\n  \"items\": [\n    {\n      \"product\": \"{{productId}}\",\n      \"description\": \"Kertas A4 80gr\",\n      \"quantity\": 10\n    }\n  ],\n  \"memo\": \"Dibuat dari Postman\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

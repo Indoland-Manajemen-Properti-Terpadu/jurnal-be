@@ -8,7 +8,6 @@ const requestItemSchema = mongoose.Schema({
   description: { type: String, trim: true, default: '' },
   quantity: { type: Number, required: true, min: 0.01 },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
-  estimatedPrice: { type: Number, min: 0, default: 0 },
 });
 
 const quotationItemSchema = mongoose.Schema(

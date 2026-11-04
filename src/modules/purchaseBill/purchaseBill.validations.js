@@ -12,8 +12,6 @@ const billItem = Joi.object().keys({
   // default: the PO price and tax
   unitPrice: Joi.number().min(0),
   tax: Joi.string().custom(objectId).allow('', null),
-  // default: the flag of the PO item
-  isTaxCreditable: Joi.boolean(),
 });
 
 const headerFields = {

@@ -53,8 +53,7 @@ const resolveItemAccounts = async (items, site, session) => {
       // eslint-disable-next-line no-await-in-loop
       expenseAccount = purchaseAccount || (await mapped('purchase_cogs'));
     }
-    // a tax that cannot be credited has no input VAT account: it is part of the cost
-    const needsTaxAccount = item.taxAmount > 0 && item.isTaxCreditable !== false;
+    const needsTaxAccount = item.taxAmount > 0;
     // eslint-disable-next-line no-await-in-loop
     const taxAccount = needsTaxAccount ? idOf(tax && tax.purchaseAccount) || (await mapped('purchase_tax')) : null;
     result.push({ expenseAccount, taxAccount, isInventory });

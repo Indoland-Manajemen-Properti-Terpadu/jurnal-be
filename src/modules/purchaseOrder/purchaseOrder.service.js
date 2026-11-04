@@ -39,21 +39,24 @@ const buildItemsFromRequest = (pr, overrides = []) => {
     const quotation = pr.quotations.find((q) => String(q._id) === String(pr.selectedQuotation));
     lines = quotation.items.map((q) => ({ requestItem: q.requestItem, quantity: q.quantity, unitPrice: q.unitPrice }));
   } else {
-    lines = pr.items.map((i) => ({ requestItem: i._id, quantity: i.quantity, unitPrice: i.estimatedPrice }));
+    // a PR carries no price: it comes from the request body
+    lines = pr.items.map((i) => ({ requestItem: i._id, quantity: i.quantity }));
   }
 
   return lines.map((line) => {
     const prItem = prItems.get(String(line.requestItem));
     const override = overrideOf.get(String(line.requestItem)) || {};
+    const unitPrice = override.unitPrice ?? line.unitPrice;
+    if (unitPrice === undefined || unitPrice === null)
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Harga satuan wajib diisi untuk setiap item PO');
     return {
       requestItem: line.requestItem,
       product: idOf(prItem.product),
       description: prItem.description,
       quantity: line.quantity,
       unit: idOf(prItem.unit),
-      unitPrice: override.unitPrice ?? line.unitPrice,
+      unitPrice,
       tax: override.tax || null,
-      isTaxCreditable: override.isTaxCreditable ?? true,
     };
   });
 };
@@ -177,7 +180,6 @@ const updatePurchaseOrder = async (orderId, data, site, userId) => {
         unit: idOf(i.unit),
         unitPrice: i.unitPrice,
         tax: idOf(i.tax),
-        isTaxCreditable: i.isTaxCreditable,
       }));
   if (items) await common.assertItemReferences(source, site);
   const priced = await priceOrder(

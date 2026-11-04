@@ -192,7 +192,6 @@ const postPurchaseReturn = async (returnId, site, actor) => {
         product: idOf(billItem.product),
         tax: idOf(billItem.tax),
         taxAmount: line.taxAmount,
-        isTaxCreditable: billItem.isTaxCreditable,
       };
     });
     const itemAccounts = await resolveItemAccounts(billItems, site, session);
@@ -223,7 +222,6 @@ const postPurchaseReturn = async (returnId, site, actor) => {
           discountAmount: line.discountAmount,
           taxAmount: line.taxAmount,
           capitalizeDiscount: itemAccounts[index].isInventory,
-          taxCreditable: billItems[index].isTaxCreditable !== false,
           accrualCleared: 0,
         })),
         accounts,
