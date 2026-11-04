@@ -6,6 +6,7 @@ const { groupBy } = require('lodash');
 const { default: mongoose } = require('mongoose');
 
 const { Account } = require('./account.model');
+const { canUserAccessAccount } = require('./account.access');
 const ApiError = require('../../utils/ApiError');
 const { AccountDraft } = require('./accountDraft.model');
 const { AccountDraftLog } = require('./accountDraftLog.model');
@@ -82,6 +83,14 @@ module.exports.getAccounts = async (filter, req) => {
     }
   }
 
+  // A sub account restricted to certain users/roles must not show up under its header for everyone else
+  results = results.map((account) => {
+    if (account.subAccount && account.subAccount.length > 0) {
+      account.subAccount = account.subAccount.filter((sub) => canUserAccessAccount(sub, req.user.id, userRoleIds));
+    }
+    return account;
+  });
+
   if (results.length > 0) {
     const transactions = groupBy(
       await JournalTransactionDetail.find({
@@ -123,7 +132,17 @@ module.exports.getAccounts = async (filter, req) => {
  */
 module.exports.getAccountById = async (id, site) => {
   const account = await Account.findOne({ _id: id, site });
-  return account;
+  if (!account) return null;
+
+  // the one header (head) account this account sits under, if any
+  const header = await Account.findOne({ subAccount: account._id, site })
+    .setOptions({ autopopulate: false })
+    .select('name accountNumber level');
+
+  return {
+    ...account.toJSON(),
+    headerAccount: header ? { id: header.id, name: header.name, accountNumber: header.accountNumber } : null,
+  };
 };
 
 /**
@@ -145,6 +164,12 @@ module.exports.updateAccountById = async (accountId, updateBody, site) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Account number already taken');
   }
   Object.assign(account, updateBody);
+  // a header account (one that has sub accounts) is always open to everyone
+  if (account.subAccount && account.subAccount.length > 0) {
+    account.isAllUser = true;
+    account.allowedUsers = [];
+    account.allowedRoles = [];
+  }
   await account.save();
   return account;
 };
@@ -159,7 +184,11 @@ module.exports.updateAccountById = async (accountId, updateBody, site) => {
 const insertIntoSubAccountMaster = async (subAccountId, masterId, site) => {
   const masterAccount = await Account.findOne({ _id: masterId, site });
   const subAccount = [...masterAccount.subAccount, subAccountId];
-  const updateMaster = await Account.findOneAndUpdate({ _id: masterId, site }, { subAccount });
+  // becoming a header makes the account open to everyone, even if it was restricted while standalone
+  const updateMaster = await Account.findOneAndUpdate(
+    { _id: masterId, site },
+    { subAccount, isAllUser: true, allowedUsers: [], allowedRoles: [] }
+  );
 
   return updateMaster;
 };
@@ -197,6 +226,9 @@ const createHeadAccount = async (requestBody) => {
     ...requestBody,
     level: 'master',
     subAccount: [requestBody.subAccountId],
+    isAllUser: true,
+    allowedUsers: [],
+    allowedRoles: [],
   });
 
   // Make sure sub account level is sub
@@ -864,6 +896,7 @@ module.exports.getCategoryInfo = async (categoryId, siteId, excludeAccountId = n
     category: categoryId,
     site: siteId,
     isLocked: false,
+    isArchived: { $ne: true },
     deleted: false,
   };
 

@@ -10,6 +10,7 @@ const settingService = require('../setting/setting.service');
 const { Account } = require('../account/account.model');
 const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
 const { calculatePurchaseTotals } = require('./purchase.calc');
+const { approvalView } = require('../approval/approval.engine');
 
 const uniqueIds = (ids) => [...new Set(ids.filter(Boolean).map(String))];
 
@@ -101,11 +102,14 @@ const getSegregationOfDuties = async (site) => {
   return !!(setting && setting.purchaseSegregationOfDuties);
 };
 
-/** Amount from which a PO or payment needs the high-value approval level (Settings > General); 0 = never. */
-const getHighValueLimit = async (site) => {
-  const setting = await settingService.getGeneralSetting(site);
-  return (setting && setting.purchaseHighValueLimit) || 0;
-};
+/**
+ * A submitted document as the frontend needs it: the document plus who still has to approve (`pendingApprovers`)
+ * and whether the user can approve or reject it now (`canDecide`).
+ */
+const withApprovalView = async (doc, actor, site) => ({
+  ...doc.toJSON(),
+  ...approvalView(doc, actor, { segregation: await getSegregationOfDuties(site) }),
+});
 
 /** Decimal places of amounts (Settings > General), 2 when not set. */
 const getPrecision = async (site) => {
@@ -163,7 +167,7 @@ const assertAccountInSite = async (accountId, site) => {
 
 module.exports = {
   getSegregationOfDuties,
-  getHighValueLimit,
+  withApprovalView,
   assertAccountInSite,
   getMappedAccount,
   priceDocument,

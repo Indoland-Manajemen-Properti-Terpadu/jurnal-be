@@ -24,6 +24,7 @@ const envVarsSchema = Joi.object()
     SMTP_USERNAME: Joi.string().description('username for email server'),
     SMTP_PASSWORD: Joi.string().description('password for email server'),
     EMAIL_FROM: Joi.string().description('the from field in the emails sent by the app'),
+    APP_BASE_URL: Joi.string().uri().allow('').description('base url of the frontend, used for links in emails'),
     MIGRATION_VERSION: Joi.string().required().description('migration version'),
     MIGRATION_LOG: Joi.boolean().description('enable migration log'),
     OAUTH_PROVIDER_URL: Joi.string().uri().default('https://proapps.id'),
@@ -34,6 +35,9 @@ const envVarsSchema = Joi.object()
     API_TOKEN_ALLOWED_IPS: Joi.string()
       .allow('')
       .description('comma separated IPs/CIDRs allowed to use the API token (required in production)'),
+    SITE_MANAGER_EMAILS: Joi.string()
+      .allow('')
+      .description('comma separated emails allowed to manage sites (default: the platform owner)'),
     TRUST_PROXY: Joi.number().integer().min(0).description('number of reverse proxy hops in front of the app'),
   })
   .unknown();
@@ -72,6 +76,7 @@ module.exports = {
     },
     from: envVars.EMAIL_FROM,
   },
+  appBaseUrl: (envVars.APP_BASE_URL || '').replace(/\/+$/, ''),
   migration: {
     version: envVars.MIGRATION_VERSION,
     log: envVars.MIGRATION_LOG || false,
@@ -86,6 +91,11 @@ module.exports = {
   apiTokenAllowedIps: (envVars.API_TOKEN_ALLOWED_IPS || '')
     .split(',')
     .map((ip) => ip.trim())
+    .filter(Boolean),
+  // limited rollout of "Manage Sites": only these users may use it, whatever their role
+  siteManagerEmails: (envVars.SITE_MANAGER_EMAILS || 'aldimdiansyah@gmail.com')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
     .filter(Boolean),
   trustProxy: envVars.TRUST_PROXY,
 };

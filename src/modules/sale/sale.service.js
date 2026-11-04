@@ -30,12 +30,14 @@ const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const { API_ACTOR } = require('../../constant/actor');
 const logger = require('../../config/logger');
+const config = require('../../config/config');
 const { round } = require('../../utils/math');
 const {
   SALE_STATUS,
   DISCOUNT_TYPE,
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
+const { buildDisplayStatusFilter } = require('./sale.status');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -141,6 +143,104 @@ const calculateSaleTotals = async (data, siteId) => {
     remainingAmount: finalAmount,
     adjustedAmount: typeof data.adjustedAmount === 'number' ? data.adjustedAmount : 0,
   };
+};
+
+/**
+ * Post the auto journals (AR / sales / tax) of a sale, one per item, and link them to the items.
+ * With `isAtomic` a failing journal aborts the caller's transaction; otherwise it is logged and skipped.
+ * @param {Sale} sale
+ * @param {Object} options
+ * @returns {Promise<void>}
+ */
+const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false } = {}) => {
+  const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
+  const globalTaxMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_tax_payable');
+
+  let isSaleUpdated = false;
+
+  for (let i = 0; i < sale.items.length; i++) {
+    const item = sale.items[i];
+    const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
+    const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
+
+    if (accountReceivableId && salesAccountId) {
+      const baseAmount = item.amount || 0;
+      const taxAmount = item.taxAmount || 0;
+      const totalAmount = baseAmount + taxAmount;
+
+      if (totalAmount > 0) {
+        let productName = 'Unknown Product';
+        if (item.product && item.product.name) {
+          productName = item.product.name;
+        } else {
+          const productId = item.product?._id ? item.product._id.toString() : item.product?.toString();
+          const product = productCache[productId];
+          if (product) productName = product.name;
+        }
+        
+        const journalDetails = [];
+        
+        journalDetails.push({
+          account: accountReceivableId,
+          debit: totalAmount,
+          credit: 0,
+          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
+        });
+        
+        journalDetails.push({
+          account: salesAccountId,
+          debit: 0,
+          credit: baseAmount,
+          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
+        });
+
+        if (taxAmount > 0) {
+          let taxAccountId = null;
+          if (item.tax) {
+            const taxDoc = await Tax.findById(item.tax);
+            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
+          }
+          if (!taxAccountId) {
+            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
+          }
+
+          if (taxAccountId) {
+            journalDetails.push({
+              account: taxAccountId,
+              debit: 0,
+              credit: taxAmount,
+              description: `Auto Journal Tax for Sale ${sale.transactionNumber} - ${productName}`,
+            });
+          } else {
+            logger.warn(`Missing tax account for auto journal in Sale ${sale.transactionNumber}`);
+          }
+        }
+        
+        try {
+          const journal = await journalService.createJournalTransaction({
+            site: sale.site,
+            transactionDate: sale.transactionDate,
+            description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
+            transactionDetail: journalDetails,
+          }, session, performedBy);
+
+          // eslint-disable-next-line no-param-reassign
+          sale.items[i].journalTransaction = journal._id;
+          isSaleUpdated = true;
+          logger.info(`Auto journal created for Sale Item: ${sale.transactionNumber} - ${productName}`);
+        } catch (error) {
+          if (isAtomic) throw error;
+          logger.error(`Failed to create auto journal for Sale Item ${sale.transactionNumber} - ${productName}:`, error);
+        }
+      }
+    }
+  }
+
+  if (isSaleUpdated) {
+    await sale.save({ session });
+  }
+
 };
 
 /**
@@ -261,13 +361,9 @@ const createSale = async (data, performedBy = null) => {
     adjustedAmount: typeof calculated.adjustedAmount === 'number' ? calculated.adjustedAmount : 0,
     paidAmount: 0,
     attachments: attachments.map((a) => a._id),
-    status: SALE_STATUS.SENT,
+    status: saleData.status === SALE_STATUS.DRAFT ? SALE_STATUS.DRAFT : SALE_STATUS.SENT,
     createdByApi: performedBy === API_ACTOR,
   };
-
-  const globalArMapping = await settingService.getAccountMappingByKey(saleData.site, 'accounts_receivable');
-  const globalRevenueMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_revenue');
-  const globalTaxMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_tax_payable');
 
   // Sales with an externalId come from an external system and must not exist without their journals,
   // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
@@ -281,88 +377,9 @@ const createSale = async (data, performedBy = null) => {
     id: sale._id
   });
 
-  // Auto Journal Logic
-  let isSaleUpdated = false;
-
-  for (let i = 0; i < sale.items.length; i++) {
-    const item = sale.items[i];
-    const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
-    const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
-
-    if (accountReceivableId && salesAccountId) {
-      const baseAmount = item.amount || 0;
-      const taxAmount = item.taxAmount || 0;
-      const totalAmount = baseAmount + taxAmount;
-
-      if (totalAmount > 0) {
-        let productName = 'Unknown Product';
-        if (item.product && item.product.name) {
-          productName = item.product.name;
-        } else {
-          const productId = item.product?._id ? item.product._id.toString() : item.product?.toString();
-          const product = productCache[productId];
-          if (product) productName = product.name;
-        }
-        
-        const journalDetails = [];
-        
-        journalDetails.push({
-          account: accountReceivableId,
-          debit: totalAmount,
-          credit: 0,
-          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
-        });
-        
-        journalDetails.push({
-          account: salesAccountId,
-          debit: 0,
-          credit: baseAmount,
-          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
-        });
-
-        if (taxAmount > 0) {
-          let taxAccountId = null;
-          if (item.tax) {
-            const taxDoc = await Tax.findById(item.tax);
-            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
-          }
-          if (!taxAccountId) {
-            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
-          }
-
-          if (taxAccountId) {
-            journalDetails.push({
-              account: taxAccountId,
-              debit: 0,
-              credit: taxAmount,
-              description: `Auto Journal Tax for Sale ${sale.transactionNumber} - ${productName}`,
-            });
-          } else {
-            logger.warn(`Missing tax account for auto journal in Sale ${sale.transactionNumber}`);
-          }
-        }
-        
-        try {
-          const journal = await journalService.createJournalTransaction({
-            site: sale.site,
-            transactionDate: sale.transactionDate,
-            description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
-            transactionDetail: journalDetails,
-          }, session, performedBy);
-
-          sale.items[i].journalTransaction = journal._id;
-          isSaleUpdated = true;
-          logger.info(`Auto journal created for Sale Item: ${sale.transactionNumber} - ${productName}`);
-        } catch (error) {
-          if (isAtomic) throw error;
-          logger.error(`Failed to create auto journal for Sale Item ${sale.transactionNumber} - ${productName}:`, error);
-        }
-      }
-    }
-  }
-
-  if (isSaleUpdated) {
-    await sale.save({ session });
+  // A draft is only saved: its journals are posted when it is sent
+  if (sale.status !== SALE_STATUS.DRAFT) {
+    await postSaleJournals(sale, { productCache, performedBy, session, isAtomic });
   }
 
   if (session) await session.commitTransaction();
@@ -398,7 +415,8 @@ const getSales = async (
     customer,
     startDate,
     endDate,
-    tags
+    tags,
+    paymentStatus
   } = {}
 ) => {
   const filter = {
@@ -433,6 +451,10 @@ const getSales = async (
   }
 
   if (status) filter.status = status;
+  if (paymentStatus) {
+    // Draft / Belum Lunas / Lunas / Jatuh Tempo (derived from the remaining amount and due date)
+    filter.$and = [...(filter.$and || []), buildDisplayStatusFilter(paymentStatus)];
+  }
   if (customer) filter.customer = toObjectId(customer, 'customer');
   if (tags) {
     const tagsArray = Array.isArray(tags) ? tags : tags.split(',').filter(Boolean);
@@ -745,6 +767,14 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot update a voided sale');
   }
+  // A status change posts or reverses journals, so it only goes through the send and void endpoints
+  if (updateData.status && updateData.status !== sale.status) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Status penjualan tidak dapat diubah lewat update. Gunakan endpoint kirim (send) atau void.'
+    );
+  }
+  delete updateData.status;
 
   // Recalculate if items changed
   if (updateData.items) {
@@ -1282,7 +1312,7 @@ const getReceivablesByCustomer = async (siteId, options = {}) => {
       $match: {
         site: parsedSiteId,
         deleted: false,
-        status: { $nin: ['VOID'] },
+        status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT] },
         remainingAmount: { $gt: 0 },
       },
     },
@@ -1617,8 +1647,153 @@ const syncSaleRemoveItem = async (externalId, body, siteId) => {
   return pendingChange;
 };
 
+/**
+ * Email the invoice (PDF attached) to the customer. Uses the emails saved on the sale, else the customer's emails.
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<{recipients: string[]}>}
+ */
+const sendInvoiceEmail = async (saleId, siteId) => {
+  const sale = await getSaleById(saleId, siteId);
+  if (sale.status === SALE_STATUS.DRAFT || sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Invoice draft atau void tidak dapat dikirim');
+  }
+
+  let recipients = (sale.emails || []).filter(Boolean);
+  if (recipients.length === 0) {
+    const customerId = sale.customer && sale.customer._id ? sale.customer._id : sale.customer;
+    const contact = await Contact.findById(customerId).setOptions({ autopopulate: false }).select('emails');
+    recipients = ((contact && contact.emails) || []).filter(Boolean);
+  }
+  if (recipients.length === 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Customer tidak memiliki alamat email');
+  }
+
+  const pdfBuffer = await printSaleToPdf(saleId, siteId);
+  let invoiceUrl = null;
+  if (config.appBaseUrl) {
+    const withLink = await generateInvoiceLink(saleId, siteId);
+    invoiceUrl = `${config.appBaseUrl}/invoice/${withLink.invoiceLink}`;
+  }
+  const customerName = sale.customer && sale.customer.displayName ? sale.customer.displayName : 'Pelanggan';
+  const subject = `Invoice ${sale.transactionNumber}`;
+  const text = `Yth. ${customerName},
+
+Terlampir invoice ${sale.transactionNumber} sebesar Rp ${sale.finalAmount.toLocaleString('id-ID')}, jatuh tempo ${moment(
+    sale.dueDate
+  ).format('DD/MM/YYYY')}.
+${sale.message ? `\n${sale.message}\n` : ''}${invoiceUrl ? `\nLihat invoice online: ${invoiceUrl}\n` : ''}
+Terima kasih.`;
+
+  // loaded on first use: it opens an SMTP connection check when imported
+  // eslint-disable-next-line global-require
+  const emailService = require('../../services/email.service');
+  await emailService.sendEmail(recipients, subject, text, {
+    attachments: [{ filename: `invoice-${sale.transactionNumber}.pdf`, content: pdfBuffer, contentType: 'application/pdf' }],
+  });
+  logger.info(`Invoice emailed: ${sale.transactionNumber}`, { id: sale._id, recipients: recipients.length });
+  return { recipients };
+};
+
+/**
+ * Same as sendInvoiceEmail but never throws: the sale is already saved, so a mail problem is reported, not raised.
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<{emailSent: boolean, emailError?: string}>}
+ */
+const trySendInvoiceEmail = async (saleId, siteId) => {
+  try {
+    await sendInvoiceEmail(saleId, siteId);
+    return { emailSent: true };
+  } catch (error) {
+    logger.warn('Invoice email not sent', { saleId, error: error.message });
+    return { emailSent: false, emailError: error.message };
+  }
+};
+
+/**
+ * Issue a draft sale: post its journals and mark it as sent. Already issued sales are left as they are.
+ * @param {string} saleId
+ * @param {string} siteId
+ * @param {string|null} performedBy
+ * @returns {Promise<Sale>}
+ */
+const sendSale = async (saleId, siteId, performedBy = null) => {
+  const sale = await getSaleById(saleId, siteId);
+  assertManageableByActor(sale, performedBy);
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot send a voided sale');
+  }
+  if (sale.status !== SALE_STATUS.DRAFT) {
+    return sale;
+  }
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    sale.status = SALE_STATUS.SENT;
+    await postSaleJournals(sale, { performedBy, session, isAtomic: true });
+    await sale.save({ session });
+    await session.commitTransaction();
+  } catch (error) {
+    if (session.inTransaction()) await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+
+  logger.info(`Sale sent: ${sale.transactionNumber}`, { id: sale._id });
+  return sale;
+};
+
+/**
+ * Total receivable of the site split into overdue (due date before today) and not yet due.
+ * Drafts, voided and fully paid sales are not counted.
+ * @param {string} siteId
+ * @returns {Promise<Object>}
+ */
+const getReceivableSummary = async (siteId) => {
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
+  const today = moment().startOf('day').toDate();
+  const isOverdue = { $lt: ['$dueDate', today] };
+
+  const [row] = await Sale.aggregate([
+    {
+      $match: {
+        site: toObjectId(siteId, 'siteId'),
+        deleted: false,
+        status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT, SALE_STATUS.PAID] },
+        remainingAmount: { $gt: 0 },
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        overdueAmount: { $sum: { $cond: [isOverdue, '$remainingAmount', 0] } },
+        overdueCount: { $sum: { $cond: [isOverdue, 1, 0] } },
+        notDueAmount: { $sum: { $cond: [isOverdue, 0, '$remainingAmount'] } },
+        notDueCount: { $sum: { $cond: [isOverdue, 0, 1] } },
+      },
+    },
+  ]);
+
+  const overdue = { amount: round(row ? row.overdueAmount : 0, precision), count: row ? row.overdueCount : 0 };
+  const notDue = { amount: round(row ? row.notDueAmount : 0, precision), count: row ? row.notDueCount : 0 };
+  return {
+    overdue,
+    notDue,
+    total: { amount: round(overdue.amount + notDue.amount, precision), count: overdue.count + notDue.count },
+  };
+};
+
 module.exports = {
   exportSalesByCustomer,
+  getReceivableSummary,
+  sendSale,
+  sendInvoiceEmail,
+  trySendInvoiceEmail,
   getReceivablesByCustomer,
   calculateSaleTotals,
   createSale,

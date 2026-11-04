@@ -66,6 +66,14 @@
     {
       "key": "creditApplicationId",
       "value": ""
+    },
+    {
+      "key": "approverRoleId",
+      "value": ""
+    },
+    {
+      "key": "approverRoleId2",
+      "value": ""
     }
   ],
   "item": [
@@ -3014,6 +3022,367 @@
                   "  pm.expect(json).to.have.property('code');",
                   "  pm.expect(json).to.have.property('message');",
                   "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Pengaturan alur persetujuan",
+      "description": "Butuh hak Alur Persetujuan (JP-SETT-AF). Mengubah aturan berlaku pada dokumen yang diajukan sesudahnya; dokumen yang sedang menunggu memakai salinan alur saat diajukan.",
+      "item": [
+        {
+          "name": "Alur persetujuan: daftar langkah dan aturan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/approval-rules?feature=PURCHASE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "approval-rules"
+              ],
+              "query": [
+                {
+                  "key": "feature",
+                  "value": "PURCHASE"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('ada tiga langkah pembelian', () => pm.expect(pm.response.json().data).to.have.lengthOf(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alur persetujuan: role yang bisa dipilih",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/approval-rules/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "approval-rules",
+                "roles"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "const roles = pm.response.json().data;",
+                  "pm.test('ada role', () => pm.expect(roles.length).to.be.above(1));",
+                  "pm.collectionVariables.set('approverRoleId', roles[0].id);",
+                  "pm.collectionVariables.set('approverRoleId2', roles[1].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alur persetujuan: atur PO (dua tingkat, tingkat 2 harus semua role)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/approval-rules/PURCHASE_ORDER",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "approval-rules",
+                "PURCHASE_ORDER"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Role yang dipilih otomatis mendapat hak menu persetujuan PO (read + update) dan read menu Purchase; hak dicabut bila role dikeluarkan.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"levels\": [\n    {\n      \"name\": \"Persetujuan\",\n      \"mode\": \"ANY\",\n      \"roles\": [\n        \"{{approverRoleId}}\"\n      ],\n      \"minAmount\": 0\n    },\n    {\n      \"name\": \"Nominal besar\",\n      \"mode\": \"ALL\",\n      \"roles\": [\n        \"{{approverRoleId}}\",\n        \"{{approverRoleId2}}\"\n      ],\n      \"minAmount\": 10000000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('dua tingkat', () => pm.expect(pm.response.json().data.levels).to.have.lengthOf(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alur persetujuan: tingkat pertama dengan minAmount -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/approval-rules/PURCHASE_ORDER",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "approval-rules",
+                "PURCHASE_ORDER"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"levels\": [\n    {\n      \"name\": \"Salah\",\n      \"mode\": \"ANY\",\n      \"roles\": [\n        \"{{approverRoleId}}\"\n      ],\n      \"minAmount\": 500\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alur persetujuan: PR tidak punya nominal -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/approval-rules/PURCHASE_REQUEST",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "approval-rules",
+                "PURCHASE_REQUEST"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"levels\": [\n    {\n      \"name\": \"Satu\",\n      \"mode\": \"ANY\",\n      \"roles\": [\n        \"{{approverRoleId}}\"\n      ],\n      \"minAmount\": 0\n    },\n    {\n      \"name\": \"Dua\",\n      \"mode\": \"ANY\",\n      \"roles\": [\n        \"{{approverRoleId2}}\"\n      ],\n      \"minAmount\": 1000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alur persetujuan: role tidak dikenal -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/approval-rules/PURCHASE_PAYMENT",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "approval-rules",
+                "PURCHASE_PAYMENT"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"levels\": [\n    {\n      \"name\": \"Satu\",\n      \"mode\": \"ANY\",\n      \"roles\": [\n        \"64b000000000000000000000\"\n      ],\n      \"minAmount\": 0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alur persetujuan: detail role memuat hak dari aturan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/access-roles/{{approverRoleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "access-roles",
+                "{{approverRoleId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('format respons {code, message}', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('code');",
+                  "  pm.expect(json).to.have.property('message');",
+                  "});",
+                  "pm.test('ada approvalGrants', () => pm.expect(pm.response.json()).to.have.property('approvalGrants'));"
                 ]
               }
             }

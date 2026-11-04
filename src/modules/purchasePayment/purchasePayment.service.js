@@ -21,9 +21,10 @@ const { billRemaining, billStatusAfterSettlement } = require('../purchaseBill/pu
 const { Contact } = require('../contact/contact.model');
 const { Account } = require('../account/account.model');
 const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
-const { APPROVAL_DOC, JOURNAL_SOURCE } = require('../purchase/purchase.constant');
+const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
-const approval = require('../purchase/purchaseApproval.common');
+const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
 
@@ -275,10 +276,7 @@ const submitPurchasePayment = async (paymentId, site, userId) => {
     paymentDate: doc.transactionDate,
     excludeId: doc._id,
   });
-  approval.submitForApproval(doc, APPROVAL_DOC.PAYMENT, {
-    amount: doc.totalAmount,
-    highValueLimit: await common.getHighValueLimit(site),
-  });
+  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_PAYMENT', doc.totalAmount));
   doc.status = PAYMENT_STATUS.PENDING_APPROVAL;
   doc.updatedBy = userId;
   await doc.save();
@@ -290,7 +288,7 @@ const submitPurchasePayment = async (paymentId, site, userId) => {
 const approvePurchasePayment = async (paymentId, site, actor, note) => {
   const doc = await getPurchasePaymentById(paymentId, site);
   common.assertStatus(doc, [PAYMENT_STATUS.PENDING_APPROVAL], 'Payment voucher tidak sedang menunggu persetujuan');
-  const isLast = approval.recordApproval(doc, APPROVAL_DOC.PAYMENT, actor, note, {
+  const isLast = engine.recordApproval(doc, actor, note, {
     segregation: await common.getSegregationOfDuties(site),
   });
   if (isLast) doc.status = PAYMENT_STATUS.APPROVED;
@@ -304,7 +302,7 @@ const approvePurchasePayment = async (paymentId, site, actor, note) => {
 const rejectPurchasePayment = async (paymentId, site, actor, reason) => {
   const doc = await getPurchasePaymentById(paymentId, site);
   common.assertStatus(doc, [PAYMENT_STATUS.PENDING_APPROVAL], 'Payment voucher tidak sedang menunggu persetujuan');
-  approval.recordRejection(doc, APPROVAL_DOC.PAYMENT, actor, reason, {
+  engine.recordRejection(doc, actor, reason, {
     segregation: await common.getSegregationOfDuties(site),
   });
   doc.status = PAYMENT_STATUS.REJECTED;
@@ -325,7 +323,7 @@ const payPurchasePayment = async (paymentId, site, actor) => {
   try {
     const doc = await getPurchasePaymentById(paymentId, site, { session });
     common.assertStatus(doc, [PAYMENT_STATUS.APPROVED], 'Hanya payment voucher yang sudah disetujui yang bisa dibayar');
-    approval.assertDifferentUser(
+    engine.assertDifferentUser(
       doc.createdBy,
       actor,
       'Pembayaran harus dilakukan oleh orang yang berbeda dari pembuat voucher',

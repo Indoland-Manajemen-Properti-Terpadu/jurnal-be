@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const pick = require('../utils/pick');
 const ApiError = require('../utils/ApiError');
+const config = require('../config/config');
 const catchAsync = require('../utils/catchAsync');
 const { userService, tokenService, menuService, rbacAuditLogService } = require('../services');
 
@@ -82,7 +83,9 @@ const getMyPermissions = catchAsync(async (req, res) => {
       delete: !!p.delete,
     }));
   }
-  res.send({ role: user.role, permissions });
+  // Manage Sites is limited to specific accounts, so the UI cannot infer it from the permissions alone
+  const canManageSites = config.siteManagerEmails.includes(String(user.email || '').toLowerCase());
+  res.send({ role: user.role, permissions, canManageSites });
 });
 
 const changeMyPassword = catchAsync(async (req, res) => {

@@ -14,6 +14,10 @@ const MENU = {
   // id kept as `JP-SETT-CT` so existing permission data keeps working
   SETTING_ROLE: 'JP-SETT-CT',
   SETTING_APPROVAL: 'JP-SETT-AS',
+  // who approves each approval step (roles, any/all); `JP-SETT-AS` above is the pending changes screen
+  SETTING_APPROVAL_FLOW: 'JP-SETT-AF',
+  // manage sites (tenants); also limited to `config.siteManagerEmails` while the feature is in limited rollout
+  SETTING_SITE: 'JP-SETT-SITE',
   PETTY_CASH: 'JP-PC',
   PETTY_CASH_VOUCHER: 'JP-PC-VCH',
   PETTY_CASH_COUNT: 'JP-PC-CNT',
@@ -30,7 +34,6 @@ const MENU = {
   PURCHASE_APPROVAL_PR: 'JP-PURCH-APR-PR',
   PURCHASE_APPROVAL_PO: 'JP-PURCH-APR-PO',
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
-  PURCHASE_APPROVAL_HIGH: 'JP-PURCH-APR-HI',
   PURCHASE_REPORT: 'JP-PURCH-RPT',
 };
 

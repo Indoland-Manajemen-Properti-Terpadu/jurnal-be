@@ -106,6 +106,9 @@ const applySalePayment = async (data, performedBy, session) => {
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
   }
+  if (sale.status === SALE_STATUS.DRAFT) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a draft sale. Send the sale first');
+  }
 
   // Check period lock before allowing payment creation
   const lockedPeriod = await AccountingPeriod.findOne({
@@ -434,7 +437,7 @@ const applySalePayment = async (data, performedBy, session) => {
     ...data,
     depositAccount: debitAccount,
     paymentMethod: data.paymentMethod || null,
-    attachments: attachments.map((a) => a._id),
+    attachments,
     journalTransaction: journalTrx._id,
   };
 
@@ -513,6 +516,9 @@ const createExternalSalePayment = async (data) => {
   }
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
+  }
+  if (sale.status === SALE_STATUS.DRAFT) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a draft sale. Send the sale first');
   }
 
   // Validate payment method

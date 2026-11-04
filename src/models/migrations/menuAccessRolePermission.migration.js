@@ -44,7 +44,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
     description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
-• Pembelian: semua dokumen dan laporan hutang; menyetujui pembayaran vendor (bukan PR dan PO)
+• Pembelian: semua dokumen dan laporan hutang; default menyetujui pembayaran vendor (diatur di Pengaturan > Alur Persetujuan)
 • Opname dan reimbursement kas kecil: disetujui Accountant bila bukan property management; untuk property management oleh Building Manager lalu Chief Finance
 • Kas kecil: membentuk dan menutup dana, menyetujui voucher/opname/reimbursement/kasbon, verifikasi Finance kasbon, kontrol blokir kasbon
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
@@ -87,14 +87,14 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
     isDefault: true,
     description: `Persetujuan tahap pertama opname kas dan reimbursement (top-up) kas kecil.
-• Menyetujui purchase request (PR) dan melihat dokumen pembelian
+• Default menyetujui purchase request (PR; diatur di Pengaturan > Alur Persetujuan)
 • Bisa mengajukan kasbon`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Persetujuan tahap akhir opname kas dan reimbursement (top-up) kas kecil, setelah Building Manager.
-• Menyetujui PO dan pembayaran vendor (termasuk persetujuan nominal besar), serta melihat laporan hutang
+• Default menyetujui PO dan pembayaran vendor (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang
 • Bisa mengajukan kasbon`,
   },
 ];
@@ -136,7 +136,13 @@ const dataPermission = [
     ])
   ),
   // 1 - Admin
-  menuMigration.data.map(setCRUD([{ menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue }])),
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
+      // managing sites is for the platform owner, not for the admin of a single site
+      { menuId: MENU.SETTING_SITE },
+    ])
+  ),
   // 2 - Accountant (Finance: approves and controls petty cash)
   menuMigration.data.map(
     setCRUD([
@@ -148,9 +154,10 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_APPROVAL_CF },
       // purchase: everything except approving PRs and POs (approved by Building Manager and Chief Finance)
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      // who approves is set in Settings > Alur Persetujuan, which gives the approval menus to the chosen roles
       { menuId: MENU.PURCHASE_APPROVAL_PR },
       { menuId: MENU.PURCHASE_APPROVAL_PO },
-      { menuId: MENU.PURCHASE_APPROVAL_HIGH },
+      { menuId: MENU.PURCHASE_APPROVAL_PAY },
     ])
   ),
   // 3 - Banker (pays reimbursements from the bank)
@@ -178,7 +185,6 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_APPROVAL_PR },
       { menuId: MENU.PURCHASE_APPROVAL_PO },
       { menuId: MENU.PURCHASE_APPROVAL_PAY },
-      { menuId: MENU.PURCHASE_APPROVAL_HIGH },
       advanceRequester,
     ])
   ),
@@ -204,7 +210,6 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, read: tr },
       { menuId: MENU.PETTY_CASH_APPROVAL_BM, ...allTrue },
       { menuId: MENU.PURCHASE, read: tr },
-      { menuId: MENU.PURCHASE_APPROVAL_PR, read: tr, update: tr },
       advanceRequester,
     ])
   ),
@@ -214,9 +219,6 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, read: tr },
       { menuId: MENU.PETTY_CASH_APPROVAL_CF, ...allTrue },
       { menuId: MENU.PURCHASE, read: tr },
-      { menuId: MENU.PURCHASE_APPROVAL_PO, read: tr, update: tr },
-      { menuId: MENU.PURCHASE_APPROVAL_PAY, read: tr, update: tr },
-      { menuId: MENU.PURCHASE_APPROVAL_HIGH, read: tr, update: tr },
       { menuId: MENU.PURCHASE_REPORT, read: tr },
       advanceRequester,
     ])

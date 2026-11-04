@@ -16,6 +16,7 @@ const { fieldMap, idMap } = require('../utils/arrayMap');
 const { ACCESS_METHOD } = require('../constant/roles');
 const ApiError = require('../utils/ApiError');
 const { findExceedingRights } = require('../utils/permissionRights');
+const approvalService = require('../modules/approval/approval.service');
 
 const getAccessRoles = catchAsync(async (req, res) => {
   const filter = pick(req.query, ['isDefault']);
@@ -37,7 +38,9 @@ const getAccessRoles = catchAsync(async (req, res) => {
 const getAccessRoleDetail = catchAsync(async (req, res) => {
   const { id } = pick(req.params, ['id']);
   const result = await accessRoleService.getAccessRolesDetail({ id, site: req.site.id });
-  res.send(result);
+  // rights that Alur Persetujuan gave this role: shown locked in the matrix, changed only there
+  const approvalGrants = await approvalService.getGrantsOfRole(req.site.id, id);
+  res.send({ ...result.toJSON(), approvalGrants });
 });
 
 /**
@@ -165,6 +168,9 @@ const deleteAccessRole = catchAsync(async (req, res) => {
   }
   if ((await userService.countUsersByAccessRole(id)) > 0) {
     throw new ApiError(httpStatus.CONFLICT, 'Access Role is still assigned to users');
+  }
+  if (await approvalService.isRoleUsed(req.site.id, id)) {
+    throw new ApiError(httpStatus.CONFLICT, 'Role masih dipakai pada Alur Persetujuan. Keluarkan dulu dari pengaturan itu');
   }
 
   const before = summarizeRole({

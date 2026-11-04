@@ -10,15 +10,12 @@ const validation = require('./purchasePayment.validations');
 const router = express.Router();
 
 // approvers may not hold `Pembayaran Pembelian`, but must see the vouchers waiting for them
-const read = [
-  auth(),
-  menuAccess.any([MENU.PURCHASE_PAYMENT, MENU.PURCHASE_APPROVAL_PAY, MENU.PURCHASE_APPROVAL_HIGH], ACCESS_METHOD.READ),
-];
+const read = [auth(), menuAccess.any([MENU.PURCHASE_PAYMENT, MENU.PURCHASE_APPROVAL_PAY], ACCESS_METHOD.READ)];
 const create = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.CREATE)];
 const update = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.DELETE)];
-// the service checks the permission of the level the voucher waits for
-const decide = [auth(), menuAccess.any([MENU.PURCHASE_APPROVAL_PAY, MENU.PURCHASE_APPROVAL_HIGH], ACCESS_METHOD.UPDATE)];
+// the service checks the role of the level the voucher waits for (Settings > Alur Persetujuan)
+const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_PAY, ACCESS_METHOD.UPDATE)];
 
 router
   .route('/')

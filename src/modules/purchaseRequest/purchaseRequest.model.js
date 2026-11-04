@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { approvalFields } = require('../purchase/purchaseApproval.fields');
+const { approvalFields } = require('../approval/approval.fields');
 const { PR_STATUS, PROCUREMENT_MODE } = require('./purchaseRequest.constant');
 
 const requestItemSchema = mongoose.Schema({

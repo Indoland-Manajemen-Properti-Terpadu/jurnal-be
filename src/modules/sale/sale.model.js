@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { SALE_STATUS, DISCOUNT_TYPE } = require('./sale.constant');
+const { getDisplayStatus } = require('./sale.status');
 
 const saleItemSchema = mongoose.Schema(
   {
@@ -258,6 +259,8 @@ saleSchema.options.toJSON = Object.assign(saleSchema.options.toJSON || {}, {
       ret = originalToJSONTransform(doc, ret, options);
     }
     ret.adjustedAmount = typeof ret.adjustedAmount === 'number' ? ret.adjustedAmount : 0;
+    // Draft / Belum Lunas / Lunas / Jatuh Tempo, derived so it stays correct as the due date passes
+    ret.displayStatus = getDisplayStatus(ret);
     if (Array.isArray(ret.items)) {
       ret.items.forEach((item) => {
         item.adjustedAmount = typeof item.adjustedAmount === 'number' ? item.adjustedAmount : 0;
@@ -274,6 +277,8 @@ saleSchema.options.toObject = Object.assign(saleSchema.options.toObject || {}, {
       ret = originalToObjectTransform(doc, ret, options);
     }
     ret.adjustedAmount = typeof ret.adjustedAmount === 'number' ? ret.adjustedAmount : 0;
+    // Draft / Belum Lunas / Lunas / Jatuh Tempo, derived so it stays correct as the due date passes
+    ret.displayStatus = getDisplayStatus(ret);
     if (Array.isArray(ret.items)) {
       ret.items.forEach((item) => {
         item.adjustedAmount = typeof item.adjustedAmount === 'number' ? item.adjustedAmount : 0;

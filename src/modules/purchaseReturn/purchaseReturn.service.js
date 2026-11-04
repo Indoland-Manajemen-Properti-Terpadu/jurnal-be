@@ -14,7 +14,7 @@ const { Contact } = require('../contact/contact.model');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
-const { assertDifferentUser } = require('../purchase/purchaseApproval.common');
+const { assertDifferentUser } = require('../approval/approval.engine');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
 

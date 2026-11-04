@@ -2,6 +2,7 @@ const express = require('express');
 const authRoute = require('./auth.route');
 const userRoute = require('./user.route');
 const siteRoute = require('./site.route');
+const siteManagementRoute = require('./siteManagement.route');
 const menuRoute = require('./menu.route');
 const accessRoleRoute = require('./accessRole.route');
 const rbacAuditLogRoute = require('./rbacAuditLog.route');
@@ -32,6 +33,7 @@ const GoodsReceiptModule = require('../../modules/goodsReceipt');
 const PurchaseBillModule = require('../../modules/purchaseBill');
 const PurchasePaymentModule = require('../../modules/purchasePayment');
 const PurchaseReturnModule = require('../../modules/purchaseReturn');
+const ApprovalModule = require('../../modules/approval');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 const BackupModule = require('../../modules/backup');
 const PettyCashModule = require('../../modules/pettyCash');
@@ -54,6 +56,10 @@ const defaultRoutes = [
   {
     path: '/site',
     route: siteRoute,
+  },
+  {
+    path: '/site-management',
+    route: siteManagementRoute,
   },
   {
     path: '/accounts',
@@ -158,6 +164,10 @@ const defaultRoutes = [
   {
     path: '/purchase-returns',
     route: PurchaseReturnModule.routes,
+  },
+  {
+    path: '/approval-rules',
+    route: ApprovalModule.routes,
   },
   {
     path: '/backups',

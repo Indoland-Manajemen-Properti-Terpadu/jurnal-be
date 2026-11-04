@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const saleService = require('./sale.service');
 const { API_ACTOR } = require('../../constant/actor');
+const { SALE_STATUS } = require('./sale.constant');
 
 module.exports.createSale = catchAsync(async (req, res) => {
   const payload = {
@@ -13,12 +14,18 @@ module.exports.createSale = catchAsync(async (req, res) => {
   };
   const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
   const sale = await saleService.createSale(payload, performedBy);
+
+  // "Save & Send": the sale is already saved, so a mail problem is reported next to it instead of failing the request
+  if (req.body.sendEmail && sale.status === SALE_STATUS.SENT) {
+    const emailResult = await saleService.trySendInvoiceEmail(sale.id, req.site.id);
+    return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', { ...sale.toJSON(), ...emailResult });
+  }
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', sale);
 });
 
 module.exports.getSales = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder, status, customer, startDate, endDate, tags } = req.query;
+  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, customer, startDate, endDate, tags } = req.query;
   const result = await saleService.getSales(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
@@ -26,6 +33,7 @@ module.exports.getSales = catchAsync(async (req, res) => {
     sortBy,
     sortOrder,
     status,
+    paymentStatus,
     customer,
     startDate,
     endDate,
@@ -151,7 +159,7 @@ module.exports.getReceivablesByCustomer = catchAsync(async (req, res) => {
 
 module.exports.getSalesByCustomer = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder, status, startDate, endDate, tags } = req.query;
+  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, startDate, endDate, tags } = req.query;
   const { customerId } = req.params;
 
   const result = await saleService.getSales(siteId, {
@@ -161,6 +169,7 @@ module.exports.getSalesByCustomer = catchAsync(async (req, res) => {
     sortBy,
     sortOrder,
     status,
+    paymentStatus,
     customer: customerId,
     startDate,
     endDate,
@@ -177,4 +186,17 @@ module.exports.exportSalesByCustomer = catchAsync(async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="sales-customer-${customerId}.xlsx"`);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   return res.send(buffer);
+});
+
+module.exports.sendSale = catchAsync(async (req, res) => {
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  const sale = await saleService.sendSale(req.params.saleId, req.site.id, performedBy);
+  const emailResult = req.body.sendEmail ? await saleService.trySendInvoiceEmail(sale.id, req.site.id) : {};
+  return ApiResponse.success(res, httpStatus.OK, 'Sale sent successfully', { ...sale.toJSON(), ...emailResult });
+});
+
+module.exports.getReceivableSummary = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const summary = await saleService.getReceivableSummary(siteId);
+  return ApiResponse.success(res, httpStatus.OK, 'Get receivable summary success', summary);
 });

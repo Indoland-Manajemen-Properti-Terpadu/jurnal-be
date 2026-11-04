@@ -10,15 +10,12 @@ const validation = require('./purchaseOrder.validations');
 const router = express.Router();
 
 // approvers may not hold `Purchase`, but must see the POs waiting for them
-const read = [
-  auth(),
-  menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PO, MENU.PURCHASE_APPROVAL_HIGH], ACCESS_METHOD.READ),
-];
+const read = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PO], ACCESS_METHOD.READ)];
 const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
 const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
-// the service checks the permission of the level the PO waits for
-const decide = [auth(), menuAccess.any([MENU.PURCHASE_APPROVAL_PO, MENU.PURCHASE_APPROVAL_HIGH], ACCESS_METHOD.UPDATE)];
+// the service checks the role of the level the PO waits for (Settings > Alur Persetujuan)
+const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_PO, ACCESS_METHOD.UPDATE)];
 
 router
   .route('/')
