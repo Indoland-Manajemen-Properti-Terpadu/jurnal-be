@@ -53,8 +53,8 @@ module.exports.draftInitCashAccount = {
     balances: Joi.array().items(
       Joi.object().keys({
         account: Joi.string().required().custom(objectId),
-        debit: Joi.number().default(0),
-        credit: Joi.number().default(0),
+        debit: Joi.number().min(0).default(0),
+        credit: Joi.number().min(0).default(0),
       })
     ),
   }),
@@ -65,14 +65,17 @@ module.exports.commitCashAccount = {
     draftId: Joi.string().custom(objectId),
   }),
   body: Joi.object().keys({
-    period: Joi.string(),
-    balances: Joi.array().items(
-      Joi.object().keys({
-        account: Joi.string().required().custom(objectId),
-        debit: Joi.number().default(0),
-        credit: Joi.number().default(0),
-      })
-    ),
+    period: Joi.date().iso().required(),
+    balances: Joi.array()
+      .items(
+        Joi.object().keys({
+          account: Joi.string().required().custom(objectId),
+          debit: Joi.number().min(0).default(0),
+          credit: Joi.number().min(0).default(0),
+        })
+      )
+      .min(1)
+      .required(),
   }),
 };
 

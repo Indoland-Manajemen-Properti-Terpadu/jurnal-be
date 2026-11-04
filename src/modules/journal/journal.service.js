@@ -327,27 +327,6 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   return created;
 };
 
-module.exports.createInitCashTransaction = async (data, session = null) => {
-  const journalDetail = await JournalTransactionDetail.findOne({
-    isOpeningBalance: true,
-    transactionType: 'OPENING_BALANCE',
-    account: data.transactionDetail.account,
-  }).session(session);
-
-  if (journalDetail) {
-    if (data.transactionDetail.debit !== undefined) {
-      journalDetail.debit = data.transactionDetail.debit;
-    }
-    if (data.transactionDetail.credit !== undefined) {
-      journalDetail.credit = data.transactionDetail.credit;
-    }
-
-    await journalDetail.save({ session });
-  } else {
-    await this.createJournalTransaction({ ...data, transactionDetail: [data.transactionDetail] }, session);
-  }
-};
-
 /**
  * Void a journal by posting a reversal journal.
  * @param {String} journalId

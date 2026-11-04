@@ -10,7 +10,6 @@ const { canUserAccessAccount } = require('./account.access');
 const ApiError = require('../../utils/ApiError');
 const { AccountDraft } = require('./accountDraft.model');
 const { AccountDraftLog } = require('./accountDraftLog.model');
-const { ld } = require('../../utils/lodash');
 const { idMap, accountMap } = require('../../utils/arrayMap');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
@@ -19,7 +18,12 @@ const journal = require('../journal');
 const logger = require('../../config/logger');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 
+const { buildOpeningBalanceLines, balanceWithEquity } = require('./openingBalance.util');
+const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
+const { AccountMapping } = require('../setting/setting.model');
+
 const { JournalTransactionDetail } = journal.modelDetail;
+const { JournalTransaction } = journal.model;
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
@@ -591,7 +595,87 @@ module.exports.resetDraftCashAccount = async (data, site) => {
   return deleteAccountDraft;
 };
 
+/**
+ * Opening balance date rules: it cannot fall in a locked/closed accounting period, and it cannot be
+ * later than the first regular transaction (otherwise that history would run without a starting balance).
+ * @param {Date|string} date
+ * @param {string} site
+ * @param {Object} [session]
+ * @throws {ApiError} 400
+ */
+const assertOpeningBalanceDate = async (date, site, session = null) => {
+  const targetDate = moment(date).startOf('day').toDate();
+
+  const period = await AccountingPeriod.findOne({
+    site,
+    isActive: true,
+    deleted: false,
+    startDate: { $lte: moment(date).endOf('day').toDate() },
+    endDate: { $gte: targetDate },
+  }).session(session);
+  if (period) {
+    const label = period.type === 'CLOSE' ? 'Tutup Buku' : 'Lock Period';
+    throw new ApiError(httpStatus.BAD_REQUEST, `Tanggal saldo awal berada dalam periode ${label} (${period.name})`);
+  }
+
+  // books already closed up to a later date: an opening balance dated before that would rewrite closed history
+  const closedPeriod = await AccountingPeriod.findOne({
+    site,
+    isActive: true,
+    deleted: false,
+    type: 'CLOSE',
+    endDate: { $gte: targetDate },
+  }).session(session);
+  if (closedPeriod) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Tanggal saldo awal tidak boleh sebelum akhir periode Tutup Buku (${closedPeriod.name})`
+    );
+  }
+
+  const firstTransaction = await JournalTransaction.findOne({
+    site,
+    deleted: false,
+    status: 'ACTIVE',
+    transactionType: { $ne: 'OPENING_BALANCE' },
+  })
+    .setOptions({ autopopulate: false })
+    .sort({ transactionDate: 1 })
+    .select('transactionDate transactionNumber')
+    .session(session)
+    .lean();
+  if (firstTransaction && moment(firstTransaction.transactionDate).isBefore(targetDate)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Tanggal saldo awal tidak boleh setelah transaksi pertama (${moment(firstTransaction.transactionDate).format(
+        'YYYY-MM-DD'
+      )}, jurnal #${firstTransaction.transactionNumber})`
+    );
+  }
+};
+
+/**
+ * Resolve the opening balance equity account from the account mapping.
+ * @param {string} site
+ * @param {Object} [session]
+ * @returns {Promise<string>} account id
+ */
+const getOpeningBalanceEquityAccountId = async (site, session = null) => {
+  const mapping = await AccountMapping.findOne({ site, key: 'opening_balance_equity' }).session(session);
+  const accountId = mapping && mapping.account && (mapping.account._id || mapping.account);
+  if (!accountId) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Akun Ekuitas Saldo Awal belum diatur pada Mapping Akun. Atur terlebih dahulu pada Pengaturan.'
+    );
+  }
+  return accountId;
+};
+
 module.exports.commitCashAccount = async ({ balances, period }, site, userId = null) => {
+  // Validate before opening a transaction: unique accounts, non-negative, one side each
+  const { lines: inputLines, difference } = buildOpeningBalanceLines(balances);
+
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -599,61 +683,72 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
     const existingDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
     const isUpdate = !!(existingDraft && existingDraft.publishedDate);
 
-    const accountIds = (balances || []).map((acc) => acc.account);
+    await assertOpeningBalanceDate(period, site, session);
+
+    // Any debit/credit difference goes to the opening balance equity account
+    let lines = inputLines;
+    if (difference !== 0) {
+      const equityAccountId = await getOpeningBalanceEquityAccountId(site, session);
+      lines = balanceWithEquity(inputLines, difference, equityAccountId);
+    }
+
+    const accountIds = lines.map((line) => line.account);
     const accounts = await Account.find({ _id: { $in: accountIds }, site }).session(session);
 
     if (accounts.length !== accountIds.length) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid account data');
     }
+    if (accounts.some((account) => account.category?.isDebit === undefined)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak memiliki tipe akun (debit/kredit)');
+    }
 
-    // Update amount account
-    const balanceAmount = ld.keyBy(balances, 'account');
-    await Promise.all(
-      accounts.map(async (account) => {
-        const debitBalance = balanceAmount[account.id].debit ? balanceAmount[account.id].debit : 0;
-        const creditBalance = balanceAmount[account.id].credit ? balanceAmount[account.id].credit : 0;
-        const isDebitAccount = account.category?.isDebit;
-        if (isDebitAccount === undefined) {
-          throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak memiliki tipe akun (debit/kredit)');
-        }
+    // Republish: void the previous opening balance journal(s). The reversal restores account amounts,
+    // so the new journal replaces the old balances instead of stacking on top of them.
+    const previousJournals = await JournalTransaction.find({
+      site,
+      transactionType: 'OPENING_BALANCE',
+      status: 'ACTIVE',
+      deleted: false,
+    })
+      .setOptions({ autopopulate: false })
+      .select('_id')
+      .session(session)
+      .lean();
+    // sequential on purpose: reversals touch the same account documents
+    // eslint-disable-next-line no-restricted-syntax
+    for (const previous of previousJournals) {
+      // eslint-disable-next-line no-await-in-loop
+      await journal.service.voidJournalTransaction(previous._id, userId, { session });
+    }
 
-        account.debit = debitBalance;
-        account.credit = creditBalance;
-        const isContra = account.isContra || false;
-
-        let impact = 0;
-        if (isDebitAccount) {
-          impact = isContra ? creditBalance - debitBalance : debitBalance - creditBalance;
-        } else {
-          impact = isContra ? debitBalance - creditBalance : creditBalance - debitBalance;
-        }
-
-        account.amount += impact;
-
-        await account.save({ session });
-      })
+    // Keep the debit/credit snapshot on the account; the amount itself is moved by the journal below
+    await Account.updateMany({ site }, { $set: { debit: 0, credit: 0 } }, { session });
+    await Account.bulkWrite(
+      lines.map((line) => ({
+        updateOne: {
+          filter: { _id: line.account, site },
+          update: { $set: { debit: line.debit || 0, credit: line.credit || 0 } },
+        },
+      })),
+      { session }
     );
 
-    // Create opening balance journal transaction
-    await Promise.all(
-      balances.map(async (acc) => {
-        const dataPayload = {
-          transactionNumber: 0,
-          transactionDate: period,
+    // One balanced journal for all accounts
+    await journal.service.createJournalTransaction(
+      {
+        transactionDate: period,
+        transactionType: 'OPENING_BALANCE',
+        isOpeningBalance: true,
+        notes: 'Saldo awal',
+        site,
+        transactionDetail: lines.map((line) => ({
+          ...line,
+          description: 'Opening balance',
           transactionType: 'OPENING_BALANCE',
-          transactionDetail: {
-            account: acc.account,
-            description: 'Opening balance',
-            ...(acc.debit && { debit: acc.debit }),
-            ...(acc.credit && { credit: acc.credit }),
-            isOpeningBalance: true,
-            transactionType: 'OPENING_BALANCE',
-          },
-          site,
-        };
-
-        await journal.service.createInitCashTransaction(dataPayload, session);
-      })
+        })),
+      },
+      session,
+      userId
     );
 
     // Update or create initial balance draft
@@ -677,7 +772,7 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
           period,
           publishedDate,
           performedBy: userId,
-          balances,
+          balances: lines,
           site,
         },
       ],

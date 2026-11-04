@@ -3,7 +3,6 @@ const httpStatus = require('http-status');
 const moment = require('moment');
 const mongoose = require('mongoose');
 const { AccountingPeriod } = require('./accountingPeriod.model');
-const { JournalTransaction } = require('../journal/journal.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const settingService = require('../setting/setting.service');
@@ -95,14 +94,23 @@ module.exports.createPeriod = async (data) => {
 };
 
 /**
- * Process book closing: recalculate and set new opening balances for all accounts
+ * Process book closing: resync account balances and post the closing journal for revenue/expense accounts.
+ *
+ * - Each account's `amount` is recomputed from its journal details (contra-aware, negatives kept) so it
+ *   matches what incremental posting would give; it is not cut off at the period end date.
+ * - The closing journal is posted through the journal service, so it updates account amounts, carries the
+ *   running `balance` snapshot on each detail, gets a transaction number and writes the audit log.
  * @param {AccountingPeriod} period
  * @param {Object} data
  * @param {Object} session - mongoose session
  */
 module.exports.processCloseBook = async (period, data, session) => {
+  // lazy: journal.service pulls in modules that depend on this one
+  // eslint-disable-next-line global-require
+  const journalService = require('../journal/journal.service');
   const endDate = moment(period.endDate).endOf('day').toDate();
   const { site } = period;
+  const round2 = (value) => Math.round(value * 100) / 100;
 
   // Constants for nominal accounts
   const REVENUE_CATEGORY_IDS = ['PEN', 'PLN'];
@@ -123,30 +131,32 @@ module.exports.processCloseBook = async (period, data, session) => {
   let totalRetainedEarningsDebit = 0;
   let totalRetainedEarningsCredit = 0;
 
-  // For each account, compute net balance up to endDate and set as new opening balance
   await Promise.all(
     accounts.map(async (account) => {
       const details = await JournalTransactionDetail.find({
         account: account._id,
         site,
-        transactionDate: { $lte: endDate },
         deleted: false,
       })
         .session(session)
         .lean();
 
-      const totalDebit = details.reduce((sum, d) => sum + (d.debit || 0), 0);
-      const totalCredit = details.reduce((sum, d) => sum + (d.credit || 0), 0);
+      const sumNet = (list, isDebitAccount) => {
+        const debit = list.reduce((sum, d) => sum + (d.debit || 0), 0);
+        const credit = list.reduce((sum, d) => sum + (d.credit || 0), 0);
+        return round2(isDebitAccount ? debit - credit : credit - debit);
+      };
 
-      // Net balance based on account type
-      let newOpeningBalance = 0;
       const isDebit = account.category ? account.category.isDebit : true;
-      newOpeningBalance = isDebit ? totalDebit - totalCredit : totalCredit - totalDebit;
 
-      await Account.findByIdAndUpdate(
-        account._id,
-        { amount: newOpeningBalance >= 0 ? newOpeningBalance : 0 },
-        { session }
+      // Resync the running amount (same sign convention as journalUpdateAmountAccount: contra flips it; may be negative)
+      const allTimeNet = sumNet(details, isDebit);
+      await Account.findByIdAndUpdate(account._id, { amount: account.isContra ? -allTimeNet : allTimeNet }, { session });
+
+      // Balance up to the period end date, in the account's normal direction
+      const closingBalance = sumNet(
+        details.filter((d) => !d.transactionDate || moment(d.transactionDate).isSameOrBefore(endDate)),
+        isDebit
       );
 
       // Closing Journal logic for nominal accounts
@@ -154,101 +164,72 @@ module.exports.processCloseBook = async (period, data, session) => {
       const isRevenue = REVENUE_CATEGORY_IDS.includes(normalizedCategoryId);
       const isExpense = EXPENSE_CATEGORY_IDS.includes(normalizedCategoryId);
 
-      if ((isRevenue || isExpense) && newOpeningBalance !== 0) {
+      if ((isRevenue || isExpense) && closingBalance !== 0) {
         let closingDebit = 0;
         let closingCredit = 0;
 
-        // If it's a Revenue account (normal credit), we debit it to close it
-        // If it's an Expense account (normal debit), we credit it to close it
+        // Revenue (normal credit) is closed with a debit; expense (normal debit) with a credit
         if (isDebit) {
-          // Normal Debit
-          if (newOpeningBalance > 0) {
-            closingCredit = newOpeningBalance;
-            totalRetainedEarningsDebit += newOpeningBalance;
-          } else if (newOpeningBalance < 0) {
-            closingDebit = Math.abs(newOpeningBalance);
-            totalRetainedEarningsCredit += Math.abs(newOpeningBalance);
+          if (closingBalance > 0) {
+            closingCredit = closingBalance;
+            totalRetainedEarningsDebit += closingBalance;
+          } else {
+            closingDebit = Math.abs(closingBalance);
+            totalRetainedEarningsCredit += Math.abs(closingBalance);
           }
+        } else if (closingBalance > 0) {
+          closingDebit = closingBalance;
+          totalRetainedEarningsCredit += closingBalance;
         } else {
-          // Normal Credit
-          if (newOpeningBalance > 0) {
-            closingDebit = newOpeningBalance;
-            totalRetainedEarningsCredit += newOpeningBalance;
-          } else if (newOpeningBalance < 0) {
-            closingCredit = Math.abs(newOpeningBalance);
-            totalRetainedEarningsDebit += Math.abs(newOpeningBalance);
-          }
+          closingCredit = Math.abs(closingBalance);
+          totalRetainedEarningsDebit += Math.abs(closingBalance);
         }
 
-        if (closingDebit > 0 || closingCredit > 0) {
-          closingDetailsPayload.push({
-            account: account._id,
-            transactionType: 'CLOSING',
-            transactionDate: endDate,
-            description: `Jurnal Penutup Periode ${period.name}`,
-            debit: closingDebit,
-            credit: closingCredit,
-            site,
-          });
-        }
+        closingDetailsPayload.push({
+          account: account._id,
+          transactionType: 'CLOSING',
+          description: `Jurnal Penutup Periode ${period.name}`,
+          debit: closingDebit,
+          credit: closingCredit,
+        });
       }
     })
   );
 
   // If there are nominal accounts to close, create the closing journal
   if (closingDetailsPayload.length > 0) {
-    // Add Retained Earnings side of the journal
-    const retainedEarningsDiff = totalRetainedEarningsCredit - totalRetainedEarningsDebit;
-    let reDebit = 0;
-    let reCredit = 0;
+    // Retained Earnings side: net profit credits it, net loss debits it
+    const retainedEarningsDiff = round2(totalRetainedEarningsCredit - totalRetainedEarningsDebit);
 
-    if (retainedEarningsDiff > 0) {
-      // Net Profit (Revenue > Expense) -> Credit Retained Earnings
-      reCredit = retainedEarningsDiff;
-    } else if (retainedEarningsDiff < 0) {
-      // Net Loss -> Debit Retained Earnings
-      reDebit = Math.abs(retainedEarningsDiff);
-    }
-
-    if (reDebit > 0 || reCredit > 0) {
+    if (retainedEarningsDiff !== 0) {
       closingDetailsPayload.push({
         account: retainedEarningsAccountId,
         transactionType: 'CLOSING',
-        transactionDate: endDate,
         description: `Jurnal Penutup Laba/Rugi Periode ${period.name}`,
-        debit: reDebit,
-        credit: reCredit,
-        site,
+        debit: retainedEarningsDiff < 0 ? Math.abs(retainedEarningsDiff) : 0,
+        credit: retainedEarningsDiff > 0 ? retainedEarningsDiff : 0,
       });
     }
 
-    // Insert Details
-    const insertedDetails = await JournalTransactionDetail.insertMany(closingDetailsPayload, { session });
-    const detailIds = insertedDetails.map(d => d._id);
-
-    // Get max transaction number
-    let transactionNumber = 1;
-    const lastJournal = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 }).session(session).lean();
-    if (lastJournal && lastJournal.transactionNumber) {
-      transactionNumber = lastJournal.transactionNumber + 1;
-    }
-
-    // Insert Header
-    const closingJournal = await JournalTransaction.create([{
-      transactionNumber,
-      transactionDate: endDate,
-      transactionType: 'CLOSING',
-      transactionDetail: detailIds,
-      notes: `Jurnal Penutup Periode ${period.name}`,
-      site,
-    }], { session });
+    const closingJournal = await journalService.createJournalTransaction(
+      {
+        transactionDate: endDate,
+        transactionType: 'CLOSING',
+        transactionDetail: closingDetailsPayload,
+        notes: `Jurnal Penutup Periode ${period.name}`,
+        site,
+      },
+      session,
+      data.createdBy
+    );
 
     // Link Journal to Period
-    period.closingJournalId = closingJournal[0]._id;
+    // eslint-disable-next-line no-param-reassign
+    period.closingJournalId = closingJournal._id;
     await period.save({ session });
   }
 
-  logger.info('Book closing processed: new opening balances set and closing journal created', { site, endDate: period.endDate, createdBy: data.createdBy });
+  logger.info('Book closing processed: account balances resynced and closing journal created', { site, endDate: period.endDate, createdBy: data.createdBy });
 };
 
 /**

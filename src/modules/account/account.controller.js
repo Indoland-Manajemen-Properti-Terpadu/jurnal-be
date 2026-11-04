@@ -122,13 +122,7 @@ module.exports.draftCashAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.commitCashAccount = catchAsync(async (req, res) => {
-  const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
-  const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
-
-  if (totalDebit !== totalCredit) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
-  }
-
+  // balance validation (debit = credit, no duplicates/negatives) lives in the service
   const accounts = await accountService.commitCashAccount(req.body, getSiteId(req), req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Opening balance published successfully', accounts);
 });
