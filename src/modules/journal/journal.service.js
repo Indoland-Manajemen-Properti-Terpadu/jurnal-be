@@ -42,7 +42,22 @@ const VOID_BLOCK_REASON = {
     'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.',
   RECONCILED:
     'Jurnal tidak dapat dibatalkan karena sudah melalui proses rekonsiliasi bank. Lakukan Un-Reconcile terlebih dahulu.',
+  PETTY_CASH_ACCOUNT:
+    'Jurnal ini memakai akun kas kecil yang masih aktif sehingga jurnal pembaliknya akan ditolak. Koreksi lewat menu Kas Kecil.',
   PERIOD_LOCKED: 'Tanggal jurnal berada dalam periode yang dikunci atau ditutup buku.',
+};
+
+/**
+ * Petty cash funds that are not closed yet and use one of `accountIds`.
+ */
+const findOpenPettyCashFunds = async (site, accountIds, session = null) => {
+  if (!accountIds.length) return [];
+  return PettyCashFund.find(
+    { site, account: { $in: accountIds }, status: { $ne: 'CLOSED' }, deleted: false },
+    { code: 1, name: 1, account: 1 }
+  )
+    .session(session)
+    .lean();
 };
 
 /**
@@ -56,14 +71,18 @@ const getVoidability = async (journals, site, performedBy = null) => {
   const journalIds = journals.map((j) => String(j.id || j._id));
   const detailIds = journals.flatMap((j) => (j.transactionDetail || []).map((d) => String(d.id || d._id || d)));
 
-  const [reconciledDetails, apiLogs, periods] = await Promise.all([
-    JournalTransactionDetail.find({ _id: { $in: detailIds }, isReconciled: true }, { _id: 1 }, { autopopulate: false }).lean(),
+  const [details, apiLogs, periods] = await Promise.all([
+    JournalTransactionDetail.find({ _id: { $in: detailIds } }, { account: 1, isReconciled: 1 }, { autopopulate: false }).lean(),
     performedBy === API_ACTOR
       ? []
       : JournalAuditLog.find({ journal: { $in: journalIds }, action: 'CREATE', performedBy: API_ACTOR }, { journal: 1 }).lean(),
     AccountingPeriod.find({ site, isActive: true, deleted: false }, { startDate: 1, endDate: 1 }).lean(),
   ]);
-  const reconciledIds = new Set(reconciledDetails.map((d) => String(d._id)));
+  const reconciledIds = new Set(details.filter((d) => d.isReconciled).map((d) => String(d._id)));
+  const accountByDetail = new Map(details.map((d) => [String(d._id), String(d.account)]));
+  // the reversal journal is created as a manual journal, so it is rejected for accounts of an open petty cash fund
+  const pettyCashFunds = await findOpenPettyCashFunds(site, [...new Set(accountByDetail.values())]);
+  const pettyCashAccountIds = new Set(pettyCashFunds.map((f) => String(f.account)));
   const apiJournalIds = new Set(apiLogs.map((l) => String(l.journal)));
 
   return new Map(
@@ -77,6 +96,8 @@ const getVoidability = async (journals, site, performedBy = null) => {
       else if (apiJournalIds.has(id)) reason = VOID_BLOCK_REASON.API_CREATED;
       else if ((journal.transactionDetail || []).some((d) => reconciledIds.has(String(d.id || d._id || d))))
         reason = VOID_BLOCK_REASON.RECONCILED;
+      else if ((journal.transactionDetail || []).some((d) => pettyCashAccountIds.has(accountByDetail.get(String(d.id || d._id || d)))))
+        reason = VOID_BLOCK_REASON.PETTY_CASH_ACCOUNT;
       else if (periods.some((p) => p.startDate <= date && p.endDate >= date)) reason = VOID_BLOCK_REASON.PERIOD_LOCKED;
       return [id, { canVoid: !reason, voidBlockedReason: reason }];
     })
@@ -90,10 +111,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
 const assertNoPettyCashAccount = async (data, session) => {
   if (isPettyCashJournal(data)) return;
   const accountIds = data.transactionDetail.map((d) => d.account && (d.account._id || d.account)).filter(Boolean);
-  const fund = await PettyCashFund.findOne(
-    { site: data.site, account: { $in: accountIds }, status: { $ne: 'CLOSED' }, deleted: false },
-    { code: 1, name: 1 }
-  ).session(session);
+  const [fund] = await findOpenPettyCashFunds(data.site, accountIds, session);
   if (fund) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -101,6 +119,8 @@ const assertNoPettyCashAccount = async (data, session) => {
     );
   }
 };
+
+module.exports.getVoidability = getVoidability;
 
 module.exports.getJournalTransaction = async (filter) => {
   const data = await JournalTransaction.find({ ...filter, deleted: false });
