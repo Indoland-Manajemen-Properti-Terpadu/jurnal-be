@@ -2,11 +2,11 @@
 const httpStatus = require('http-status');
 const moment = require('moment');
 const XLSX = require('xlsx');
-const pdf = require('html-pdf');
 const { stringify } = require('csv');
 const catchAsync = require('../../utils/catchAsync');
 const generalLedgerService = require('./generalLedger.service');
 const ApiResponse = require('../../utils/ApiResponse');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
 
 /**
  * Build HTML template for PDF export
@@ -108,17 +108,16 @@ module.exports.exportGeneralLedgerPdf = catchAsync(async (req, res) => {
   });
 
   const html = buildPdfHtml(data, startDate, endDate);
-  const options = { format: 'A4', orientation: 'landscape', border: '10mm' };
-
-  pdf.create(html, options).toBuffer((err, buffer) => {
-    if (err) {
-      return res.status(httpStatus.INTERNAL_SERVER_ERROR).json({ message: 'Gagal generate PDF' });
-    }
-    const filename = `general-ledger-${moment(startDate).format('YYYYMMDD')}-${moment(endDate).format('YYYYMMDD')}.pdf`;
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    return res.send(buffer);
-  });
+  let buffer;
+  try {
+    buffer = await htmlToPdf(html, { format: 'A4', landscape: true, margin: '10mm' });
+  } catch (error) {
+    return res.status(httpStatus.INTERNAL_SERVER_ERROR).json({ message: 'Gagal generate PDF' });
+  }
+  const filename = `general-ledger-${moment(startDate).format('YYYYMMDD')}-${moment(endDate).format('YYYYMMDD')}.pdf`;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(buffer);
 });
 
 module.exports.exportGeneralLedgerXlsx = catchAsync(async (req, res) => {

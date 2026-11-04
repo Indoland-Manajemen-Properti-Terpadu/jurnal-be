@@ -16,6 +16,7 @@ const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { API_ACTOR } = require('../../constant/actor');
 
 const toObjectId = (value, fieldName = 'id') => {
@@ -919,16 +920,12 @@ const generateReceiptHtml = (payment) => {
 const printReceiptToPdf = async (paymentId, siteId) => {
   const payment = await getSalePaymentById(paymentId, siteId);
   const html = generateReceiptHtml(payment);
-  const pdf = require('html-pdf');
 
-  return new Promise((resolve, reject) => {
-    pdf
-      .create(html, { format: 'A4', border: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } })
-      .toBuffer((err, buffer) => {
-        if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate receipt PDF'));
-        else resolve(buffer);
-      });
-  });
+  try {
+    return await htmlToPdf(html);
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate receipt PDF');
+  }
 };
 
 /**

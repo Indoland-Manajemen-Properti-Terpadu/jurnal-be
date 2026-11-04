@@ -7,7 +7,7 @@ const ExcelJS = require('exceljs');
 
 const moment = require('moment');
 const crypto = require('crypto');
-const pdf = require('html-pdf');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
 const {
   Sale
 } = require('./sale.model');
@@ -20,6 +20,7 @@ const {
 const {
   Contact
 } = require('../contact/contact.model');
+const { Site } = require('../../models/site.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { PendingChange } = require('../pendingChange/pendingChange.model');
 const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('../pendingChange/pendingChange.constant');
@@ -37,6 +38,7 @@ const {
   DISCOUNT_TYPE,
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
+const { generateInvoiceHtml } = require('./sale.invoice');
 const { buildDisplayStatusFilter } = require('./sale.status');
 
 const toObjectId = (value, fieldName = 'id') => {
@@ -1147,97 +1149,6 @@ const syncSaleAdjustment = async (externalId, body, siteId) => {
 };
 
 /**
- * Generate HTML for invoice PDF
- * @param {Object} sale - populated sale document
- * @returns {string}
- */
-const generateInvoiceHtml = (sale) => {
-  const itemRows = sale.items
-    .map(
-      (item, idx) => `
-    <tr>
-      <td>${idx + 1}</td>
-      <td>${item.product ? item.product.name : '-'}</td>
-      <td>${item.description || '-'}</td>
-      <td style="text-align:right">${item.quantity}</td>
-      <td style="text-align:right">${item.unitPrice.toLocaleString('id-ID')}</td>
-      <td style="text-align:right">${item.taxAmount.toLocaleString('id-ID')}</td>
-      <td style="text-align:right">${item.amount.toLocaleString('id-ID')}</td>
-    </tr>`
-    )
-    .join('');
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>Invoice ${sale.transactionNumber}</title>
-  <style>
-    body { font-family: Arial, sans-serif; font-size: 12px; color: #333; margin: 20px; }
-    h1 { color: #1a56db; font-size: 24px; margin-bottom: 5px; }
-    .header { display: flex; justify-content: space-between; margin-bottom: 30px; }
-    .info-block { margin-bottom: 15px; }
-    .info-block strong { display: block; margin-bottom: 3px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-    th, td { border: 1px solid #ddd; padding: 8px; }
-    th { background: #f8f9fa; text-align: left; }
-    .totals { margin-top: 15px; text-align: right; }
-    .totals table { width: 300px; float: right; }
-    .totals td { border: none; padding: 4px 8px; }
-    .totals .final { font-weight: bold; font-size: 14px; border-top: 2px solid #333; }
-    .footer { margin-top: 40px; font-size: 10px; color: #666; }
-  </style>
-</head>
-<body>
-  <h1>INVOICE</h1>
-  <div class="info-block">
-    <strong>No: ${sale.transactionNumber}</strong>
-    <span>Tanggal: ${moment(sale.transactionDate).format('DD/MM/YYYY')}</span> |
-    <span>Jatuh Tempo: ${moment(sale.dueDate).format('DD/MM/YYYY')}</span>
-  </div>
-  <div class="info-block">
-    <strong>Kepada:</strong>
-    ${sale.customer ? sale.customer.displayName : '-'}<br/>
-    ${sale.billingAddress || ''}
-  </div>
-  ${sale.customerRefNumber ? `<div class="info-block"><strong>No. Referensi:</strong> ${sale.customerRefNumber}</div>` : ''}
-  ${sale.message ? `<div class="info-block"><strong>Pesan:</strong> ${sale.message}</div>` : ''}
-
-  <table>
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Produk</th>
-        <th>Deskripsi</th>
-        <th style="text-align:right">Qty</th>
-        <th style="text-align:right">Harga Satuan</th>
-        <th style="text-align:right">Pajak</th>
-        <th style="text-align:right">Jumlah</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${itemRows}
-    </tbody>
-  </table>
-
-  <div class="totals">
-    <table>
-      <tr><td>Subtotal</td><td>Rp ${sale.subtotal.toLocaleString('id-ID')}</td></tr>
-      ${sale.discountAmount ? `<tr><td>Diskon</td><td>- Rp ${sale.discountAmount.toLocaleString('id-ID')}</td></tr>` : ''}
-      <tr><td>PPN</td><td>Rp ${sale.taxAmount.toLocaleString('id-ID')}</td></tr>
-      <tr><td>Total</td><td>Rp ${sale.total.toLocaleString('id-ID')}</td></tr>
-      ${sale.withholdingAmount ? `<tr><td>Pemotongan</td><td>- Rp ${sale.withholdingAmount.toLocaleString('id-ID')}</td></tr>` : ''}
-      <tr class="final"><td>Total Akhir</td><td>Rp ${sale.finalAmount.toLocaleString('id-ID')}</td></tr>
-    </table>
-  </div>
-
-  <div style="clear:both"></div>
-  ${sale.memo ? `<div class="footer"><strong>Memo:</strong> ${sale.memo}</div>` : ''}
-</body>
-</html>`;
-};
-
-/**
  * Print sale to PDF
  * @param {string} saleId
  * @param {string} siteId
@@ -1245,24 +1156,18 @@ const generateInvoiceHtml = (sale) => {
  */
 const printSaleToPdf = async (saleId, siteId) => {
   const sale = await getSaleById(saleId, siteId);
-  const html = generateInvoiceHtml(sale);
+  const customerId = sale.customer && sale.customer._id ? sale.customer._id : sale.customer;
+  const [site, customer] = await Promise.all([
+    Site.findById(siteId).select('name'),
+    Contact.findById(customerId).setOptions({ autopopulate: false }),
+  ]);
+  const html = generateInvoiceHtml(sale, { siteName: site && site.name, customer });
 
-  return new Promise((resolve, reject) => {
-    pdf.create(html, {
-      format: 'A4',
-      border: {
-        top: '15mm',
-        bottom: '15mm',
-        left: '15mm',
-        right: '15mm'
-      }
-    }).toBuffer(
-      (err, buffer) => {
-        if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF'));
-        else resolve(buffer);
-      }
-    );
-  });
+  try {
+    return await htmlToPdf(html);
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF');
+  }
 };
 
 /**

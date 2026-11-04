@@ -7,7 +7,9 @@ RUN yarn install --production
 
 FROM node:20-alpine
 
-RUN apk add --no-cache tini
+# chromium renders the PDFs (invoices, receipts, purchase documents, general ledger); ttf-freefont provides fonts
+RUN apk add --no-cache tini chromium ttf-freefont
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 WORKDIR /app
 

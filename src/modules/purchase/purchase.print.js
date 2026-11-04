@@ -1,6 +1,6 @@
 const httpStatus = require('http-status');
 const moment = require('moment-timezone');
-const pdf = require('html-pdf');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
 const ApiError = require('../../utils/ApiError');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
@@ -58,15 +58,13 @@ const renderDocument = ({ title, number, meta, party, columns, rows, totals, mem
   ${memo ? `<p><b>Catatan:</b> ${escapeHtml(memo)}</p>` : ''}
 </body></html>`;
 
-const toPdfBuffer = (html) =>
-  new Promise((resolve, reject) => {
-    pdf
-      .create(html, { format: 'A4', border: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } })
-      .toBuffer((err, buffer) => {
-        if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF'));
-        else resolve(buffer);
-      });
-  });
+const toPdfBuffer = async (html) => {
+  try {
+    return await htmlToPdf(html);
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
+  }
+};
 
 /**
  * PDF of a purchase order.
