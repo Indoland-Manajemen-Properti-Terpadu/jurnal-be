@@ -812,7 +812,7 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
 };
 
 /**
- * Delete sale by id (soft delete)
+ * Delete a draft sale by id (soft delete). Issued sales must be voided instead.
  * @param {string} saleId
  * @param {string} siteId
  * @returns {Promise<Sale>}
@@ -820,6 +820,13 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
 const deleteSaleById = async (saleId, siteId, performedBy = null) => {
   const sale = await getSaleById(saleId, siteId);
   assertManageableByActor(sale, performedBy);
+  // Only drafts can be deleted: they have no journals. Issued sales must be voided so their journals are reversed.
+  if (sale.status !== SALE_STATUS.DRAFT) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Hanya penjualan berstatus draft yang dapat dihapus. Gunakan void untuk penjualan yang sudah terkirim.'
+    );
+  }
   if (sale.paidAmount > 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot delete a sale that has payments');
   }
