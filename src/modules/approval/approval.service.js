@@ -193,8 +193,10 @@ const validateLevels = async (site, step, levels) => {
     if (!step.supportsAmount && minAmount !== 0) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Langkah ini tidak punya nominal, minAmount harus 0');
     }
-    if (index > 0 && minAmount <= previousMin) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'minAmount tiap tingkat harus lebih besar dari tingkat sebelumnya');
+    // equal is allowed: levels with the same threshold all apply, one after another (a step without an
+    // amount has every level at 0)
+    if (minAmount < previousMin) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'minAmount tiap tingkat tidak boleh lebih kecil dari tingkat sebelumnya');
     }
     previousMin = minAmount;
 

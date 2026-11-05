@@ -40,6 +40,15 @@ describe('buildPlan', () => {
     expect(buildPlan(levels, 1000000).map((l) => l.name)).toEqual(['Biasa', 'Besar']);
   });
 
+  test('levels with the same threshold all apply, in order (a step without an amount)', () => {
+    const same = [
+      { name: 'Tingkat 1', mode: 'ANY', roles: [{ id: 'a', name: 'Role A' }], minAmount: 0 },
+      { name: 'Tingkat 2', mode: 'ANY', roles: [{ id: 'b', name: 'Role B' }], minAmount: 0 },
+    ];
+    expect(buildPlan(same, undefined).map((l) => l.name)).toEqual(['Tingkat 1', 'Tingkat 2']);
+    expect(buildPlan(same, 0).map((l) => l.name)).toEqual(['Tingkat 1', 'Tingkat 2']);
+  });
+
   test('takes a snapshot of the roles with their names', () => {
     expect(buildPlan(levels, 0)[0].roles).toEqual([{ role: 'a', name: 'Role A' }]);
   });
