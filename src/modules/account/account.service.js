@@ -2,15 +2,24 @@
 const httpStatus = require('http-status');
 const moment = require('moment');
 const XLSX = require('xlsx');
-const { groupBy } = require('lodash');
+const { pick } = require('lodash');
 const { default: mongoose } = require('mongoose');
 
 const { Account } = require('./account.model');
 const { canUserAccessAccount } = require('./account.access');
+const {
+  idOf,
+  isHeadAccount,
+  getNormalBalance,
+  accountFlags,
+  assertPostableAccounts,
+  rollUpBalances,
+  NORMAL_BALANCE,
+} = require('./account.hierarchy');
 const ApiError = require('../../utils/ApiError');
 const { AccountDraft } = require('./accountDraft.model');
 const { AccountDraftLog } = require('./accountDraftLog.model');
-const { idMap, accountMap } = require('../../utils/arrayMap');
+const { accountMap } = require('../../utils/arrayMap');
 const { removeFile } = require('../../utils/multer');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
@@ -21,9 +30,59 @@ const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { buildOpeningBalanceLines, balanceWithEquity } = require('./openingBalance.util');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const { AccountMapping } = require('../setting/setting.model');
+const { Tax } = require('../tax/tax.model');
+const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
+const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 const { JournalTransaction } = journal.model;
+
+/**
+ * Balance of every account of a site, computed from the journal. A head account is the sum of its sub accounts.
+ * Reads the postings once, so a list of any size costs one aggregation.
+ * @param {ObjectId} site
+ * @returns {Promise<{balances: Map<string, {debit: number, credit: number, amount: number}>, meta: Map<string, Object>}>}
+ */
+const loadBalanceContext = async (site) => {
+  const accounts = await Account.find({ site }, 'category isContra subAccount level')
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'isDebit', options: { autopopulate: false } })
+    .lean();
+  const grouped = await JournalTransactionDetail.aggregate([
+    { $match: { account: { $in: accounts.map((a) => a._id) } } },
+    {
+      $group: {
+        _id: '$account',
+        debit: { $sum: { $ifNull: ['$debit', 0] } },
+        credit: { $sum: { $ifNull: ['$credit', 0] } },
+      },
+    },
+  ]);
+  const totals = new Map(grouped.map((g) => [String(g._id), { debit: g.debit, credit: g.credit }]));
+  const taxes = await Tax.find({ site }, 'name rate taxCode').setOptions({ autopopulate: false }).lean();
+  return {
+    taxes: new Map(taxes.map((t) => [String(t._id), { id: String(t._id), name: t.name, rate: t.rate, taxCode: t.taxCode }])),
+    balances: rollUpBalances(accounts, totals),
+    meta: new Map(accounts.map((a) => [String(a._id), a])),
+  };
+};
+
+/**
+ * Computed fields added to an account response: head/postable flags, normal balance and the live balance.
+ */
+const describeAccount = (accountId, context, defaultTax) => {
+  const id = String(accountId);
+  const meta = context.meta.get(id);
+  const balance = context.balances.get(id);
+  return {
+    ...(meta ? accountFlags(meta) : {}),
+    ...(balance ? { amount: balance.amount } : {}),
+    // the tax is shown with its name and rate; undefined means the caller has no tax to describe
+    ...(defaultTax !== undefined
+      ? { defaultTax: (defaultTax && context.taxes.get(String(defaultTax._id || defaultTax))) || null }
+      : {}),
+  };
+};
 
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
@@ -95,37 +154,19 @@ module.exports.getAccounts = async (filter, req) => {
     return account;
   });
 
-  if (results.length > 0) {
-    const transactions = groupBy(
-      await JournalTransactionDetail.find({
-        account: { $in: results.map(idMap) },
-      }),
-      'account.id'
-    );
+  if (results.length === 0) return { results };
 
-    if (Object.keys(transactions).length > 0) {
-      return {
-        results: results.map((account) => {
-          const trans = transactions[account.id] || [];
-          const { credit, debit } = trans
-            .map((e) => ({ credit: e.credit || 0, debit: e.debit || 0 }))
-            .reduce((a, b) => ({ credit: a.credit + b.credit, debit: a.debit + b.debit }), { credit: 0, debit: 0 });
-          let amount = 0;
-          if (account.category.isDebit) {
-            amount = account.isContra ? credit - debit : debit - credit;
-          } else {
-            amount = account.isContra ? debit - credit : credit - debit;
-          }
-          return {
-            ...account.toJSON(),
-            amount,
-          };
-        }),
-      };
-    }
-  }
-
-  return { results };
+  const context = await loadBalanceContext(filter.site);
+  // a sub account nested under its head carries the same computed fields as a top level account
+  const decorate = (account) => {
+    const json = account.toJSON ? account.toJSON() : account;
+    return {
+      ...json,
+      ...describeAccount(json.id || json._id, context, json.defaultTax || null),
+      subAccount: (json.subAccount || []).map((sub) => (sub && typeof sub === 'object' ? decorate(sub) : sub)),
+    };
+  };
+  return { results: results.map(decorate) };
 };
 
 /**
@@ -139,137 +180,362 @@ module.exports.getAccountById = async (id, site) => {
   if (!account) return null;
 
   // the one header (head) account this account sits under, if any
+  const context = await loadBalanceContext(site);
   const header = await Account.findOne({ subAccount: account._id, site })
     .setOptions({ autopopulate: false })
     .select('name accountNumber level');
 
   return {
     ...account.toJSON(),
+    ...describeAccount(account.id, context, account.defaultTax || null),
     headerAccount: header ? { id: header.id, name: header.name, accountNumber: header.accountNumber } : null,
   };
 };
 
 /**
- * Update account by id
+ * A default tax must be a tax of the same site, and only a postable account can have one.
+ * @param {*} defaultTax tax id; empty means none
+ * @param {Object} options
+ * @param {ObjectId} options.site
+ * @param {boolean} [options.isHead] the account is (or becomes) a head account
+ * @param {ClientSession} [options.session]
+ * @returns {Promise<ObjectId|null>} the id to store
+ */
+const resolveDefaultTax = async (defaultTax, { site, isHead = false, session = null }) => {
+  if (!defaultTax) return null;
+  if (isHead) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun induk (head account) tidak dapat memiliki default tax');
+  }
+  const tax = await Tax.findOne({ _id: defaultTax, site })
+    .setOptions({ autopopulate: false })
+    .select('_id')
+    .session(session);
+  if (!tax) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Default tax tidak ditemukan pada pengaturan pajak');
+  }
+  return tax._id;
+};
+
+/**
+ * Run `work(session)` in a transaction, or inside the caller's session when one is given.
+ */
+const LOCKED_EDITABLE_FIELDS = ['defaultTax'];
+
+const runInTransaction = async (externalSession, work) => {
+  if (externalSession) return work(externalSession);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const result = await work(session);
+    await session.commitTransaction();
+    return result;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+const hasJournalHistory = async (accountId, session = null) =>
+  !!(await JournalTransactionDetail.findOne({ account: accountId }).select('_id').session(session));
+
+const sameValue = (current, next) => {
+  const normalize = (value) => {
+    if (Array.isArray(value)) return JSON.stringify(value.map(idOf).sort());
+    if (value && typeof value === 'object') return idOf(value);
+    return value === undefined || value === '' ? null : value;
+  };
+  return normalize(current) === normalize(next);
+};
+
+/**
+ * Check that `headId` can hold sub accounts: an existing, active, top level account of the same category
+ * that has no journal history of its own (a head only sums its sub accounts).
+ * @param {ObjectId} headId
+ * @param {Object} options
+ * @param {ObjectId} options.site
+ * @param {ObjectId} [options.categoryId] category the new sub account has
+ * @param {ObjectId} [options.selfId] the account being moved (cannot be its own head)
+ * @param {ClientSession} [options.session]
+ * @returns {Promise<Account>} the head account
+ */
+const assertValidHead = async (headId, { site, categoryId, selfId = null, session = null }) => {
+  const head = await Account.findOne({ _id: headId, site }).setOptions({ autopopulate: false }).session(session);
+  if (!head) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Head Account not found');
+  }
+  if (selfId && idOf(selfId) === idOf(head._id)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak dapat menjadi sub akun dari dirinya sendiri');
+  }
+  if (head.isArchived) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Akun induk "${head.name}" sudah diarsipkan`);
+  }
+  const headIsSub = head.level === 'sub' || (await Account.exists({ subAccount: head._id, site }).session(session));
+  if (headIsSub) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun "${head.name}" adalah sub akun, sub akun tidak dapat memiliki sub akun lagi`
+    );
+  }
+  if (categoryId && idOf(head.category) !== idOf(categoryId)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Kategori akun harus sama dengan kategori akun induk "${head.name}"`);
+  }
+  if (await hasJournalHistory(head._id, session)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun "${head.name}" sudah memiliki riwayat jurnal sehingga tidak dapat dijadikan akun induk. Pindahkan riwayatnya ke sub akun terlebih dahulu`
+    );
+  }
+  return head;
+};
+
+/**
+ * Add `subId` to the head's sub accounts. A head is always open to every user.
+ */
+const attachToHead = async (head, subId, session) => {
+  await Account.updateOne(
+    { _id: head._id },
+    {
+      $addToSet: { subAccount: subId },
+      $set: { isAllUser: true, allowedUsers: [], allowedRoles: [], defaultTax: null },
+    },
+    { session }
+  );
+  await Account.updateOne({ _id: subId }, { $set: { headAccount: head._id, level: 'sub' } }, { session });
+};
+
+/**
+ * Move an account under another head (or detach it with `headId = null`). Only a leaf account can become a sub account.
+ */
+const moveUnderHead = async (account, headId, site, session) => {
+  const currentHead = await Account.findOne({ subAccount: account._id, site })
+    .setOptions({ autopopulate: false })
+    .session(session);
+
+  if (!headId) {
+    if (currentHead) {
+      await Account.updateOne({ _id: currentHead._id }, { $pull: { subAccount: account._id } }, { session });
+      await Account.updateOne({ _id: account._id }, { $set: { headAccount: null, level: 'master' } }, { session });
+      logger.info('Account detached from head account', { accountId: account.id, headId: currentHead.id });
+    }
+    return;
+  }
+  if (currentHead && idOf(currentHead._id) === idOf(headId)) return;
+
+  if (isHeadAccount(account)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun "${account.name}" memiliki sub akun sehingga tidak dapat dijadikan sub akun dari akun lain`
+    );
+  }
+  const head = await assertValidHead(headId, { site, categoryId: account.category, selfId: account._id, session });
+
+  if (currentHead) {
+    await Account.updateOne({ _id: currentHead._id }, { $pull: { subAccount: account._id } }, { session });
+  }
+  await attachToHead(head, account._id, session);
+  logger.info('Account moved under head account', { accountId: account.id, headId: head.id });
+};
+
+/**
+ * Changing the contra flag or the category flips the normal balance. A mapping (default account) expects a side,
+ * so the change must keep every mapping that uses this account valid.
+ */
+const assertMappingsStayValid = async (account, { isContra, category }, site, session) => {
+  const mappings = await AccountMapping.find({ site, account: account._id })
+    .setOptions({ autopopulate: false })
+    .session(session);
+  if (mappings.length === 0) return;
+  const nextCategory = category ? await CategoryAccount.findById(category).session(session) : account.category;
+  const nextIsDebit = getNormalBalance({ category: nextCategory, isContra }) === NORMAL_BALANCE.DEBIT;
+  const invalid = mappings.filter((m) => m.isDebit !== nextIsDebit);
+  if (invalid.length > 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Perubahan ini membuat pengaturan akun default tidak valid: ${invalid.map((m) => `"${m.label}"`).join(', ')}`
+    );
+  }
+};
+
+/**
+ * Update account by id.
+ * - `headAccountId` moves the account under another head account (or detaches it with `null`). An account can become
+ *   a sub account here, but never a head account. This is the only change a locked account accepts.
  * @param {ObjectId} accountId
  * @param {Object} updateBody
  * @param {ObjectId} site
  * @returns {Promise<Account>}
  */
 module.exports.updateAccountById = async (accountId, updateBody, site) => {
-  const account = await Account.findOne({ _id: accountId, site });
-  if (!account) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
-  }
-  if (account.isLocked) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat diubah');
-  }
-  if (updateBody.accountNumber && (await Account.isAccountNumberExist(updateBody.accountNumber, account.site, accountId))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Account number already taken');
-  }
-  Object.assign(account, updateBody);
-  // a header account (one that has sub accounts) is always open to everyone
-  if (account.subAccount && account.subAccount.length > 0) {
-    account.isAllUser = true;
-    account.allowedUsers = [];
-    account.allowedRoles = [];
-  }
-  await account.save();
-  return account;
+  const { headAccountId, ...fields } = updateBody;
+
+  await runInTransaction(null, async (session) => {
+    const account = await Account.findOne({ _id: accountId, site }).session(session);
+    if (!account) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+    }
+
+    // the form may send every field back: only real changes count
+    const changed = Object.keys(fields).filter((key) => !sameValue(account[key], fields[key]));
+    // the default tax does not touch any posting, so a locked account may still change it
+    if (account.isLocked && changed.some((key) => !LOCKED_EDITABLE_FIELDS.includes(key))) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat diubah');
+    }
+    if (fields.accountNumber && (await Account.isAccountNumberExist(fields.accountNumber, account.site, accountId))) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Account number already taken');
+    }
+
+    const changesCategory = changed.includes('category');
+    if (
+      changesCategory &&
+      (isHeadAccount(account) || (await Account.exists({ subAccount: account._id, site }).session(session)))
+    ) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Kategori akun yang berada dalam hierarki induk/sub tidak dapat diubah. Lepaskan dari hierarki terlebih dahulu'
+      );
+    }
+    if (changesCategory || changed.includes('isContra')) {
+      await assertMappingsStayValid(
+        account,
+        {
+          isContra: fields.isContra !== undefined ? fields.isContra : account.isContra,
+          category: changesCategory ? fields.category : null,
+        },
+        site,
+        session
+      );
+    }
+
+    if (changed.includes('defaultTax')) {
+      fields.defaultTax = await resolveDefaultTax(fields.defaultTax, { site, isHead: isHeadAccount(account), session });
+    }
+
+    if (changed.length > 0) {
+      Object.assign(account, pick(fields, changed));
+      // a header account (one that has sub accounts) is always open to everyone
+      if (isHeadAccount(account)) {
+        account.isAllUser = true;
+        account.allowedUsers = [];
+        account.allowedRoles = [];
+      }
+      await account.save({ session });
+    }
+
+    if (headAccountId !== undefined) {
+      await moveUnderHead(account, headAccountId, site, session);
+    }
+  });
+
+  return Account.findOne({ _id: accountId, site });
 };
+
+const createSubAccount = async (requestBody, externalSession = null) =>
+  runInTransaction(externalSession, async (session) => {
+    const head = await assertValidHead(requestBody.headAccountId, {
+      site: requestBody.site,
+      categoryId: requestBody.category,
+      session,
+    });
+
+    const defaultTax = await resolveDefaultTax(requestBody.defaultTax, { site: requestBody.site, session });
+    const [createdAccount] = await Account.create([{ ...requestBody, defaultTax, level: 'sub', headAccount: head._id }], {
+      session,
+    });
+    await attachToHead(head, createdAccount._id, session);
+    return createdAccount;
+  });
 
 /**
- * Insert sub account into master account
- * @param {ObjectId} subAccountId
- * @param {ObjectId} masterId
- * @param {ObjectId} site
+ * Create a new head account over an existing account (which becomes its first sub account).
+ */
+const createHeadAccount = async (requestBody, externalSession = null) =>
+  runInTransaction(externalSession, async (session) => {
+    const subAccount = await Account.findOne({ _id: requestBody.subAccountId, site: requestBody.site }).session(session);
+    if (!subAccount) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Sub Account not found');
+    }
+    if (isHeadAccount(subAccount)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Akun "${subAccount.name}" memiliki sub akun sehingga tidak dapat menjadi sub akun`
+      );
+    }
+    await resolveDefaultTax(requestBody.defaultTax, { site: requestBody.site, isHead: true, session });
+    const category = requestBody.category || subAccount.category;
+    if (idOf(category) !== idOf(subAccount.category)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Kategori akun induk harus sama dengan kategori sub akun');
+    }
+
+    // Make sure sub account id is not in any master account subAccount
+    const masterAccount = await Account.findOne({ subAccount: subAccount._id, site: requestBody.site }).session(session);
+    if (masterAccount) {
+      await Account.updateOne({ _id: masterAccount._id }, { $pull: { subAccount: subAccount._id } }, { session });
+      logger.info(`Sub account ${requestBody.subAccountId} removed from master account ${masterAccount.id}`);
+    }
+
+    const [createdAccount] = await Account.create(
+      [
+        {
+          ...requestBody,
+          category,
+          level: 'master',
+          subAccount: [subAccount._id],
+          isAllUser: true,
+          allowedUsers: [],
+          allowedRoles: [],
+        },
+      ],
+      { session }
+    );
+
+    await Account.updateOne(
+      { _id: subAccount._id },
+      { $set: { level: 'sub', headAccount: createdAccount._id } },
+      { session }
+    );
+    return createdAccount;
+  });
+
+/**
+ * Create an account: standalone, a sub account (`headAccountId`) or a new head over an existing account (`subAccountId`).
+ * @param {Object} requestBody
+ * @param {ClientSession} [externalSession] run inside the caller's transaction (import)
  * @returns {Promise<Account>}
  */
-const insertIntoSubAccountMaster = async (subAccountId, masterId, site) => {
-  const masterAccount = await Account.findOne({ _id: masterId, site });
-  const subAccount = [...masterAccount.subAccount, subAccountId];
-  // becoming a header makes the account open to everyone, even if it was restricted while standalone
-  const updateMaster = await Account.findOneAndUpdate(
-    { _id: masterId, site },
-    { subAccount, isAllUser: true, allowedUsers: [], allowedRoles: [] }
-  );
-
-  return updateMaster;
-};
-
-const createSubAccount = async (requestBody) => {
-  const headAccount = await Account.findOne({ _id: requestBody.headAccountId, site: requestBody.site });
-  if (!headAccount) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Head Account not found');
-  }
-
-  const createdAccount = await Account.create({
-    ...requestBody,
-    level: 'sub',
-  });
-  await insertIntoSubAccountMaster(createdAccount.id, requestBody.headAccountId, requestBody.site);
-  return createdAccount;
-};
-
-const createHeadAccount = async (requestBody) => {
-  const subAccount = await Account.findOne({ _id: requestBody.subAccountId, site: requestBody.site });
-  if (!subAccount) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Sub Account not found');
-  }
-
-  // Make sure sub account id is not in any master account subAccount
-  const masterAccount = await Account.findOne({ subAccount: requestBody.subAccountId, site: requestBody.site });
-  if (masterAccount) {
-    masterAccount.subAccount = masterAccount.subAccount.filter((id) => id.toString() !== requestBody.subAccountId);
-    await masterAccount.save();
-
-    logger.info(`Sub account ${requestBody.subAccountId} removed from master account ${masterAccount.id}`);
-  }
-
-  const createdAccount = await Account.create({
-    ...requestBody,
-    level: 'master',
-    subAccount: [requestBody.subAccountId],
-    isAllUser: true,
-    allowedUsers: [],
-    allowedRoles: [],
-  });
-
-  // Make sure sub account level is sub
-  await Account.findOneAndUpdate({ _id: requestBody.subAccountId, site: requestBody.site }, { level: 'sub' });
-
-  return createdAccount;
-};
-
-module.exports.createAccount = async (requestBody) => {
+module.exports.createAccount = async (requestBody, externalSession = null) => {
   if (requestBody.accountNumber && (await Account.isAccountNumberExist(requestBody.accountNumber, requestBody.site))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
   }
 
   if (requestBody.headAccountId) {
-    return createSubAccount(requestBody);
+    return createSubAccount(requestBody, externalSession);
   }
 
   if (requestBody.subAccountId) {
-    return createHeadAccount(requestBody);
+    return createHeadAccount(requestBody, externalSession);
   }
 
-  const createdAccount = await Account.create(requestBody);
+  return runInTransaction(externalSession, async (session) => {
+    const defaultTax = await resolveDefaultTax(requestBody.defaultTax, { site: requestBody.site, session });
+    const [createdAccount] = await Account.create([{ ...requestBody, defaultTax }], { session });
 
-  const accountDraftExist = await AccountDraft.findOne({ site: requestBody.site, deleted: false });
-  if (accountDraftExist) {
-    accountDraftExist.accounts = [
-      ...accountDraftExist.accounts,
-      {
-        account: createdAccount.id,
-        debit: 0,
-        credit: 0,
-      },
-    ];
-    accountDraftExist.save();
-  }
+    const accountDraftExist = await AccountDraft.findOne({ site: requestBody.site, deleted: false }).session(session);
+    if (accountDraftExist) {
+      accountDraftExist.accounts = [
+        ...accountDraftExist.accounts,
+        {
+          account: createdAccount.id,
+          debit: 0,
+          credit: 0,
+        },
+      ];
+      await accountDraftExist.save({ session });
+    }
 
-  return createdAccount;
+    return createdAccount;
+  });
 };
 
 /**
@@ -347,6 +613,13 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
       await accountDraftF.save({ session });
     }
 
+    // a deleted sub account must not stay in the sub accounts of its head
+    await Account.updateMany(
+      { subAccount: { $in: allIdsToDelete }, site },
+      { $pull: { subAccount: { $in: allIdsToDelete } } },
+      { session }
+    );
+
     // Soft-delete all collected accounts (using updateMany to support session)
     await Account.updateMany({ _id: { $in: allIdsToDelete } }, { deleted: true, deletedAt: new Date() }, { session });
 
@@ -361,127 +634,226 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
   }
 };
 
+// Columns of the account import template. The export starts with the same columns, so an export can be imported again.
+const IMPORT_HEADERS = [
+  'Account Number',
+  'Account Name',
+  'Category ID',
+  'Is Contra (Ya/Tidak)',
+  'Default Tax (nama/kode pajak)',
+  'Description',
+  'Head Account Number',
+];
+
+const cellText = (value) => (value === undefined || value === null ? '' : String(value).trim());
+
+/**
+ * @param {*} value cell text such as Ya/Tidak, Yes/No, true/false, 1/0 (empty = No)
+ * @returns {boolean|undefined} undefined when the text is not a yes/no value
+ */
+const parseYesNo = (value) => {
+  const text = cellText(value).toLowerCase();
+  if (['', 'tidak', 'no', 'n', 'false', '0'].includes(text)) return false;
+  if (['ya', 'yes', 'y', 'true', '1'].includes(text)) return true;
+  return undefined;
+};
+
+/**
+ * Preview an account import. Every rule of `createAccount` is checked here so the commit step does not fail halfway:
+ * unique number and name, category, contra flag, default tax and the head account (same category, top level, no journals).
+ * @param {Object} file uploaded xlsx
+ * @param {ObjectId} site
+ * @returns {Promise<Array>} [{totalData}, {correctData}, {wrongData}, {wrongMessages}]
+ */
 module.exports.importAccount = async (file, site) => {
-  const correctData = [];
-  const wrongData = [];
-  const data = [];
-  const wrongMessages = [];
+  if (!file) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'File is required', true);
+  }
 
   try {
-    if (!file) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'File is required', true);
+    const workbook = XLSX.readFile(file.path);
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const sheetRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true }).slice(1);
+
+    // sheet row number is kept (header = row 1) so messages point to the right line; blank lines are skipped
+    const items = sheetRows
+      .map((row, i) => ({
+        id: i,
+        rowNumber: i + 2,
+        accountNumber: cellText(row[0]),
+        name: cellText(row[1]),
+        categoryID: cellText(row[2]),
+        isContraText: cellText(row[3]),
+        defaultTaxText: cellText(row[4]),
+        desc: cellText(row[5]),
+        headAccountNumber: cellText(row[6]),
+      }))
+      .filter((item) => item.accountNumber || item.name || item.categoryID || item.headAccountNumber);
+
+    const [siteAccounts, taxes] = await Promise.all([
+      Account.find({ site }, 'accountNumber name level category isArchived subAccount')
+        .setOptions({ autopopulate: false })
+        .lean(),
+      Tax.find({ site }, 'name taxCode').setOptions({ autopopulate: false }).lean(),
+    ]);
+    const dbByNumber = new Map(siteAccounts.map((a) => [a.accountNumber, a]));
+    const dbNames = new Set(siteAccounts.map((a) => a.name.toLowerCase()));
+    const taxByKey = new Map();
+    taxes.forEach((tax) => {
+      taxByKey.set(tax.name.toLowerCase(), tax);
+      if (tax.taxCode) taxByKey.set(tax.taxCode.toLowerCase(), tax);
+    });
+    const countBy = (key) => items.reduce((map, item) => map.set(item[key], (map.get(item[key]) || 0) + 1), new Map());
+    const numberCount = countBy('accountNumber');
+    const nameCount = new Map();
+    items.forEach((item) => nameCount.set(item.name.toLowerCase(), (nameCount.get(item.name.toLowerCase()) || 0) + 1));
+    const fileByNumber = new Map(items.map((item) => [item.accountNumber, item]));
+    const headNumbersInFile = new Set(items.map((item) => item.headAccountNumber).filter(Boolean));
+
+    const categoryCache = new Map();
+    const findCategory = async (categoryID) => {
+      if (!categoryCache.has(categoryID)) {
+        categoryCache.set(categoryID, await categoryAccountService.findByCategoryID(categoryID));
+      }
+      return categoryCache.get(categoryID);
+    };
+
+    const correctData = [];
+    const wrongData = [];
+    const wrongMessages = [];
+
+    // sequential: rows are checked against each other and the result keeps the order of the sheet
+    // eslint-disable-next-line no-restricted-syntax
+    for (const item of items) {
+      const errorMessages = [];
+      const errorItem = [];
+      const fail = (column, message) => {
+        errorMessages.push(`Row ${item.rowNumber}, ${message}`);
+        if (!errorItem.includes(column)) errorItem.push(column);
+      };
+
+      if (!item.accountNumber) fail('accountNumber', 'Account number is required');
+      else if (dbByNumber.has(item.accountNumber)) fail('accountNumber', 'Account number has been registered');
+      else if (numberCount.get(item.accountNumber) > 1) fail('accountNumber', 'Account number is duplicated in the file');
+
+      if (!item.name) fail('name', 'Account name is required');
+      else if (dbNames.has(item.name.toLowerCase())) fail('name', 'Account name has been registered');
+      else if (nameCount.get(item.name.toLowerCase()) > 1) fail('name', 'Account name is duplicated in the file');
+
+      // eslint-disable-next-line no-await-in-loop
+      const category = item.categoryID ? await findCategory(item.categoryID) : null;
+      if (!category) fail('categoryID', 'Category is not exist');
+
+      const isContra = parseYesNo(item.isContraText);
+      if (isContra === undefined) fail('isContra', 'Is Contra must be Ya or Tidak');
+
+      let defaultTax = null;
+      if (item.defaultTaxText) {
+        defaultTax = taxByKey.get(item.defaultTaxText.toLowerCase()) || null;
+        if (!defaultTax) fail('defaultTax', 'Default tax is not found in tax settings');
+        else if (headNumbersInFile.has(item.accountNumber)) fail('defaultTax', 'A head account cannot have a default tax');
+      }
+
+      // head account: an account of the database or another row of the file
+      let headAccountId = null;
+      if (item.headAccountNumber) {
+        const fileHead = fileByNumber.get(item.headAccountNumber);
+        const dbHead = dbByNumber.get(item.headAccountNumber);
+        if (item.headAccountNumber === item.accountNumber) {
+          fail('headAccountNumber', 'An account cannot be its own head account');
+        } else if (fileHead) {
+          if (fileHead.headAccountNumber)
+            fail('headAccountNumber', `Account ${fileHead.accountNumber} is a sub account, it cannot be a head account`);
+          else if (fileHead.categoryID !== item.categoryID)
+            fail('headAccountNumber', 'Category must be the same as the head account');
+        } else if (dbHead) {
+          headAccountId = dbHead._id.toString();
+          if (dbHead.level === 'sub')
+            fail('headAccountNumber', `Account ${dbHead.accountNumber} is a sub account, it cannot be a head account`);
+          else if (dbHead.isArchived) fail('headAccountNumber', `Head account ${dbHead.accountNumber} is archived`);
+          else if (category && String(dbHead.category) !== String(category._id))
+            fail('headAccountNumber', 'Category must be the same as the head account');
+          // eslint-disable-next-line no-await-in-loop
+          else if (await hasJournalHistory(dbHead._id))
+            fail(
+              'headAccountNumber',
+              `Account ${dbHead.accountNumber} already has journal history, it cannot be a head account`
+            );
+        } else {
+          fail('headAccountNumber', 'Head account number is not found');
+        }
+      }
+
+      const row = {
+        id: item.id,
+        rowNumber: item.rowNumber,
+        accountNumber: item.accountNumber,
+        name: item.name,
+        categoryID: item.categoryID,
+        category: category ? category.id : null,
+        categoryName: category ? category.name : null,
+        isContra: isContra === true,
+        defaultTax: defaultTax ? defaultTax._id.toString() : null,
+        defaultTaxName: defaultTax ? defaultTax.name : null,
+        desc: item.desc || null,
+        headAccountNumber: item.headAccountNumber || null,
+        headAccountId,
+      };
+      if (errorMessages.length > 0) wrongData.push({ item: row, errorItem });
+      else correctData.push(row);
+      wrongMessages.push(errorMessages);
     }
 
-    const workbook = XLSX.readFile(file.path);
-    const sheetName = workbook.SheetNames[0];
-    const sheet = workbook.Sheets[sheetName];
-
-    const jsonData = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-    const excelData = jsonData.slice(1);
-
-    const transformedData = excelData.map((row, i) => ({
-      id: i,
-      accountNumber: row[0].toString(),
-      name: row[1],
-      categoryID: row[2],
-      amount: row[3],
-      category: null,
-      categoryName: null,
-    }));
-
-    await Promise.all(
-      transformedData.map(async (item, i) => {
-        const row = i + 1;
-        const findAccount = await Account.findOne({
-          $and: [{ site }, { $or: [{ accountNumber: item.accountNumber }, { name: item.name }] }],
-        });
-
-        // Initialize index in wrongData
-        const indexInWrongData = wrongData.findIndex((idx) => idx.id === item.id);
-
-        // Initialize error messages array for the item
-        const errorMessages = [];
-        const errorItem = [];
-
-        // If account amount is 0, it's invalid, add error message
-        if (item.amount <= 0) {
-          errorMessages.push(`Row ${row}, Account balance cannot be below 1`);
-          errorItem.push('amount');
-        }
-
-        // Check if the category is exist
-        const findCategory = await categoryAccountService.findByCategoryID(item.categoryID);
-        const categoryName = findCategory?.name || null;
-        const categoryId = findCategory?.id || null;
-
-        if (!findCategory) {
-          errorMessages.push(`Row ${row}, Category is not exist`);
-          errorItem.push('categoryID');
-        }
-
-        // Check if the account already exists in the database
-        if (findAccount) {
-          if (Number(findAccount.accountNumber) === Number(item.accountNumber)) {
-            errorMessages.push(`Row ${row}, Account number has been registered`);
-            errorItem.push('accountNumber');
-          }
-          if (findAccount.name === item.name) {
-            errorMessages.push(`Row ${row}, Account name has been registered`);
-            errorItem.push('name');
-          }
-        }
-
-        // If there are error messages, handle wrongData
-        if (errorMessages.length > 0) {
-          // If the item is already in wrongData, append the new error messages
-          if (indexInWrongData !== -1) {
-            wrongData[indexInWrongData].errorMessages.push(...errorMessages);
-          } else {
-            // Otherwise, add the item with its error messages to wrongData
-            wrongData.push({
-              item: { ...item, category: categoryId, categoryName },
-              errorItem,
-            });
-          }
-        } else {
-          // If no errors, push the item to correctData
-          correctData.push(item);
-        }
-        wrongMessages.push(errorMessages);
-      })
-    );
-    data.push({ totalData: transformedData });
-    data.push({ correctData });
-    data.push({ wrongData });
-    data.push({ wrongMessages });
-
-    removeFile(file.path);
-
-    return data;
+    return [{ totalData: items }, { correctData }, { wrongData }, { wrongMessages }];
   } catch (error) {
-    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR);
+    if (error instanceof ApiError) throw error;
+    logger.error('Import account failed', { error: error.message });
+    throw new ApiError(httpStatus.BAD_REQUEST, 'File import tidak dapat dibaca. Gunakan template import terbaru');
+  } finally {
+    removeFile(file.path);
   }
 };
 
+/**
+ * Create the accounts of a previewed import in one transaction. Rows are created with `createAccount`, so every rule of
+ * the create form applies. An account that is a head of other rows is created first.
+ * @param {Array} data correctData of the preview
+ * @param {ObjectId} site
+ * @returns {Promise<Array>}
+ */
 module.exports.confirmImportAccount = async (data, site) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  try {
-    await Promise.all(
-      data.map(async (item) => {
-        const body = { ...item, site };
-        return module.exports.createAccount(body);
-      })
-    );
+  const ordered = [...data].sort((a, b) => Number(Boolean(a.headAccountNumber)) - Number(Boolean(b.headAccountNumber)));
+  await runInTransaction(null, async (session) => {
+    // sequential: a sub account needs its head to exist, and creating accounts of one head must not race
+    // eslint-disable-next-line no-restricted-syntax
+    for (const item of ordered) {
+      const body = {
+        site,
+        accountNumber: item.accountNumber,
+        name: item.name,
+        category: item.category,
+        isContra: Boolean(item.isContra),
+        defaultTax: item.defaultTax || null,
+        desc: item.desc || null,
+      };
+      if (item.headAccountNumber) {
+        // eslint-disable-next-line no-await-in-loop
+        const head = await Account.findOne({ site, accountNumber: item.headAccountNumber })
+          .setOptions({ autopopulate: false })
+          .select('_id')
+          .session(session);
+        if (!head) {
+          throw new ApiError(httpStatus.BAD_REQUEST, `Head account ${item.headAccountNumber} is not found`);
+        }
+        body.headAccountId = head._id;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await module.exports.createAccount(body, session);
+    }
+  });
 
-    await session.commitTransaction();
-    return data;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
+  logger.info('Accounts imported', { site, total: data.length });
+  return data;
 };
 
 module.exports.migrateAccount = async (site, session = null) => {
@@ -622,11 +994,11 @@ module.exports.getDraftCashAccount = async (filter) => {
   }
 
   const savedAccounts = draftAccount.accounts || [];
-  const allAccounts = await Account.find({ site: filter.site }, 'name accountNumber credit debit level')
+  const allAccounts = await Account.find({ site: filter.site }, 'name accountNumber credit debit level subAccount')
     .setOptions({ autopopulate: false })
     .lean();
 
-  const joinedAccounts = allAccounts.map((account) => {
+  const joinedAccounts = allAccounts.map(({ subAccount, ...account }) => {
     const savedAccount = savedAccounts.find((saved) => saved.account._id.toString() === account._id.toString());
     // After publish the draft rows are cleared; the published balances live on the account (debit/credit snapshot)
     const publishedFallback = draftAccount.publishedDate ? account : null;
@@ -634,6 +1006,8 @@ module.exports.getDraftCashAccount = async (filter) => {
       ...account,
       debit: savedAccount?.debit ?? publishedFallback?.debit ?? 0,
       credit: savedAccount?.credit ?? publishedFallback?.credit ?? 0,
+      isHead: isHeadAccount({ level: account.level, subAccount }),
+      isPostable: !isHeadAccount({ level: account.level, subAccount }),
     };
   });
 
@@ -670,6 +1044,10 @@ module.exports.draftCashAccount = async ({ balances, period }, site, session = n
   if (currentAccounts.length !== balances.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid account data');
   }
+  // a head account only sums its sub accounts: its opening balance is the total of the sub accounts
+  await assertPostableAccounts(balances.filter((b) => (b.debit || 0) > 0 || (b.credit || 0) > 0).map(accountMap), {
+    session,
+  });
 
   if (!existingDraft) {
     const createdAccountDraft = new AccountDraft({ accounts: balances, period, site });
@@ -717,6 +1095,7 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
     if (accounts.some((account) => account.category?.isDebit === undefined)) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak memiliki tipe akun (debit/kredit)');
     }
+    await assertPostableAccounts(accountIds, { session });
 
     // Republish: void the previous opening balance journal(s). The reversal restores account amounts,
     // so the new journal replaces the old balances instead of stacking on top of them.
@@ -893,6 +1272,7 @@ module.exports.getAccountsGroupedByCategory = async (filter) => {
       },
     ],
   }).sort({ accountNumber: 1 });
+  const context = await loadBalanceContext(siteId);
 
   // Group by category
   const grouped = {};
@@ -910,7 +1290,10 @@ module.exports.getAccountsGroupedByCategory = async (filter) => {
         accounts: [],
       };
     }
-    grouped[catKey].accounts.push(account.toJSON());
+    grouped[catKey].accounts.push({
+      ...account.toJSON(),
+      ...describeAccount(account.id, context, account.defaultTax || null),
+    });
   }
 
   return Object.values(grouped);
@@ -958,6 +1341,9 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
     site: siteId,
     category: categoryDoc.id,
     isArchived: { $ne: true },
+    // a head account only groups its sub accounts
+    level: { $ne: 'header' },
+    'subAccount.0': { $exists: false },
   }).sort({ accountNumber: 1 });
 
   return accounts.map((account) => ({
@@ -968,32 +1354,55 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
   }));
 };
 
-module.exports.getSimpleAccounts = async (siteId, filterType, isBankAndCash) => {
+/**
+ * Accounts as a flat lookup list (dropdowns). Head accounts and the accounts of an open petty cash fund are left out
+ * by default: the first cannot be posted to, the second only moves through the petty cash module.
+ * @param {ObjectId} siteId
+ * @param {Object} [options]
+ * @param {'debit'|'credit'} [options.type] normal balance of the account (a contra account is the opposite of its category)
+ * @param {boolean} [options.isBankAndCash]
+ * @param {boolean} [options.includePettyCashAccount]
+ * @param {boolean} [options.includeHeadAccount]
+ * @returns {Promise<Array<Object>>}
+ */
+module.exports.getSimpleAccounts = async (
+  siteId,
+  { type, isBankAndCash, includePettyCashAccount = false, includeHeadAccount = false } = {}
+) => {
   const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
-
-  if (filterType === 'debit' || filterType === 'credit') {
-    const isDebit = filterType === 'debit';
-    const categories = await CategoryAccount.find({ isDebit }, '_id');
-    const categoryIds = categories.map((c) => c._id);
-    query.category = { $in: categoryIds };
-  }
 
   if (isBankAndCash !== undefined) {
     query.isBankAndCash = isBankAndCash;
   }
+  if (!includeHeadAccount) {
+    query.level = { $ne: 'header' };
+    query['subAccount.0'] = { $exists: false };
+  }
+  if (!includePettyCashAccount) {
+    const funds = await PettyCashFund.find({ site: siteId, status: { $ne: FUND_STATUS.CLOSED } }, { account: 1 }).lean();
+    if (funds.length > 0) {
+      query._id = { $nin: funds.map((fund) => fund.account) };
+    }
+  }
 
   const accounts = await Account.find(query)
-    .populate({ path: 'category', select: 'isDebit' })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'isDebit', options: { autopopulate: false } })
     .sort({ accountNumber: 1 })
     .lean();
 
-  return accounts.map((account) => ({
-    id: account._id.toString(),
-    name: account.name,
-    accountNumber: account.accountNumber,
-    type: account.category?.isDebit ? 'debit' : 'credit',
-    isContra: account.isContra,
-  }));
+  return accounts
+    .map((account) => ({
+      id: account._id.toString(),
+      name: account.name,
+      accountNumber: account.accountNumber,
+      // normal balance side: the category side, flipped for a contra account
+      type: getNormalBalance(account),
+      normalBalance: getNormalBalance(account),
+      isContra: account.isContra,
+      ...accountFlags(account),
+    }))
+    .filter((account) => !type || account.type === type);
 };
 
 /**
@@ -1060,36 +1469,72 @@ module.exports.getCategoryInfo = async (categoryId, siteId, excludeAccountId = n
   };
 };
 
+const yesNo = (value) => (value ? 'Ya' : 'Tidak');
+const sheetFrom = (headers, rows, widths) => {
+  const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  worksheet['!cols'] = widths.map((wch) => ({ wch }));
+  return worksheet;
+};
+
 /**
- * Export all accounts for a site as an XLSX buffer
+ * Export all accounts for a site as an XLSX buffer. The first columns are the same as the import template, so the
+ * file can be imported again; the columns after them are information only.
  * @param {ObjectId} siteId
  * @returns {Promise<Buffer>}
  */
 module.exports.exportAccounts = async (siteId) => {
-  const accounts = await Account.find({ site: siteId })
-    .setOptions({ autopopulate: false })
-    .populate('category', 'categoryID name')
-    .sort({ accountNumber: 1 })
-    .lean();
+  const [accounts, context] = await Promise.all([
+    Account.find({ site: siteId })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
+      .sort({ accountNumber: 1 })
+      .lean(),
+    loadBalanceContext(siteId),
+  ]);
+  const headOf = new Map();
+  accounts.forEach((head) => (head.subAccount || []).forEach((sub) => headOf.set(String(sub), head)));
 
-  const rows = accounts.map((acc) => ({
-    accountNumber: acc.accountNumber,
-    name: acc.name,
-    categoryID: acc.category?.categoryID || '',
-    amount: acc.amount || 0,
-  }));
-
-  const worksheet = XLSX.utils.json_to_sheet(rows, {
-    header: ['accountNumber', 'name', 'categoryID', 'amount'],
+  const rows = accounts.map((acc) => {
+    const head = headOf.get(String(acc._id));
+    const tax = acc.defaultTax ? context.taxes.get(String(acc.defaultTax)) : null;
+    const balance = context.balances.get(String(acc._id));
+    let accountType = 'Mandiri';
+    if (isHeadAccount(acc)) accountType = 'Head';
+    else if (head) accountType = 'Sub';
+    return [
+      acc.accountNumber,
+      acc.name,
+      acc.category?.categoryID || '',
+      yesNo(acc.isContra),
+      tax ? tax.name : '',
+      acc.desc || '',
+      head ? head.accountNumber : '',
+      // information only
+      acc.category?.name || '',
+      accountType,
+      getNormalBalance(acc) === NORMAL_BALANCE.DEBIT ? 'Debit' : 'Kredit',
+      head ? head.name : '',
+      yesNo(acc.isBankAndCash),
+      yesNo(acc.isLocked),
+      yesNo(acc.isArchived),
+      balance ? balance.amount : 0,
+    ];
   });
-
-  worksheet['!cols'] = [{ wch: 20 }, { wch: 40 }, { wch: 15 }, { wch: 15 }];
-
-  // Add header row labels
-  worksheet.A1 = { v: 'Account Number', t: 's' };
-  worksheet.B1 = { v: 'Account Name', t: 's' };
-  worksheet.C1 = { v: 'Category ID', t: 's' };
-  worksheet.D1 = { v: 'Amount', t: 's' };
+  const worksheet = sheetFrom(
+    [
+      ...IMPORT_HEADERS,
+      'Category Name',
+      'Account Type',
+      'Normal Balance',
+      'Head Account Name',
+      'Kas & Bank',
+      'Locked',
+      'Archived',
+      'Balance',
+    ],
+    rows,
+    [20, 40, 14, 20, 28, 30, 20, 28, 14, 16, 36, 12, 10, 10, 18]
+  );
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Accounts');
@@ -1098,32 +1543,49 @@ module.exports.exportAccounts = async (siteId) => {
 };
 
 /**
- * Generate and return a download template for account import as an XLSX buffer
- * @returns {Buffer}
+ * Generate and return a download template for account import as an XLSX buffer,
+ * with examples (head, sub, contra) and a sheet that explains every column.
+ * @returns {Promise<Buffer>}
  */
-module.exports.downloadImportTemplate = () => {
-  const templateData = [
-    {
-      accountNumber: '1101',
-      name: 'Kas Besar',
-      categoryID: '1',
-      amount: 1000000,
-    },
-  ];
+module.exports.downloadImportTemplate = async () => {
+  const categories = await CategoryAccount.find({}).setOptions({ autopopulate: false }).sort({ categoryID: 1 }).lean();
 
-  const worksheet = XLSX.utils.json_to_sheet(templateData, {
-    header: ['accountNumber', 'name', 'categoryID', 'amount'],
-  });
+  const template = sheetFrom(
+    IMPORT_HEADERS,
+    [
+      ['1100', 'Kas dan Bank', 'KB', 'Tidak', '', 'Akun induk, hanya mengelompokkan sub akun', ''],
+      ['1101', 'Kas Besar', 'KB', 'Tidak', '', '', '1100'],
+      ['1102', 'Bank BCA', 'KB', 'Tidak', '', '', '1100'],
+      ['1501', 'Akumulasi Penyusutan Kendaraan', 'AT', 'Ya', '', 'Akun kontra: saldo normal berlawanan dengan kategori', ''],
+    ],
+    [20, 40, 14, 20, 28, 40, 20]
+  );
 
-  worksheet['!cols'] = [{ wch: 20 }, { wch: 40 }, { wch: 15 }, { wch: 15 }];
-
-  worksheet.A1 = { v: 'Account Number', t: 's' };
-  worksheet.B1 = { v: 'Account Name', t: 's' };
-  worksheet.C1 = { v: 'Category ID', t: 's' };
-  worksheet.D1 = { v: 'Amount', t: 's' };
+  const guide = sheetFrom(
+    ['Kolom', 'Wajib', 'Keterangan'],
+    [
+      ['Account Number', 'Ya', 'Nomor akun, unik di seluruh akun.'],
+      ['Account Name', 'Ya', 'Nama akun, unik.'],
+      ['Category ID', 'Ya', 'Kode kategori (lihat daftar di bawah). Menentukan saldo normal akun.'],
+      ['Is Contra', 'Tidak', 'Ya/Tidak (default Tidak). Akun kontra memiliki saldo normal berlawanan dengan kategorinya.'],
+      ['Default Tax', 'Tidak', 'Nama atau kode pajak dari pengaturan Pajak. Tidak boleh diisi untuk akun induk.'],
+      ['Description', 'Tidak', 'Keterangan akun.'],
+      [
+        'Head Account Number',
+        'Tidak',
+        'Nomor akun induk bila akun ini sub akun. Induk boleh akun yang sudah ada atau baris lain di file, harus satu kategori, bukan sub akun, dan belum punya riwayat jurnal. Akun induk tidak dapat diposting transaksi, saldonya adalah total sub akunnya.',
+      ],
+      ['', '', 'Saldo awal tidak diisi di sini, gunakan menu Saldo Awal.'],
+      ['', '', ''],
+      ['Category ID', 'Nama Kategori', 'Saldo Normal'],
+      ...categories.map((c) => [c.categoryID, c.name, c.isDebit ? 'Debit' : 'Kredit']),
+    ],
+    [24, 40, 90]
+  );
 
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Template');
+  XLSX.utils.book_append_sheet(workbook, template, 'Template');
+  XLSX.utils.book_append_sheet(workbook, guide, 'Petunjuk');
 
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 };

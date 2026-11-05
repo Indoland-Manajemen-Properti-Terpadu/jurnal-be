@@ -32,7 +32,12 @@ module.exports.getFilteredAccounts = catchAsync(async (req, res) => {
 
 module.exports.getSimpleAccounts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || getSiteId(req);
-  const accounts = await accountService.getSimpleAccounts(siteId, req.query.type, req.query.isBankAndCash);
+  const accounts = await accountService.getSimpleAccounts(siteId, {
+    type: req.query.type || undefined,
+    isBankAndCash: req.query.isBankAndCash,
+    includePettyCashAccount: req.query.includePettyCashAccount,
+    includeHeadAccount: req.query.includeHeadAccount,
+  });
   return ApiResponse.success(res, httpStatus.OK, 'Success', accounts);
 });
 
@@ -74,7 +79,7 @@ module.exports.confirmImportAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.downloadImportTemplate = catchAsync(async (req, res) => {
-  const buffer = accountService.downloadImportTemplate();
+  const buffer = await accountService.downloadImportTemplate();
   res.setHeader('Content-Disposition', 'attachment; filename="account-import-template.xlsx"');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   return res.send(buffer);

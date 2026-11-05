@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const { PaymentMethod } = require('./paymentMethod.model');
 const { AccountMapping } = require('../setting/setting.model');
 const ApiError = require('../../utils/ApiError');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -25,6 +26,7 @@ const createPaymentMethod = async (payload) => {
       payload.defaultAccount = mapping.account;
     }
   }
+  await assertPostableAccounts([payload.defaultAccount, payload.feeAccount]);
   const pm = await PaymentMethod.create(payload);
   return pm;
 };
@@ -90,6 +92,7 @@ const getPaymentMethodById = async (paymentMethodId, siteId) => {
  */
 const updatePaymentMethodById = async (paymentMethodId, payload, siteId) => {
   const pm = await getPaymentMethodById(paymentMethodId, siteId);
+  await assertPostableAccounts([payload.defaultAccount, payload.feeAccount]);
   Object.assign(pm, payload);
   await pm.save();
   return pm;

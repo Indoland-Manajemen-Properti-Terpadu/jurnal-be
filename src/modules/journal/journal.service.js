@@ -25,6 +25,7 @@ const { Tag } = require('../tag/tag.model');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
 const { Account } = AccountModule.model;
+const { assertPostableAccounts, isHeadAccount, isPostableEnforced } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
@@ -253,9 +254,12 @@ const resolveTags = async (tags, site) => {
  * @param {String} data.description
  * @param {Boolean} data.isOpeningBalance
  * @param {Object} session
+ * @param {String} [performedBy]
+ * @param {Object} [options]
+ * @param {Boolean} [options.allowHeadForReversal] set only when voiding a journal that still sits on a head account
  * @returns {Promise<JournalTransaction>}
  */
-module.exports.createJournalTransaction = async (data, session = null, performedBy = null) => {
+module.exports.createJournalTransaction = async (data, session = null, performedBy = null, options = {}) => {
   let attachments = [];
   if (data.attachments && data.attachments.length > 0) {
     if (mongoose.Types.ObjectId.isValid(data.attachments[0]) || typeof data.attachments[0] === 'string' || data.attachments[0]._id) {
@@ -283,6 +287,11 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction detail tidak boleh kosong');
   }
   await assertNoPettyCashAccount(data, session);
+  // head accounts only group their sub accounts; a reversal may still touch an old posting on one
+  await assertPostableAccounts(
+    data.transactionDetail.map((d) => d.account),
+    { session, allowHeadForReversal: Boolean(options.allowHeadForReversal) }
+  );
 
   // get sum of debit and credit for each account, then make sure the transaction is balanced (total debit = total credit)
   const totalDebit = data.transactionDetail.reduce((sum, item) => sum + (item.debit || 0), 0);
@@ -390,7 +399,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     };
 
     // Buat Jurnal Pembalik
-    const reversalJournal = await this.createJournalTransaction(reversalData, session, performedBy);
+    const reversalJournal = await this.createJournalTransaction(reversalData, session, performedBy, { allowHeadForReversal: true });
     reversalJournal.status = 'REVERSAL';
     reversalJournal.reverses = journal._id;
     await reversalJournal.save({ session });
@@ -470,7 +479,10 @@ module.exports.importJournalTransaction = async (file, site) => {
                       errors.push('transactionNumber');
                       errors.push('transactionDate');
                     }
-                    if (!accounts[mapData.accountNumber]) errors.push('accountNumber');
+                    // a head account only groups its sub accounts, it cannot be posted to
+                    if (!accounts[mapData.accountNumber] || (isPostableEnforced() && isHeadAccount(accounts[mapData.accountNumber]))) {
+                      errors.push('accountNumber');
+                    }
                     if ([mapData.debit <= 0 && mapData.credit <= 0, totalTransaction !== 0].includes(true)) {
                       errors.push('debit');
                       errors.push('credit');
@@ -640,6 +652,7 @@ module.exports.createExternalJournalTransaction = async (data) => {
   if (existingAccounts.length !== uniqueAccountIds.size) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Satu atau lebih akun tidak ditemukan atau tidak aktif');
   }
+  await assertPostableAccounts(accountIds);
 
   // Check transactionNumber uniqueness if provided
   if (data.transactionNumber) {

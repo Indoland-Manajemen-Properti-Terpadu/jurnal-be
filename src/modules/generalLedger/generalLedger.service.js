@@ -3,6 +3,7 @@ const moment = require('moment');
 const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
+const { buildAccountTree, getDescendantIds, getNormalBalance, NORMAL_BALANCE } = require('../account/account.hierarchy');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
 /**
@@ -42,7 +43,19 @@ module.exports.getGeneralLedger = async (filter) => {
     return { accounts: [], periodLockInfo: null, startDate, endDate };
   }
 
-  const accountIdList = accounts.map((a) => a._id);
+  // A head account has no postings of its own: it shows the transactions and the totals of its sub accounts.
+  const siteAccounts = await Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount level')
+    .setOptions({ autopopulate: false })
+    .lean();
+  const { childrenOf } = buildAccountTree(siteAccounts);
+  const infoById = new Map(siteAccounts.map((a) => [a._id.toString(), a]));
+  const memberIds = new Map(
+    accounts.map((a) => {
+      const key = a._id.toString();
+      return [key, [key, ...getDescendantIds(key, childrenOf)]];
+    })
+  );
+  const accountIdList = [...new Set([...memberIds.values()].flat())].map((id) => new mongoose.Types.ObjectId(id));
 
   // -- Opening balance aggregation (all transactions BEFORE startDate) --
   const openingAgg = await JournalTransactionDetail.aggregate([
@@ -107,12 +120,11 @@ module.exports.getGeneralLedger = async (filter) => {
     },
   ]);
 
-  // Group details by account
+  // Details of every account including its sub accounts (period details are already sorted by date)
   const detailByAccount = {};
-  periodDetails.forEach((d) => {
-    const key = d.account.toString();
-    if (!detailByAccount[key]) detailByAccount[key] = [];
-    detailByAccount[key].push(d);
+  memberIds.forEach((ids, key) => {
+    const members = new Set(ids);
+    detailByAccount[key] = periodDetails.filter((d) => members.has(d.account.toString()));
   });
 
   // Check if any active lock/close period overlaps with the requested range
@@ -127,21 +139,20 @@ module.exports.getGeneralLedger = async (filter) => {
   // Build result
   const result = accounts.map((account) => {
     const accountKey = account._id.toString();
-    const opening = openingMap[accountKey] || { totalDebit: 0, totalCredit: 0 };
-    const isDebit = account.category ? account.category.isDebit : true;
-    const isContra = account.isContra || false;
+    const members = memberIds.get(accountKey);
+    const isHead = members.length > 1;
+    const opening = members.reduce(
+      (sum, id) => {
+        const own = openingMap[id] || { totalDebit: 0, totalCredit: 0 };
+        return { totalDebit: sum.totalDebit + own.totalDebit, totalCredit: sum.totalCredit + own.totalCredit };
+      },
+      { totalDebit: 0, totalCredit: 0 }
+    );
+    const isDebitNormal = getNormalBalance(account) === NORMAL_BALANCE.DEBIT;
 
-    const calcBalance = (openDebit, openCredit) => {
-      if (isDebit) return isContra ? openCredit - openDebit : openDebit - openCredit;
-      return isContra ? openDebit - openCredit : openCredit - openDebit;
-    };
-
-    const calcTransactionImpact = (debit, credit) => {
-      if (isDebit) {
-        return isContra ? -(debit || 0) + (credit || 0) : (debit || 0) - (credit || 0);
-      }
-      return isContra ? (debit || 0) - (credit || 0) : -(debit || 0) + (credit || 0);
-    };
+    // balance on the normal balance side of the account (a contra account is already flipped)
+    const calcBalance = (openDebit, openCredit) => (isDebitNormal ? openDebit - openCredit : openCredit - openDebit);
+    const calcTransactionImpact = (debit, credit) => calcBalance(debit || 0, credit || 0);
 
     let runningBalance = calcBalance(opening.totalDebit, opening.totalCredit);
     const openingBalance = runningBalance;
@@ -158,6 +169,16 @@ module.exports.getGeneralLedger = async (filter) => {
         credit: d.credit || 0,
         balance: runningBalance,
         journalId: d.journalId,
+        // a head account lists the transactions of its sub accounts: say which one
+        ...(isHead
+          ? {
+              account: {
+                id: d.account,
+                accountNumber: (infoById.get(d.account.toString()) || {}).accountNumber,
+                name: (infoById.get(d.account.toString()) || {}).name,
+              },
+            }
+          : {}),
       };
     });
 
@@ -176,6 +197,8 @@ module.exports.getGeneralLedger = async (filter) => {
         name: account.name,
         category: account.category,
         isContra: account.isContra,
+        isHead,
+        normalBalance: isDebitNormal ? NORMAL_BALANCE.DEBIT : NORMAL_BALANCE.CREDIT,
       },
       openingBalance,
       transactions,
@@ -195,7 +218,8 @@ module.exports.getGeneralLedger = async (filter) => {
       ? { name: lockPeriod.name, type: lockPeriod.type, startDate: lockPeriod.startDate, endDate: lockPeriod.endDate }
       : null,
     accounts: filteredResult,
-    periodDebitTotal: filteredResult.reduce((s, a) => s + a.periodDebit, 0),
-    periodCreditTotal: filteredResult.reduce((s, a) => s + a.periodCredit, 0),
+    // a head account repeats its sub accounts: leave it out of the grand totals
+    periodDebitTotal: filteredResult.filter((a) => !a.account.isHead).reduce((s, a) => s + a.periodDebit, 0),
+    periodCreditTotal: filteredResult.filter((a) => !a.account.isHead).reduce((s, a) => s + a.periodCredit, 0),
   };
 };

@@ -1,0 +1,129 @@
+/**
+ * Every place that stores an Account id. One list so that configuration checks ("never point to a head account")
+ * and the head account migration cover the same fields. `arrayPath` is set for fields inside an array of subdocuments.
+ * Models are resolved lazily by name to avoid circular imports.
+ */
+const mongoose = require('mongoose');
+
+const ACCOUNT_REFERENCES = [
+  { model: 'AccountMapping', path: 'account' },
+  { model: 'Tax', path: 'salesAccount' },
+  { model: 'Tax', path: 'purchaseAccount' },
+  { model: 'Product', path: 'buyingInfo.purchaseAccount' },
+  { model: 'Product', path: 'buyingInfo.accountPayable' },
+  { model: 'Product', path: 'sellingInfo.salesAccount' },
+  { model: 'Product', path: 'sellingInfo.accountReceivable' },
+  { model: 'Product', path: 'inventoryInfo.inventoryAccount' },
+  { model: 'PaymentMethod', path: 'defaultAccount' },
+  { model: 'PaymentMethod', path: 'feeAccount' },
+  { model: 'Contact', path: 'mappingAccount.arAccount' },
+  { model: 'Contact', path: 'mappingAccount.apAccount' },
+  { model: 'Sale', path: 'withholdingAccount' },
+  { model: 'Sale', arrayPath: 'items', path: 'salesAccount' },
+  { model: 'Sale', arrayPath: 'items', path: 'accountReceivable' },
+  { model: 'SalePayment', path: 'depositAccount' },
+  { model: 'PurchaseOrder', path: 'withholdingAccount' },
+  { model: 'PurchaseBill', path: 'withholdingAccount' },
+  { model: 'PurchaseBill', path: 'payableAccount' },
+  { model: 'PurchasePayment', path: 'advanceAccount' },
+  { model: 'PurchasePayment', path: 'depositAccount' },
+  { model: 'BankStatement', path: 'account' },
+  { model: 'PettyCashFund', path: 'account' },
+  { model: 'PettyCashReimbursement', path: 'bankAccount' },
+  { model: 'PettyCashVoucher', path: 'expenseAccount' },
+];
+
+// model files by name, so a script that did not boot the whole app still sees every model
+const MODEL_FILES = {
+  AccountMapping: '../setting/setting.model',
+  Tax: '../tax/tax.model',
+  Product: '../product/product.model',
+  PaymentMethod: '../paymentMethod/paymentMethod.model',
+  Contact: '../contact/contact.model',
+  Sale: '../sale/sale.model',
+  SalePayment: '../salePayment/salePayment.model',
+  PurchaseOrder: '../purchaseOrder/purchaseOrder.model',
+  PurchaseBill: '../purchaseBill/purchaseBill.model',
+  PurchasePayment: '../purchasePayment/purchasePayment.model',
+  BankStatement: '../bankReconciliation/bankStatement.model',
+  PettyCashFund: '../pettyCash/pettyCashFund.model',
+  PettyCashReimbursement: '../pettyCash/pettyCashReimbursement.model',
+  PettyCashVoucher: '../pettyCash/pettyCashVoucher.model',
+};
+
+const loadModels = () => {
+  Object.values(MODEL_FILES).forEach((file) => {
+    // eslint-disable-next-line global-require, import/no-dynamic-require
+    require(file);
+  });
+};
+
+/**
+ * @returns {Array<{Model: Object, model: string, path: string, arrayPath?: string}>} references whose model is registered
+ */
+const getAccountReferences = () => {
+  loadModels();
+  return ACCOUNT_REFERENCES.map((ref) => ({ ...ref, Model: mongoose.models[ref.model] })).filter((ref) => ref.Model);
+};
+
+/**
+ * Account ids (as strings) that are referenced by configuration or documents, grouped by the account.
+ * @param {string[]} accountIds
+ * @param {Object} [options]
+ * @param {ClientSession} [options.session]
+ * @returns {Promise<Map<string, Array<{model: string, field: string, count: number}>>>}
+ */
+const findReferencesTo = async (accountIds, { session = null } = {}) => {
+  const ids = accountIds.map((id) => new mongoose.Types.ObjectId(String(id)));
+  const found = new Map();
+  await Promise.all(
+    getAccountReferences().map(async ({ Model, model, path, arrayPath }) => {
+      const fieldPath = arrayPath ? `${arrayPath}.${path}` : path;
+      const groups = await Model.aggregate([
+        { $match: { [fieldPath]: { $in: ids } } },
+        ...(arrayPath ? [{ $unwind: `$${arrayPath}` }, { $match: { [fieldPath]: { $in: ids } } }] : []),
+        { $group: { _id: `$${fieldPath}`, count: { $sum: 1 } } },
+      ]).session(session);
+      groups.forEach((group) => {
+        const key = String(group._id);
+        if (!found.has(key)) found.set(key, []);
+        found.get(key).push({ model, field: fieldPath, count: group.count });
+      });
+    })
+  );
+  return found;
+};
+
+/**
+ * Point every reference from `fromId` to `toId`. Returns the number of modified documents per field.
+ * @param {string} fromId
+ * @param {string} toId
+ * @param {Object} [options]
+ * @param {ClientSession} [options.session]
+ * @param {boolean} [options.dryRun]
+ * @returns {Promise<Array<{model: string, field: string, count: number}>>}
+ */
+const repointReferences = async (fromId, toId, { session = null, dryRun = false } = {}) => {
+  const from = new mongoose.Types.ObjectId(String(fromId));
+  const to = new mongoose.Types.ObjectId(String(toId));
+  const report = [];
+  // sequential: updates run inside one transaction session
+  // eslint-disable-next-line no-restricted-syntax
+  for (const { Model, model, path, arrayPath } of getAccountReferences()) {
+    const fieldPath = arrayPath ? `${arrayPath}.${path}` : path;
+    // eslint-disable-next-line no-await-in-loop
+    const count = await Model.countDocuments({ [fieldPath]: from }).session(session);
+    if (count > 0) {
+      if (!dryRun) {
+        const update = arrayPath ? { $set: { [`${arrayPath}.$[el].${path}`]: to } } : { $set: { [path]: to } };
+        const options = arrayPath ? { session, arrayFilters: [{ [`el.${path}`]: from }] } : { session };
+        // eslint-disable-next-line no-await-in-loop
+        await Model.collection.updateMany({ [fieldPath]: from }, update, options);
+      }
+      report.push({ model, field: fieldPath, count });
+    }
+  }
+  return report;
+};
+
+module.exports = { ACCOUNT_REFERENCES, getAccountReferences, findReferencesTo, repointReferences };

@@ -6,6 +6,7 @@ const { Contact } = require('./contact.model');
 const { ContactGroup } = require('./contactGroup.model');
 const { Account } = require('../account/account.model');
 const { AccountMapping } = require('../setting/setting.model');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const ApiError = require('../../utils/ApiError');
 const { removeFile } = require('../../utils/multer');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
@@ -287,6 +288,8 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
       mappingAccount.apAccount = apMapping.account;
     }
   }
+
+  await assertPostableAccounts([mappingAccount.arAccount, mappingAccount.apAccount]);
 
   return {
     ...payload,

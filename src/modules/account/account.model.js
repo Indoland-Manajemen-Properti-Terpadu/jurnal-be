@@ -23,9 +23,10 @@ const accountSchema = mongoose.Schema(
       type: String,
       trim: true,
     },
-    taxType: {
-      type: String,
-      trim: true,
+    // tax suggested for this account in transaction forms; taken from the site's Tax settings
+    defaultTax: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Tax',
       default: null,
     },
     accountNumber: {

@@ -3,6 +3,7 @@ const httpStatus = require('http-status');
 const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const { Account } = require('../account/account.model');
+const { isHeadAccount } = require('../account/account.hierarchy');
 const { Tax } = require('../tax/tax.model');
 const { AccountMapping, GeneralSetting } = require('../setting/setting.model');
 const { User } = require('../../models/user.model');
@@ -277,7 +278,7 @@ const findAccounts = (ids, site, session) =>
     .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } })
     .session(session || null);
 
-const isPostable = (account) => account && !account.isArchived && account.level !== 'header';
+const isPostable = (account) => account && !account.isArchived && !isHeadAccount(account);
 
 /** Account ids that hold an open (not closed) petty cash fund. */
 const openFundAccountIds = async (site, session) => {

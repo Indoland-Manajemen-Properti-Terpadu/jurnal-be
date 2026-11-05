@@ -1,8 +1,10 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { Tax } = require('./tax.model');
+const { Account } = require('../account/account.model');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'rate'];
 
@@ -16,6 +18,7 @@ const toObjectId = (value, fieldName = 'id') => {
 };
 
 const createTax = async (payload) => {
+  await assertPostableAccounts([payload.salesAccount, payload.purchaseAccount]);
   const tax = await Tax.create(payload);
   return tax;
 };
@@ -98,6 +101,7 @@ const getTaxById = async (taxId, siteId) => {
 
 const updateTaxById = async (taxId, payload, siteId) => {
   const tax = await getTaxById(taxId, siteId);
+  await assertPostableAccounts([payload.salesAccount, payload.purchaseAccount]);
   Object.assign(tax, payload);
   await tax.save();
   return tax;
@@ -106,6 +110,8 @@ const updateTaxById = async (taxId, payload, siteId) => {
 const deleteTaxById = async (taxId, siteId) => {
   const tax = await getTaxById(taxId, siteId);
   await tax.delete();
+  // accounts must not keep a default tax that no longer exists
+  await Account.updateMany({ site: siteId, defaultTax: tax._id }, { $set: { defaultTax: null } });
   return tax;
 };
 

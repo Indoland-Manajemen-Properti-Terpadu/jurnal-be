@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const { Product } = require('./product.model');
 const { Sale } = require('../sale/sale.model');
 const ApiError = require('../../utils/ApiError');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'sku'];
 
@@ -15,7 +16,16 @@ const toObjectId = (value, fieldName = 'id') => {
   return new mongoose.Types.ObjectId(value);
 };
 
+const productAccountIds = (payload) => [
+  payload.buyingInfo && payload.buyingInfo.purchaseAccount,
+  payload.buyingInfo && payload.buyingInfo.accountPayable,
+  payload.sellingInfo && payload.sellingInfo.salesAccount,
+  payload.sellingInfo && payload.sellingInfo.accountReceivable,
+  payload.inventoryInfo && payload.inventoryInfo.inventoryAccount,
+];
+
 const createProduct = async (payload) => {
+  await assertPostableAccounts(productAccountIds(payload));
   const product = await Product.create(payload);
   return product;
 };
@@ -79,6 +89,7 @@ const getProductById = async (productId, siteId, { populate = true } = {}) => {
 
 const updateProductById = async (productId, payload, siteId) => {
   const product = await getProductById(productId, siteId, { populate: false });
+  await assertPostableAccounts(productAccountIds(payload));
   Object.assign(product, payload);
   await product.save();
   return getProductById(productId, siteId);

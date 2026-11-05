@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { NumberFormat, AccountMapping, GeneralSetting } = require('./setting.model');
 const { Account } = require('../account/account.model');
+const { getNormalBalance, assertPostableAccounts, NORMAL_BALANCE } = require('../account/account.hierarchy');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
@@ -206,15 +207,14 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
       _id: accountId,
       site: siteId,
     });
-    console.log(account, accountId, siteId);
 
     if (!account) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
     }
+    await assertPostableAccounts([account.id]);
     if (account.category) {
-      const isDebitAccount = account.category.isDebit;
       // For contra accounts the position is reversed
-      const effectiveIsDebit = account.isContra ? !isDebitAccount : isDebitAccount;
+      const effectiveIsDebit = getNormalBalance(account) === NORMAL_BALANCE.DEBIT;
       if (effectiveIsDebit !== mapping.isDebit) {
         const expectedPosition = mapping.isDebit ? 'debit' : 'credit';
         throw new ApiError(
