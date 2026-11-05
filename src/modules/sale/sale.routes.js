@@ -131,6 +131,15 @@ router
   );
 
 router
+  .route('/status-counts')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.getStatusCounts),
+    saleController.getStatusCounts
+  );
+
+router
   .route('/customer/:customerId')
   .get(
     auth(),

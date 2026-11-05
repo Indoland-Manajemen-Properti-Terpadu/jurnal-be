@@ -75,4 +75,74 @@ const buildDisplayStatusFilter = (code, now = new Date()) => {
   }
 };
 
-module.exports = { SALE_DISPLAY_STATUS, SALE_DISPLAY_STATUS_LABEL, getDisplayStatus, buildDisplayStatusFilter };
+/**
+ * Normalise a `paymentStatus` query value ("UNPAID,PAID", ["UNPAID", "PAID"] or a single code) into a list of codes.
+ * @param {string|string[]|undefined} value
+ * @returns {string[]}
+ */
+const parseDisplayStatuses = (value) => {
+  if (!value) return [];
+  const list = Array.isArray(value) ? value : String(value).split(',');
+  return [...new Set(list.map((code) => String(code).trim()).filter(Boolean))];
+};
+
+/**
+ * Mongo filter for the list's status tabs: any of the given display statuses, optionally without drafts.
+ * Returns null when neither narrows the list.
+ * @param {string|string[]} [paymentStatus] - one or more display status codes
+ * @param {boolean} [excludeDraft]
+ * @param {Date} [now]
+ * @returns {Object|null}
+ */
+const buildPaymentStatusFilter = (paymentStatus, excludeDraft = false, now = new Date()) => {
+  const conditions = [];
+  const codes = parseDisplayStatuses(paymentStatus);
+  if (codes.length === 1) {
+    conditions.push(buildDisplayStatusFilter(codes[0], now));
+  } else if (codes.length > 1) {
+    conditions.push({ $or: codes.map((code) => buildDisplayStatusFilter(code, now)) });
+  }
+  if (excludeDraft) conditions.push({ status: { $ne: SALE_STATUS.DRAFT } });
+
+  if (conditions.length === 0) return null;
+  return conditions.length === 1 ? conditions[0] : { $and: conditions };
+};
+
+/**
+ * Filter on the transaction date, whole days inclusive. Returns null when no date is given.
+ * @param {Date|string} [startDate]
+ * @param {Date|string} [endDate]
+ * @returns {Object|null}
+ */
+const buildTransactionDateFilter = (startDate, endDate) => {
+  if (!startDate && !endDate) return null;
+  const range = {};
+  if (startDate) range.$gte = moment(startDate).startOf('day').toDate();
+  if (endDate) range.$lte = moment(endDate).endOf('day').toDate();
+  return range;
+};
+
+/**
+ * What the current user may do with a sale from the UI, so the frontend does not copy the business rules.
+ * A sale pushed through the API token (proapps) can only be changed through that channel, never from the UI.
+ * @param {{status: string, paidAmount?: number, createdByApi?: boolean}} sale
+ * @returns {{canEdit: boolean, canDelete: boolean}}
+ */
+const getSaleActions = (sale) => {
+  const manageable = !sale.createdByApi;
+  return {
+    canEdit: manageable && sale.status !== SALE_STATUS.PAID && sale.status !== SALE_STATUS.VOID,
+    canDelete: manageable && sale.status === SALE_STATUS.DRAFT && !(sale.paidAmount > 0),
+  };
+};
+
+module.exports = {
+  SALE_DISPLAY_STATUS,
+  SALE_DISPLAY_STATUS_LABEL,
+  getDisplayStatus,
+  buildDisplayStatusFilter,
+  parseDisplayStatuses,
+  buildPaymentStatusFilter,
+  buildTransactionDateFilter,
+  getSaleActions,
+};

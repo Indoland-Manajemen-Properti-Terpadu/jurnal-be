@@ -2,6 +2,19 @@ const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { SALE_ADJUSTMENT_TYPE } = require('./sale.constant');
 
+const DISPLAY_STATUSES = ['DRAFT', 'UNPAID', 'PAID', 'OVERDUE', 'VOID'];
+
+// One display status or several ("UNPAID,PAID,OVERDUE" or repeated query params)
+const paymentStatusSchema = Joi.alternatives().try(
+  Joi.string()
+    .trim()
+    .custom((value, helpers) => {
+      const codes = value.split(',').map((code) => code.trim());
+      return codes.every((code) => DISPLAY_STATUSES.includes(code)) ? value : helpers.error('any.invalid');
+    }),
+  Joi.array().items(Joi.string().valid(...DISPLAY_STATUSES))
+);
+
 const saleItemSchema = Joi.object().keys({
   product: Joi.string().custom(objectId).required(),
   description: Joi.string().trim().allow('', null),
@@ -81,7 +94,8 @@ module.exports.getSales = {
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
     status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
-    paymentStatus: Joi.string().valid('DRAFT', 'UNPAID', 'PAID', 'OVERDUE', 'VOID'),
+    paymentStatus: paymentStatusSchema,
+    excludeDraft: Joi.boolean(),
     customer: Joi.string().custom(objectId),
     tags: Joi.string().allow(''),
     startDate: Joi.date(),
@@ -222,7 +236,8 @@ module.exports.getSalesByCustomer = {
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
     status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
-    paymentStatus: Joi.string().valid('DRAFT', 'UNPAID', 'PAID', 'OVERDUE', 'VOID'),
+    paymentStatus: paymentStatusSchema,
+    excludeDraft: Joi.boolean(),
     startDate: Joi.date(),
     endDate: Joi.date(),
     tags: Joi.string().allow(''),
@@ -248,5 +263,18 @@ module.exports.sendSale = {
 module.exports.getReceivableSummary = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
+    startDate: Joi.date(),
+    endDate: Joi.date(),
+  }),
+};
+
+module.exports.getStatusCounts = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    search: Joi.string().trim().allow(''),
+    customer: Joi.string().custom(objectId),
+    tags: Joi.string().allow(''),
+    startDate: Joi.date(),
+    endDate: Joi.date(),
   }),
 };

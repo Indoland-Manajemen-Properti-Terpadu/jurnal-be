@@ -25,7 +25,8 @@ module.exports.createSale = catchAsync(async (req, res) => {
 
 module.exports.getSales = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, customer, startDate, endDate, tags } = req.query;
+  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, excludeDraft, customer, startDate, endDate, tags } =
+    req.query;
   const result = await saleService.getSales(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
@@ -34,6 +35,7 @@ module.exports.getSales = catchAsync(async (req, res) => {
     sortOrder,
     status,
     paymentStatus,
+    excludeDraft,
     customer,
     startDate,
     endDate,
@@ -159,7 +161,8 @@ module.exports.getReceivablesByCustomer = catchAsync(async (req, res) => {
 
 module.exports.getSalesByCustomer = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, startDate, endDate, tags } = req.query;
+  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, excludeDraft, startDate, endDate, tags } =
+    req.query;
   const { customerId } = req.params;
 
   const result = await saleService.getSales(siteId, {
@@ -170,6 +173,7 @@ module.exports.getSalesByCustomer = catchAsync(async (req, res) => {
     sortOrder,
     status,
     paymentStatus,
+    excludeDraft,
     customer: customerId,
     startDate,
     endDate,
@@ -197,6 +201,14 @@ module.exports.sendSale = catchAsync(async (req, res) => {
 
 module.exports.getReceivableSummary = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const summary = await saleService.getReceivableSummary(siteId);
+  const { startDate, endDate } = req.query;
+  const summary = await saleService.getReceivableSummary(siteId, { startDate, endDate });
   return ApiResponse.success(res, httpStatus.OK, 'Get receivable summary success', summary);
+});
+
+module.exports.getStatusCounts = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const { search, customer, tags, startDate, endDate } = req.query;
+  const counts = await saleService.getStatusCounts(siteId, { search, customer, tags, startDate, endDate });
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale status counts success', counts);
 });

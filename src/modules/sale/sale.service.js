@@ -39,7 +39,12 @@ const {
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
 const { generateInvoiceHtml } = require('./sale.invoice');
-const { buildDisplayStatusFilter } = require('./sale.status');
+const {
+  SALE_DISPLAY_STATUS,
+  buildDisplayStatusFilter,
+  buildPaymentStatusFilter,
+  buildTransactionDateFilter,
+} = require('./sale.status');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -400,29 +405,16 @@ const createSale = async (data, performedBy = null) => {
 };
 
 /**
- * Get all sales with filter, search, pagination
+ * Filter shared by the list and the status counts: everything except the status itself.
+ * `deleted: false` is explicit because countDocuments and aggregate skip the soft-delete hook of find.
  * @param {string} siteId
  * @param {Object} options
- * @returns {Promise<Object>}
+ * @returns {Object}
  */
-const getSales = async (
-  siteId, {
-    page = 1,
-    limit = 10,
-    search,
-    externalId,
-    sortBy = 'createdAt',
-    sortOrder = 'desc',
-    status,
-    customer,
-    startDate,
-    endDate,
-    tags,
-    paymentStatus
-  } = {}
-) => {
+const buildSaleListFilter = (siteId, { search, externalId, customer, startDate, endDate, tags } = {}) => {
   const filter = {
-    site: toObjectId(siteId, 'siteId')
+    site: toObjectId(siteId, 'siteId'),
+    deleted: false,
   };
 
   if (externalId) {
@@ -452,11 +444,6 @@ const getSales = async (
     ];
   }
 
-  if (status) filter.status = status;
-  if (paymentStatus) {
-    // Draft / Belum Lunas / Lunas / Jatuh Tempo (derived from the remaining amount and due date)
-    filter.$and = [...(filter.$and || []), buildDisplayStatusFilter(paymentStatus)];
-  }
   if (customer) filter.customer = toObjectId(customer, 'customer');
   if (tags) {
     const tagsArray = Array.isArray(tags) ? tags : tags.split(',').filter(Boolean);
@@ -466,16 +453,56 @@ const getSales = async (
       };
     }
   }
-  if (startDate || endDate) {
-    filter.transactionDate = {};
-    if (startDate) filter.transactionDate.$gte = moment(startDate).startOf('day').toDate();
-    if (endDate) filter.transactionDate.$lte = moment(endDate).endOf('day').toDate();
-  }
+  const dateRange = buildTransactionDateFilter(startDate, endDate);
+  if (dateRange) filter.transactionDate = dateRange;
 
-  const ALLOWED_SORT = ['createdAt', 'transactionDate', 'transactionNumber', 'finalAmount', 'dueDate', 'status'];
+  return filter;
+};
+
+const ALLOWED_SORT = [
+  'createdAt',
+  'transactionDate',
+  'transactionNumber',
+  'finalAmount',
+  'paidAmount',
+  'remainingAmount',
+  'dueDate',
+  'status',
+];
+
+/**
+ * Get all sales with filter, search, pagination
+ * @param {string} siteId
+ * @param {Object} options
+ * @param {string|string[]} [options.paymentStatus] - one or more display statuses ("UNPAID,PAID,OVERDUE")
+ * @param {boolean} [options.excludeDraft] - leave drafts out
+ * @returns {Promise<Object>}
+ */
+const getSales = async (
+  siteId, {
+    page = 1,
+    limit = 10,
+    sortBy = 'createdAt',
+    sortOrder = 'desc',
+    status,
+    paymentStatus,
+    excludeDraft,
+    ...listOptions
+  } = {}
+) => {
+  const filter = buildSaleListFilter(siteId, listOptions);
+
+  if (status) filter.status = status;
+  // Draft / Belum Lunas / Lunas / Jatuh Tempo (derived from the remaining amount and due date)
+  const paymentStatusFilter = buildPaymentStatusFilter(paymentStatus, excludeDraft);
+  if (paymentStatusFilter) filter.$and = [...(filter.$and || []), paymentStatusFilter];
+
   const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'createdAt';
+  const direction = sortOrder === 'asc' ? 1 : -1;
+  // _id as tie-breaker keeps the page order stable when many rows share the sorted value (e.g. the same date)
   const sort = {
-    [safeSortBy]: sortOrder === 'asc' ? 1 : -1
+    [safeSortBy]: direction,
+    _id: direction,
   };
   const skip = (page - 1) * limit;
 
@@ -539,6 +566,30 @@ const getSales = async (
       totalPages: Math.ceil(total / limit)
     },
   };
+};
+
+/**
+ * Number of sales per display status, for the tab and filter badges of the list.
+ * Follows the same search / customer / date / tag filters as the list but not its status filter.
+ * `sent` is every issued sale that is not void (unpaid + overdue + paid), i.e. the "Terkirim" tab.
+ * @param {string} siteId
+ * @param {Object} options
+ * @returns {Promise<Object>}
+ */
+const getStatusCounts = async (siteId, options = {}) => {
+  const base = buildSaleListFilter(siteId, options);
+  const codes = Object.values(SALE_DISPLAY_STATUS);
+  const counts = await Promise.all(
+    codes.map((code) => Sale.countDocuments({ $and: [base, buildDisplayStatusFilter(code)] }))
+  );
+
+  const result = {};
+  codes.forEach((code, index) => {
+    result[code] = counts[index];
+  });
+  result.sent = result.UNPAID + result.OVERDUE + result.PAID;
+  result.all = result.sent + result.DRAFT + result.VOID;
+  return result;
 };
 
 /**
@@ -1660,49 +1711,66 @@ const sendSale = async (saleId, siteId, performedBy = null) => {
 };
 
 /**
- * Total receivable of the site split into overdue (due date before today) and not yet due.
- * Drafts, voided and fully paid sales are not counted.
+ * Receivable figures of the site, optionally limited to a transaction date range.
+ * - overdue / notDue / total: what is still owed, split on the due date (drafts, void and fully paid are not counted);
+ *   `overdue.oldestDueDate` is the earliest due date among the overdue sales.
+ * - billed: total of all issued invoices (not draft, not void), paid or not.
+ * - received: total already received on those invoices.
  * @param {string} siteId
+ * @param {Object} [options]
+ * @param {Date|string} [options.startDate]
+ * @param {Date|string} [options.endDate]
  * @returns {Promise<Object>}
  */
-const getReceivableSummary = async (siteId) => {
+const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
   const generalSetting = await settingService.getGeneralSetting(siteId);
   const precision = generalSetting.decimalPrecision ?? 2;
   const today = moment().startOf('day').toDate();
   const isOverdue = { $lt: ['$dueDate', today] };
+  // Still owed: not fully paid (drafts and void are already excluded by the match)
+  const isOpen = { $and: [{ $gt: ['$remainingAmount', 0] }, { $ne: ['$status', SALE_STATUS.PAID] }] };
+  const overdueOpen = { $and: [isOverdue, isOpen] };
+  const notDueOpen = { $and: [{ $not: [isOverdue] }, isOpen] };
+
+  const match = { site: toObjectId(siteId, 'siteId'), deleted: false };
+  const dateRange = buildTransactionDateFilter(startDate, endDate);
+  if (dateRange) match.transactionDate = dateRange;
 
   const [row] = await Sale.aggregate([
-    {
-      $match: {
-        site: toObjectId(siteId, 'siteId'),
-        deleted: false,
-        status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT, SALE_STATUS.PAID] },
-        remainingAmount: { $gt: 0 },
-      },
-    },
+    { $match: { ...match, status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT] } } },
     {
       $group: {
         _id: null,
-        overdueAmount: { $sum: { $cond: [isOverdue, '$remainingAmount', 0] } },
-        overdueCount: { $sum: { $cond: [isOverdue, 1, 0] } },
-        notDueAmount: { $sum: { $cond: [isOverdue, 0, '$remainingAmount'] } },
-        notDueCount: { $sum: { $cond: [isOverdue, 0, 1] } },
+        billed: { $sum: '$finalAmount' },
+        received: { $sum: '$paidAmount' },
+        overdueAmount: { $sum: { $cond: [overdueOpen, '$remainingAmount', 0] } },
+        overdueCount: { $sum: { $cond: [overdueOpen, 1, 0] } },
+        oldestDueDate: { $min: { $cond: [overdueOpen, '$dueDate', null] } },
+        notDueAmount: { $sum: { $cond: [notDueOpen, '$remainingAmount', 0] } },
+        notDueCount: { $sum: { $cond: [notDueOpen, 1, 0] } },
       },
     },
   ]);
 
-  const overdue = { amount: round(row ? row.overdueAmount : 0, precision), count: row ? row.overdueCount : 0 };
+  const overdue = {
+    amount: round(row ? row.overdueAmount : 0, precision),
+    count: row ? row.overdueCount : 0,
+    oldestDueDate: (row && row.oldestDueDate) || null,
+  };
   const notDue = { amount: round(row ? row.notDueAmount : 0, precision), count: row ? row.notDueCount : 0 };
   return {
     overdue,
     notDue,
     total: { amount: round(overdue.amount + notDue.amount, precision), count: overdue.count + notDue.count },
+    billed: round(row ? row.billed : 0, precision),
+    received: round(row ? row.received : 0, precision),
   };
 };
 
 module.exports = {
   exportSalesByCustomer,
   getReceivableSummary,
+  getStatusCounts,
   sendSale,
   sendInvoiceEmail,
   trySendInvoiceEmail,
