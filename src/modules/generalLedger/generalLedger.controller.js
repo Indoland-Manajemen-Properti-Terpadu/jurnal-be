@@ -83,7 +83,7 @@ const buildPdfHtml = (data, startDate, endDate) => {
 };
 
 module.exports.getGeneralLedger = catchAsync(async (req, res) => {
-  const { startDate, endDate } = req.query;
+  const { startDate, endDate, page, limit } = req.query;
   const accountIds = req.query.accountIds ? [].concat(req.query.accountIds) : undefined;
 
   const data = await generalLedgerService.getGeneralLedger({
@@ -91,6 +91,8 @@ module.exports.getGeneralLedger = catchAsync(async (req, res) => {
     startDate,
     endDate,
     accountIds,
+    page,
+    limit,
   });
 
   return ApiResponse.success(res, httpStatus.OK, 'Get general ledger success', data);

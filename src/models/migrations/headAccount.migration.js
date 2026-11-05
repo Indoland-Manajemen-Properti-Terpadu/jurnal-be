@@ -15,6 +15,8 @@
  */
 const mongoose = require('mongoose');
 const logger = require('../../config/logger');
+// registered for the autopopulate of `site` on accounts, details and taxes: a script does not boot the app
+require('../site.model');
 const { Account } = require('../../modules/account/account.model');
 const { AccountDraft } = require('../../modules/account/accountDraft.model');
 const { JournalTransactionDetail } = require('../../modules/journal/journalDetail.model');

@@ -31,6 +31,7 @@ const { buildOpeningBalanceLines, balanceWithEquity } = require('./openingBalanc
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const { AccountMapping } = require('../setting/setting.model');
 const { Tax } = require('../tax/tax.model');
+const { findReferencesTo, describeReferences } = require('./account.references');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
 
@@ -280,6 +281,17 @@ const assertValidHead = async (headId, { site, categoryId, selfId = null, sessio
   }
   if (categoryId && idOf(head.category) !== idOf(categoryId)) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Kategori akun harus sama dengan kategori akun induk "${head.name}"`);
+  }
+  // an account that is used somewhere (default account, tax, product, payment method, contact, documents...) must
+  // stay postable, so it cannot become a head
+  const references = (await findReferencesTo([head._id], { session })).get(String(head._id));
+  if (references && references.length > 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun "${head.name}" sedang dipakai di: ${describeReferences(
+        references
+      )}. Akun yang dipakai tidak dapat dijadikan akun induk`
+    );
   }
   if (await hasJournalHistory(head._id, session)) {
     throw new ApiError(
@@ -1434,14 +1446,17 @@ module.exports.getCategoryInfo = async (categoryId, siteId, excludeAccountId = n
     .select('name accountNumber level')
     .sort({ accountNumber: 1 });
 
-  // Possible head accounts: same category, not locked, currently at master or header level
-  const possibleHeadAccounts = await Account.find({
+  // Possible head accounts: same category, not locked, currently at master or header level.
+  // An account that is used somewhere (account mapping, tax, product...) must stay postable, so it is not offered.
+  const headCandidates = await Account.find({
     ...baseFilter,
     level: { $in: ['master', 'header'] },
   })
     .setOptions({ autopopulate: false })
     .select('name accountNumber level')
     .sort({ accountNumber: 1 });
+  const usedAccountIds = await findReferencesTo(headCandidates.map((account) => account.id));
+  const possibleHeadAccounts = headCandidates.filter((account) => !usedAccountIds.has(account.id));
 
   // Suggested account number: max account number in category + 1
   const maxAccountNumber = await Account.getMaxAccountNumber(categoryId, siteId);

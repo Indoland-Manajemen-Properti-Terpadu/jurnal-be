@@ -217,7 +217,7 @@ schema.pre('findOne', function () {
 - Opening balance (saldo awal) hanya dapat dipublish **satu kali** — setelah publish tidak dapat di-draft ulang
 - **Head account** (punya `subAccount`) hanya mengelompokkan sub-akunnya: tidak boleh dipakai di jurnal, mapping, tax, produk, payment method, kontak, maupun saldo awal. Gunakan `assertPostableAccounts` dari `account.hierarchy.js`. Guard aktif jika env `ENFORCE_POSTABLE_ACCOUNTS=true` (nyalakan setelah `npm run migrate:head-accounts -- --apply`). Void jurnal lama boleh tetap menyentuh head (`allowHeadForReversal`)
 - Saldo head account = akumulasi saldo sub-akunnya, dihitung saat dibaca (`loadBalanceContext` di `account.service.js`), bukan disimpan
-- Edit akun boleh memindahkannya menjadi sub akun lain (`headAccountId`), tidak boleh menjadikannya head. Aturan: head satu kategori, bukan sub, belum punya riwayat jurnal, akun yang dipindah tidak punya sub. Akun terkunci hanya boleh mengubah hierarki dan `defaultTax`
+- Edit akun boleh memindahkannya menjadi sub akun lain (`headAccountId`), tidak boleh menjadikannya head. Aturan: head satu kategori, bukan sub, belum punya riwayat jurnal, tidak sedang dipakai di referensi akun (`account.references.js`: mapping default, Tax, produk, dst.), akun yang dipindah tidak punya sub. Akun terkunci hanya boleh mengubah hierarki dan `defaultTax`
 - Saldo normal = sisi kategori (`category.isDebit`), dibalik untuk akun kontra (`isContra`). Pakai `getNormalBalance`/`computeBalance`, jangan menulis ulang logikanya. Response akun memuat `normalBalance`, `isHead`, `isPostable`
 - Semua tempat yang menyimpan id akun terdaftar di `account.references.js`. Tambahkan field baru yang merujuk Account ke daftar itu
 

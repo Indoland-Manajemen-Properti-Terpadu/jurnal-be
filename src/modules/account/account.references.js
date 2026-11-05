@@ -33,6 +33,31 @@ const ACCOUNT_REFERENCES = [
   { model: 'PettyCashVoucher', path: 'expenseAccount' },
 ];
 
+// how a model is called in messages for the user
+const REFERENCE_LABELS = {
+  AccountMapping: 'Pengaturan akun default',
+  Tax: 'Pajak',
+  Product: 'Produk',
+  PaymentMethod: 'Metode pembayaran',
+  Contact: 'Kontak',
+  Sale: 'Penjualan',
+  SalePayment: 'Pembayaran penjualan',
+  PurchaseOrder: 'Purchase order',
+  PurchaseBill: 'Tagihan vendor',
+  PurchasePayment: 'Pembayaran pembelian',
+  BankStatement: 'Mutasi bank',
+  PettyCashFund: 'Kas kecil',
+  PettyCashReimbursement: 'Pengisian kas kecil',
+  PettyCashVoucher: 'Voucher kas kecil',
+};
+
+/**
+ * @param {Array<{model: string}>} references result of `findReferencesTo` for one account
+ * @returns {string} for example "Pengaturan akun default, Produk"
+ */
+const describeReferences = (references) =>
+  [...new Set(references.map((ref) => REFERENCE_LABELS[ref.model] || ref.model))].join(', ');
+
 // model files by name, so a script that did not boot the whole app still sees every model
 const MODEL_FILES = {
   AccountMapping: '../setting/setting.model',
@@ -126,4 +151,4 @@ const repointReferences = async (fromId, toId, { session = null, dryRun = false 
   return report;
 };
 
-module.exports = { ACCOUNT_REFERENCES, getAccountReferences, findReferencesTo, repointReferences };
+module.exports = { ACCOUNT_REFERENCES, getAccountReferences, findReferencesTo, repointReferences, describeReferences };

@@ -2,7 +2,7 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { NumberFormat, AccountMapping, GeneralSetting } = require('./setting.model');
 const { Account } = require('../account/account.model');
-const { getNormalBalance, assertPostableAccounts, NORMAL_BALANCE } = require('../account/account.hierarchy');
+const { getNormalBalance, assertPostableAccounts, isHeadAccount, NORMAL_BALANCE } = require('../account/account.hierarchy');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
@@ -259,6 +259,7 @@ const batchUpdateAccountMappings = async (mappings, siteId) => {
   return results;
 };
 
+// Default accounts must be postable: never a head account (an account that has sub accounts in the default COA).
 const DEFAULT_ACCOUNT_MAPPINGS = [
   // Penjualan
   {
@@ -266,7 +267,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Pendapatan Penjualan',
     group: 'sales',
     isDebit: false,
-    accountNumber: '4-10000',
+    accountNumber: '4-10001',
   },
   {
     key: 'sales_discount',
@@ -359,7 +360,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Pembelian (COGS)',
     group: 'purchase',
     isDebit: true,
-    accountNumber: '5-10000',
+    accountNumber: '5-10001',
   },
   {
     key: 'purchase_shipping',
@@ -380,7 +381,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Hutang Belum Ditagih',
     group: 'purchase',
     isDebit: false,
-    accountNumber: '2-40000',
+    accountNumber: '2-40001',
   },
   {
     key: 'purchase_tax',
@@ -409,14 +410,14 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Piutang Usaha',
     group: 'ar_ap',
     isDebit: true,
-    accountNumber: '1-10100',
+    accountNumber: '1-10108',
   },
   {
     key: 'accounts_payable',
     label: 'Hutang Usaha',
     group: 'ar_ap',
     isDebit: false,
-    accountNumber: '2-10000',
+    accountNumber: '2-10200',
   },
   // Persediaan
   {
@@ -474,7 +475,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Aset Tetap',
     group: 'other',
     isDebit: true,
-    accountNumber: '1-20000',
+    accountNumber: '1-20004',
   },
   {
     key: 'admin_fee_expense',
@@ -530,6 +531,11 @@ const seedAccountMappings = async (siteId, options = {}) => {
   const accounts = await accQuery;
   const accountMap = new Map();
   accounts.forEach((acc) => {
+    // a head account only groups its sub accounts: never a default account (the mapping stays empty instead)
+    if (isHeadAccount(acc)) {
+      logger.warn(`Account mapping skipped: ${acc.accountNumber} is a head account, choose a sub account`);
+      return;
+    }
     accountMap.set(acc.accountNumber, acc._id);
   });
 
