@@ -39,10 +39,12 @@ const accountSchema = mongoose.Schema(
       ref: 'CategoryAccount',
       autopopulate: true,
     },
+    // only the id: populating it as well as `subAccount` makes head and subs load each other down to the max depth,
+    // and the number of documents grows exponentially with the number of sub accounts
     headAccount: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',
-      autopopulate: true,
+      autopopulate: false,
     },
     subAccount: [
       {
