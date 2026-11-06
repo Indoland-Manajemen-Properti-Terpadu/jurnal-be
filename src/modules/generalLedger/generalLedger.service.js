@@ -3,7 +3,7 @@ const moment = require('moment');
 const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
-const { buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
+const { isHeadAccount } = require('../account/account.hierarchy');
 const { summarizeAccounts, grandTotals, paginate, buildTransactions } = require('./generalLedger.calc');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
@@ -46,18 +46,11 @@ module.exports.getGeneralLedger = async (filter) => {
     return { accounts: [], periodLockInfo: null, startDate, endDate, ...paginate([], page, limit) };
   }
 
-  // A head account has no postings of its own: it shows the transactions and the totals of its sub accounts.
-  const siteAccounts = await Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount level')
-    .setOptions({ autopopulate: false })
-    .lean();
-  const { childrenOf } = buildAccountTree(siteAccounts);
-  const infoById = new Map(siteAccounts.map((a) => [a._id.toString(), a]));
-  const memberIds = new Map(
-    accounts.map((a) => {
-      const key = a._id.toString();
-      return [key, [key, ...getDescendantIds(key, childrenOf)]];
-    })
-  );
+  // Head accounts are not listed: they have no postings of their own, their sub accounts are listed instead. Every
+  // account counts only its own postings, so a head that still carries postings from before the head account
+  // migration shows up with those (nothing is dropped from the report).
+  const memberIds = new Map(accounts.map((a) => [a._id.toString(), [a._id.toString()]]));
+  const infoById = new Map();
   const toObjectIds = (ids) => ids.map((id) => new mongoose.Types.ObjectId(id));
   const allMemberIds = toObjectIds([...new Set([...memberIds.values()].flat())]);
 
@@ -149,7 +142,7 @@ module.exports.getGeneralLedger = async (filter) => {
         name: entry.account.name,
         category: entry.account.category,
         isContra: entry.account.isContra,
-        isHead: entry.isHead,
+        isHead: isHeadAccount(entry.account),
         normalBalance: entry.normalBalance,
       },
       openingBalance: entry.openingBalance,
