@@ -411,7 +411,7 @@ const createSale = async (data, performedBy = null) => {
  * @param {Object} options
  * @returns {Object}
  */
-const buildSaleListFilter = (siteId, { search, externalId, customer, startDate, endDate, tags } = {}) => {
+const buildSaleListFilter = async (siteId, { search, externalId, customer, startDate, endDate, tags } = {}) => {
   const filter = {
     site: toObjectId(siteId, 'siteId'),
     deleted: false,
@@ -423,7 +423,17 @@ const buildSaleListFilter = (siteId, { search, externalId, customer, startDate, 
 
   if (search) {
     const escapedSearch = escapeRegex(String(search));
+    // The sale only stores the customer id, so the name is matched on Contact first
+    const customerIds = await Contact.find({
+        site: filter.site,
+        displayName: { $regex: escapedSearch, $options: 'i' },
+      })
+      .setOptions({ autopopulate: false })
+      .distinct('_id');
     filter.$or = [{
+        customer: { $in: customerIds },
+      },
+      {
         transactionNumber: {
           $regex: escapedSearch,
           $options: 'i'
@@ -490,7 +500,7 @@ const getSales = async (
     ...listOptions
   } = {}
 ) => {
-  const filter = buildSaleListFilter(siteId, listOptions);
+  const filter = await buildSaleListFilter(siteId, listOptions);
 
   if (status) filter.status = status;
   // Draft / Belum Lunas / Lunas / Jatuh Tempo (derived from the remaining amount and due date)
@@ -577,7 +587,7 @@ const getSales = async (
  * @returns {Promise<Object>}
  */
 const getStatusCounts = async (siteId, options = {}) => {
-  const base = buildSaleListFilter(siteId, options);
+  const base = await buildSaleListFilter(siteId, options);
   const codes = Object.values(SALE_DISPLAY_STATUS);
   const counts = await Promise.all(
     codes.map((code) => Sale.countDocuments({ $and: [base, buildDisplayStatusFilter(code)] }))
