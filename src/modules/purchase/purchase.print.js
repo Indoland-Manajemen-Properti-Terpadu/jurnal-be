@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const moment = require('moment-timezone');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
+const { PDF_COLOR } = require('../../constant/pdf');
 const ApiError = require('../../utils/ApiError');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
@@ -29,7 +30,7 @@ const renderDocument = ({ title, number, meta, party, columns, rows, totals, mem
   h1 { font-size: 18px; margin: 0 0 4px; }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; }
   th, td { border: 1px solid #bbb; padding: 5px 6px; }
-  th { background: #f0f0f0; }
+  th { background: ${PDF_COLOR}; color: #fff; }
   .right { text-align: right; } .center { text-align: center; }
   .meta td { border: none; padding: 2px 6px 2px 0; }
   .totals { width: 45%; margin-left: 55%; }

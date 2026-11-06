@@ -7,6 +7,7 @@ const catchAsync = require('../../utils/catchAsync');
 const generalLedgerService = require('./generalLedger.service');
 const ApiResponse = require('../../utils/ApiResponse');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
+const { PDF_COLOR } = require('../../constant/pdf');
 
 /**
  * Build HTML template for PDF export
@@ -60,7 +61,7 @@ const buildPdfHtml = (data, startDate, endDate) => {
   h2 { text-align: center; margin-bottom: 4px; }
   .period { text-align: center; color: #555; margin-bottom: 16px; }
   table { width: 100%; border-collapse: collapse; }
-  th { background: #2d6cdf; color: white; padding: 6px 8px; text-align: left; font-size: 11px; }
+  th { background: ${PDF_COLOR}; color: white; padding: 6px 8px; text-align: left; font-size: 11px; }
   td { padding: 4px 8px; border-bottom: 1px solid #eee; }
   .account-header td { background: #f0f4fc; font-weight: bold; }
   .opening-row td, .closing-row td { background: #fafbff; }

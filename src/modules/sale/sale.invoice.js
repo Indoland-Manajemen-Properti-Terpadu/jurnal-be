@@ -1,4 +1,5 @@
 const { getDisplayStatus } = require('./sale.status');
+const { PDF_COLOR } = require('../../constant/pdf');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -30,10 +31,10 @@ const CSS = `
   * { box-sizing: border-box; }
   html, body { background: #fff; }
   body { margin: 0; font-family: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif; font-size: 11.5px; line-height: 1.5; color: #1d2939; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 18px; border-bottom: 3px solid #1a56db; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 18px; border-bottom: 3px solid ${PDF_COLOR}; }
   .issuer { font-size: 18px; font-weight: 700; color: #101828; }
   .title { text-align: right; }
-  .title h1 { margin: 0; font-size: 30px; letter-spacing: 3px; color: #1a56db; line-height: 1; }
+  .title h1 { margin: 0; font-size: 30px; letter-spacing: 3px; color: ${PDF_COLOR}; line-height: 1; }
   .title .no { margin-top: 6px; font-size: 13px; font-weight: 700; }
   .badge { display: inline-block; margin-top: 8px; padding: 3px 12px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
   .meta { display: flex; gap: 14px; margin-top: 22px; }
@@ -46,7 +47,7 @@ const CSS = `
   .bill .muted { color: #475467; }
   table.items { width: 100%; margin-top: 22px; border-collapse: collapse; }
   table.items thead { display: table-header-group; }
-  table.items th { padding: 9px 10px; background: #1a56db; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; text-align: left; }
+  table.items th { padding: 9px 10px; background: ${PDF_COLOR}; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; text-align: left; }
   table.items th:first-child { border-radius: 6px 0 0 0; }
   table.items th:last-child { border-radius: 0 6px 0 0; }
   table.items td { padding: 10px; vertical-align: top; border-bottom: 1px solid #e4e7ec; }
@@ -58,11 +59,11 @@ const CSS = `
   .desc { margin-top: 1px; font-size: 10.5px; color: #667085; }
   .bottom { display: flex; justify-content: space-between; gap: 24px; margin-top: 18px; page-break-inside: avoid; }
   .notes { flex: 1; }
-  .notes .box { margin-top: 5px; padding: 10px 12px; border-left: 3px solid #1a56db; background: #f9fafb; color: #344054; white-space: pre-wrap; }
+  .notes .box { margin-top: 5px; padding: 10px 12px; border-left: 3px solid ${PDF_COLOR}; background: #f9fafb; color: #344054; white-space: pre-wrap; }
   .totals { width: 285px; }
   .totals .row { display: flex; justify-content: space-between; padding: 5px 0; color: #475467; }
   .totals .row b { color: #101828; font-weight: 600; }
-  .totals .grand { margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: #1a56db; color: #fff; display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
+  .totals .grand { margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: ${PDF_COLOR}; color: #fff; display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
   .totals .grand .amt { font-size: 15px; }
   .totals .due { margin-top: 8px; padding: 8px 12px; border-radius: 8px; display: flex; justify-content: space-between; font-weight: 700; }
   .footer { margin-top: 36px; padding-top: 10px; border-top: 1px solid #e4e7ec; text-align: center; font-size: 9.5px; color: #98a2b3; }

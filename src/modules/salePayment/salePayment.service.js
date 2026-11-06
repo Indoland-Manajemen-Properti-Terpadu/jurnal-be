@@ -11,6 +11,7 @@ const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const settingService = require('../setting/setting.service');
+const { PDF_COLOR } = require('../../constant/pdf');
 const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
@@ -875,12 +876,12 @@ const generateReceiptHtml = (payment) => {
   <title>Kwitansi ${payment.transactionNumber}</title>
   <style>
     body { font-family: Arial, sans-serif; font-size: 12px; color: #333; margin: 30px; }
-    h1 { color: #1a56db; font-size: 22px; }
+    h1 { color: ${PDF_COLOR}; font-size: 22px; }
     .info { margin: 10px 0; }
     .info strong { display: inline-block; width: 180px; }
-    .amount-box { border: 2px solid #1a56db; padding: 15px; margin: 20px 0; text-align: center; }
+    .amount-box { border: 2px solid ${PDF_COLOR}; padding: 15px; margin: 20px 0; text-align: center; }
     .amount-box .label { font-size: 14px; color: #666; }
-    .amount-box .value { font-size: 24px; font-weight: bold; color: #1a56db; }
+    .amount-box .value { font-size: 24px; font-weight: bold; color: ${PDF_COLOR}; }
     .footer { margin-top: 50px; }
     .signature { margin-top: 60px; display: flex; justify-content: space-between; }
     .signature div { text-align: center; width: 200px; }
