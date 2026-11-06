@@ -7,6 +7,7 @@ const moment = require('moment');
 const { JournalTransaction } = require('./journal.model');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
+const { buildJournalListFilter, escapeRegex } = require('./journal.filter');
 
 const MediasModule = require('../medias');
 const { removeFile, readFile } = require('../../utils/multer');
@@ -136,6 +137,84 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
   const journal = data.toJSON();
   const voidability = await getVoidability([journal], site, performedBy);
   return { ...journal, ...voidability.get(String(journal.id)) };
+};
+
+/**
+ * List journals of all accounts with pagination and filters.
+ * Each row carries its detail lines (account number/name, debit, credit), the totals and void info.
+ * @param {Object} params
+ * @param {String} params.site
+ * @param {Object} [params.filters] - startDate, endDate, status, transactionType, source, tags, search, accounts
+ * @param {Object} [params.options] - sortBy, limit, page
+ * @param {String} [performedBy] - requester, API_ACTOR when called through an API token
+ * @returns {Promise<{results: Array, page: number, limit: number, totalPages: number, totalResults: number}>}
+ */
+module.exports.getJournalTransactions = async ({ site, filters = {}, options = {} }, performedBy = null) => {
+  const { accounts, search, ...rest } = filters;
+  let detailIds;
+  let searchDetailIds;
+
+  if (accounts && accounts.length) {
+    // a head account is never posted to, so searching it means searching all of its sub accounts
+    const found = await Account.find({ _id: { $in: accounts }, site }, { subAccount: 1 }, { autopopulate: false }).lean();
+    const accountIds = [...new Set(found.flatMap((a) => [String(a._id), ...(a.subAccount || []).map(String)]))];
+    detailIds = await JournalTransactionDetail.find(
+      { site, deleted: false, account: { $in: accountIds } },
+      { _id: 1 },
+      { autopopulate: false }
+    ).distinct('_id');
+  }
+
+  if (search) {
+    searchDetailIds = await JournalTransactionDetail.find(
+      { site, deleted: false, description: { $regex: escapeRegex(String(search).trim()), $options: 'i' } },
+      { _id: 1 },
+      { autopopulate: false }
+    ).distinct('_id');
+  }
+
+  const filter = buildJournalListFilter({ site, ...rest, search, detailIds, searchDetailIds });
+  const paginated = await JournalTransaction.paginate(filter, {
+    ...options,
+    sortBy: options.sortBy || 'transactionDate:desc,transactionNumber:desc',
+    autopopulate: false,
+  });
+
+  const journals = (paginated.results || []).map((doc) => doc.toJSON());
+  const pageDetailIds = journals.flatMap((j) => j.transactionDetail || []);
+  const detailDocs = await JournalTransactionDetail.find(
+    { _id: { $in: pageDetailIds }, deleted: false },
+    {},
+    { autopopulate: false }
+  )
+    .populate({ path: 'account', select: 'accountNumber name', options: { autopopulate: false } })
+    .lean();
+  const detailById = new Map(
+    detailDocs.map((d) => [
+      String(d._id),
+      {
+        id: String(d._id),
+        account: d.account ? { id: String(d.account._id), accountNumber: d.account.accountNumber, name: d.account.name } : null,
+        description: d.description,
+        debit: d.debit || 0,
+        credit: d.credit || 0,
+      },
+    ])
+  );
+
+  const rows = journals.map((journal) => {
+    const details = (journal.transactionDetail || []).map((id) => detailById.get(String(id))).filter(Boolean);
+    return {
+      ...journal,
+      transactionDetail: details,
+      totalDebit: _.sumBy(details, 'debit') || 0,
+      totalCredit: _.sumBy(details, 'credit') || 0,
+    };
+  });
+
+  const voidability = await getVoidability(rows, site, performedBy);
+  paginated.results = rows.map((journal) => ({ ...journal, ...voidability.get(String(journal.id)) }));
+  return paginated;
 };
 
 module.exports.getJournalTransactionByAccount = async (filter, options = {}, performedBy = null) => {
