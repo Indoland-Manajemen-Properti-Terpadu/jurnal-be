@@ -113,8 +113,8 @@ module.exports.processCloseBook = async (period, data, session) => {
   const round2 = (value) => Math.round(value * 100) / 100;
 
   // Constants for nominal accounts
-  const REVENUE_CATEGORY_IDS = ['PEN', 'PLN'];
-  const EXPENSE_CATEGORY_IDS = ['HPP', 'BEB', 'BLN'];
+  const REVENUE_CATEGORY_IDS = ['PDP', 'PLN'];
+  const EXPENSE_CATEGORY_IDS = ['HPP', 'BOP', 'BLN'];
   const normalizeCategoryId = (value) => (value ? `${value}`.trim().toUpperCase() : null);
 
   // Find Retained Earnings Account

@@ -102,7 +102,8 @@ module.exports.getFilteredAccounts = {
 module.exports.getSimpleAccounts = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
-    type: Joi.string().valid('debit', 'credit').allow(''),
+    // debit / credit: normal balance. sales / purchase: categories allowed for a product's sales / purchase account
+    type: Joi.string().valid('debit', 'credit', 'sales', 'purchase').allow(''),
     isBankAndCash: Joi.boolean(),
     // accounts of an open petty cash fund are hidden unless asked for
     includePettyCashAccount: Joi.boolean().default(false),

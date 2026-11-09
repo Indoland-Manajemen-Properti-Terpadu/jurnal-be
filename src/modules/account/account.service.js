@@ -26,6 +26,7 @@ const accountList = require('../../models/migrations/account_migrations_data.jso
 const journal = require('../journal');
 const logger = require('../../config/logger');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
+const { PRODUCT_ACCOUNT_RULES } = require('../product/product.accounts');
 
 const { buildOpeningBalanceLines, balanceWithEquity } = require('./openingBalance.util');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
@@ -1334,17 +1335,12 @@ module.exports.archiveAccount = async (accountId, site) => {
 };
 
 module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) => {
-  const mapping = {
-    AR: 'AP',
-    AP: 'AH',
-  };
-
-  const categoryId = mapping[category];
-  if (!categoryId) {
+  // the mapping category (AR / AP) is the category id itself
+  if (!['AR', 'AP'].includes(category)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid category, use AR or AP');
   }
 
-  const categoryDoc = await CategoryAccount.findOne({ categoryID: categoryId });
+  const categoryDoc = await CategoryAccount.findOne({ categoryID: category });
   if (!categoryDoc) {
     return [];
   }
@@ -1383,6 +1379,15 @@ module.exports.getSimpleAccounts = async (
 ) => {
   const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
 
+  // type sales / purchase: only the categories a product's sales / purchase account may use
+  const categoryRule = PRODUCT_ACCOUNT_RULES[type];
+  if (categoryRule) {
+    const categories = await CategoryAccount.find({ categoryID: { $in: categoryRule.categories } }, { _id: 1 })
+      .setOptions({ autopopulate: false })
+      .lean();
+    query.category = { $in: categories.map((c) => c._id) };
+  }
+
   if (isBankAndCash !== undefined) {
     query.isBankAndCash = isBankAndCash;
   }
@@ -1403,18 +1408,21 @@ module.exports.getSimpleAccounts = async (
     .sort({ accountNumber: 1 })
     .lean();
 
-  return accounts
-    .map((account) => ({
-      id: account._id.toString(),
-      name: account.name,
-      accountNumber: account.accountNumber,
-      // normal balance side: the category side, flipped for a contra account
-      type: getNormalBalance(account),
-      normalBalance: getNormalBalance(account),
-      isContra: account.isContra,
-      ...accountFlags(account),
-    }))
-    .filter((account) => !type || account.type === type);
+  return (
+    accounts
+      .map((account) => ({
+        id: account._id.toString(),
+        name: account.name,
+        accountNumber: account.accountNumber,
+        // normal balance side: the category side, flipped for a contra account
+        type: getNormalBalance(account),
+        normalBalance: getNormalBalance(account),
+        isContra: account.isContra,
+        ...accountFlags(account),
+      }))
+      // debit / credit filter on the normal balance; sales / purchase were already applied in the query
+      .filter((account) => !type || categoryRule || account.type === type)
+  );
 };
 
 /**

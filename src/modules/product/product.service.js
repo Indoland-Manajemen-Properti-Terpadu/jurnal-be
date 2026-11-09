@@ -3,7 +3,10 @@ const mongoose = require('mongoose');
 const { Product } = require('./product.model');
 const { Sale } = require('../sale/sale.model');
 const ApiError = require('../../utils/ApiError');
-const { assertPostableAccounts } = require('../account/account.hierarchy');
+const { assertPostableAccounts, accountFlags } = require('../account/account.hierarchy');
+const { Account } = require('../account/account.model');
+const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
+const { PRODUCT_ACCOUNT_RULES, getAccountsToCheck, findCategoryViolations } = require('./product.accounts');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'sku'];
 
@@ -24,8 +27,58 @@ const productAccountIds = (payload) => [
   payload.inventoryInfo && payload.inventoryInfo.inventoryAccount,
 ];
 
+/**
+ * Sales / purchase account must come from a matching category (revenue / cost & expense).
+ * Only accounts that changed compared to `existing` are checked.
+ */
+const assertProductAccountCategories = async (payload, existing) => {
+  const checks = getAccountsToCheck(payload, existing);
+  if (checks.length === 0) return;
+  const accounts = await Account.find({ _id: { $in: checks.map((c) => c.accountId) } })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .lean();
+  const errors = findCategoryViolations(checks, accounts);
+  if (errors.length > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, errors.join('; '));
+  }
+};
+
+/**
+ * Accounts that can be chosen as the sales / purchase account of a product (postable, right category).
+ */
+const getProductAccountOptions = async (siteId, type, { search } = {}) => {
+  const rule = PRODUCT_ACCOUNT_RULES[type];
+  const categories = await CategoryAccount.find({ categoryID: { $in: rule.categories } }, { _id: 1 }).lean();
+  const query = {
+    site: toObjectId(siteId, 'siteId'),
+    isArchived: { $ne: true },
+    category: { $in: categories.map((c) => c._id) },
+    level: { $ne: 'header' },
+    'subAccount.0': { $exists: false },
+  };
+  if (search) {
+    const escaped = escapeRegex(String(search));
+    query.$or = [{ name: { $regex: escaped, $options: 'i' } }, { accountNumber: { $regex: escaped, $options: 'i' } }];
+  }
+  const accounts = await Account.find(query)
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
+    .sort({ accountNumber: 1 })
+    .lean();
+  return accounts.map((account) => ({
+    id: account._id.toString(),
+    name: account.name,
+    accountNumber: account.accountNumber,
+    category: account.category && { categoryID: account.category.categoryID, name: account.category.name },
+    isContra: account.isContra,
+    ...accountFlags(account),
+  }));
+};
+
 const createProduct = async (payload) => {
   await assertPostableAccounts(productAccountIds(payload));
+  await assertProductAccountCategories(payload);
   const product = await Product.create(payload);
   return product;
 };
@@ -90,6 +143,7 @@ const getProductById = async (productId, siteId, { populate = true } = {}) => {
 const updateProductById = async (productId, payload, siteId) => {
   const product = await getProductById(productId, siteId, { populate: false });
   await assertPostableAccounts(productAccountIds(payload));
+  await assertProductAccountCategories(payload, product);
   Object.assign(product, payload);
   await product.save();
   return getProductById(productId, siteId);
@@ -117,4 +171,5 @@ module.exports = {
   getProductById,
   updateProductById,
   deleteProductById,
+  getProductAccountOptions,
 };

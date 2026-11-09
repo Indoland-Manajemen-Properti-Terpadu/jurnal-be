@@ -38,8 +38,8 @@ describe('processCloseBook', () => {
   test('keeps negative balances, closes nominal accounts through the journal service', async () => {
     const accounts = [
       { _id: 'cash', category: category('KAS', true) },
-      { _id: 'rev', category: category('PEN', false) },
-      { _id: 'exp', category: category('BEB', true) },
+      { _id: 'rev', category: category('PDP', false) },
+      { _id: 'exp', category: category('BOP', true) },
     ];
     const detailsByAccount = {
       // cash overdrawn: credit exceeds debit -> negative amount must be preserved
@@ -66,7 +66,7 @@ describe('processCloseBook', () => {
   });
 
   test('only closes balances up to the end date but resyncs the full amount', async () => {
-    const accounts = [{ _id: 'rev', category: category('PEN', false) }];
+    const accounts = [{ _id: 'rev', category: category('PDP', false) }];
     const detailsByAccount = {
       rev: [
         { credit: 500, transactionDate: '2026-06-01' },

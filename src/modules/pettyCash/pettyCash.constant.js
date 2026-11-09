@@ -179,7 +179,7 @@ const MAPPING_KEY = {
 };
 
 /** Expense accounts must belong to one of these categories. */
-const EXPENSE_CATEGORY_IDS = ['BEB', 'BLN', 'HPP'];
+const EXPENSE_CATEGORY_IDS = ['BOP', 'BLN', 'HPP'];
 
 const ERROR_CODE = {
   INSUFFICIENT_BALANCE: 'PETTY_CASH_INSUFFICIENT_BALANCE',

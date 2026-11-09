@@ -351,8 +351,8 @@ status      = PAID bila sisa 0, PARTIAL_PAID bila sudah ada yang terselesaikan, 
 | `purchase_cogs` | beban pembelian bila produk tidak punya akun | 5-10000 |
 | `inventory` | persediaan bila produk tidak punya akun | 1-10300 |
 | `purchase_tax` | PPN masukan | 1-10407 |
-| `accounts_payable` | hutang usaha | 2-10000 |
-| `purchase_unbilled_payable` | hutang belum ditagih (akrual penerimaan) | 2-40000 |
+| `accounts_payable` | hutang usaha | 2-20000 |
+| `purchase_unbilled_payable` | hutang belum ditagih (akrual penerimaan) | 2-10000 |
 | `purchase_discount` | diskon pembelian | 5-10003 |
 | `purchase_withholding_payable` | hutang PPh dari vendor | 2-50003 (PPh 23) |
 | `purchase_advance_payment` | uang muka pembelian | 1-10403 |

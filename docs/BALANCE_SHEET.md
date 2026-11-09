@@ -37,13 +37,13 @@ Catatan:
 
 | Section | `categoryID` | Keterangan |
 | --- | --- | --- |
-| Aset lancar | `KB`, `AP`, `PSD`, `ALL` | Kas & Bank, Akun Piutang, Persediaan, Aktiva Lancar Lainnya |
+| Aset lancar | `KB`, `AR`, `PSD`, `ALL` | Kas & Bank, Akun Piutang, Persediaan, Aktiva Lancar Lainnya |
 | Aset tidak lancar | `AT` | Aktiva Tetap |
 | Depresiasi & Amortisasi | `DA`, `ALN` | lihat catatan 8.1 |
-| Kewajiban | `AH`, `KLL`, `KJP` | Akun Hutang, Kewajiban Lancar Lainnya, Kewajiban Jangka Panjang |
+| Kewajiban | `AP`, `KLL`, `KJP` | Akun Hutang, Kewajiban Lancar Lainnya, Kewajiban Jangka Panjang |
 | Ekuitas | `EKU` | Ekuitas |
-| Pendapatan | `PEN`, `PLN` | hanya untuk laba bersih |
-| Beban | `HPP`, `BEB`, `BLN` | hanya untuk laba bersih |
+| Pendapatan | `PDP`, `PLN` | hanya untuk laba bersih |
+| Beban | `HPP`, `BOP`, `BLN` | hanya untuk laba bersih |
 
 Kategori yang tidak dikenali: jika `isDebit = true` masuk aset (ke aset lancar), selain itu masuk kewajiban.
 

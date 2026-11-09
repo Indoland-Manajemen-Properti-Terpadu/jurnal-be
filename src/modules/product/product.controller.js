@@ -32,6 +32,12 @@ module.exports.getProducts = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get products success', result);
 });
 
+module.exports.getProductAccounts = catchAsync(async (req, res) => {
+  const siteId = req.query.siteId || req.site.id;
+  const accounts = await productService.getProductAccountOptions(siteId, req.query.type, { search: req.query.search });
+  return ApiResponse.success(res, httpStatus.OK, 'Get product accounts success', accounts);
+});
+
 module.exports.getProductDetail = catchAsync(async (req, res) => {
   const product = await productService.getProductById(req.params.productId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Get product detail success', product);

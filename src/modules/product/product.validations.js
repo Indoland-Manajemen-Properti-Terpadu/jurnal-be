@@ -69,3 +69,12 @@ module.exports.deleteProduct = {
     productId: Joi.string().custom(objectId).required(),
   }),
 };
+
+module.exports.getProductAccounts = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    // sales -> revenue accounts, purchase -> cost / expense accounts
+    type: Joi.string().valid('sales', 'purchase').required(),
+    search: Joi.string().trim().allow(''),
+  }),
+};

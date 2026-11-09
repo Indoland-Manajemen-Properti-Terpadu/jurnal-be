@@ -48,7 +48,7 @@ const defaultProducts = [
     category: 'IPL',
     external_code: 'ipl_sf',
     unit: 'Bulan',
-    salesAccountCode: '2-20000',
+    salesAccountCode: '2-30000',
     accountReceivableCode: '1-10102',
   },
   {

@@ -24,6 +24,11 @@ router
   )
   .get(accessMiddleware(validate(productValidation.getProducts), productController.getProducts).read);
 
+// Account options for the product form (must stay above /:productId)
+router
+  .route('/accounts')
+  .get(accessMiddleware(validate(productValidation.getProductAccounts), productController.getProductAccounts).read);
+
 router
   .route('/:productId')
   .get(accessMiddleware(validate(productValidation.getProductDetail), productController.getProductDetail).read)

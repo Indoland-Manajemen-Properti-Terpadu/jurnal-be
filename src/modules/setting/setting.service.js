@@ -295,14 +295,14 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Pembayaran di Muka',
     group: 'sales',
     isDebit: false,
-    accountNumber: '2-20000',
+    accountNumber: '2-30000',
   },
   {
     key: 'sales_unbilled_revenue',
     label: 'Penjualan Belum Ditagih',
     group: 'sales',
     isDebit: false,
-    accountNumber: '2-30006',
+    accountNumber: '2-40006',
   },
   {
     key: 'sales_unbilled_receivable',
@@ -345,7 +345,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Deposit Fit Out',
     group: 'fitout',
     isDebit: false,
-    accountNumber: '2-30001',
+    accountNumber: '2-40001',
   },
   {
     key: 'fitout_penalty_revenue',
@@ -388,7 +388,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Hutang Belum Ditagih',
     group: 'purchase',
     isDebit: false,
-    accountNumber: '2-40001',
+    accountNumber: '2-10001',
   },
   {
     key: 'purchase_tax',
@@ -424,7 +424,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Hutang Usaha',
     group: 'ar_ap',
     isDebit: false,
-    accountNumber: '2-10200',
+    accountNumber: '2-20200',
   },
   // Persediaan
   {

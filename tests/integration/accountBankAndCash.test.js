@@ -20,7 +20,7 @@ describe('Account isBankAndCash', () => {
 
   beforeEach(async () => {
     bank = await CategoryAccount.create({ categoryID: 'KB', name: 'Kas & Bank', isDebit: true });
-    receivable = await CategoryAccount.create({ categoryID: 'AP', name: 'Akun Piutang', isDebit: true });
+    receivable = await CategoryAccount.create({ categoryID: 'AR', name: 'Akun Piutang', isDebit: true });
   });
 
   test('is true for the Kas & Bank category', async () => {
