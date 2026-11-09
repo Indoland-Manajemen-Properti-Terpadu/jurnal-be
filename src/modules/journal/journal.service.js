@@ -7,6 +7,7 @@ const moment = require('moment');
 const { JournalTransaction } = require('./journal.model');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
+const { buildJournalListFilter, escapeRegex } = require('./journal.filter');
 
 const MediasModule = require('../medias');
 const { removeFile, readFile } = require('../../utils/multer');
@@ -25,6 +26,7 @@ const { Tag } = require('../tag/tag.model');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
 const { Account } = AccountModule.model;
+const { assertPostableAccounts, isHeadAccount, isPostableEnforced } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
@@ -42,7 +44,22 @@ const VOID_BLOCK_REASON = {
     'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.',
   RECONCILED:
     'Jurnal tidak dapat dibatalkan karena sudah melalui proses rekonsiliasi bank. Lakukan Un-Reconcile terlebih dahulu.',
+  PETTY_CASH_ACCOUNT:
+    'Jurnal ini memakai akun kas kecil yang masih aktif sehingga jurnal pembaliknya akan ditolak. Koreksi lewat menu Kas Kecil.',
   PERIOD_LOCKED: 'Tanggal jurnal berada dalam periode yang dikunci atau ditutup buku.',
+};
+
+/**
+ * Petty cash funds that are not closed yet and use one of `accountIds`.
+ */
+const findOpenPettyCashFunds = async (site, accountIds, session = null) => {
+  if (!accountIds.length) return [];
+  return PettyCashFund.find(
+    { site, account: { $in: accountIds }, status: { $ne: 'CLOSED' }, deleted: false },
+    { code: 1, name: 1, account: 1 }
+  )
+    .session(session)
+    .lean();
 };
 
 /**
@@ -56,14 +73,18 @@ const getVoidability = async (journals, site, performedBy = null) => {
   const journalIds = journals.map((j) => String(j.id || j._id));
   const detailIds = journals.flatMap((j) => (j.transactionDetail || []).map((d) => String(d.id || d._id || d)));
 
-  const [reconciledDetails, apiLogs, periods] = await Promise.all([
-    JournalTransactionDetail.find({ _id: { $in: detailIds }, isReconciled: true }, { _id: 1 }, { autopopulate: false }).lean(),
+  const [details, apiLogs, periods] = await Promise.all([
+    JournalTransactionDetail.find({ _id: { $in: detailIds } }, { account: 1, isReconciled: 1 }, { autopopulate: false }).lean(),
     performedBy === API_ACTOR
       ? []
       : JournalAuditLog.find({ journal: { $in: journalIds }, action: 'CREATE', performedBy: API_ACTOR }, { journal: 1 }).lean(),
     AccountingPeriod.find({ site, isActive: true, deleted: false }, { startDate: 1, endDate: 1 }).lean(),
   ]);
-  const reconciledIds = new Set(reconciledDetails.map((d) => String(d._id)));
+  const reconciledIds = new Set(details.filter((d) => d.isReconciled).map((d) => String(d._id)));
+  const accountByDetail = new Map(details.map((d) => [String(d._id), String(d.account)]));
+  // the reversal journal is created as a manual journal, so it is rejected for accounts of an open petty cash fund
+  const pettyCashFunds = await findOpenPettyCashFunds(site, [...new Set(accountByDetail.values())]);
+  const pettyCashAccountIds = new Set(pettyCashFunds.map((f) => String(f.account)));
   const apiJournalIds = new Set(apiLogs.map((l) => String(l.journal)));
 
   return new Map(
@@ -77,6 +98,8 @@ const getVoidability = async (journals, site, performedBy = null) => {
       else if (apiJournalIds.has(id)) reason = VOID_BLOCK_REASON.API_CREATED;
       else if ((journal.transactionDetail || []).some((d) => reconciledIds.has(String(d.id || d._id || d))))
         reason = VOID_BLOCK_REASON.RECONCILED;
+      else if ((journal.transactionDetail || []).some((d) => pettyCashAccountIds.has(accountByDetail.get(String(d.id || d._id || d)))))
+        reason = VOID_BLOCK_REASON.PETTY_CASH_ACCOUNT;
       else if (periods.some((p) => p.startDate <= date && p.endDate >= date)) reason = VOID_BLOCK_REASON.PERIOD_LOCKED;
       return [id, { canVoid: !reason, voidBlockedReason: reason }];
     })
@@ -90,10 +113,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
 const assertNoPettyCashAccount = async (data, session) => {
   if (isPettyCashJournal(data)) return;
   const accountIds = data.transactionDetail.map((d) => d.account && (d.account._id || d.account)).filter(Boolean);
-  const fund = await PettyCashFund.findOne(
-    { site: data.site, account: { $in: accountIds }, status: { $ne: 'CLOSED' }, deleted: false },
-    { code: 1, name: 1 }
-  ).session(session);
+  const [fund] = await findOpenPettyCashFunds(data.site, accountIds, session);
   if (fund) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -101,6 +121,8 @@ const assertNoPettyCashAccount = async (data, session) => {
     );
   }
 };
+
+module.exports.getVoidability = getVoidability;
 
 module.exports.getJournalTransaction = async (filter) => {
   const data = await JournalTransaction.find({ ...filter, deleted: false });
@@ -115,6 +137,84 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
   const journal = data.toJSON();
   const voidability = await getVoidability([journal], site, performedBy);
   return { ...journal, ...voidability.get(String(journal.id)) };
+};
+
+/**
+ * List journals of all accounts with pagination and filters.
+ * Each row carries its detail lines (account number/name, debit, credit), the totals and void info.
+ * @param {Object} params
+ * @param {String} params.site
+ * @param {Object} [params.filters] - startDate, endDate, status, transactionType, source, tags, search, accounts
+ * @param {Object} [params.options] - sortBy, limit, page
+ * @param {String} [performedBy] - requester, API_ACTOR when called through an API token
+ * @returns {Promise<{results: Array, page: number, limit: number, totalPages: number, totalResults: number}>}
+ */
+module.exports.getJournalTransactions = async ({ site, filters = {}, options = {} }, performedBy = null) => {
+  const { accounts, search, ...rest } = filters;
+  let detailIds;
+  let searchDetailIds;
+
+  if (accounts && accounts.length) {
+    // a head account is never posted to, so searching it means searching all of its sub accounts
+    const found = await Account.find({ _id: { $in: accounts }, site }, { subAccount: 1 }, { autopopulate: false }).lean();
+    const accountIds = [...new Set(found.flatMap((a) => [String(a._id), ...(a.subAccount || []).map(String)]))];
+    detailIds = await JournalTransactionDetail.find(
+      { site, deleted: false, account: { $in: accountIds } },
+      { _id: 1 },
+      { autopopulate: false }
+    ).distinct('_id');
+  }
+
+  if (search) {
+    searchDetailIds = await JournalTransactionDetail.find(
+      { site, deleted: false, description: { $regex: escapeRegex(String(search).trim()), $options: 'i' } },
+      { _id: 1 },
+      { autopopulate: false }
+    ).distinct('_id');
+  }
+
+  const filter = buildJournalListFilter({ site, ...rest, search, detailIds, searchDetailIds });
+  const paginated = await JournalTransaction.paginate(filter, {
+    ...options,
+    sortBy: options.sortBy || 'transactionDate:desc,transactionNumber:desc',
+    autopopulate: false,
+  });
+
+  const journals = (paginated.results || []).map((doc) => doc.toJSON());
+  const pageDetailIds = journals.flatMap((j) => j.transactionDetail || []);
+  const detailDocs = await JournalTransactionDetail.find(
+    { _id: { $in: pageDetailIds }, deleted: false },
+    {},
+    { autopopulate: false }
+  )
+    .populate({ path: 'account', select: 'accountNumber name', options: { autopopulate: false } })
+    .lean();
+  const detailById = new Map(
+    detailDocs.map((d) => [
+      String(d._id),
+      {
+        id: String(d._id),
+        account: d.account ? { id: String(d.account._id), accountNumber: d.account.accountNumber, name: d.account.name } : null,
+        description: d.description,
+        debit: d.debit || 0,
+        credit: d.credit || 0,
+      },
+    ])
+  );
+
+  const rows = journals.map((journal) => {
+    const details = (journal.transactionDetail || []).map((id) => detailById.get(String(id))).filter(Boolean);
+    return {
+      ...journal,
+      transactionDetail: details,
+      totalDebit: _.sumBy(details, 'debit') || 0,
+      totalCredit: _.sumBy(details, 'credit') || 0,
+    };
+  });
+
+  const voidability = await getVoidability(rows, site, performedBy);
+  paginated.results = rows.map((journal) => ({ ...journal, ...voidability.get(String(journal.id)) }));
+  return paginated;
 };
 
 module.exports.getJournalTransactionByAccount = async (filter, options = {}, performedBy = null) => {
@@ -233,9 +333,12 @@ const resolveTags = async (tags, site) => {
  * @param {String} data.description
  * @param {Boolean} data.isOpeningBalance
  * @param {Object} session
+ * @param {String} [performedBy]
+ * @param {Object} [options]
+ * @param {Boolean} [options.allowHeadForReversal] set only when voiding a journal that still sits on a head account
  * @returns {Promise<JournalTransaction>}
  */
-module.exports.createJournalTransaction = async (data, session = null, performedBy = null) => {
+module.exports.createJournalTransaction = async (data, session = null, performedBy = null, options = {}) => {
   let attachments = [];
   if (data.attachments && data.attachments.length > 0) {
     if (mongoose.Types.ObjectId.isValid(data.attachments[0]) || typeof data.attachments[0] === 'string' || data.attachments[0]._id) {
@@ -263,6 +366,11 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction detail tidak boleh kosong');
   }
   await assertNoPettyCashAccount(data, session);
+  // head accounts only group their sub accounts; a reversal may still touch an old posting on one
+  await assertPostableAccounts(
+    data.transactionDetail.map((d) => d.account),
+    { session, allowHeadForReversal: Boolean(options.allowHeadForReversal) }
+  );
 
   // get sum of debit and credit for each account, then make sure the transaction is balanced (total debit = total credit)
   const totalDebit = data.transactionDetail.reduce((sum, item) => sum + (item.debit || 0), 0);
@@ -305,27 +413,6 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   });
 
   return created;
-};
-
-module.exports.createInitCashTransaction = async (data, session = null) => {
-  const journalDetail = await JournalTransactionDetail.findOne({
-    isOpeningBalance: true,
-    transactionType: 'OPENING_BALANCE',
-    account: data.transactionDetail.account,
-  }).session(session);
-
-  if (journalDetail) {
-    if (data.transactionDetail.debit !== undefined) {
-      journalDetail.debit = data.transactionDetail.debit;
-    }
-    if (data.transactionDetail.credit !== undefined) {
-      journalDetail.credit = data.transactionDetail.credit;
-    }
-
-    await journalDetail.save({ session });
-  } else {
-    await this.createJournalTransaction({ ...data, transactionDetail: [data.transactionDetail] }, session);
-  }
 };
 
 /**
@@ -391,7 +478,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     };
 
     // Buat Jurnal Pembalik
-    const reversalJournal = await this.createJournalTransaction(reversalData, session, performedBy);
+    const reversalJournal = await this.createJournalTransaction(reversalData, session, performedBy, { allowHeadForReversal: true });
     reversalJournal.status = 'REVERSAL';
     reversalJournal.reverses = journal._id;
     await reversalJournal.save({ session });
@@ -471,7 +558,10 @@ module.exports.importJournalTransaction = async (file, site) => {
                       errors.push('transactionNumber');
                       errors.push('transactionDate');
                     }
-                    if (!accounts[mapData.accountNumber]) errors.push('accountNumber');
+                    // a head account only groups its sub accounts, it cannot be posted to
+                    if (!accounts[mapData.accountNumber] || (isPostableEnforced() && isHeadAccount(accounts[mapData.accountNumber]))) {
+                      errors.push('accountNumber');
+                    }
                     if ([mapData.debit <= 0 && mapData.credit <= 0, totalTransaction !== 0].includes(true)) {
                       errors.push('debit');
                       errors.push('credit');
@@ -641,6 +731,7 @@ module.exports.createExternalJournalTransaction = async (data) => {
   if (existingAccounts.length !== uniqueAccountIds.size) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Satu atau lebih akun tidak ditemukan atau tidak aktif');
   }
+  await assertPostableAccounts(accountIds);
 
   // Check transactionNumber uniqueness if provided
   if (data.transactionNumber) {

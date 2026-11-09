@@ -8,7 +8,8 @@ module.exports.createSalePayment = {
     paymentMethod: Joi.string().allow('', null),
     paymentDate: Joi.date().required(),
     dueDate: Joi.date().allow(null),
-    tags: Joi.array().items(Joi.string().custom(objectId)).default([]),
+    // multipart sends a single tag as a plain string
+    tags: Joi.array().items(Joi.string().custom(objectId)).single().default([]),
     transactionNumber: Joi.string().trim().allow('', null),
     memo: Joi.string().trim().allow('', null),
     amount: Joi.number().min(0.01).required(),

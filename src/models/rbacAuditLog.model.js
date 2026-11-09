@@ -8,6 +8,7 @@ const RBAC_AUDIT_ACTION = {
   ROLE_CREATE: 'ROLE_CREATE',
   ROLE_UPDATE: 'ROLE_UPDATE',
   ROLE_DELETE: 'ROLE_DELETE',
+  APPROVAL_RULE_UPDATE: 'APPROVAL_RULE_UPDATE',
 };
 
 const rbacAuditLogSchema = mongoose.Schema(
@@ -28,7 +29,7 @@ const rbacAuditLogSchema = mongoose.Schema(
     },
     targetType: {
       type: String,
-      enum: ['User', 'AccessRole'],
+      enum: ['User', 'AccessRole', 'ApprovalRule'],
       required: true,
     },
     targetId: {

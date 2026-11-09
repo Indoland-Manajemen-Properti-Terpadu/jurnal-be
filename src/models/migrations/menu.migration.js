@@ -43,10 +43,10 @@ const data = [
     name: 'Sales',
     description: 'Penjualan: invoice, pembayaran, kwitansi, dan piutang per customer.',
     actions: {
-      create: 'Membuat invoice dan mencatat pembayaran invoice.',
-      read: 'Melihat daftar dan detail invoice, pembayaran, kwitansi, mencetak invoice, serta piutang per customer.',
+      create: 'Membuat invoice (draft atau langsung kirim ke email customer) dan mencatat pembayaran invoice.',
+      read: 'Melihat daftar dan detail invoice, pembayaran, kwitansi, mencetak invoice, piutang per customer, serta total piutang jatuh tempo dan belum jatuh tempo.',
       update:
-        'Mengubah invoice: edit invoice, denda keterlambatan, penyesuaian (adjustment), serta menambah atau menghapus item.',
+        'Mengubah invoice: edit invoice, mengirim invoice draft, denda keterlambatan, penyesuaian (adjustment), serta menambah atau menghapus item.',
       delete: 'Menghapus invoice dan membatalkan pembayaran.',
     },
     enabled: allEnabled,
@@ -84,7 +84,7 @@ const data = [
       create: 'Menambah tag, termin pembayaran, metode pembayaran, dan format nomor, serta mengisi data awal pemetaan akun.',
       read: 'Melihat semua pengaturan tersebut.',
       update:
-        'Mengubah semua pengaturan tersebut, termasuk pengaturan umum apakah aplikasi dipakai untuk property management (menentukan persetujuan opname dan reimbursement kas kecil), batas nominal besar pembelian (menambah persetujuan lanjutan pada PO dan pembayaran), dan pemisahan tugas pembelian (pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri).',
+        'Mengubah semua pengaturan tersebut, termasuk pengaturan umum apakah aplikasi dipakai untuk property management (menentukan persetujuan opname dan reimbursement kas kecil), dan pemisahan tugas pembelian (pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri).',
       delete: 'Menghapus tag, termin pembayaran, metode pembayaran, dan format nomor.',
     },
     enabled: allEnabled,
@@ -126,6 +126,33 @@ const data = [
       update: 'Menyetujui pending change (satu atau semua), menjalankan auto-approve, dan mengubah pengaturannya.',
     },
     enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.SETTING_APPROVAL_FLOW,
+    name: 'Alur Persetujuan',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Mengatur siapa yang menyetujui setiap langkah persetujuan (saat ini pembelian): tingkat berurutan, role pada tiap tingkat, dan apakah cukup salah satu atau harus semua role. Memilih role otomatis memberinya hak menu persetujuan yang sesuai.',
+    actions: {
+      read: 'Melihat pengaturan alur persetujuan dan daftar role yang bisa dipilih.',
+      update:
+        'Mengubah role dan mode (salah satu atau semua) tiap tingkat persetujuan. Role yang dipilih otomatis mendapat hak melihat dan menyetujui dokumen pada langkah itu; hak dicabut bila role dikeluarkan.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.SETTING_SITE,
+    name: 'Manage Sites',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Mengelola site (tenant/perusahaan) di aplikasi ini. Saat ini fitur hanya dibuka untuk akun tertentu yang ditentukan di server, jadi hak di sini belum cukup tanpa itu.',
+    actions: {
+      create:
+        'Membuat site baru. Wajib sekaligus membuat satu user Super Admin untuk site itu, dan data awal site (akun, produk, satuan, metode pembayaran, pemetaan akun) ikut dibuat.',
+      read: 'Melihat daftar site beserta jumlah user, akun, kontak, dan penjualannya.',
+      update: 'Mengubah nama, access key, dan ID eksternal site.',
+    },
+    enabled: ['c', 'r', 'u'],
   },
   {
     menuId: MENU.PETTY_CASH,
@@ -337,18 +364,6 @@ const data = [
     actions: {
       read: 'Melihat payment voucher yang menunggu persetujuan.',
       update: 'Menyetujui atau menolak pembayaran ke vendor. Voucher yang ditolak kembali ke pembuat untuk direvisi.',
-    },
-    enabled: ['r', 'u'],
-  },
-  {
-    menuId: MENU.PURCHASE_APPROVAL_HIGH,
-    name: 'Persetujuan Nominal Besar',
-    parentMenuId: MENU.PURCHASE,
-    description:
-      'Persetujuan lanjutan untuk PO dan pembayaran vendor yang nilainya mencapai batas nominal besar (Pengaturan > Umum), setelah persetujuan PO atau pembayaran biasa. Bila pemisahan tugas aktif (Pengaturan > Umum), harus orang yang berbeda dari penyetuju sebelumnya dan bukan pembuat dokumen.',
-    actions: {
-      read: 'Melihat PO dan payment voucher bernilai besar yang menunggu persetujuan.',
-      update: 'Menyetujui atau menolak PO dan payment voucher bernilai besar pada tahap lanjutan.',
     },
     enabled: ['r', 'u'],
   },

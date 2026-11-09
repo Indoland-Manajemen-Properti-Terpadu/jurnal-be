@@ -32,7 +32,12 @@ module.exports.getFilteredAccounts = catchAsync(async (req, res) => {
 
 module.exports.getSimpleAccounts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || getSiteId(req);
-  const accounts = await accountService.getSimpleAccounts(siteId, req.query.type, req.query.isBankAndCash);
+  const accounts = await accountService.getSimpleAccounts(siteId, {
+    type: req.query.type || undefined,
+    isBankAndCash: req.query.isBankAndCash,
+    includePettyCashAccount: req.query.includePettyCashAccount,
+    includeHeadAccount: req.query.includeHeadAccount,
+  });
   return ApiResponse.success(res, httpStatus.OK, 'Success', accounts);
 });
 
@@ -74,7 +79,7 @@ module.exports.confirmImportAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.downloadImportTemplate = catchAsync(async (req, res) => {
-  const buffer = accountService.downloadImportTemplate();
+  const buffer = await accountService.downloadImportTemplate();
   res.setHeader('Content-Disposition', 'attachment; filename="account-import-template.xlsx"');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   return res.send(buffer);
@@ -110,25 +115,13 @@ module.exports.getAccountDraftLogs = catchAsync(async (req, res) => {
 });
 
 module.exports.draftCashAccount = catchAsync(async (req, res) => {
-  const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
-  const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
-
-  if (totalDebit !== totalCredit) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
-  }
-
+  // a draft may be unbalanced (work in progress); publish books any difference to opening balance equity
   const accounts = await accountService.draftCashAccount(req.body, getSiteId(req));
   return ApiResponse.success(res, httpStatus.OK, 'Draft cash account saved', accounts);
 });
 
 module.exports.commitCashAccount = catchAsync(async (req, res) => {
-  const totalDebit = req.body.balances.reduce((sum, acc) => sum + (acc.debit || 0), 0);
-  const totalCredit = req.body.balances.reduce((sum, acc) => sum + (acc.credit || 0), 0);
-
-  if (totalDebit !== totalCredit) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Total debit and credit must be equal');
-  }
-
+  // balance validation (debit = credit, no duplicates/negatives) lives in the service
   const accounts = await accountService.commitCashAccount(req.body, getSiteId(req), req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Opening balance published successfully', accounts);
 });

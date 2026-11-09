@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { approvalFields } = require('../purchase/purchaseApproval.fields');
+const { approvalFields } = require('../approval/approval.fields');
 const { PR_STATUS, PROCUREMENT_MODE } = require('./purchaseRequest.constant');
 
 const requestItemSchema = mongoose.Schema({
@@ -8,7 +8,6 @@ const requestItemSchema = mongoose.Schema({
   description: { type: String, trim: true, default: '' },
   quantity: { type: Number, required: true, min: 0.01 },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
-  estimatedPrice: { type: Number, min: 0, default: 0 },
 });
 
 const quotationItemSchema = mongoose.Schema(

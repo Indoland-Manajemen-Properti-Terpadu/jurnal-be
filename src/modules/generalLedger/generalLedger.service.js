@@ -3,25 +3,29 @@ const moment = require('moment');
 const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
+const { isHeadAccount } = require('../account/account.hierarchy');
+const { summarizeAccounts, grandTotals, paginate, buildTransactions } = require('./generalLedger.calc');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
 /**
  * Get General Ledger data for a site within a date range, optionally filtered by account IDs.
  *
  * Strategy (performance-focused):
- * 1. Use MongoDB aggregation on JournalTransactionDetail for the period.
- * 2. Pre-compute opening balance (sum of all transactions before startDate) per account.
- * 3. Return each account with its transactions and running balance per row.
+ * 1. Two aggregations give the opening balance (before startDate) and the period totals of every account, without rows.
+ * 2. The listed accounts are paginated; only the rows of the accounts on the requested page are read.
+ * 3. Grand totals cover every listed account, not only the page.
  *
  * @param {Object} filter
  * @param {string} filter.site
  * @param {Date|string} filter.startDate
  * @param {Date|string} filter.endDate
  * @param {string[]} [filter.accountIds]
+ * @param {number} [filter.page=1] page of accounts
+ * @param {number} [filter.limit] accounts per page; omitted = all accounts (exports)
  * @returns {Promise<Object>}
  */
 module.exports.getGeneralLedger = async (filter) => {
-  const { site, startDate, endDate, accountIds } = filter;
+  const { site, startDate, endDate, accountIds, page = 1, limit = null } = filter;
   const siteId = new mongoose.Types.ObjectId(site);
   const start = moment(startDate).startOf('day').toDate();
   const end = moment(endDate).endOf('day').toDate();
@@ -39,80 +43,85 @@ module.exports.getGeneralLedger = async (filter) => {
     .lean();
 
   if (accounts.length === 0) {
-    return { accounts: [], periodLockInfo: null, startDate, endDate };
+    return { accounts: [], periodLockInfo: null, startDate, endDate, ...paginate([], page, limit) };
   }
 
-  const accountIdList = accounts.map((a) => a._id);
+  // Head accounts are not listed: they have no postings of their own, their sub accounts are listed instead. Every
+  // account counts only its own postings, so a head that still carries postings from before the head account
+  // migration shows up with those (nothing is dropped from the report).
+  const memberIds = new Map(accounts.map((a) => [a._id.toString(), [a._id.toString()]]));
+  const infoById = new Map();
+  const toObjectIds = (ids) => ids.map((id) => new mongoose.Types.ObjectId(id));
+  const allMemberIds = toObjectIds([...new Set([...memberIds.values()].flat())]);
 
-  // -- Opening balance aggregation (all transactions BEFORE startDate) --
-  const openingAgg = await JournalTransactionDetail.aggregate([
-    {
-      $match: {
-        account: { $in: accountIdList },
-        site: siteId,
-        transactionDate: { $lt: start },
-        deleted: false,
-      },
-    },
+  // -- Opening balance (all postings BEFORE startDate) and period totals per account, no rows --
+  const totalsPipeline = (dateMatch, withCount) => [
+    { $match: { account: { $in: allMemberIds }, site: siteId, deleted: false, transactionDate: dateMatch } },
     {
       $group: {
         _id: '$account',
-        totalDebit: { $sum: '$debit' },
-        totalCredit: { $sum: '$credit' },
+        debit: { $sum: { $ifNull: ['$debit', 0] } },
+        credit: { $sum: { $ifNull: ['$credit', 0] } },
+        ...(withCount ? { count: { $sum: 1 } } : {}),
       },
     },
+  ];
+  const [openingAgg, periodAgg] = await Promise.all([
+    JournalTransactionDetail.aggregate(totalsPipeline({ $lt: start }, false)),
+    JournalTransactionDetail.aggregate(totalsPipeline({ $gte: start, $lte: end }, true)),
   ]);
+  const toMap = (rows) => new Map(rows.map((r) => [r._id.toString(), { debit: r.debit, credit: r.credit, count: r.count || 0 }]));
+  const openingById = toMap(openingAgg);
+  const periodById = toMap(periodAgg);
 
-  const openingMap = {};
-  openingAgg.forEach((r) => {
-    openingMap[r._id.toString()] = { totalDebit: r.totalDebit, totalCredit: r.totalCredit };
-  });
+  const entries = summarizeAccounts({ accounts, memberIds, openingById, periodById });
+  const listed = entries.filter((entry) => entry.visible);
+  const { items: pageEntries, pagination } = paginate(listed, page, limit);
 
-  // -- Period transactions aggregation --
-  const periodDetails = await JournalTransactionDetail.aggregate([
-    {
-      $match: {
-        account: { $in: accountIdList },
-        site: siteId,
-        transactionDate: { $gte: start, $lte: end },
-        deleted: false,
-      },
-    },
-    {
-      $lookup: {
-        from: 'journaltransactions',
-        localField: '_id',
-        foreignField: 'transactionDetail',
-        as: 'journal',
-        pipeline: [{ $match: { deleted: false } }, { $project: { transactionNumber: 1, notes: 1, transactionDate: 1 } }],
-      },
-    },
-    {
-      $unwind: { path: '$journal' },
-    },
-    {
-      $sort: { transactionDate: 1, createdAt: 1 },
-    },
-    {
-      $project: {
-        account: 1,
-        transactionDate: 1,
-        description: 1,
-        debit: 1,
-        credit: 1,
-        transactionNumber: '$journal.transactionNumber',
-        notes: '$journal.notes',
-        journalId: '$journal._id',
-      },
-    },
-  ]);
-
-  // Group details by account
-  const detailByAccount = {};
-  periodDetails.forEach((d) => {
-    const key = d.account.toString();
-    if (!detailByAccount[key]) detailByAccount[key] = [];
-    detailByAccount[key].push(d);
+  // -- Rows of the accounts on this page only --
+  const pageMemberIds = toObjectIds([...new Set(pageEntries.flatMap((entry) => entry.members))]);
+  const periodDetails = pageMemberIds.length
+    ? await JournalTransactionDetail.aggregate([
+        {
+          $match: {
+            account: { $in: pageMemberIds },
+            site: siteId,
+            transactionDate: { $gte: start, $lte: end },
+            deleted: false,
+          },
+        },
+        {
+          $lookup: {
+            from: 'journaltransactions',
+            localField: '_id',
+            foreignField: 'transactionDetail',
+            as: 'journal',
+            pipeline: [{ $match: { deleted: false } }, { $project: { transactionNumber: 1, notes: 1, transactionDate: 1 } }],
+          },
+        },
+        // a posting is never dropped: the totals above count it too
+        { $unwind: { path: '$journal', preserveNullAndEmptyArrays: true } },
+        { $sort: { transactionDate: 1, createdAt: 1 } },
+        {
+          $project: {
+            account: 1,
+            transactionDate: 1,
+            createdAt: 1,
+            description: 1,
+            debit: 1,
+            credit: 1,
+            transactionNumber: '$journal.transactionNumber',
+            notes: '$journal.notes',
+            journalId: '$journal._id',
+          },
+        },
+      ])
+    : [];
+  const rowsByAccount = new Map();
+  periodDetails.forEach((row) => {
+    const key = row.account.toString();
+    if (!rowsByAccount.has(key)) rowsByAccount.set(key, []);
+    rowsByAccount.get(key).push(row);
   });
 
   // Check if any active lock/close period overlaps with the requested range
@@ -124,69 +133,25 @@ module.exports.getGeneralLedger = async (filter) => {
     endDate: { $gte: start },
   }).lean();
 
-  // Build result
-  const result = accounts.map((account) => {
-    const accountKey = account._id.toString();
-    const opening = openingMap[accountKey] || { totalDebit: 0, totalCredit: 0 };
-    const isDebit = account.category ? account.category.isDebit : true;
-    const isContra = account.isContra || false;
-
-    const calcBalance = (openDebit, openCredit) => {
-      if (isDebit) return isContra ? openCredit - openDebit : openDebit - openCredit;
-      return isContra ? openDebit - openCredit : openCredit - openDebit;
-    };
-
-    const calcTransactionImpact = (debit, credit) => {
-      if (isDebit) {
-        return isContra ? -(debit || 0) + (credit || 0) : (debit || 0) - (credit || 0);
-      }
-      return isContra ? (debit || 0) - (credit || 0) : -(debit || 0) + (credit || 0);
-    };
-
-    let runningBalance = calcBalance(opening.totalDebit, opening.totalCredit);
-    const openingBalance = runningBalance;
-
-    const transactions = (detailByAccount[accountKey] || []).map((d) => {
-      runningBalance += calcTransactionImpact(d.debit, d.credit);
-
-      return {
-        transactionDate: d.transactionDate,
-        transactionNumber: d.transactionNumber,
-        description: d.description,
-        notes: d.notes,
-        debit: d.debit || 0,
-        credit: d.credit || 0,
-        balance: runningBalance,
-        journalId: d.journalId,
-      };
-    });
-
-    if (runningBalance === 0) {
-      // If no transactions and zero balance, skip this account
-      return null;
-    }
-
-    const periodDebit = transactions.reduce((s, t) => s + t.debit, 0);
-    const periodCredit = transactions.reduce((s, t) => s + t.credit, 0);
-
+  const result = pageEntries.map((entry) => {
+    const rows = entry.members.flatMap((id) => rowsByAccount.get(id) || []);
     return {
       account: {
-        id: account._id,
-        accountNumber: account.accountNumber,
-        name: account.name,
-        category: account.category,
-        isContra: account.isContra,
+        id: entry.account._id,
+        accountNumber: entry.account.accountNumber,
+        name: entry.account.name,
+        category: entry.account.category,
+        isContra: entry.account.isContra,
+        isHead: isHeadAccount(entry.account),
+        normalBalance: entry.normalBalance,
       },
-      openingBalance,
-      transactions,
-      periodDebit,
-      periodCredit,
-      closingBalance: runningBalance,
+      openingBalance: entry.openingBalance,
+      transactions: buildTransactions(entry, rows, infoById),
+      periodDebit: entry.periodDebit,
+      periodCredit: entry.periodCredit,
+      closingBalance: entry.closingBalance,
     };
   });
-
-  // Filter out accounts with no transactions and zero balance
-  const filteredResult = result.filter((r) => r !== null);
 
   return {
     startDate,
@@ -194,8 +159,9 @@ module.exports.getGeneralLedger = async (filter) => {
     periodLockInfo: lockPeriod
       ? { name: lockPeriod.name, type: lockPeriod.type, startDate: lockPeriod.startDate, endDate: lockPeriod.endDate }
       : null,
-    accounts: filteredResult,
-    periodDebitTotal: filteredResult.reduce((s, a) => s + a.periodDebit, 0),
-    periodCreditTotal: filteredResult.reduce((s, a) => s + a.periodCredit, 0),
+    accounts: result,
+    pagination,
+    // grand totals of every listed account (all pages), each posting counted once
+    ...grandTotals(listed, periodById),
   };
 };

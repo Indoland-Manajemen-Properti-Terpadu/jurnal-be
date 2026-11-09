@@ -14,7 +14,7 @@ const { Contact } = require('../contact/contact.model');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
-const { assertDifferentUser } = require('../purchase/purchaseApproval.common');
+const { assertDifferentUser } = require('../approval/approval.engine');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
 
@@ -192,7 +192,6 @@ const postPurchaseReturn = async (returnId, site, actor) => {
         product: idOf(billItem.product),
         tax: idOf(billItem.tax),
         taxAmount: line.taxAmount,
-        isTaxCreditable: billItem.isTaxCreditable,
       };
     });
     const itemAccounts = await resolveItemAccounts(billItems, site, session);
@@ -223,7 +222,6 @@ const postPurchaseReturn = async (returnId, site, actor) => {
           discountAmount: line.discountAmount,
           taxAmount: line.taxAmount,
           capitalizeDiscount: itemAccounts[index].isInventory,
-          taxCreditable: billItems[index].isTaxCreditable !== false,
           accrualCleared: 0,
         })),
         accounts,

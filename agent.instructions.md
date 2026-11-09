@@ -206,7 +206,8 @@ schema.pre('findOne', function () {
 - `isAllUser` — jika `true`, semua user dapat melihat akun ini
 - `allowedUsers` — daftar user ID yang dapat mengakses akun (jika `isAllUser = false`)
 - `allowedRoles` — daftar role ID yang dapat mengakses akun (jika `isAllUser = false`)
-- `level` — `'master'` (akun tunggal/header) atau `'sub'` (sub-akun)
+- `level` — `'master'` (akun induk atau mandiri) atau `'sub'` (sub-akun). Diturunkan dari hierarki, bukan input klien
+- `defaultTax` — pajak default akun (referensi ke setting Tax), tidak boleh diisi pada head account. Menggantikan `taxType`
 
 ### Aturan Bisnis Account:
 - Akun **ter-lock** (`isLocked: true`) tidak dapat di-update, di-delete, atau di-archive
@@ -214,6 +215,11 @@ schema.pre('findOne', function () {
 - Akun hanya dapat di-delete jika tidak memiliki riwayat journal transaction dan tidak ter-lock
 - Jika head/master account dihapus, semua sub-account-nya ikut terhapus — kecuali jika ada sub-account yang memiliki riwayat journal transaction (proses delete dibatalkan)
 - Opening balance (saldo awal) hanya dapat dipublish **satu kali** — setelah publish tidak dapat di-draft ulang
+- **Head account** (punya `subAccount`) hanya mengelompokkan sub-akunnya: tidak boleh dipakai di jurnal, mapping, tax, produk, payment method, kontak, maupun saldo awal. Gunakan `assertPostableAccounts` dari `account.hierarchy.js`. Guard aktif jika env `ENFORCE_POSTABLE_ACCOUNTS=true` (nyalakan setelah `npm run migrate:head-accounts -- --apply`). Void jurnal lama boleh tetap menyentuh head (`allowHeadForReversal`)
+- Saldo head account = akumulasi saldo sub-akunnya, dihitung saat dibaca (`loadBalanceContext` di `account.service.js`), bukan disimpan
+- Edit akun boleh memindahkannya menjadi sub akun lain (`headAccountId`), tidak boleh menjadikannya head. Aturan: head satu kategori, bukan sub, belum punya riwayat jurnal, tidak sedang dipakai di referensi akun (`account.references.js`: mapping default, Tax, produk, dst.), akun yang dipindah tidak punya sub. Akun terkunci hanya boleh mengubah hierarki dan `defaultTax`
+- Saldo normal = sisi kategori (`category.isDebit`), dibalik untuk akun kontra (`isContra`). Pakai `getNormalBalance`/`computeBalance`, jangan menulis ulang logikanya. Response akun memuat `normalBalance`, `isHead`, `isPostable`
+- Semua tempat yang menyimpan id akun terdaftar di `account.references.js`. Tambahkan field baru yang merujuk Account ke daftar itu
 
 ## 11. Opening Balance (Saldo Awal)
 
@@ -231,7 +237,12 @@ Template import account memiliki kolom:
 | 1  | accountNumber   | String | Nomor akun (wajib, unik)              |
 | 2  | name            | String | Nama akun (wajib)                     |
 | 3  | categoryID      | String | ID kategori (wajib, harus ada di DB)  |
-| 4  | amount          | Number | Saldo awal (wajib, > 0)               |
+| 4  | isContra        | String | Ya/Tidak (default Tidak)              |
+| 5  | defaultTax      | String | Nama/kode pajak dari setting Tax      |
+| 6  | desc            | String | Keterangan                            |
+| 7  | headAccountNumber | String | Nomor akun induk (opsional, akun di DB atau baris lain di file) |
+
+Import memakai `createAccount` yang sama dengan form create (satu transaksi). Saldo awal tidak diimpor, gunakan menu Saldo Awal. Export memakai kolom yang sama di depan, ditambah info (saldo normal, tipe akun, saldo).
 
 ## 13. Permission (RBAC)
 

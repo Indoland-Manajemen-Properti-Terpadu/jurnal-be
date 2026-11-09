@@ -5,9 +5,9 @@ const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { PurchaseRequest } = require('./purchaseRequest.model');
 const { PR_STATUS, PROCUREMENT_MODE, PR_EDITABLE_STATUSES, PR_CANCELLABLE_STATUSES } = require('./purchaseRequest.constant');
-const { APPROVAL_DOC } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
-const approval = require('../purchase/purchaseApproval.common');
+const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber'];
@@ -131,7 +131,7 @@ const submitPurchaseRequest = async (requestId, site, userId) => {
   const doc = await getPurchaseRequestById(requestId, site);
   common.assertStatus(doc, PR_EDITABLE_STATUSES, 'Hanya PR berstatus draft atau ditolak yang bisa diajukan');
   assertItems(doc.items);
-  approval.submitForApproval(doc, APPROVAL_DOC.PR);
+  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_REQUEST'));
   doc.status = PR_STATUS.PENDING_APPROVAL;
   doc.updatedBy = userId;
   await doc.save();
@@ -147,7 +147,7 @@ const submitPurchaseRequest = async (requestId, site, userId) => {
 const approvePurchaseRequest = async (requestId, site, actor, note) => {
   const doc = await getPurchaseRequestById(requestId, site);
   common.assertStatus(doc, [PR_STATUS.PENDING_APPROVAL], 'PR tidak sedang menunggu persetujuan');
-  const isLast = approval.recordApproval(doc, APPROVAL_DOC.PR, actor, note, {
+  const isLast = engine.recordApproval(doc, actor, note, {
     segregation: await common.getSegregationOfDuties(site),
   });
   if (isLast) doc.status = PR_STATUS.APPROVED;
@@ -164,7 +164,7 @@ const approvePurchaseRequest = async (requestId, site, actor, note) => {
 const rejectPurchaseRequest = async (requestId, site, actor, reason) => {
   const doc = await getPurchaseRequestById(requestId, site);
   common.assertStatus(doc, [PR_STATUS.PENDING_APPROVAL], 'PR tidak sedang menunggu persetujuan');
-  approval.recordRejection(doc, APPROVAL_DOC.PR, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
   doc.status = PR_STATUS.REJECTED;
   doc.updatedBy = actor.id;
   await doc.save();

@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
-const { Site, User } = require('../models');
+const { Site, User, AccessRole } = require('../models');
+const { ACCESS_ROLE_DEFAULT } = require('../constant/roles');
 const { Product } = require('../modules/product/product.model');
 const { ProductCategory } = require('../modules/productCategory/productCategory.model');
 const { Unit } = require('../modules/unit/unit.model');
@@ -9,6 +10,7 @@ const { Account } = require('../modules/account/account.model');
 const { Contact } = require('../modules/contact/contact.model');
 const { Sale } = require('../modules/sale/sale.model');
 const ApiError = require('../utils/ApiError');
+const logger = require('../config/logger');
 const accountService = require('../modules/account/account.service');
 const settingService = require('../modules/setting/setting.service');
 
@@ -320,11 +322,30 @@ const initSiteDefaults = async (siteId, session = null) => {
 /**
  * Create a site
  * @param {Object} body
- * @returns {Promise<Site>}
+ * @param {Object} [body.superAdmin] - when given, a Super Admin user is created for the site in the same transaction
+ * @param {string} body.superAdmin.name
+ * @param {string} body.superAdmin.email
+ * @param {string} body.superAdmin.password
+ * @returns {Promise<Site|Object>} the site (with `superAdmin` summary when one was created)
  */
 const createSite = async (body) => {
   if (body.accessKey && (await Site.isAccessKeyExist(body.accessKey))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Access Key already registered!');
+  }
+  if (body.external_site_id && (await Site.exists({ external_site_id: body.external_site_id }))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'External site ID already registered!');
+  }
+
+  const { superAdmin } = body;
+  let superAdminRole = null;
+  if (superAdmin) {
+    if (await User.isEmailTaken(superAdmin.email.toLowerCase())) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
+    }
+    superAdminRole = await AccessRole.findOne({ isDefault: true, name: ACCESS_ROLE_DEFAULT.SUPERADMIN });
+    if (!superAdminRole) {
+      throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Default Super Admin role is not set up');
+    }
   }
 
   const session = await mongoose.startSession();
@@ -343,8 +364,29 @@ const createSite = async (body) => {
     await accountService.migrateAccount(site, session);
     await initSiteDefaults(site._id, session);
 
+    let createdUser = null;
+    if (superAdmin) {
+      // `create` with an array so the `session` option is honoured; the model hashes the password on save
+      [createdUser] = await User.create(
+        [
+          {
+            name: superAdmin.name,
+            email: superAdmin.email,
+            password: superAdmin.password,
+            site: site._id,
+            role: 'user',
+            accessRole: [superAdminRole._id],
+            isEmailVerified: true,
+          },
+        ],
+        { session }
+      );
+    }
+
     await session.commitTransaction();
-    return site;
+    logger.info('Site created', { siteId: site.id, superAdminId: createdUser?.id });
+    if (!createdUser) return site;
+    return { ...site.toJSON(), superAdmin: { id: createdUser.id, name: createdUser.name, email: createdUser.email } };
   } catch (error) {
     await session.abortTransaction();
     throw error;
@@ -408,6 +450,34 @@ const querySites = async (filter, options) => {
   }
 
   return sites;
+};
+
+/**
+ * Update a site
+ * @param {ObjectId|string} siteId
+ * @param {Object} body - `name`, `accessKey`, `external_site_id`; an empty string clears the optional fields
+ * @returns {Promise<Site>}
+ */
+const updateSiteById = async (siteId, body) => {
+  const site = await Site.findById(siteId);
+  if (!site) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Site not found');
+  }
+  if (body.accessKey && (await Site.isAccessKeyExist(body.accessKey, site.id))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Access Key already registered!');
+  }
+  if (body.external_site_id && (await Site.exists({ external_site_id: body.external_site_id, _id: { $ne: site.id } }))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'External site ID already registered!');
+  }
+
+  ['name', 'accessKey', 'external_site_id'].forEach((field) => {
+    if (body[field] === undefined) return;
+    // the sparse unique index on `external_site_id` needs the field unset, not an empty string
+    if (body[field] === '') site.set(field, undefined);
+    else site.set(field, body[field]);
+  });
+  await site.save();
+  return site;
 };
 
 const getSiteByToken = async (accessKey) => {
@@ -477,6 +547,7 @@ module.exports = {
   getSiteByToken,
   getSiteByExternalSiteId,
   querySites,
+  updateSiteById,
   deleteSiteById,
   initSiteDefaults,
   createDefaultUnits,

@@ -6,9 +6,9 @@ const { PurchaseOrder } = require('./purchaseOrder.model');
 const { PO_STATUS, PO_EDITABLE_STATUSES, PO_CLOSABLE_STATUSES, PO_VOIDABLE_STATUSES } = require('./purchaseOrder.constant');
 const { PurchaseRequest } = require('../purchaseRequest/purchaseRequest.model');
 const { PR_STATUS, PROCUREMENT_MODE } = require('../purchaseRequest/purchaseRequest.constant');
-const { APPROVAL_DOC } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
-const approval = require('../purchase/purchaseApproval.common');
+const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'];
@@ -39,21 +39,24 @@ const buildItemsFromRequest = (pr, overrides = []) => {
     const quotation = pr.quotations.find((q) => String(q._id) === String(pr.selectedQuotation));
     lines = quotation.items.map((q) => ({ requestItem: q.requestItem, quantity: q.quantity, unitPrice: q.unitPrice }));
   } else {
-    lines = pr.items.map((i) => ({ requestItem: i._id, quantity: i.quantity, unitPrice: i.estimatedPrice }));
+    // a PR carries no price: it comes from the request body
+    lines = pr.items.map((i) => ({ requestItem: i._id, quantity: i.quantity }));
   }
 
   return lines.map((line) => {
     const prItem = prItems.get(String(line.requestItem));
     const override = overrideOf.get(String(line.requestItem)) || {};
+    const unitPrice = override.unitPrice ?? line.unitPrice;
+    if (unitPrice === undefined || unitPrice === null)
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Harga satuan wajib diisi untuk setiap item PO');
     return {
       requestItem: line.requestItem,
       product: idOf(prItem.product),
       description: prItem.description,
       quantity: line.quantity,
       unit: idOf(prItem.unit),
-      unitPrice: override.unitPrice ?? line.unitPrice,
+      unitPrice,
       tax: override.tax || null,
-      isTaxCreditable: override.isTaxCreditable ?? true,
     };
   });
 };
@@ -177,7 +180,6 @@ const updatePurchaseOrder = async (orderId, data, site, userId) => {
         unit: idOf(i.unit),
         unitPrice: i.unitPrice,
         tax: idOf(i.tax),
-        isTaxCreditable: i.isTaxCreditable,
       }));
   if (items) await common.assertItemReferences(source, site);
   const priced = await priceOrder(
@@ -201,10 +203,7 @@ const submitPurchaseOrder = async (orderId, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
   common.assertStatus(doc, PO_EDITABLE_STATUSES, 'Hanya PO berstatus draft atau ditolak yang bisa diajukan');
   if (doc.items.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'PO harus memiliki minimal satu item');
-  approval.submitForApproval(doc, APPROVAL_DOC.PO, {
-    amount: doc.finalAmount,
-    highValueLimit: await common.getHighValueLimit(site),
-  });
+  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_ORDER', doc.finalAmount));
   doc.status = PO_STATUS.PENDING_APPROVAL;
   doc.updatedBy = userId;
   await doc.save();
@@ -216,7 +215,7 @@ const submitPurchaseOrder = async (orderId, site, userId) => {
 const approvePurchaseOrder = async (orderId, site, actor, note) => {
   const doc = await getPurchaseOrderById(orderId, site);
   common.assertStatus(doc, [PO_STATUS.PENDING_APPROVAL], 'PO tidak sedang menunggu persetujuan');
-  const isLast = approval.recordApproval(doc, APPROVAL_DOC.PO, actor, note, {
+  const isLast = engine.recordApproval(doc, actor, note, {
     segregation: await common.getSegregationOfDuties(site),
   });
   if (isLast) doc.status = PO_STATUS.APPROVED;
@@ -230,7 +229,7 @@ const approvePurchaseOrder = async (orderId, site, actor, note) => {
 const rejectPurchaseOrder = async (orderId, site, actor, reason) => {
   const doc = await getPurchaseOrderById(orderId, site);
   common.assertStatus(doc, [PO_STATUS.PENDING_APPROVAL], 'PO tidak sedang menunggu persetujuan');
-  approval.recordRejection(doc, APPROVAL_DOC.PO, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
   doc.status = PO_STATUS.REJECTED;
   doc.updatedBy = actor.id;
   await doc.save();

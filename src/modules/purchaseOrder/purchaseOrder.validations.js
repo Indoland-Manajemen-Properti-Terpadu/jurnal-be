@@ -25,7 +25,6 @@ const orderItem = Joi.object().keys({
   unit: Joi.string().custom(objectId).allow('', null),
   unitPrice: Joi.number().min(0).required(),
   tax: Joi.string().custom(objectId).allow('', null),
-  isTaxCreditable: Joi.boolean(),
 });
 
 /** A PO is always made from an approved PR; items default to the PR (or the chosen quotation). */
@@ -46,7 +45,6 @@ module.exports.createPurchaseOrder = {
         requestItem: Joi.string().custom(objectId).required(),
         unitPrice: Joi.number().min(0),
         tax: Joi.string().custom(objectId).allow('', null),
-        isTaxCreditable: Joi.boolean(),
       })
     ),
   }),

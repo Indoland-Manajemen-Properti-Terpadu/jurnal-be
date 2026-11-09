@@ -9,7 +9,6 @@ const requestItem = Joi.object().keys({
   description: Joi.string().trim().allow('', null),
   quantity: Joi.number().min(0.01).required(),
   unit: Joi.string().custom(objectId).allow('', null),
-  estimatedPrice: Joi.number().min(0).default(0),
 });
 
 const requestFields = {

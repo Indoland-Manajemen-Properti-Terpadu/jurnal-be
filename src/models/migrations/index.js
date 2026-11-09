@@ -16,6 +16,8 @@ const bankMasterMigration = require('./bankMaster.migration');
 const paymentTermMigration = require('./paymentTerm.migration');
 const paymentMethodMigration = require('./paymentMethod.migration');
 const accountMappingMigration = require('./accountMapping.migration');
+const approvalRuleMigration = require('./approvalRule.migration');
+const approvalDocsMigration = require('./approvalDocs.migration');
 const productMasterMigration = require('./productMaster.migration');
 const saleAdjustedAmountMigration = require('./saleAdjustedAmount.migration');
 const userExternalIndexMigration = require('./userExternalIndex.migration');
@@ -24,6 +26,7 @@ const journalAuditApiActorMigration = require('./journalAuditApiActor.migration'
 const saleCreatedByApiMigration = require('./saleCreatedByApi.migration');
 const accountBankAndCashMigration = require('./accountBankAndCash.migration');
 const assetCalendarScheduleMigration = require('./assetCalendarSchedule.migration');
+const accountHeaderAccessMigration = require('./accountHeaderAccess.migration');
 
 const startMigration = validate(async () => {
   console.log('--- Running Migrations ---');
@@ -56,6 +59,11 @@ const startMigration = validate(async () => {
   await saleCreatedByApiMigration.migrate();
   await accountBankAndCashMigration.migrate();
   await assetCalendarScheduleMigration.migrate();
+  await accountHeaderAccessMigration.migrate();
+  // after the roles are migrated: the rules refer to the default roles by name
+  await approvalRuleMigration.migrate();
+  // documents that were waiting for approval keep waiting, now against the plan of the rule
+  await approvalDocsMigration.migrate();
 
   console.log('--- All Migrations Finished ---');
 });

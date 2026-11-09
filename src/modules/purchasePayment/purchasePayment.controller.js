@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
+const { withApprovalView } = require('../purchase/purchase.common');
 const service = require('./purchasePayment.service');
 const { printPurchasePayment } = require('../purchase/purchase.print');
 
@@ -16,7 +17,12 @@ module.exports.getPurchasePayments = catchAsync(async (req, res) => {
 
 module.exports.getPurchasePayment = catchAsync(async (req, res) => {
   const doc = await service.getPurchasePaymentById(req.params.paymentId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Detail payment voucher berhasil diambil', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Detail payment voucher berhasil diambil',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.updatePurchasePayment = catchAsync(async (req, res) => {
@@ -26,17 +32,32 @@ module.exports.updatePurchasePayment = catchAsync(async (req, res) => {
 
 module.exports.submitPurchasePayment = catchAsync(async (req, res) => {
   const doc = await service.submitPurchasePayment(req.params.paymentId, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Payment voucher berhasil diajukan', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Payment voucher berhasil diajukan',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.approvePurchasePayment = catchAsync(async (req, res) => {
   const doc = await service.approvePurchasePayment(req.params.paymentId, req.site.id, req.user, req.body.note);
-  return ApiResponse.success(res, httpStatus.OK, 'Payment voucher berhasil disetujui', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Payment voucher berhasil disetujui',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.rejectPurchasePayment = catchAsync(async (req, res) => {
   const doc = await service.rejectPurchasePayment(req.params.paymentId, req.site.id, req.user, req.body.reason);
-  return ApiResponse.success(res, httpStatus.OK, 'Payment voucher berhasil ditolak', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Payment voucher berhasil ditolak',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.payPurchasePayment = catchAsync(async (req, res) => {

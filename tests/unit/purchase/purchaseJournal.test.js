@@ -98,18 +98,6 @@ describe('bill journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
-  test('a tax that cannot be credited becomes part of the cost instead of input VAT', () => {
-    const lines = buildBillJournalLines({
-      items: [item({ amount: 100000, taxAmount: 11000, taxCreditable: false })],
-      accounts,
-      amounts: { withholdingAmount: 0, finalAmount: 111000 },
-      description: 'Tagihan',
-    });
-    expect(line(lines, 'EXP')).toMatchObject({ debit: 111000, credit: 0 });
-    expect(line(lines, 'VAT')).toBeUndefined();
-    expect(line(lines, 'AP')).toMatchObject({ debit: 0, credit: 111000 });
-  });
-
   test('a bill journal turned round is the journal of a return', () => {
     const bill = buildBillJournalLines({
       items: [item({ amount: 100000, discountAmount: 10000, taxAmount: 9900 })],

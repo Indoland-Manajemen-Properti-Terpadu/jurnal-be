@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { approvalFields } = require('../purchase/purchaseApproval.fields');
+const { approvalFields } = require('../approval/approval.fields');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { PO_STATUS } = require('./purchaseOrder.constant');
 
@@ -14,7 +14,6 @@ const orderItemSchema = mongoose.Schema({
   unitPrice: { type: Number, required: true, min: 0 },
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
   // false: the tax cannot be credited (vendor without tax invoice or not a taxable entrepreneur), so it is part of the cost
-  isTaxCreditable: { type: Boolean, default: true },
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
   taxAmount: { type: Number, default: 0 },

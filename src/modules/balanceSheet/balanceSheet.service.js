@@ -3,6 +3,7 @@ const moment = require('moment');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { Account } = require('../account/account.model');
 
 const ASSET_CATEGORY_IDS = ['KB', 'AP', 'PSD', 'ALL', 'AT', 'DA', 'ALN'];
 const CURRENT_ASSET_CATEGORY_IDS = ['KB', 'AP', 'PSD', 'ALL'];
@@ -172,6 +173,15 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     },
   ]);
 
+  // Postings sit on sub accounts. Each line says which head account it belongs to, and `headAccounts` holds the
+  // head subtotals, so the report can group sub accounts under their head without counting a head twice.
+  const siteAccounts = await Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
+    .setOptions({ autopopulate: false })
+    .lean();
+  const headOfSub = new Map();
+  siteAccounts.forEach((head) => (head.subAccount || []).forEach((sub) => headOfSub.set(String(sub), head)));
+  const headTotals = new Map();
+
   const currentAssets = [];
   const nonCurrentAssets = [];
   const depreciationAmortization = [];
@@ -190,7 +200,28 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
       categoryId: normalizedCategoryId,
       categoryName: item.categoryName || null,
       balance: item.balance || 0,
+      headAccountId: null,
+      headAccountNumber: null,
+      headAccountName: null,
     };
+    const head = headOfSub.get(String(item.accountId));
+    if (head) {
+      accountItem.headAccountId = head._id;
+      accountItem.headAccountNumber = head.accountNumber;
+      accountItem.headAccountName = head.name;
+      if (['assets', 'liabilities', 'equity'].includes(section)) {
+        const key = String(head._id);
+        const total = headTotals.get(key) || {
+          accountId: head._id,
+          accountNumber: head.accountNumber,
+          accountName: head.name,
+          section,
+          balance: 0,
+        };
+        total.balance += accountItem.balance;
+        headTotals.set(key, total);
+      }
+    }
 
     if (section === 'assets') {
       if (CURRENT_ASSET_CATEGORY_IDS.includes(normalizedCategoryId)) {
@@ -255,6 +286,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     },
     liabilities,
     equity,
+    headAccounts: [...headTotals.values()].sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber))),
     totalAssets,
     totalLiabilities,
     totalEquity,

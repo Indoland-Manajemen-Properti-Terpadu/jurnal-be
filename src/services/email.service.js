@@ -1,6 +1,6 @@
 const nodemailer = require('nodemailer');
-const config = require('$/config/config');
-const logger = require('$/config/logger');
+const config = require('../config/config');
+const logger = require('../config/logger');
 
 const transport = nodemailer.createTransport(config.email.smtp);
 /* istanbul ignore next */
@@ -13,13 +13,16 @@ if (config.env !== 'test') {
 
 /**
  * Send an email
- * @param {string} to
+ * @param {string|string[]} to
  * @param {string} subject
  * @param {string} text
+ * @param {{html?: string, attachments?: Object[]}} [options]
  * @returns {Promise}
  */
-const sendEmail = async (to, subject, text) => {
+const sendEmail = async (to, subject, text, { html, attachments } = {}) => {
   const msg = { from: config.email.from, to, subject, text };
+  if (html) msg.html = html;
+  if (attachments) msg.attachments = attachments;
   await transport.sendMail(msg);
 };
 

@@ -32,7 +32,8 @@ const getLookups = async (site) => {
       autopopulate: false,
     }
   );
-  const postable = { site, isArchived: { $ne: true }, level: { $ne: 'header' } };
+  // a head account only groups its sub accounts, so it is not postable
+  const postable = { site, isArchived: { $ne: true }, level: { $ne: 'header' }, 'subAccount.0': { $exists: false } };
   const select = { accountNumber: 1, name: 1 };
   const [expenseAccounts, cashAccounts, openFundAccounts, taxes, tags, users] = await Promise.all([
     Account.find({ ...postable, category: { $in: expenseCategories.map((c) => c._id) } }, select)

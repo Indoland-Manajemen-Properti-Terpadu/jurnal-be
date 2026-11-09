@@ -1,0 +1,336 @@
+const httpStatus = require('http-status');
+const mongoose = require('mongoose');
+const ApiError = require('../../utils/ApiError');
+const logger = require('../../config/logger');
+const { ACCESS_ROLE_DEFAULT } = require('../../constant/roles');
+const { AccessRole } = require('../../models/roleMenus/accessRole.model');
+const { Menu } = require('../../models/roleMenus/menu.model');
+const { MenuAccessRolePermission } = require('../../models/roleMenus/menuAccessRolePermission.model');
+const rbacAuditLogService = require('../../services/rbacAuditLog.service');
+const settingService = require('../setting/setting.service');
+const { ApprovalRule } = require('./approval.model');
+const { ApprovalGrant } = require('./approvalGrant.model');
+const { APPROVAL_MODE, APPROVAL_STEPS, HIGH_VALUE_DEFAULT_ROLES, getStep } = require('./approval.catalog');
+const { buildPlan } = require('./approval.engine');
+const { mergeApprovalGrants } = require('./approval.grants');
+
+const MAX_LEVELS = 5;
+const idOf = (value) => String((value && (value._id || value.id)) || value);
+
+/** Roles without their permissions: only id, name and where they come from. */
+const findRoles = (filter) =>
+  AccessRole.find(filter).setOptions({ autopopulate: false }).select('_id name description isDefault site').lean();
+
+/**
+ * Custom roles of the site that hold `update` on the approval menu of a step: before approval rules existed they
+ * could approve it, so they stay approvers when the site gets its default rule.
+ */
+const customHoldersOf = async (site, step) => {
+  const menu = await Menu.findOne({ menuId: step.menuId }).select('_id').lean();
+  if (!menu) return [];
+  const permissions = await MenuAccessRolePermission.find({ menu: menu._id, update: true })
+    .setOptions({ autopopulate: false })
+    .select('_id')
+    .lean();
+  if (permissions.length === 0) return [];
+  const roles = await findRoles({
+    site,
+    isDefault: { $ne: true },
+    menuAccessRolePermission: { $in: permissions.map((p) => p._id) },
+  });
+  return roles.map((r) => r._id);
+};
+
+/** Default levels of a step for a site that has no rule yet: they reproduce who could approve before. */
+const defaultLevels = async (site, step) => {
+  const names = [...new Set([...step.defaultRoles, ...HIGH_VALUE_DEFAULT_ROLES])];
+  const roles = await findRoles({ isDefault: true, name: { $in: names } });
+  const idByName = new Map(roles.map((r) => [r.name, r._id]));
+  const idsOf = (list) => list.map((name) => idByName.get(name)).filter(Boolean);
+
+  const first = [...idsOf(step.defaultRoles), ...(await customHoldersOf(site, step))];
+  const levels = first.length > 0 ? [{ name: 'Persetujuan', mode: APPROVAL_MODE.ANY, roles: first, minAmount: 0 }] : [];
+
+  if (levels.length > 0 && step.supportsAmount && step.highValueLimitField) {
+    const setting = await settingService.getGeneralSetting(site);
+    const limit = setting[step.highValueLimitField] || 0;
+    const high = idsOf(HIGH_VALUE_DEFAULT_ROLES);
+    if (limit > 0 && high.length > 0) {
+      levels.push({ name: 'Nominal besar', mode: APPROVAL_MODE.ANY, roles: high, minAmount: limit });
+    }
+  }
+  return levels;
+};
+
+/**
+ * The rights a rule gives: every role of any level gets `read` + `update` on the approval menu of the step, and
+ * `read` on the feature menu so the approver can open the document. Nothing else.
+ */
+const desiredGrants = (step, levels) => {
+  const roleIds = [...new Set(levels.flatMap((l) => l.roles.map(idOf)))];
+  return roleIds.flatMap((role) => [
+    { role, menuId: step.menuId, read: true, update: true },
+    { role, menuId: step.parentMenuId, read: true, update: false },
+  ]);
+};
+
+/**
+ * Make the grants of a rule equal to what its levels need: add the missing ones and take back the others. Only
+ * rows of this rule are touched, so rights an admin gave by hand and rights of other rules stay.
+ */
+const syncGrants = async (site, step, levels, session) => {
+  const desired = desiredGrants(step, levels);
+  const keyOf = (g) => `${idOf(g.role)}:${g.menuId}`;
+  const wanted = new Set(desired.map(keyOf));
+
+  const existing = await ApprovalGrant.find({ site, ruleKey: step.key }).session(session || null);
+  const stale = existing.filter((g) => !wanted.has(keyOf(g)));
+  if (stale.length > 0) {
+    await ApprovalGrant.deleteMany({ _id: { $in: stale.map((g) => g._id) } }, { session: session || undefined });
+  }
+  if (desired.length > 0) {
+    await ApprovalGrant.bulkWrite(
+      desired.map((g) => ({
+        updateOne: {
+          filter: { site, ruleKey: step.key, role: g.role, menuId: g.menuId },
+          update: { $set: { read: g.read, update: g.update } },
+          upsert: true,
+        },
+      })),
+      { session: session || undefined }
+    );
+  }
+  return { added: desired.length - (existing.length - stale.length), removed: stale.length };
+};
+
+/**
+ * Create the rule of every step for a site that has none yet (with its grants). Safe to call often.
+ * @param {string} site
+ */
+const ensureRules = async (site) => {
+  const existing = await ApprovalRule.find({ site }).select('key').lean();
+  const have = new Set(existing.map((r) => r.key));
+  // eslint-disable-next-line no-restricted-syntax
+  for (const step of Object.values(APPROVAL_STEPS)) {
+    if (!have.has(step.key)) {
+      // eslint-disable-next-line no-await-in-loop
+      const levels = await defaultLevels(site, step);
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await ApprovalRule.create({ site, key: step.key, levels });
+        // eslint-disable-next-line no-await-in-loop
+        await syncGrants(site, step, levels);
+        logger.info('Aturan approval default dibuat', { site: String(site), key: step.key });
+      } catch (error) {
+        // another request created it first: the unique index answers with a duplicate key
+        if (error.code !== 11000) throw error;
+      }
+    }
+  }
+};
+
+/** A rule with the names of its roles. */
+const withRoleNames = async (rule) => {
+  const ids = [...new Set(rule.levels.flatMap((l) => l.roles.map(idOf)))];
+  const roles = await findRoles({ _id: { $in: ids } });
+  const nameOf = new Map(roles.map((r) => [idOf(r), r.name]));
+  return {
+    id: idOf(rule),
+    key: rule.key,
+    levels: rule.levels.map((l) => ({
+      name: l.name,
+      mode: l.mode,
+      minAmount: l.minAmount,
+      roles: l.roles.map((r) => ({ id: idOf(r), name: nameOf.get(idOf(r)) || '' })),
+    })),
+    updatedAt: rule.updatedAt,
+  };
+};
+
+/**
+ * The rules of a site with the catalog of steps, for the settings screen.
+ * @param {string} site
+ * @param {Object} [filters] - `{ feature }`
+ */
+const getApprovalRules = async (site, { feature } = {}) => {
+  await ensureRules(site);
+  const steps = Object.values(APPROVAL_STEPS).filter((s) => !feature || s.feature === feature);
+  const rules = await ApprovalRule.find({ site, key: { $in: steps.map((s) => s.key) } }).lean();
+  const byKey = new Map(rules.map((r) => [r.key, r]));
+  return Promise.all(
+    steps.map(async (step) => ({
+      step: { key: step.key, feature: step.feature, label: step.label, supportsAmount: step.supportsAmount },
+      rule: await withRoleNames(byKey.get(step.key)),
+    }))
+  );
+};
+
+/**
+ * Roles that can be chosen as approvers: the site's own roles and the default roles, except Super Admin
+ * (it can always approve).
+ */
+const getSelectableRoles = async (site) => {
+  const roles = await findRoles({ $or: [{ site }, { isDefault: true }] });
+  return roles
+    .filter((r) => !(r.isDefault && r.name === ACCESS_ROLE_DEFAULT.SUPERADMIN))
+    .map((r) => ({ id: idOf(r), name: r.name, description: r.description, isDefault: !!r.isDefault }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/** Check the levels of an update and return them in the form that is stored. */
+const validateLevels = async (site, step, levels) => {
+  if (levels.length === 0 || levels.length > MAX_LEVELS) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Alur persetujuan harus punya 1 sampai ${MAX_LEVELS} tingkat`);
+  }
+  const allowed = new Map((await getSelectableRoles(site)).map((r) => [r.id, r]));
+
+  let previousMin = -1;
+  const checked = levels.map((level, index) => {
+    const minAmount = level.minAmount || 0;
+    if (index === 0 && minAmount !== 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Tingkat pertama harus berlaku untuk semua nominal (minAmount 0)');
+    }
+    if (!step.supportsAmount && minAmount !== 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Langkah ini tidak punya nominal, minAmount harus 0');
+    }
+    // equal is allowed: levels with the same threshold all apply, one after another (a step without an
+    // amount has every level at 0)
+    if (minAmount < previousMin) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'minAmount tiap tingkat tidak boleh lebih kecil dari tingkat sebelumnya');
+    }
+    previousMin = minAmount;
+
+    const roles = [...new Set(level.roles.map(String))];
+    roles.forEach((id) => {
+      if (!allowed.has(id)) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada role yang tidak bisa dipilih sebagai approver');
+    });
+    return {
+      name: (level.name || '').trim() || `Tingkat ${index + 1}`,
+      mode: level.mode || APPROVAL_MODE.ANY,
+      roles,
+      minAmount,
+    };
+  });
+  return checked;
+};
+
+/**
+ * Change who approves a step. The roles of the levels receive the approval rights of the step (and lose them when
+ * they are taken out), in one transaction with the rule, and the change is written to the RBAC audit log.
+ *
+ * This is a narrow exception to "you cannot grant rights you do not hold": whoever may change this setting
+ * (menu `Alur Persetujuan`, update) can give only the approval rights of the step (`approval menu`: read + update,
+ * `feature menu`: read), never any other right.
+ * @param {string} site
+ * @param {string} key - step key
+ * @param {Object} body - `{ levels: [{ name, mode, roles: [roleId], minAmount }] }`
+ * @param {Object} req - the request (the audit log needs the actor)
+ * @returns {Promise<Object>} the rule with role names
+ */
+const updateApprovalRule = async (site, key, body, req) => {
+  const step = getStep(key);
+  if (!step) throw new ApiError(httpStatus.NOT_FOUND, 'Langkah persetujuan tidak ditemukan');
+  await ensureRules(site);
+  const levels = await validateLevels(site, step, body.levels);
+
+  const before = await withRoleNames(await ApprovalRule.findOne({ site, key }).lean());
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const rule = await ApprovalRule.findOneAndUpdate(
+      { site, key },
+      { $set: { levels, updatedBy: req.user && req.user.id } },
+      { new: true, session }
+    );
+    const sync = await syncGrants(site, step, levels, session);
+    await session.commitTransaction();
+    logger.info('Aturan approval diubah', { site: String(site), key, ...sync, by: req.user && req.user.id });
+
+    const after = await withRoleNames(rule.toObject());
+    await rbacAuditLogService.record({
+      req,
+      action: rbacAuditLogService.RBAC_AUDIT_ACTION.APPROVAL_RULE_UPDATE,
+      targetType: 'ApprovalRule',
+      targetId: rule.id,
+      targetName: key,
+      before: { levels: before.levels },
+      after: { levels: after.levels },
+    });
+    return after;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/**
+ * The plan a document keeps when it is submitted: the levels of the step's rule that apply to its amount.
+ * @param {string} site
+ * @param {string} key - step key
+ * @param {number} [amount]
+ * @returns {Promise<Array>} see `buildPlan`
+ * @throws {ApiError} 400 when the step has no approvers yet
+ */
+const getPlanFor = async (site, key, amount = 0) => {
+  const step = getStep(key);
+  if (!step) throw new ApiError(httpStatus.NOT_FOUND, 'Langkah persetujuan tidak ditemukan');
+  await ensureRules(site);
+  const rule = await withRoleNames(await ApprovalRule.findOne({ site, key }).lean());
+  const plan = buildPlan(rule.levels, amount);
+  if (plan.length === 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Alur persetujuan ${step.label} belum diatur (Pengaturan > Alur Persetujuan)`
+    );
+  }
+  return plan;
+};
+
+/** The rights that rules gave to a role, to show them locked in the role matrix. */
+const getGrantsOfRole = async (site, roleId) => {
+  const grants = await ApprovalGrant.find({ site, role: roleId }).lean();
+  return grants.map((g) => ({ ruleKey: g.ruleKey, menuId: g.menuId, read: g.read, update: g.update }));
+};
+
+/** Whether a rule of the site uses the role (a role in use cannot be deleted). */
+const isRoleUsed = async (site, roleId) => !!(await ApprovalRule.exists({ site, 'levels.roles': roleId }));
+
+/**
+ * Add the rights from approval rules to the permissions of the user, for this request. Called after the user is
+ * loaded for a request. A failure leaves the permissions as they are (no extra right is ever added by mistake).
+ * @param {Object} user - mongoose user with `accessRole` and `mergedPermissions`
+ */
+const applyApprovalGrants = async (user) => {
+  try {
+    const roleIds = (user.accessRole || []).filter(Boolean).map(idOf);
+    if (roleIds.length === 0) return;
+    const site = idOf(user.site);
+    const grants = await ApprovalGrant.find({ site, role: { $in: roleIds } }).lean();
+    if (grants.length === 0) return;
+
+    const menus = await Menu.find({ menuId: { $in: [...new Set(grants.map((g) => g.menuId))] } }).lean();
+    // eslint-disable-next-line no-param-reassign
+    user.mergedPermissions = mergeApprovalGrants(
+      user.mergedPermissions || [],
+      grants,
+      new Map(menus.map((m) => [m.menuId, m]))
+    );
+  } catch (error) {
+    logger.error(`Gagal menerapkan hak dari aturan approval: ${error.message}`);
+  }
+};
+
+module.exports = {
+  ensureRules,
+  withRoleNamesOf: (rule) => withRoleNames(rule),
+  getApprovalRules,
+  getSelectableRoles,
+  updateApprovalRule,
+  getPlanFor,
+  getGrantsOfRole,
+  isRoleUsed,
+  applyApprovalGrants,
+};

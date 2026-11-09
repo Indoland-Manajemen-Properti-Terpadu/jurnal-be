@@ -1,9 +1,32 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
 
+const SORT_OPTIONS = ['transactionDate', 'transactionNumber', 'createdAt'].flatMap((f) => [f, `${f}:asc`, `${f}:desc`]);
+
 module.exports.getJournalDetail = {
   params: Joi.object().keys({
     id: Joi.string().required().custom(objectId),
+  }),
+};
+
+module.exports.getJournals = {
+  query: Joi.object().keys({
+    sortBy: Joi.string().valid(...SORT_OPTIONS),
+    limit: Joi.number().integer().min(1).max(100),
+    page: Joi.number().integer().min(1),
+    startDate: Joi.date().format('YYYY-MM-DD'),
+    endDate: Joi.date()
+      .format('YYYY-MM-DD')
+      .when('startDate', { is: Joi.exist(), then: Joi.date().min(Joi.ref('startDate')) }),
+    status: Joi.alternatives().try(
+      Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'),
+      Joi.array().items(Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'))
+    ),
+    transactionType: Joi.string().valid('DEFAULT', 'OPENING_BALANCE', 'EXPENSE', 'CLOSING'),
+    source: Joi.string().valid('manual', 'system'),
+    account: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
+    tags: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
+    search: Joi.string().trim().max(100),
   }),
 };
 

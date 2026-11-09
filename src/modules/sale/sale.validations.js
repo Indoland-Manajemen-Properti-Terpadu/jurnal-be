@@ -2,6 +2,19 @@ const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { SALE_ADJUSTMENT_TYPE } = require('./sale.constant');
 
+const DISPLAY_STATUSES = ['DRAFT', 'UNPAID', 'PAID', 'OVERDUE', 'VOID'];
+
+// One display status or several ("UNPAID,PAID,OVERDUE" or repeated query params)
+const paymentStatusSchema = Joi.alternatives().try(
+  Joi.string()
+    .trim()
+    .custom((value, helpers) => {
+      const codes = value.split(',').map((code) => code.trim());
+      return codes.every((code) => DISPLAY_STATUSES.includes(code)) ? value : helpers.error('any.invalid');
+    }),
+  Joi.array().items(Joi.string().valid(...DISPLAY_STATUSES))
+);
+
 const saleItemSchema = Joi.object().keys({
   product: Joi.string().custom(objectId).required(),
   description: Joi.string().trim().allow('', null),
@@ -11,27 +24,36 @@ const saleItemSchema = Joi.object().keys({
 });
 
 module.exports.createSale = {
-  body: Joi.object().keys({
-    externalId: Joi.string().trim().allow('', null),
-    customer: Joi.string().required(),
-    emails: Joi.array().items(Joi.string().email()).default([]),
-    billingAddress: Joi.string().trim().allow('', null),
-    transactionDate: Joi.date().required(),
-    transactionNumber: Joi.string().trim().allow('', null),
-    tags: Joi.array().items(Joi.string().custom(objectId)).default([]),
-    customerRefNumber: Joi.string().trim().allow('', null),
-    paymentTerm: Joi.string().custom(objectId).allow('', null),
-    dueDate: Joi.date().required(),
-    isPriceIncludeTax: Joi.boolean().default(false),
-    items: Joi.array().items(saleItemSchema).min(1).required(),
-    discountType: Joi.string().valid('percentage', 'nominal').allow(null),
-    discountValue: Joi.number().min(0).default(0),
-    withholdingType: Joi.string().valid('percentage', 'nominal').allow(null),
-    withholdingValue: Joi.number().min(0).default(0),
-    withholdingAccount: Joi.string().custom(objectId).allow('', null),
-    message: Joi.string().trim().allow('', null),
-    memo: Joi.string().trim().allow('', null),
-  }),
+  body: Joi.object()
+    .keys({
+      externalId: Joi.string().trim().allow('', null),
+      customer: Joi.string().required(),
+      emails: Joi.array().items(Joi.string().email()).default([]),
+      billingAddress: Joi.string().trim().allow('', null),
+      transactionDate: Joi.date().required(),
+      transactionNumber: Joi.string().trim().allow('', null),
+      tags: Joi.array().items(Joi.string().custom(objectId)).default([]),
+      customerRefNumber: Joi.string().trim().allow('', null),
+      paymentTerm: Joi.string().custom(objectId).allow('', null),
+      dueDate: Joi.date().required(),
+      isPriceIncludeTax: Joi.boolean().default(false),
+      items: Joi.array().items(saleItemSchema).min(1).required(),
+      discountType: Joi.string().valid('percentage', 'nominal').allow(null),
+      discountValue: Joi.number().min(0).default(0),
+      withholdingType: Joi.string().valid('percentage', 'nominal').allow(null),
+      withholdingValue: Joi.number().min(0).default(0),
+      withholdingAccount: Joi.string().custom(objectId).allow('', null),
+      message: Joi.string().trim().allow('', null),
+      memo: Joi.string().trim().allow('', null),
+      // DRAFT: saved without journals and without being sent; SENT: issued (journals posted)
+      status: Joi.string().valid('DRAFT', 'SENT').default('SENT'),
+      // "Save & Send": also email the invoice to the customer (only for status SENT)
+      sendEmail: Joi.boolean().default(false),
+    })
+    .custom((value, helpers) => {
+      if (value.status === 'DRAFT' && value.sendEmail) return helpers.message('Draft tidak dapat dikirim ke email customer');
+      return value;
+    }),
 };
 
 module.exports.updateSale = {
@@ -72,6 +94,8 @@ module.exports.getSales = {
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
     status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
+    paymentStatus: paymentStatusSchema,
+    excludeDraft: Joi.boolean(),
     customer: Joi.string().custom(objectId),
     tags: Joi.string().allow(''),
     startDate: Joi.date(),
@@ -212,6 +236,8 @@ module.exports.getSalesByCustomer = {
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
     status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
+    paymentStatus: paymentStatusSchema,
+    excludeDraft: Joi.boolean(),
     startDate: Joi.date(),
     endDate: Joi.date(),
     tags: Joi.string().allow(''),
@@ -224,5 +250,31 @@ module.exports.exportSalesByCustomer = {
   }),
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
+  }),
+};
+
+module.exports.sendSale = {
+  params: Joi.object().keys({ saleId: Joi.string().required() }),
+  body: Joi.object().keys({
+    sendEmail: Joi.boolean().default(true),
+  }),
+};
+
+module.exports.getReceivableSummary = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    startDate: Joi.date(),
+    endDate: Joi.date(),
+  }),
+};
+
+module.exports.getStatusCounts = {
+  query: Joi.object().keys({
+    siteId: Joi.string().custom(objectId),
+    search: Joi.string().trim().allow(''),
+    customer: Joi.string().custom(objectId),
+    tags: Joi.string().allow(''),
+    startDate: Joi.date(),
+    endDate: Joi.date(),
   }),
 };

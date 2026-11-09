@@ -122,6 +122,24 @@ router
   );
 
 router
+  .route('/receivables/summary')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivableSummary),
+    saleController.getReceivableSummary
+  );
+
+router
+  .route('/status-counts')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+    validate(saleValidation.getStatusCounts),
+    saleController.getStatusCounts
+  );
+
+router
   .route('/customer/:customerId')
   .get(
     auth(),
@@ -202,6 +220,10 @@ router
     validate(saleValidation.generateInvoiceLink),
     saleController.generateInvoiceLink
   );
+
+router
+  .route('/:saleId/send')
+  .post(auth(), menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE), validate(saleValidation.sendSale), saleController.sendSale);
 
 router
   .route('/:saleId/void')

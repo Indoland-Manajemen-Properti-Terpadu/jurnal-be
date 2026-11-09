@@ -50,6 +50,7 @@ const accessMiddleware = (...additionalMiddlewares) => ({
 
 router
   .route('/')
+  .get(accessMiddleware(validate(journalValidation.getJournals), journalTransactionController.getJournalTransactions).read)
   .post(
     accessMiddleware(
       upload.array(FILE_UPLOAD_FIELD, LIMIT_FILE_UPLOAD),

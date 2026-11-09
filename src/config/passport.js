@@ -2,6 +2,7 @@ const { Strategy: JwtStrategy, ExtractJwt } = require('passport-jwt');
 const config = require('./config');
 const { tokenTypes } = require('./tokens');
 const { User } = require('../models');
+const approvalService = require('../modules/approval/approval.service');
 
 const jwtOptions = {
   secretOrKey: config.jwt.secret,
@@ -17,6 +18,8 @@ const jwtVerify = async (payload, done) => {
     if (!user || user.isActive === false) {
       return done(null, false);
     }
+    // rights that approval rules gave to the roles of the user (see `ApprovalGrant`)
+    await approvalService.applyApprovalGrants(user);
     done(null, user);
   } catch (error) {
     done(error, false);

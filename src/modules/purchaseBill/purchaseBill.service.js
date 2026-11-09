@@ -23,7 +23,7 @@ const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
 const journalService = require('../journal/journal.service');
-const { assertDifferentUser } = require('../purchase/purchaseApproval.common');
+const { assertDifferentUser } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
 
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'];
@@ -62,7 +62,6 @@ const buildLines = (po, requested) => {
           quantity: qty,
           unitPrice: poItem.unitPrice,
           tax: idOf(poItem.tax),
-          isTaxCreditable: poItem.isTaxCreditable,
         })
       );
     if (lines.length === 0)
@@ -80,7 +79,6 @@ const buildLines = (po, requested) => {
       quantity: line.quantity,
       unitPrice: line.unitPrice ?? poItem.unitPrice,
       tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
-      isTaxCreditable: line.isTaxCreditable ?? poItem.isTaxCreditable,
     });
   });
 };
@@ -343,7 +341,6 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
           quantity: i.quantity,
           unitPrice: i.unitPrice,
           tax: idOf(i.tax),
-          isTaxCreditable: i.isTaxCreditable,
         }));
     reserveBilling(po, lines);
 
@@ -480,7 +477,6 @@ const verifyPurchaseBill = async (billId, { acknowledgeVariance = false } = {}, 
           discountAmount: item.discountAmount,
           taxAmount: item.taxAmount,
           capitalizeDiscount: accounts.items[index].isInventory,
-          taxCreditable: item.isTaxCreditable !== false,
           accrualCleared: item.accrualCleared,
         })),
         accounts,

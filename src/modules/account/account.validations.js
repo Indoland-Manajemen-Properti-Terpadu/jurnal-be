@@ -9,14 +9,15 @@ module.exports.createAccount = {
     // derived from the category (Kas & Bank); client input is ignored
     isBankAndCash: Joi.any().strip(),
     isContra: Joi.boolean().default(false),
-    taxType: Joi.string().allow('', null),
+    defaultTax: Joi.string().custom(objectId).allow('', null),
     desc: Joi.string().allow('', null),
     isAllUser: Joi.boolean().default(true),
     allowedUsers: Joi.array().items(Joi.string().custom(objectId)),
     allowedRoles: Joi.array().items(Joi.string().custom(objectId)),
     headAccountId: Joi.string().custom(objectId).allow(null),
     subAccountId: Joi.string().custom(objectId).allow(null),
-    level: Joi.string().valid('master', 'sub', 'header'),
+    // derived from the hierarchy (head/sub), client input is ignored
+    level: Joi.any().strip(),
     type: Joi.string().allow('', null),
   }),
 };
@@ -32,11 +33,13 @@ module.exports.updateAccount = {
     // derived from the category (Kas & Bank); client input is ignored
     isBankAndCash: Joi.any().strip(),
     isContra: Joi.boolean(),
-    taxType: Joi.string().allow('', null),
+    defaultTax: Joi.string().custom(objectId).allow('', null),
     desc: Joi.string().allow('', null),
     isAllUser: Joi.boolean(),
     allowedUsers: Joi.array().items(Joi.string().custom(objectId)),
     allowedRoles: Joi.array().items(Joi.string().custom(objectId)),
+    // move under a head account (null detaches it). An account can become a sub account, never a head account.
+    headAccountId: Joi.string().custom(objectId).allow(null),
     type: Joi.string().allow('', null),
   }),
 };
@@ -50,13 +53,15 @@ module.exports.deleteAccount = {
 module.exports.draftInitCashAccount = {
   body: Joi.object().keys({
     period: Joi.string().required(),
-    balances: Joi.array().items(
-      Joi.object().keys({
-        account: Joi.string().required().custom(objectId),
-        debit: Joi.number().default(0),
-        credit: Joi.number().default(0),
-      })
-    ),
+    balances: Joi.array()
+      .items(
+        Joi.object().keys({
+          account: Joi.string().required().custom(objectId),
+          debit: Joi.number().min(0).default(0),
+          credit: Joi.number().min(0).default(0),
+        })
+      )
+      .default([]),
   }),
 };
 
@@ -65,14 +70,17 @@ module.exports.commitCashAccount = {
     draftId: Joi.string().custom(objectId),
   }),
   body: Joi.object().keys({
-    period: Joi.string(),
-    balances: Joi.array().items(
-      Joi.object().keys({
-        account: Joi.string().required().custom(objectId),
-        debit: Joi.number().default(0),
-        credit: Joi.number().default(0),
-      })
-    ),
+    period: Joi.date().iso().required(),
+    balances: Joi.array()
+      .items(
+        Joi.object().keys({
+          account: Joi.string().required().custom(objectId),
+          debit: Joi.number().min(0).default(0),
+          credit: Joi.number().min(0).default(0),
+        })
+      )
+      .min(1)
+      .required(),
   }),
 };
 
@@ -96,6 +104,10 @@ module.exports.getSimpleAccounts = {
     siteId: Joi.string().custom(objectId),
     type: Joi.string().valid('debit', 'credit').allow(''),
     isBankAndCash: Joi.boolean(),
+    // accounts of an open petty cash fund are hidden unless asked for
+    includePettyCashAccount: Joi.boolean().default(false),
+    // head accounts only group sub accounts and cannot be posted to
+    includeHeadAccount: Joi.boolean().default(false),
   }),
 };
 

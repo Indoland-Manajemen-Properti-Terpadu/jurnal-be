@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
+const { withApprovalView } = require('../purchase/purchase.common');
 const service = require('./purchaseRequest.service');
 
 module.exports.createPurchaseRequest = catchAsync(async (req, res) => {
@@ -15,7 +16,12 @@ module.exports.getPurchaseRequests = catchAsync(async (req, res) => {
 
 module.exports.getPurchaseRequest = catchAsync(async (req, res) => {
   const doc = await service.getPurchaseRequestById(req.params.requestId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Detail purchase request berhasil diambil', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Detail purchase request berhasil diambil',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.updatePurchaseRequest = catchAsync(async (req, res) => {
@@ -25,17 +31,32 @@ module.exports.updatePurchaseRequest = catchAsync(async (req, res) => {
 
 module.exports.submitPurchaseRequest = catchAsync(async (req, res) => {
   const doc = await service.submitPurchaseRequest(req.params.requestId, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Purchase request berhasil diajukan', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Purchase request berhasil diajukan',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.approvePurchaseRequest = catchAsync(async (req, res) => {
   const doc = await service.approvePurchaseRequest(req.params.requestId, req.site.id, req.user, req.body.note);
-  return ApiResponse.success(res, httpStatus.OK, 'Purchase request berhasil disetujui', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Purchase request berhasil disetujui',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.rejectPurchaseRequest = catchAsync(async (req, res) => {
   const doc = await service.rejectPurchaseRequest(req.params.requestId, req.site.id, req.user, req.body.reason);
-  return ApiResponse.success(res, httpStatus.OK, 'Purchase request berhasil ditolak', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Purchase request berhasil ditolak',
+    await withApprovalView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.setQuotations = catchAsync(async (req, res) => {

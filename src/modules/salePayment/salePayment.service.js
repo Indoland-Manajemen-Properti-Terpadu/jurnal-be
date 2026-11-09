@@ -11,11 +11,13 @@ const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const settingService = require('../setting/setting.service');
+const { PDF_COLOR } = require('../../constant/pdf');
 const journalService = require('../journal/journal.service');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { API_ACTOR } = require('../../constant/actor');
 
 const toObjectId = (value, fieldName = 'id') => {
@@ -105,6 +107,9 @@ const applySalePayment = async (data, performedBy, session) => {
   }
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
+  }
+  if (sale.status === SALE_STATUS.DRAFT) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a draft sale. Send the sale first');
   }
 
   // Check period lock before allowing payment creation
@@ -434,7 +439,7 @@ const applySalePayment = async (data, performedBy, session) => {
     ...data,
     depositAccount: debitAccount,
     paymentMethod: data.paymentMethod || null,
-    attachments: attachments.map((a) => a._id),
+    attachments,
     journalTransaction: journalTrx._id,
   };
 
@@ -513,6 +518,9 @@ const createExternalSalePayment = async (data) => {
   }
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a voided sale');
+  }
+  if (sale.status === SALE_STATUS.DRAFT) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a draft sale. Send the sale first');
   }
 
   // Validate payment method
@@ -868,12 +876,12 @@ const generateReceiptHtml = (payment) => {
   <title>Kwitansi ${payment.transactionNumber}</title>
   <style>
     body { font-family: Arial, sans-serif; font-size: 12px; color: #333; margin: 30px; }
-    h1 { color: #1a56db; font-size: 22px; }
+    h1 { color: ${PDF_COLOR}; font-size: 22px; }
     .info { margin: 10px 0; }
     .info strong { display: inline-block; width: 180px; }
-    .amount-box { border: 2px solid #1a56db; padding: 15px; margin: 20px 0; text-align: center; }
+    .amount-box { border: 2px solid ${PDF_COLOR}; padding: 15px; margin: 20px 0; text-align: center; }
     .amount-box .label { font-size: 14px; color: #666; }
-    .amount-box .value { font-size: 24px; font-weight: bold; color: #1a56db; }
+    .amount-box .value { font-size: 24px; font-weight: bold; color: ${PDF_COLOR}; }
     .footer { margin-top: 50px; }
     .signature { margin-top: 60px; display: flex; justify-content: space-between; }
     .signature div { text-align: center; width: 200px; }
@@ -913,16 +921,12 @@ const generateReceiptHtml = (payment) => {
 const printReceiptToPdf = async (paymentId, siteId) => {
   const payment = await getSalePaymentById(paymentId, siteId);
   const html = generateReceiptHtml(payment);
-  const pdf = require('html-pdf');
 
-  return new Promise((resolve, reject) => {
-    pdf
-      .create(html, { format: 'A4', border: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } })
-      .toBuffer((err, buffer) => {
-        if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate receipt PDF'));
-        else resolve(buffer);
-      });
-  });
+  try {
+    return await htmlToPdf(html);
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate receipt PDF');
+  }
 };
 
 /**

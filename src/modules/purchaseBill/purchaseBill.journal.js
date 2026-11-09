@@ -8,7 +8,7 @@ const cents = (value) => Math.round(value * 100);
  *   Dr expense / inventory      cost of the item on this bill, less what the receipt already accrued
  *                               (the difference is a price difference and may be a credit)
  *   Dr unbilled payable         the accrual that the receipt posted for the billed quantity
- *   Dr input VAT                tax of the item (a tax that cannot be credited is part of its cost instead)
+ *   Dr input VAT                tax of the item
  *     Cr accounts payable       final amount (total - withholding)
  *     Cr purchase discount      discount of items that are not stocked
  *     Cr withholding payable    PPh withheld from the vendor
@@ -18,7 +18,7 @@ const cents = (value) => Math.round(value * 100);
  * `finalAmount = subtotal - discount + tax - withholding`.
  * @param {Object} params
  * @param {Array<{expenseAccount, taxAccount, amount: number, discountAmount: number, taxAmount: number,
- *   capitalizeDiscount: boolean, taxCreditable?: boolean, accrualCleared: number}>} params.items
+ *   capitalizeDiscount: boolean, accrualCleared: number}>} params.items
  * @param {Object} params.accounts - `{ payable, discount, withholding, accrual }` (`null` when not needed)
  * @param {Object} params.amounts - `{ withholdingAmount, finalAmount }`
  * @param {string} params.description
@@ -40,16 +40,12 @@ const buildBillJournalLines = ({ items, accounts, amounts, description }) => {
   let expensedDiscount = 0;
   items.forEach((item) => {
     const discount = item.discountAmount || 0;
-    const taxCreditable = item.taxCreditable !== false;
-    const cost = round(
-      item.amount - (item.capitalizeDiscount ? discount : 0) + (taxCreditable ? 0 : item.taxAmount || 0),
-      2
-    );
+    const cost = round(item.amount - (item.capitalizeDiscount ? discount : 0), 2);
     if (!item.capitalizeDiscount) expensedDiscount = round(expensedDiscount + discount, 2);
     const accrual = item.accrualCleared || 0;
     post(item.expenseAccount, round(cost - accrual, 2), 'beban/persediaan');
     post(accounts.accrual, accrual, 'hutang belum ditagih');
-    if (taxCreditable) post(item.taxAccount, item.taxAmount || 0, 'PPN masukan');
+    post(item.taxAccount, item.taxAmount || 0, 'PPN masukan');
   });
   post(accounts.payable, -amounts.finalAmount, 'hutang usaha');
   post(accounts.discount, -expensedDiscount, 'diskon pembelian');

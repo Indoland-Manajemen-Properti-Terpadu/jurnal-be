@@ -18,7 +18,7 @@ const defaultProducts = [
     salesAccountNumber: '4-10003',
     purchaseAccountNumber: '5-10002',
     accountReceivableNumber: '1-10103',
-    accountPayableNumber: '2-10000',
+    accountPayableNumber: '2-10200',
   },
   {
     name: 'Listrik',
@@ -28,7 +28,7 @@ const defaultProducts = [
     salesAccountNumber: '4-10002',
     purchaseAccountNumber: '5-10001',
     accountReceivableNumber: '1-10104',
-    accountPayableNumber: '2-10000',
+    accountPayableNumber: '2-10200',
   },
   {
     name: 'Service charge',

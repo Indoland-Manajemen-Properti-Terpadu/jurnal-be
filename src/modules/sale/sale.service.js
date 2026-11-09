@@ -7,7 +7,7 @@ const ExcelJS = require('exceljs');
 
 const moment = require('moment');
 const crypto = require('crypto');
-const pdf = require('html-pdf');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
 const {
   Sale
 } = require('./sale.model');
@@ -20,6 +20,7 @@ const {
 const {
   Contact
 } = require('../contact/contact.model');
+const { Site } = require('../../models/site.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { PendingChange } = require('../pendingChange/pendingChange.model');
 const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('../pendingChange/pendingChange.constant');
@@ -30,12 +31,20 @@ const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const { API_ACTOR } = require('../../constant/actor');
 const logger = require('../../config/logger');
+const config = require('../../config/config');
 const { round } = require('../../utils/math');
 const {
   SALE_STATUS,
   DISCOUNT_TYPE,
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
+const { generateInvoiceHtml } = require('./sale.invoice');
+const {
+  SALE_DISPLAY_STATUS,
+  buildDisplayStatusFilter,
+  buildPaymentStatusFilter,
+  buildTransactionDateFilter,
+} = require('./sale.status');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -141,6 +150,104 @@ const calculateSaleTotals = async (data, siteId) => {
     remainingAmount: finalAmount,
     adjustedAmount: typeof data.adjustedAmount === 'number' ? data.adjustedAmount : 0,
   };
+};
+
+/**
+ * Post the auto journals (AR / sales / tax) of a sale, one per item, and link them to the items.
+ * With `isAtomic` a failing journal aborts the caller's transaction; otherwise it is logged and skipped.
+ * @param {Sale} sale
+ * @param {Object} options
+ * @returns {Promise<void>}
+ */
+const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false } = {}) => {
+  const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
+  const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
+  const globalTaxMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_tax_payable');
+
+  let isSaleUpdated = false;
+
+  for (let i = 0; i < sale.items.length; i++) {
+    const item = sale.items[i];
+    const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
+    const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
+
+    if (accountReceivableId && salesAccountId) {
+      const baseAmount = item.amount || 0;
+      const taxAmount = item.taxAmount || 0;
+      const totalAmount = baseAmount + taxAmount;
+
+      if (totalAmount > 0) {
+        let productName = 'Unknown Product';
+        if (item.product && item.product.name) {
+          productName = item.product.name;
+        } else {
+          const productId = item.product?._id ? item.product._id.toString() : item.product?.toString();
+          const product = productCache[productId];
+          if (product) productName = product.name;
+        }
+        
+        const journalDetails = [];
+        
+        journalDetails.push({
+          account: accountReceivableId,
+          debit: totalAmount,
+          credit: 0,
+          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
+        });
+        
+        journalDetails.push({
+          account: salesAccountId,
+          debit: 0,
+          credit: baseAmount,
+          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
+        });
+
+        if (taxAmount > 0) {
+          let taxAccountId = null;
+          if (item.tax) {
+            const taxDoc = await Tax.findById(item.tax);
+            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
+          }
+          if (!taxAccountId) {
+            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
+          }
+
+          if (taxAccountId) {
+            journalDetails.push({
+              account: taxAccountId,
+              debit: 0,
+              credit: taxAmount,
+              description: `Auto Journal Tax for Sale ${sale.transactionNumber} - ${productName}`,
+            });
+          } else {
+            logger.warn(`Missing tax account for auto journal in Sale ${sale.transactionNumber}`);
+          }
+        }
+        
+        try {
+          const journal = await journalService.createJournalTransaction({
+            site: sale.site,
+            transactionDate: sale.transactionDate,
+            description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
+            transactionDetail: journalDetails,
+          }, session, performedBy);
+
+          // eslint-disable-next-line no-param-reassign
+          sale.items[i].journalTransaction = journal._id;
+          isSaleUpdated = true;
+          logger.info(`Auto journal created for Sale Item: ${sale.transactionNumber} - ${productName}`);
+        } catch (error) {
+          if (isAtomic) throw error;
+          logger.error(`Failed to create auto journal for Sale Item ${sale.transactionNumber} - ${productName}:`, error);
+        }
+      }
+    }
+  }
+
+  if (isSaleUpdated) {
+    await sale.save({ session });
+  }
+
 };
 
 /**
@@ -261,13 +368,9 @@ const createSale = async (data, performedBy = null) => {
     adjustedAmount: typeof calculated.adjustedAmount === 'number' ? calculated.adjustedAmount : 0,
     paidAmount: 0,
     attachments: attachments.map((a) => a._id),
-    status: SALE_STATUS.SENT,
+    status: saleData.status === SALE_STATUS.DRAFT ? SALE_STATUS.DRAFT : SALE_STATUS.SENT,
     createdByApi: performedBy === API_ACTOR,
   };
-
-  const globalArMapping = await settingService.getAccountMappingByKey(saleData.site, 'accounts_receivable');
-  const globalRevenueMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_revenue');
-  const globalTaxMapping = await settingService.getAccountMappingByKey(saleData.site, 'sales_tax_payable');
 
   // Sales with an externalId come from an external system and must not exist without their journals,
   // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
@@ -281,88 +384,9 @@ const createSale = async (data, performedBy = null) => {
     id: sale._id
   });
 
-  // Auto Journal Logic
-  let isSaleUpdated = false;
-
-  for (let i = 0; i < sale.items.length; i++) {
-    const item = sale.items[i];
-    const accountReceivableId = item.accountReceivable || globalArMapping?.account?._id || globalArMapping?.account;
-    const salesAccountId = item.salesAccount || globalRevenueMapping?.account?._id || globalRevenueMapping?.account;
-
-    if (accountReceivableId && salesAccountId) {
-      const baseAmount = item.amount || 0;
-      const taxAmount = item.taxAmount || 0;
-      const totalAmount = baseAmount + taxAmount;
-
-      if (totalAmount > 0) {
-        let productName = 'Unknown Product';
-        if (item.product && item.product.name) {
-          productName = item.product.name;
-        } else {
-          const productId = item.product?._id ? item.product._id.toString() : item.product?.toString();
-          const product = productCache[productId];
-          if (product) productName = product.name;
-        }
-        
-        const journalDetails = [];
-        
-        journalDetails.push({
-          account: accountReceivableId,
-          debit: totalAmount,
-          credit: 0,
-          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
-        });
-        
-        journalDetails.push({
-          account: salesAccountId,
-          debit: 0,
-          credit: baseAmount,
-          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
-        });
-
-        if (taxAmount > 0) {
-          let taxAccountId = null;
-          if (item.tax) {
-            const taxDoc = await Tax.findById(item.tax);
-            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
-          }
-          if (!taxAccountId) {
-            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
-          }
-
-          if (taxAccountId) {
-            journalDetails.push({
-              account: taxAccountId,
-              debit: 0,
-              credit: taxAmount,
-              description: `Auto Journal Tax for Sale ${sale.transactionNumber} - ${productName}`,
-            });
-          } else {
-            logger.warn(`Missing tax account for auto journal in Sale ${sale.transactionNumber}`);
-          }
-        }
-        
-        try {
-          const journal = await journalService.createJournalTransaction({
-            site: sale.site,
-            transactionDate: sale.transactionDate,
-            description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
-            transactionDetail: journalDetails,
-          }, session, performedBy);
-
-          sale.items[i].journalTransaction = journal._id;
-          isSaleUpdated = true;
-          logger.info(`Auto journal created for Sale Item: ${sale.transactionNumber} - ${productName}`);
-        } catch (error) {
-          if (isAtomic) throw error;
-          logger.error(`Failed to create auto journal for Sale Item ${sale.transactionNumber} - ${productName}:`, error);
-        }
-      }
-    }
-  }
-
-  if (isSaleUpdated) {
-    await sale.save({ session });
+  // A draft is only saved: its journals are posted when it is sent
+  if (sale.status !== SALE_STATUS.DRAFT) {
+    await postSaleJournals(sale, { productCache, performedBy, session, isAtomic });
   }
 
   if (session) await session.commitTransaction();
@@ -381,28 +405,16 @@ const createSale = async (data, performedBy = null) => {
 };
 
 /**
- * Get all sales with filter, search, pagination
+ * Filter shared by the list and the status counts: everything except the status itself.
+ * `deleted: false` is explicit because countDocuments and aggregate skip the soft-delete hook of find.
  * @param {string} siteId
  * @param {Object} options
- * @returns {Promise<Object>}
+ * @returns {Object}
  */
-const getSales = async (
-  siteId, {
-    page = 1,
-    limit = 10,
-    search,
-    externalId,
-    sortBy = 'createdAt',
-    sortOrder = 'desc',
-    status,
-    customer,
-    startDate,
-    endDate,
-    tags
-  } = {}
-) => {
+const buildSaleListFilter = async (siteId, { search, externalId, customer, startDate, endDate, tags } = {}) => {
   const filter = {
-    site: toObjectId(siteId, 'siteId')
+    site: toObjectId(siteId, 'siteId'),
+    deleted: false,
   };
 
   if (externalId) {
@@ -411,7 +423,17 @@ const getSales = async (
 
   if (search) {
     const escapedSearch = escapeRegex(String(search));
+    // The sale only stores the customer id, so the name is matched on Contact first
+    const customerIds = await Contact.find({
+        site: filter.site,
+        displayName: { $regex: escapedSearch, $options: 'i' },
+      })
+      .setOptions({ autopopulate: false })
+      .distinct('_id');
     filter.$or = [{
+        customer: { $in: customerIds },
+      },
+      {
         transactionNumber: {
           $regex: escapedSearch,
           $options: 'i'
@@ -432,7 +454,6 @@ const getSales = async (
     ];
   }
 
-  if (status) filter.status = status;
   if (customer) filter.customer = toObjectId(customer, 'customer');
   if (tags) {
     const tagsArray = Array.isArray(tags) ? tags : tags.split(',').filter(Boolean);
@@ -442,16 +463,56 @@ const getSales = async (
       };
     }
   }
-  if (startDate || endDate) {
-    filter.transactionDate = {};
-    if (startDate) filter.transactionDate.$gte = moment(startDate).startOf('day').toDate();
-    if (endDate) filter.transactionDate.$lte = moment(endDate).endOf('day').toDate();
-  }
+  const dateRange = buildTransactionDateFilter(startDate, endDate);
+  if (dateRange) filter.transactionDate = dateRange;
 
-  const ALLOWED_SORT = ['createdAt', 'transactionDate', 'transactionNumber', 'finalAmount', 'dueDate', 'status'];
+  return filter;
+};
+
+const ALLOWED_SORT = [
+  'createdAt',
+  'transactionDate',
+  'transactionNumber',
+  'finalAmount',
+  'paidAmount',
+  'remainingAmount',
+  'dueDate',
+  'status',
+];
+
+/**
+ * Get all sales with filter, search, pagination
+ * @param {string} siteId
+ * @param {Object} options
+ * @param {string|string[]} [options.paymentStatus] - one or more display statuses ("UNPAID,PAID,OVERDUE")
+ * @param {boolean} [options.excludeDraft] - leave drafts out
+ * @returns {Promise<Object>}
+ */
+const getSales = async (
+  siteId, {
+    page = 1,
+    limit = 10,
+    sortBy = 'createdAt',
+    sortOrder = 'desc',
+    status,
+    paymentStatus,
+    excludeDraft,
+    ...listOptions
+  } = {}
+) => {
+  const filter = await buildSaleListFilter(siteId, listOptions);
+
+  if (status) filter.status = status;
+  // Draft / Belum Lunas / Lunas / Jatuh Tempo (derived from the remaining amount and due date)
+  const paymentStatusFilter = buildPaymentStatusFilter(paymentStatus, excludeDraft);
+  if (paymentStatusFilter) filter.$and = [...(filter.$and || []), paymentStatusFilter];
+
   const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'createdAt';
+  const direction = sortOrder === 'asc' ? 1 : -1;
+  // _id as tie-breaker keeps the page order stable when many rows share the sorted value (e.g. the same date)
   const sort = {
-    [safeSortBy]: sortOrder === 'asc' ? 1 : -1
+    [safeSortBy]: direction,
+    _id: direction,
   };
   const skip = (page - 1) * limit;
 
@@ -515,6 +576,30 @@ const getSales = async (
       totalPages: Math.ceil(total / limit)
     },
   };
+};
+
+/**
+ * Number of sales per display status, for the tab and filter badges of the list.
+ * Follows the same search / customer / date / tag filters as the list but not its status filter.
+ * `sent` is every issued sale that is not void (unpaid + overdue + paid), i.e. the "Terkirim" tab.
+ * @param {string} siteId
+ * @param {Object} options
+ * @returns {Promise<Object>}
+ */
+const getStatusCounts = async (siteId, options = {}) => {
+  const base = await buildSaleListFilter(siteId, options);
+  const codes = Object.values(SALE_DISPLAY_STATUS);
+  const counts = await Promise.all(
+    codes.map((code) => Sale.countDocuments({ $and: [base, buildDisplayStatusFilter(code)] }))
+  );
+
+  const result = {};
+  codes.forEach((code, index) => {
+    result[code] = counts[index];
+  });
+  result.sent = result.UNPAID + result.OVERDUE + result.PAID;
+  result.all = result.sent + result.DRAFT + result.VOID;
+  return result;
 };
 
 /**
@@ -745,6 +830,14 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot update a voided sale');
   }
+  // A status change posts or reverses journals, so it only goes through the send and void endpoints
+  if (updateData.status && updateData.status !== sale.status) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Status penjualan tidak dapat diubah lewat update. Gunakan endpoint kirim (send) atau void.'
+    );
+  }
+  delete updateData.status;
 
   // Recalculate if items changed
   if (updateData.items) {
@@ -780,7 +873,7 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
 };
 
 /**
- * Delete sale by id (soft delete)
+ * Delete a draft sale by id (soft delete). Issued sales must be voided instead.
  * @param {string} saleId
  * @param {string} siteId
  * @returns {Promise<Sale>}
@@ -788,6 +881,13 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
 const deleteSaleById = async (saleId, siteId, performedBy = null) => {
   const sale = await getSaleById(saleId, siteId);
   assertManageableByActor(sale, performedBy);
+  // Only drafts can be deleted: they have no journals. Issued sales must be voided so their journals are reversed.
+  if (sale.status !== SALE_STATUS.DRAFT) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Hanya penjualan berstatus draft yang dapat dihapus. Gunakan void untuk penjualan yang sudah terkirim.'
+    );
+  }
   if (sale.paidAmount > 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot delete a sale that has payments');
   }
@@ -1117,97 +1217,6 @@ const syncSaleAdjustment = async (externalId, body, siteId) => {
 };
 
 /**
- * Generate HTML for invoice PDF
- * @param {Object} sale - populated sale document
- * @returns {string}
- */
-const generateInvoiceHtml = (sale) => {
-  const itemRows = sale.items
-    .map(
-      (item, idx) => `
-    <tr>
-      <td>${idx + 1}</td>
-      <td>${item.product ? item.product.name : '-'}</td>
-      <td>${item.description || '-'}</td>
-      <td style="text-align:right">${item.quantity}</td>
-      <td style="text-align:right">${item.unitPrice.toLocaleString('id-ID')}</td>
-      <td style="text-align:right">${item.taxAmount.toLocaleString('id-ID')}</td>
-      <td style="text-align:right">${item.amount.toLocaleString('id-ID')}</td>
-    </tr>`
-    )
-    .join('');
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>Invoice ${sale.transactionNumber}</title>
-  <style>
-    body { font-family: Arial, sans-serif; font-size: 12px; color: #333; margin: 20px; }
-    h1 { color: #1a56db; font-size: 24px; margin-bottom: 5px; }
-    .header { display: flex; justify-content: space-between; margin-bottom: 30px; }
-    .info-block { margin-bottom: 15px; }
-    .info-block strong { display: block; margin-bottom: 3px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-    th, td { border: 1px solid #ddd; padding: 8px; }
-    th { background: #f8f9fa; text-align: left; }
-    .totals { margin-top: 15px; text-align: right; }
-    .totals table { width: 300px; float: right; }
-    .totals td { border: none; padding: 4px 8px; }
-    .totals .final { font-weight: bold; font-size: 14px; border-top: 2px solid #333; }
-    .footer { margin-top: 40px; font-size: 10px; color: #666; }
-  </style>
-</head>
-<body>
-  <h1>INVOICE</h1>
-  <div class="info-block">
-    <strong>No: ${sale.transactionNumber}</strong>
-    <span>Tanggal: ${moment(sale.transactionDate).format('DD/MM/YYYY')}</span> |
-    <span>Jatuh Tempo: ${moment(sale.dueDate).format('DD/MM/YYYY')}</span>
-  </div>
-  <div class="info-block">
-    <strong>Kepada:</strong>
-    ${sale.customer ? sale.customer.displayName : '-'}<br/>
-    ${sale.billingAddress || ''}
-  </div>
-  ${sale.customerRefNumber ? `<div class="info-block"><strong>No. Referensi:</strong> ${sale.customerRefNumber}</div>` : ''}
-  ${sale.message ? `<div class="info-block"><strong>Pesan:</strong> ${sale.message}</div>` : ''}
-
-  <table>
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Produk</th>
-        <th>Deskripsi</th>
-        <th style="text-align:right">Qty</th>
-        <th style="text-align:right">Harga Satuan</th>
-        <th style="text-align:right">Pajak</th>
-        <th style="text-align:right">Jumlah</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${itemRows}
-    </tbody>
-  </table>
-
-  <div class="totals">
-    <table>
-      <tr><td>Subtotal</td><td>Rp ${sale.subtotal.toLocaleString('id-ID')}</td></tr>
-      ${sale.discountAmount ? `<tr><td>Diskon</td><td>- Rp ${sale.discountAmount.toLocaleString('id-ID')}</td></tr>` : ''}
-      <tr><td>PPN</td><td>Rp ${sale.taxAmount.toLocaleString('id-ID')}</td></tr>
-      <tr><td>Total</td><td>Rp ${sale.total.toLocaleString('id-ID')}</td></tr>
-      ${sale.withholdingAmount ? `<tr><td>Pemotongan</td><td>- Rp ${sale.withholdingAmount.toLocaleString('id-ID')}</td></tr>` : ''}
-      <tr class="final"><td>Total Akhir</td><td>Rp ${sale.finalAmount.toLocaleString('id-ID')}</td></tr>
-    </table>
-  </div>
-
-  <div style="clear:both"></div>
-  ${sale.memo ? `<div class="footer"><strong>Memo:</strong> ${sale.memo}</div>` : ''}
-</body>
-</html>`;
-};
-
-/**
  * Print sale to PDF
  * @param {string} saleId
  * @param {string} siteId
@@ -1215,24 +1224,18 @@ const generateInvoiceHtml = (sale) => {
  */
 const printSaleToPdf = async (saleId, siteId) => {
   const sale = await getSaleById(saleId, siteId);
-  const html = generateInvoiceHtml(sale);
+  const customerId = sale.customer && sale.customer._id ? sale.customer._id : sale.customer;
+  const [site, customer] = await Promise.all([
+    Site.findById(siteId).select('name'),
+    Contact.findById(customerId).setOptions({ autopopulate: false }),
+  ]);
+  const html = generateInvoiceHtml(sale, { siteName: site && site.name, customer });
 
-  return new Promise((resolve, reject) => {
-    pdf.create(html, {
-      format: 'A4',
-      border: {
-        top: '15mm',
-        bottom: '15mm',
-        left: '15mm',
-        right: '15mm'
-      }
-    }).toBuffer(
-      (err, buffer) => {
-        if (err) reject(new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF'));
-        else resolve(buffer);
-      }
-    );
-  });
+  try {
+    return await htmlToPdf(html);
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF');
+  }
 };
 
 /**
@@ -1282,7 +1285,7 @@ const getReceivablesByCustomer = async (siteId, options = {}) => {
       $match: {
         site: parsedSiteId,
         deleted: false,
-        status: { $nin: ['VOID'] },
+        status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT] },
         remainingAmount: { $gt: 0 },
       },
     },
@@ -1617,8 +1620,170 @@ const syncSaleRemoveItem = async (externalId, body, siteId) => {
   return pendingChange;
 };
 
+/**
+ * Email the invoice (PDF attached) to the customer. Uses the emails saved on the sale, else the customer's emails.
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<{recipients: string[]}>}
+ */
+const sendInvoiceEmail = async (saleId, siteId) => {
+  const sale = await getSaleById(saleId, siteId);
+  if (sale.status === SALE_STATUS.DRAFT || sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Invoice draft atau void tidak dapat dikirim');
+  }
+
+  let recipients = (sale.emails || []).filter(Boolean);
+  if (recipients.length === 0) {
+    const customerId = sale.customer && sale.customer._id ? sale.customer._id : sale.customer;
+    const contact = await Contact.findById(customerId).setOptions({ autopopulate: false }).select('emails');
+    recipients = ((contact && contact.emails) || []).filter(Boolean);
+  }
+  if (recipients.length === 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Customer tidak memiliki alamat email');
+  }
+
+  const pdfBuffer = await printSaleToPdf(saleId, siteId);
+  let invoiceUrl = null;
+  if (config.appBaseUrl) {
+    const withLink = await generateInvoiceLink(saleId, siteId);
+    invoiceUrl = `${config.appBaseUrl}/invoice/${withLink.invoiceLink}`;
+  }
+  const customerName = sale.customer && sale.customer.displayName ? sale.customer.displayName : 'Pelanggan';
+  const subject = `Invoice ${sale.transactionNumber}`;
+  const text = `Yth. ${customerName},
+
+Terlampir invoice ${sale.transactionNumber} sebesar Rp ${sale.finalAmount.toLocaleString('id-ID')}, jatuh tempo ${moment(
+    sale.dueDate
+  ).format('DD/MM/YYYY')}.
+${sale.message ? `\n${sale.message}\n` : ''}${invoiceUrl ? `\nLihat invoice online: ${invoiceUrl}\n` : ''}
+Terima kasih.`;
+
+  // loaded on first use: it opens an SMTP connection check when imported
+  // eslint-disable-next-line global-require
+  const emailService = require('../../services/email.service');
+  await emailService.sendEmail(recipients, subject, text, {
+    attachments: [{ filename: `invoice-${sale.transactionNumber}.pdf`, content: pdfBuffer, contentType: 'application/pdf' }],
+  });
+  logger.info(`Invoice emailed: ${sale.transactionNumber}`, { id: sale._id, recipients: recipients.length });
+  return { recipients };
+};
+
+/**
+ * Same as sendInvoiceEmail but never throws: the sale is already saved, so a mail problem is reported, not raised.
+ * @param {string} saleId
+ * @param {string} siteId
+ * @returns {Promise<{emailSent: boolean, emailError?: string}>}
+ */
+const trySendInvoiceEmail = async (saleId, siteId) => {
+  try {
+    await sendInvoiceEmail(saleId, siteId);
+    return { emailSent: true };
+  } catch (error) {
+    logger.warn('Invoice email not sent', { saleId, error: error.message });
+    return { emailSent: false, emailError: error.message };
+  }
+};
+
+/**
+ * Issue a draft sale: post its journals and mark it as sent. Already issued sales are left as they are.
+ * @param {string} saleId
+ * @param {string} siteId
+ * @param {string|null} performedBy
+ * @returns {Promise<Sale>}
+ */
+const sendSale = async (saleId, siteId, performedBy = null) => {
+  const sale = await getSaleById(saleId, siteId);
+  assertManageableByActor(sale, performedBy);
+
+  if (sale.status === SALE_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot send a voided sale');
+  }
+  if (sale.status !== SALE_STATUS.DRAFT) {
+    return sale;
+  }
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    sale.status = SALE_STATUS.SENT;
+    await postSaleJournals(sale, { performedBy, session, isAtomic: true });
+    await sale.save({ session });
+    await session.commitTransaction();
+  } catch (error) {
+    if (session.inTransaction()) await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+
+  logger.info(`Sale sent: ${sale.transactionNumber}`, { id: sale._id });
+  return sale;
+};
+
+/**
+ * Receivable figures of the site, optionally limited to a transaction date range.
+ * - overdue / notDue / total: what is still owed, split on the due date (drafts, void and fully paid are not counted);
+ *   `overdue.oldestDueDate` is the earliest due date among the overdue sales.
+ * - billed: total of all issued invoices (not draft, not void), paid or not.
+ * - received: total already received on those invoices.
+ * @param {string} siteId
+ * @param {Object} [options]
+ * @param {Date|string} [options.startDate]
+ * @param {Date|string} [options.endDate]
+ * @returns {Promise<Object>}
+ */
+const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
+  const generalSetting = await settingService.getGeneralSetting(siteId);
+  const precision = generalSetting.decimalPrecision ?? 2;
+  const today = moment().startOf('day').toDate();
+  const isOverdue = { $lt: ['$dueDate', today] };
+  // Still owed: not fully paid (drafts and void are already excluded by the match)
+  const isOpen = { $and: [{ $gt: ['$remainingAmount', 0] }, { $ne: ['$status', SALE_STATUS.PAID] }] };
+  const overdueOpen = { $and: [isOverdue, isOpen] };
+  const notDueOpen = { $and: [{ $not: [isOverdue] }, isOpen] };
+
+  const match = { site: toObjectId(siteId, 'siteId'), deleted: false };
+  const dateRange = buildTransactionDateFilter(startDate, endDate);
+  if (dateRange) match.transactionDate = dateRange;
+
+  const [row] = await Sale.aggregate([
+    { $match: { ...match, status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT] } } },
+    {
+      $group: {
+        _id: null,
+        billed: { $sum: '$finalAmount' },
+        received: { $sum: '$paidAmount' },
+        overdueAmount: { $sum: { $cond: [overdueOpen, '$remainingAmount', 0] } },
+        overdueCount: { $sum: { $cond: [overdueOpen, 1, 0] } },
+        oldestDueDate: { $min: { $cond: [overdueOpen, '$dueDate', null] } },
+        notDueAmount: { $sum: { $cond: [notDueOpen, '$remainingAmount', 0] } },
+        notDueCount: { $sum: { $cond: [notDueOpen, 1, 0] } },
+      },
+    },
+  ]);
+
+  const overdue = {
+    amount: round(row ? row.overdueAmount : 0, precision),
+    count: row ? row.overdueCount : 0,
+    oldestDueDate: (row && row.oldestDueDate) || null,
+  };
+  const notDue = { amount: round(row ? row.notDueAmount : 0, precision), count: row ? row.notDueCount : 0 };
+  return {
+    overdue,
+    notDue,
+    total: { amount: round(overdue.amount + notDue.amount, precision), count: overdue.count + notDue.count },
+    billed: round(row ? row.billed : 0, precision),
+    received: round(row ? row.received : 0, precision),
+  };
+};
+
 module.exports = {
   exportSalesByCustomer,
+  getReceivableSummary,
+  getStatusCounts,
+  sendSale,
+  sendInvoiceEmail,
+  trySendInvoiceEmail,
   getReceivablesByCustomer,
   calculateSaleTotals,
   createSale,

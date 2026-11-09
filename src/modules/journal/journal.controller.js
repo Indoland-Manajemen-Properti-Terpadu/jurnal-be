@@ -51,6 +51,22 @@ module.exports.importJournalTransaction = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send(data);
 });
 
+module.exports.getJournalTransactions = catchAsync(async (req, res) => {
+  const asArray = (value) => (value === undefined ? undefined : [].concat(value));
+  const { account, tags, status, ...query } = req.query;
+  const filters = {
+    ...pick(query, ['startDate', 'endDate', 'transactionType', 'source', 'search']),
+    status: asArray(status),
+    tags: asArray(tags),
+    accounts: asArray(account),
+  };
+  const options = pick(query, ['sortBy', 'limit', 'page']);
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  const data = await journalTransactionService.getJournalTransactions({ site: req.site.id, filters, options }, performedBy);
+
+  return ApiResponse.success(res, httpStatus.OK, 'Get journal transactions success', data);
+});
+
 module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {
   const ldQuery = ld.chain(req.params).pick(['account']);
   const filter = {
