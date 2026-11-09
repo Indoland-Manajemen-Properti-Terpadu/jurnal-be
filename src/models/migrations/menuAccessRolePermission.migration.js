@@ -133,7 +133,7 @@ const dataPermission = [
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
-      { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, read: tr },
+      { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
     ])
   ),
   // 1 - Admin
@@ -152,7 +152,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_APPROVAL_PR },
       { menuId: MENU.PURCHASE_APPROVAL_PO },
       { menuId: MENU.PURCHASE_APPROVAL_HIGH },
-      { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, read: tr },
+      { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
     ])
   ),
   // 3 - Banker (pays reimbursements from the bank)

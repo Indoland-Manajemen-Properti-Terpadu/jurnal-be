@@ -41,3 +41,28 @@ module.exports.getAssetSchedule = catchAsync(async (req, res) => {
     schedule,
   });
 });
+
+module.exports.activateAsset = catchAsync(async (req, res) => {
+  const asset = await assetService.activateAsset(req.site.id, req.params.assetId, req.body, req.user && req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil diaktifkan', asset);
+});
+
+module.exports.getAssetJournals = catchAsync(async (req, res) => {
+  const journals = await assetService.getAssetJournals(req.site.id, req.params.assetId);
+  return ApiResponse.success(res, httpStatus.OK, 'Get asset journals success', journals);
+});
+
+module.exports.createAsset = catchAsync(async (req, res) => {
+  const asset = await assetService.createAsset(req.site.id, req.body, req.user && req.user.id);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Aset berhasil dibuat', asset);
+});
+
+module.exports.updateAsset = catchAsync(async (req, res) => {
+  const asset = await assetService.updateAsset(req.site.id, req.params.assetId, req.body, req.user && req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil diperbarui', asset);
+});
+
+module.exports.disposeAsset = catchAsync(async (req, res) => {
+  const asset = await assetService.disposeAsset(req.site.id, req.params.assetId, req.body, req.user && req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil dilepas', asset);
+});

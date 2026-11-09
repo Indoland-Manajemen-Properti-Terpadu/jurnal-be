@@ -34,6 +34,8 @@ const envVarsSchema = Joi.object()
     API_TOKEN_ALLOWED_IPS: Joi.string()
       .allow('')
       .description('comma separated IPs/CIDRs allowed to use the API token (required in production)'),
+    PROAPPS_API_URL: Joi.string().uri().allow('').description('proapps api base, e.g. https://proapps.id/api/v1'),
+    PROAPPS_API_TOKEN: Joi.string().allow('').description('shared secret proapps expects in x-api-token (ACCOUNTING_INBOUND_TOKEN there)'),
     TRUST_PROXY: Joi.number().integer().min(0).description('number of reverse proxy hops in front of the app'),
   })
   .unknown();
@@ -87,5 +89,9 @@ module.exports = {
     .split(',')
     .map((ip) => ip.trim())
     .filter(Boolean),
+  proapps: {
+    apiUrl: envVars.PROAPPS_API_URL,
+    apiToken: envVars.PROAPPS_API_TOKEN,
+  },
   trustProxy: envVars.TRUST_PROXY,
 };

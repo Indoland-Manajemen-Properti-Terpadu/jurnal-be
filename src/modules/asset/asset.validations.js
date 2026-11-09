@@ -1,44 +1,27 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { ASSET_STATUS } = require('./asset.model');
+const { DEPRECIATION_METHOD } = require('./asset.constant');
 
 const money = Joi.number().min(0);
 
-const scheduleRow = Joi.object().keys({
-  year: Joi.number().integer().min(1).required(),
-  beginning: Joi.number().required(),
-  expense: Joi.number().required(),
-  accumulated: Joi.number().required(),
-  ending: Joi.number().required(),
-});
-
-const assetSnapshot = Joi.object().keys({
-  externalId: Joi.string().trim().max(100).required(),
-  code: Joi.string().trim().max(100).required(),
-  name: Joi.string().trim().max(255).required(),
-  categoryCode: Joi.string().trim().max(100).allow('', null),
-  categoryName: Joi.string().trim().max(255).allow('', null),
-  acquisitionDate: Joi.date().iso().required(),
-  acquisitionCost: money.required(),
-  residualValue: money.default(0),
-  usefulLifeYears: Joi.number().integer().min(0).max(50).default(0),
-  depreciationMethod: Joi.string().valid('straight_line', 'double_declining', 'none').default('straight_line'),
-  accumulatedDepreciation: money.default(0),
-  netBookValue: Joi.number().required(),
-  status: Joi.string()
-    .valid(...ASSET_STATUS)
-    .default('active'),
-  monthlyEstimate: money.default(0),
-  schedule: Joi.array().items(scheduleRow).max(50).default([]),
-  disposalDate: Joi.date().iso().allow(null),
-  disposalPrice: money.allow(null),
-  disposalGainLoss: Joi.number().allow(null),
-  notes: Joi.string().trim().allow('', null),
-});
+// master data only; fields from older proapps payloads (depreciation, status, schedule) are stripped
+const assetSnapshot = Joi.object()
+  .keys({
+    externalId: Joi.string().trim().max(100).required(),
+    code: Joi.string().trim().max(100).required(),
+    name: Joi.string().trim().max(255).required(),
+    categoryCode: Joi.string().trim().max(100).allow('', null),
+    categoryName: Joi.string().trim().max(255).allow('', null),
+    acquisitionDate: Joi.date().iso().required(),
+    acquisitionCost: money.required(),
+    notes: Joi.string().trim().allow('', null),
+  })
+  .options({ stripUnknown: true });
 
 module.exports.syncAssets = {
   body: Joi.object().keys({
-    // full = proapps sent every asset of the site, so assets missing from the list were deleted there
+    // full = proapps sent every asset of the site, so pending assets missing from the list were deleted there
     full: Joi.boolean().default(false),
     assets: Joi.array().items(assetSnapshot).max(1000).required(),
   }),
@@ -51,7 +34,9 @@ module.exports.getAssets = {
     search: Joi.string().trim().allow(''),
     category: Joi.string().trim().allow(''),
     status: Joi.string().valid(...ASSET_STATUS),
-    sortBy: Joi.string().valid('code', 'name', 'acquisitionDate', 'acquisitionCost', 'netBookValue', 'createdAt').default('createdAt'),
+    sortBy: Joi.string()
+      .valid('code', 'name', 'acquisitionDate', 'acquisitionCost', 'netBookValue', 'createdAt')
+      .default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
   }),
 };
@@ -59,5 +44,78 @@ module.exports.getAssets = {
 module.exports.getAsset = {
   params: Joi.object().keys({
     assetId: Joi.string().custom(objectId).required(),
+  }),
+};
+
+const activationFields = {
+  assetAccount: Joi.string().custom(objectId).required(),
+  // account credited for the purchase (cash/bank or payable)
+  creditAccount: Joi.string().custom(objectId).required(),
+  accumDeprAccount: Joi.string().custom(objectId).allow(null),
+  deprExpenseAccount: Joi.string().custom(objectId).allow(null),
+  depreciationMethod: Joi.string()
+    .valid(...DEPRECIATION_METHOD)
+    .required(),
+  usefulLifeYears: Joi.number().integer().min(0).max(50).default(0),
+  residualValue: money.default(0),
+  // depreciation already booked before the asset was activated here
+  accumulatedDepreciation: money.default(0),
+  depreciationStartDate: Joi.date().iso().allow(null),
+};
+
+module.exports.activateAsset = {
+  params: Joi.object().keys({
+    assetId: Joi.string().custom(objectId).required(),
+  }),
+  body: Joi.object().keys(activationFields),
+};
+
+const tagIds = Joi.array().items(Joi.string().custom(objectId)).max(20);
+
+module.exports.createAsset = {
+  body: Joi.object().keys({
+    code: Joi.string().trim().max(100).required(),
+    name: Joi.string().trim().max(255).required(),
+    categoryCode: Joi.string().trim().max(100).allow('', null),
+    categoryName: Joi.string().trim().max(255).allow('', null),
+    acquisitionDate: Joi.date().iso().required(),
+    acquisitionCost: money.required(),
+    notes: Joi.string().trim().allow('', null),
+    tags: tagIds.default([]),
+    // given: the asset is active right away; omitted: it waits as pending
+    activation: Joi.object().keys(activationFields),
+  }),
+};
+
+module.exports.updateAsset = {
+  params: Joi.object().keys({
+    assetId: Joi.string().custom(objectId).required(),
+  }),
+  body: Joi.object()
+    .keys({
+      code: Joi.string().trim().max(100),
+      name: Joi.string().trim().max(255),
+      categoryCode: Joi.string().trim().max(100).allow('', null),
+      categoryName: Joi.string().trim().max(255).allow('', null),
+      acquisitionDate: Joi.date().iso(),
+      acquisitionCost: money,
+      notes: Joi.string().trim().allow('', null),
+      tags: tagIds,
+      // accounts and depreciation of an active asset (same fields as when activating)
+      activation: Joi.object().keys(activationFields),
+    })
+    .min(1),
+};
+
+module.exports.disposeAsset = {
+  params: Joi.object().keys({
+    assetId: Joi.string().custom(objectId).required(),
+  }),
+  body: Joi.object().keys({
+    disposalDate: Joi.date().iso().max('now').required(),
+    // 0 when the asset is scrapped
+    disposalPrice: money.required(),
+    proceedsAccount: Joi.string().custom(objectId).allow(null, ''),
+    gainLossAccount: Joi.string().custom(objectId).allow(null, ''),
   }),
 };

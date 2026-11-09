@@ -23,6 +23,7 @@ const pettyCashAdvanceSortMigration = require('./pettyCashAdvanceSort.migration'
 const journalAuditApiActorMigration = require('./journalAuditApiActor.migration');
 const saleCreatedByApiMigration = require('./saleCreatedByApi.migration');
 const accountBankAndCashMigration = require('./accountBankAndCash.migration');
+const assetCalendarScheduleMigration = require('./assetCalendarSchedule.migration');
 
 const startMigration = validate(async () => {
   console.log('--- Running Migrations ---');
@@ -54,6 +55,7 @@ const startMigration = validate(async () => {
   // must run after the actor rename: it matches audit logs on the current actor value
   await saleCreatedByApiMigration.migrate();
   await accountBankAndCashMigration.migrate();
+  await assetCalendarScheduleMigration.migrate();
 
   console.log('--- All Migrations Finished ---');
 });

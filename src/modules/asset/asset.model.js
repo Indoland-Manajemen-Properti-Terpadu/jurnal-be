@@ -1,11 +1,13 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 
-const ASSET_STATUS = ['active', 'fully_depreciated', 'disposed'];
+const ASSET_STATUS = ['pending', 'active', 'fully_depreciated', 'disposed'];
 
 const scheduleRowSchema = mongoose.Schema(
   {
+    // calendar year; `months` of it are depreciated (the first and last year are usually partial)
     year: { type: Number, required: true },
+    months: { type: Number, default: 12 },
     beginning: { type: Number, required: true },
     expense: { type: Number, required: true },
     accumulated: { type: Number, required: true },
@@ -15,8 +17,8 @@ const scheduleRowSchema = mongoose.Schema(
 );
 
 /**
- * Read model of a fixed asset. proapps owns the register and every calculation; it pushes snapshots
- * through `POST /v1/assets/sync`, so nothing here is computed or edited in this app.
+ * Fixed asset. proapps pushes master data (name, code, category, cost, date) through `POST /v1/assets/sync`
+ * and the asset starts as `pending`. This app owns the accounting: COA accounts, depreciation and journals.
  */
 const assetSchema = mongoose.Schema(
   {
@@ -33,7 +35,21 @@ const assetSchema = mongoose.Schema(
     depreciationMethod: { type: String, enum: ['straight_line', 'double_declining', 'none'], default: 'straight_line' },
     accumulatedDepreciation: { type: Number, default: 0 },
     netBookValue: { type: Number, required: true },
-    status: { type: String, enum: ASSET_STATUS, default: 'active' },
+    status: { type: String, enum: ASSET_STATUS, default: 'pending' },
+    source: { type: String, enum: ['proapps', 'jurnal'], default: 'proapps' },
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null, autopopulate: false },
+    depreciationStartDate: { type: Date, default: null },
+    // depreciation already booked before the asset was activated here (asset bought earlier)
+    openingAccumulatedDepreciation: { type: Number, default: 0 },
+    // percent of the cost per year: 100 / life for straight line, 200 / life for double declining
+    depreciationRatePerYear: { type: Number, default: 0 },
+    tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: true }],
+    assetAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null, autopopulate: false },
+    accumDeprAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null, autopopulate: false },
+    deprExpenseAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null, autopopulate: false },
+    creditAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null, autopopulate: false },
+    disposalProceedsAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null, autopopulate: false },
+    disposalGainLossAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', default: null, autopopulate: false },
     monthlyEstimate: { type: Number, default: 0 },
     schedule: { type: [scheduleRowSchema], default: [] },
     disposalDate: { type: Date, default: null },
@@ -41,6 +57,9 @@ const assetSchema = mongoose.Schema(
     disposalGainLoss: { type: Number, default: null },
     notes: { type: String, trim: true, default: null },
     syncedAt: { type: Date, default: Date.now },
+    // last status call to proapps; `proappsSyncError` is set while it keeps failing
+    proappsSyncedAt: { type: Date, default: null },
+    proappsSyncError: { type: String, default: null },
   },
   { timestamps: true }
 );
