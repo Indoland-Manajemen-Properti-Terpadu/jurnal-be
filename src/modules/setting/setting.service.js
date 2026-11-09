@@ -319,6 +319,13 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     accountNumber: '2-50006',
   },
   {
+    key: 'sales_withholding_receivable',
+    label: 'Pajak Dibayar di Muka PPh (Dipotong Pelanggan)',
+    group: 'sales',
+    isDebit: true,
+    accountNumber: '1-10405',
+  },
+  {
     key: 'late_fee_revenue',
     label: 'Pendapatan Denda',
     group: 'sales',

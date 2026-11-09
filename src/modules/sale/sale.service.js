@@ -39,6 +39,8 @@ const {
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
 const { generateInvoiceHtml } = require('./sale.invoice');
+const { computeSaleTotals, buildSaleItemJournalLines } = require('./sale.calc');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const {
   SALE_DISPLAY_STATUS,
   buildDisplayStatusFilter,
@@ -74,82 +76,83 @@ const calculateSaleTotals = async (data, siteId) => {
   const generalSetting = await settingService.getGeneralSetting(siteId);
   const precision = generalSetting.decimalPrecision ?? 2;
 
-  let subtotal = 0;
-  let totalTax = 0;
-  const calculatedItems = [];
-
+  const rated = [];
   for (const item of items) {
-    let tax = null;
     let taxRate = 0;
     if (item.tax) {
-      tax = await Tax.findById(item.tax);
-      if (tax) {
-        taxRate = tax.rate / 100;
-      }
+      const tax = await Tax.findById(item.tax);
+      if (tax) taxRate = tax.rate / 100;
     }
-
-    const qty = Number(item.quantity);
-    const price = Number(item.unitPrice);
-    let itemAmount;
-    let itemTaxAmount;
-
-    if (isPriceIncludeTax && taxRate > 0) {
-      // Price already includes tax — extract the base amount
-      const baseAmount = (qty * price) / (1 + taxRate);
-      itemTaxAmount = qty * price - baseAmount;
-      itemAmount = baseAmount;
-    } else {
-      itemAmount = qty * price;
-      itemTaxAmount = itemAmount * taxRate;
-    }
-
-    subtotal += itemAmount;
-    totalTax += itemTaxAmount;
-
-    calculatedItems.push({
-      ...item,
-      quantity: qty,
-      unitPrice: price,
-      taxAmount: round(itemTaxAmount, precision),
-      amount: round(itemAmount, precision),
-      adjustedAmount: item.adjustedAmount || 0,
-    });
+    rated.push({ quantity: Number(item.quantity), unitPrice: Number(item.unitPrice), taxRate });
   }
 
-  subtotal = round(subtotal, precision);
-  totalTax = round(totalTax, precision);
+  // Discount, PPN and withholding follow the order documented in sale.calc.js (PPN on the DPP after discount)
+  const result = computeSaleTotals({
+    items: rated,
+    isPriceIncludeTax,
+    discountType,
+    discountValue,
+    withholdingType,
+    withholdingValue,
+    precision,
+  });
 
-  // Calculate discount
-  let discountAmount = 0;
-  if (discountType === DISCOUNT_TYPE.PERCENTAGE && discountValue > 0) {
-    discountAmount = round(subtotal * (discountValue / 100), precision);
-  } else if (discountType === DISCOUNT_TYPE.NOMINAL && discountValue > 0) {
-    discountAmount = round(discountValue, precision);
-  }
-
-  const total = subtotal - discountAmount + totalTax;
-
-  // Calculate withholding
-  let withholdingAmount = 0;
-  if (withholdingType === DISCOUNT_TYPE.PERCENTAGE && withholdingValue > 0) {
-    withholdingAmount = round(subtotal * (withholdingValue / 100), precision);
-  } else if (withholdingType === DISCOUNT_TYPE.NOMINAL && withholdingValue > 0) {
-    withholdingAmount = round(withholdingValue, precision);
-  }
-
-  const finalAmount = total - withholdingAmount;
+  const calculatedItems = items.map((item, index) => ({
+    ...item,
+    quantity: rated[index].quantity,
+    unitPrice: rated[index].unitPrice,
+    ...result.items[index],
+    adjustedAmount: item.adjustedAmount || 0,
+  }));
 
   return {
     items: calculatedItems,
-    subtotal,
-    taxAmount: totalTax,
-    discountAmount,
-    total,
-    withholdingAmount,
-    finalAmount,
-    remainingAmount: finalAmount,
+    subtotal: result.subtotal,
+    taxAmount: result.taxAmount,
+    discountAmount: result.discountAmount,
+    total: result.total,
+    withholdingAmount: result.withholdingAmount,
+    finalAmount: result.finalAmount,
+    remainingAmount: result.finalAmount,
     adjustedAmount: typeof data.adjustedAmount === 'number' ? data.adjustedAmount : 0,
   };
+};
+
+const idOf = (value) => (value && value._id ? value._id : value) || null;
+
+/**
+ * Accounts for the discount and the withholding of a sale. The discount uses the `sales_discount` mapping;
+ * the withholding uses the account chosen on the sale, else the `sales_withholding_receivable` mapping.
+ * Only looked up (and required) when the sale has a discount or a withholding.
+ * @param {{discountAmount?: number, withholdingAmount?: number, withholdingAccount?: *}} sale
+ * @param {string} siteId
+ * @returns {Promise<{discount: *, withholding: *}>}
+ * @throws {ApiError} when an account that is needed is not set
+ */
+const resolveDiscountWithholdingAccounts = async (sale, siteId) => {
+  let discount = null;
+  let withholding = null;
+  if (sale.discountAmount > 0) {
+    const mapping = await settingService.getAccountMappingByKey(siteId, 'sales_discount');
+    discount = idOf(mapping?.account);
+    if (!discount) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun "Diskon Penjualan" (sales_discount) belum diatur di pengaturan akun default');
+    }
+  }
+  if (sale.withholdingAmount > 0) {
+    withholding = idOf(sale.withholdingAccount);
+    if (!withholding) {
+      const mapping = await settingService.getAccountMappingByKey(siteId, 'sales_withholding_receivable');
+      withholding = idOf(mapping?.account);
+    }
+    if (!withholding) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Akun pemotongan (PPh) belum ditentukan. Pilih akun pemotongan pada penjualan atau atur "sales_withholding_receivable" di pengaturan akun default'
+      );
+    }
+  }
+  return { discount, withholding };
 };
 
 /**
@@ -163,6 +166,8 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
   const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
   const globalTaxMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_tax_payable');
+  // Throws before any journal is posted when the sale has a discount / withholding but no account for it
+  const extraAccounts = await resolveDiscountWithholdingAccounts(sale, sale.site);
 
   let isSaleUpdated = false;
 
@@ -174,9 +179,8 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
     if (accountReceivableId && salesAccountId) {
       const baseAmount = item.amount || 0;
       const taxAmount = item.taxAmount || 0;
-      const totalAmount = baseAmount + taxAmount;
 
-      if (totalAmount > 0) {
+      if (baseAmount + taxAmount > 0) {
         let productName = 'Unknown Product';
         if (item.product && item.product.name) {
           productName = item.product.name;
@@ -185,46 +189,31 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
           const product = productCache[productId];
           if (product) productName = product.name;
         }
-        
-        const journalDetails = [];
-        
-        journalDetails.push({
-          account: accountReceivableId,
-          debit: totalAmount,
-          credit: 0,
-          description: `Auto Journal AR for Sale ${sale.transactionNumber} - ${productName}`,
-        });
-        
-        journalDetails.push({
-          account: salesAccountId,
-          debit: 0,
-          credit: baseAmount,
-          description: `Auto Journal Sales for Sale ${sale.transactionNumber} - ${productName}`,
-        });
 
-        if (taxAmount > 0) {
-          let taxAccountId = null;
-          if (item.tax) {
-            const taxDoc = await Tax.findById(item.tax);
-            if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
-          }
-          if (!taxAccountId) {
-            taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
-          }
-
-          if (taxAccountId) {
-            journalDetails.push({
-              account: taxAccountId,
-              debit: 0,
-              credit: taxAmount,
-              description: `Auto Journal Tax for Sale ${sale.transactionNumber} - ${productName}`,
-            });
-          } else {
-            logger.warn(`Missing tax account for auto journal in Sale ${sale.transactionNumber}`);
-          }
-        }
-        
         try {
+          let taxAccountId = null;
+          if (taxAmount > 0) {
+            if (item.tax) {
+              const taxDoc = await Tax.findById(item.tax);
+              if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
+            }
+            if (!taxAccountId) {
+              taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
+            }
+          }
+
+          const journalDetails = buildSaleItemJournalLines({
+            item,
+            accounts: {
+              receivable: accountReceivableId,
+              revenue: salesAccountId,
+              tax: taxAccountId,
+              discount: extraAccounts.discount,
+              withholding: extraAccounts.withholding,
+            },
+            label: `Sale ${sale.transactionNumber} - ${productName}`,
+          });
+
           const journal = await journalService.createJournalTransaction({
             site: sale.site,
             transactionDate: sale.transactionDate,
@@ -355,6 +344,14 @@ const createSale = async (data, performedBy = null) => {
 
   // Backend calculation
   const calculated = await calculateSaleTotals(saleData, saleData.site);
+  await assertPostableAccounts([saleData.withholdingAccount]);
+  // A sent sale posts its journals right away, so fail before saving when the discount / withholding account is missing
+  if (saleData.status !== SALE_STATUS.DRAFT) {
+    await resolveDiscountWithholdingAccounts(
+      { ...calculated, withholdingAccount: saleData.withholdingAccount },
+      saleData.site
+    );
+  }
 
   // Upload attachments
   let attachments = [];
@@ -492,7 +489,7 @@ const getSales = async (
   siteId, {
     page = 1,
     limit = 10,
-    sortBy = 'createdAt',
+    sortBy = 'transactionDate',
     sortOrder = 'desc',
     status,
     paymentStatus,
@@ -507,7 +504,7 @@ const getSales = async (
   const paymentStatusFilter = buildPaymentStatusFilter(paymentStatus, excludeDraft);
   if (paymentStatusFilter) filter.$and = [...(filter.$and || []), paymentStatusFilter];
 
-  const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'createdAt';
+  const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'transactionDate';
   const direction = sortOrder === 'asc' ? 1 : -1;
   // _id as tie-breaker keeps the page order stable when many rows share the sorted value (e.g. the same date)
   const sort = {
@@ -863,6 +860,8 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
       }
     }
   }
+
+  await assertPostableAccounts([updateData.withholdingAccount]);
 
   Object.assign(sale, updateData);
   await sale.save();
@@ -1570,7 +1569,11 @@ const syncSaleRemoveItem = async (externalId, body, siteId) => {
   }
 
   const itemToRemove = sale.items[itemIndex];
-  const itemTotal = (itemToRemove.amount || 0) + (itemToRemove.taxAmount || 0);
+  const itemTotal =
+    (itemToRemove.amount || 0) -
+    (itemToRemove.discountAmount || 0) +
+    (itemToRemove.taxAmount || 0) -
+    (itemToRemove.withholdingAmount || 0);
 
   if (round(sale.finalAmount - itemTotal, 2) < round(sale.paidAmount, 2) - 0.01) {
     const formattedPaid = sale.paidAmount.toLocaleString('id-ID');

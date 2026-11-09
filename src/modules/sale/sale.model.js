@@ -41,6 +41,15 @@ const saleItemSchema = mongoose.Schema(
       required: true,
       min: 0,
     },
+    // share of the sale's discount and withholding that falls on this item (amount stays before discount)
+    discountAmount: {
+      type: Number,
+      default: 0,
+    },
+    withholdingAmount: {
+      type: Number,
+      default: 0,
+    },
     salesAccount: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Account',

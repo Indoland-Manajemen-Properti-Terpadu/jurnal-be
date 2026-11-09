@@ -874,7 +874,11 @@ const _approveSaleRemoveItemChange = async (pendingChange, siteId) => {
   }
 
   const itemToRemove = sale.items[itemIndex];
-  const itemTotal = (itemToRemove.amount || 0) + (itemToRemove.taxAmount || 0);
+  const itemTotal =
+    (itemToRemove.amount || 0) -
+    (itemToRemove.discountAmount || 0) +
+    (itemToRemove.taxAmount || 0) -
+    (itemToRemove.withholdingAmount || 0);
 
   if (round(sale.finalAmount - itemTotal, precision) < round(sale.paidAmount, precision) - 0.01) {
     const formattedPaid = sale.paidAmount.toLocaleString('id-ID');

@@ -39,9 +39,15 @@ module.exports.createSale = {
       isPriceIncludeTax: Joi.boolean().default(false),
       items: Joi.array().items(saleItemSchema).min(1).required(),
       discountType: Joi.string().valid('percentage', 'nominal').allow(null),
-      discountValue: Joi.number().min(0).default(0),
+      discountValue: Joi.number()
+        .min(0)
+        .default(0)
+        .when('discountType', { is: 'percentage', then: Joi.number().max(100) }),
       withholdingType: Joi.string().valid('percentage', 'nominal').allow(null),
-      withholdingValue: Joi.number().min(0).default(0),
+      withholdingValue: Joi.number()
+        .min(0)
+        .default(0)
+        .when('withholdingType', { is: 'percentage', then: Joi.number().max(100) }),
       withholdingAccount: Joi.string().custom(objectId).allow('', null),
       message: Joi.string().trim().allow('', null),
       memo: Joi.string().trim().allow('', null),
@@ -74,9 +80,13 @@ module.exports.updateSale = {
     isPriceIncludeTax: Joi.boolean(),
     items: Joi.array().items(saleItemSchema).min(1),
     discountType: Joi.string().valid('percentage', 'nominal').allow(null),
-    discountValue: Joi.number().min(0),
+    discountValue: Joi.number()
+      .min(0)
+      .when('discountType', { is: 'percentage', then: Joi.number().max(100) }),
     withholdingType: Joi.string().valid('percentage', 'nominal').allow(null),
-    withholdingValue: Joi.number().min(0),
+    withholdingValue: Joi.number()
+      .min(0)
+      .when('withholdingType', { is: 'percentage', then: Joi.number().max(100) }),
     withholdingAccount: Joi.string().custom(objectId).allow('', null),
     message: Joi.string().trim().allow('', null),
     memo: Joi.string().trim().allow('', null),
@@ -91,7 +101,7 @@ module.exports.getSales = {
     limit: Joi.number().integer().min(1).max(100).default(10),
     search: Joi.string().trim().allow(''),
     externalId: Joi.string().trim().allow(''),
-    sortBy: Joi.string().trim().default('createdAt'),
+    sortBy: Joi.string().trim().default('transactionDate'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
     status: Joi.string().valid('DRAFT', 'SENT', 'PARTIAL_PAID', 'PAID', 'OVERDUE', 'VOID'),
     paymentStatus: paymentStatusSchema,
