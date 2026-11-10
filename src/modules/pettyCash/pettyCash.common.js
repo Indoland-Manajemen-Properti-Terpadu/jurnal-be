@@ -5,10 +5,11 @@ const ApiError = require('../../utils/ApiError');
 const { Account } = require('../account/account.model');
 const { isHeadAccount } = require('../account/account.hierarchy');
 const { Tax } = require('../tax/tax.model');
-const { AccountMapping, GeneralSetting } = require('../setting/setting.model');
+const { AccountMapping } = require('../setting/setting.model');
 const { User } = require('../../models/user.model');
-const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
+const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
 const { PettyCashFund } = require('./pettyCashFund.model');
 const { PettyCashCashBook } = require('./pettyCashCashBook.model');
 const { PettyCashVoucher } = require('./pettyCashVoucher.model');
@@ -17,9 +18,6 @@ const { PettyCashSequence, PettyCashAuditLog, PettyCashUserRestriction } = requi
 const calc = require('./pettyCash.calc');
 const {
   APP_TIMEZONE,
-  APPROVAL_FLOWS,
-  APPROVAL_LEVEL,
-  APPROVAL_LEVEL_LABEL,
   CASH_BOOK_TYPE,
   CASH_POCKET,
   POCKET_TYPE,
@@ -583,62 +581,91 @@ const hasRight = (user, menuId, method) =>
   user.role === 'superadmin' ||
   (user.mergedPermissions || []).some((e) => e.menu && e.menu.menuId === menuId && e[method] === true);
 
-/** Permission of each approval level. */
-const APPROVAL_MENU = {
-  [APPROVAL_LEVEL.FINANCE]: MENU.PETTY_CASH_APPROVAL,
-  [APPROVAL_LEVEL.BM]: MENU.PETTY_CASH_APPROVAL_BM,
-  [APPROVAL_LEVEL.CF]: MENU.PETTY_CASH_APPROVAL_CF,
+/**
+ * Approval of petty cash documents goes through the shared approval engine (`approval.engine.js`); who approves
+ * each step is set in Settings > Alur Persetujuan (rules `PETTY_CASH_*`, see `approval.catalog.js`). Documents have
+ * `approvalPlan`, `approvalStage` and `approvals`; the cash advance has a second set for the Finance verification
+ * of its settlement (`PHASE.VERIFY`). Separation of duties stays petty cash's own (`assertDifferentUsers`, per fund
+ * with `singleUserOverride`), so the engine's own check is switched off.
+ */
+const ENGINE_OPTIONS = { segregation: false };
+
+/** Field names of the second approval phase of a cash advance (Finance verification). */
+const PHASE = {
+  VERIFY: { plan: 'verifyPlan', stage: 'verifyStage', approvals: 'verifications' },
+};
+
+/** The document as the engine sees it: the fields of `phase` under the engine's names (the document itself when none). */
+const phaseOf = (doc, phase) => {
+  if (!phase) return doc;
+  const field = (name) => ({
+    get: () => doc[phase[name]],
+    set: (value) => {
+      // eslint-disable-next-line no-param-reassign
+      doc[phase[name]] = value;
+    },
+    enumerable: true,
+  });
+  return Object.defineProperties(
+    { createdBy: doc.requester },
+    { approvalPlan: field('plan'), approvalStage: field('stage'), approvals: field('approvals') }
+  );
 };
 
 /**
- * Approval levels for a count or reimbursement submitted now: Building Manager then Chief Finance when
- * the site is a property management business (Settings > General, default yes), otherwise Finance alone.
- * @returns {Promise<Array<string>>}
+ * Send a document for approval: it keeps the plan of its rule (levels that apply to `amount`) and waits for the
+ * first level. Does not save.
+ * @param {Document} doc
+ * @param {string} key - step key of `approval.catalog.js`
+ * @param {number} [amount]
+ * @throws {ApiError} 400 when the rule has no approvers
  */
-const approvalFlowFor = async (site, session) => {
-  const setting = await GeneralSetting.findOne({ site }, { isPropertyManagement: 1 }).session(session || null);
-  return setting && setting.isPropertyManagement === false ? APPROVAL_FLOWS.DEFAULT : APPROVAL_FLOWS.PROPERTY_MANAGEMENT;
+const submitForApproval = async (doc, key, amount, phase) => {
+  const plan = await approvalService.getPlanFor(doc.site, key, amount);
+  engine.submitForApproval(phaseOf(doc, phase), plan);
 };
 
-/** Approval levels of a document (documents submitted before the setting existed follow BM then CF). */
-const approvalFlowOf = (doc) =>
-  doc.approvalFlow && doc.approvalFlow.length > 0 ? doc.approvalFlow : APPROVAL_FLOWS.PROPERTY_MANAGEMENT;
+/** Names of the roles the waiting level asks for. */
+const waitingFor = (view) => {
+  const level = view.approvalPlan[view.approvalStage];
+  const names = level.roles.map((r) => r.name).filter(Boolean);
+  return names.length > 0 ? names.join(' atau ') : level.name || 'role yang ditentukan';
+};
 
-/** Level a submitted count or reimbursement is waiting for. */
-const approvalStageOf = (doc) => doc.approvalStage || approvalFlowOf(doc)[0];
-
-/** Only a holder of the waiting level's permission may approve or reject at that level. */
-const assertApprovalLevel = (doc, actor) => {
-  const level = approvalStageOf(doc);
-  if (!hasRight(actor, APPROVAL_MENU[level], ACCESS_METHOD.UPDATE)) {
+/** Only a holder of a role of the waiting level may approve or reject at that level. */
+const assertApprovalLevel = (doc, actor, phase) => {
+  const view = phaseOf(doc, phase);
+  if (view.approvalStage === null || view.approvalStage === undefined) {
+    throw fail(httpStatus.CONFLICT, ERROR_CODE.INVALID_STATE_TRANSITION, 'Dokumen tidak sedang menunggu persetujuan');
+  }
+  if (!engine.openRoleFor(view, actor)) {
     throw fail(
       httpStatus.FORBIDDEN,
       ERROR_CODE.APPROVAL_LEVEL_FORBIDDEN,
-      `Dokumen ini sedang menunggu persetujuan ${APPROVAL_LEVEL_LABEL[level]}`,
-      { approvalStage: level }
+      `Dokumen ini sedang menunggu persetujuan ${waitingFor(view)}`,
+      { approvalStage: view.approvalStage }
     );
   }
-  return level;
 };
 
 /**
- * Give the waiting approval level of a count or reimbursement. Each level must be a different person,
- * and not one of `excluded` (the people who made the document).
- * @param {Document} doc - count or reimbursement, status SUBMITTED
+ * Give the waiting approval level of a document. Each level must be a different person, and not one of
+ * `excluded` (the people who made the document).
+ * @param {Document} doc - waiting for approval
  * @param {PettyCashFund} fund
  * @param {Array<[userId, message]>} excluded
  * @param {Object} ctx - { actor, session }
  * @returns {Promise<boolean>} true when this was the last level
  */
-const recordApproval = async (doc, fund, excluded, ctx) => {
-  const level = assertApprovalLevel(doc, ctx.actor);
+const recordApproval = async (doc, fund, excluded, ctx, phase) => {
+  assertApprovalLevel(doc, ctx.actor, phase);
   // eslint-disable-next-line no-restricted-syntax
   for (const [userId, message] of excluded) {
     // eslint-disable-next-line no-await-in-loop
     await assertDifferentUsers(fund, userId, ctx.actor.id, message, ctx);
   }
   // eslint-disable-next-line no-restricted-syntax
-  for (const approval of doc.approvals || []) {
+  for (const approval of phaseOf(doc, phase).approvals || []) {
     // eslint-disable-next-line no-await-in-loop
     await assertDifferentUsers(
       fund,
@@ -648,13 +675,24 @@ const recordApproval = async (doc, fund, excluded, ctx) => {
       ctx
     );
   }
-  doc.approvals.push({ level, by: ctx.actor.id, at: new Date() });
-  const flow = approvalFlowOf(doc);
-  const next = flow[flow.indexOf(level) + 1] || null;
-  // eslint-disable-next-line no-param-reassign
-  doc.approvalStage = next;
-  return next === null;
+  return engine.recordApproval(phaseOf(doc, phase), ctx.actor, undefined, ENGINE_OPTIONS);
 };
+
+/** Stop the waiting approval: nothing waits any more and the earlier approvals are cleared. The caller sets the status. */
+const recordRejection = (doc, reason, ctx, phase) => {
+  assertApprovalLevel(doc, ctx.actor, phase);
+  engine.recordRejection(phaseOf(doc, phase), ctx.actor, reason, ENGINE_OPTIONS);
+};
+
+/** Whether the user can approve or reject the document now (for the buttons of the frontend). */
+const canDecide = (doc, actor, phase) => !!actor && engine.canDecide(phaseOf(doc, phase), actor, ENGINE_OPTIONS);
+
+/** The JSON of a document with `canDecide` for the user (and `canVerify` for the verification phase of an advance). */
+const withApprovalView = (doc, actor, extra = {}) => ({
+  ...doc.toJSON(),
+  canDecide: canDecide(doc, actor),
+  ...extra,
+});
 
 /** Group journal lines per account (net), so an account is updated once per journal. */
 const netByAccount = (lines) => {
@@ -766,9 +804,12 @@ module.exports = {
   assertNotBlocked,
   userName,
   hasRight,
-  approvalFlowFor,
-  approvalStageOf,
+  PHASE,
+  submitForApproval,
   assertApprovalLevel,
   recordApproval,
+  recordRejection,
+  canDecide,
+  withApprovalView,
   netByAccount,
 };

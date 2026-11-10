@@ -95,9 +95,6 @@ const generalSettingSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     decimalPrecision: { type: Number, default: 2, min: 0, max: 4 },
-    // the app runs a property management business: petty cash counts and reimbursements are approved by
-    // the Building Manager, then the Chief Finance; otherwise by Finance alone (Persetujuan Kas Kecil)
-    isPropertyManagement: { type: Boolean, default: true },
     // DEPRECATED: the amount from which a PO or payment also needs a second approval level now lives in the
     // approval rule (`ApprovalRule.levels[].minAmount`, Settings > Alur Persetujuan). It only seeds the default rule
     // of a site that has none yet (0: no second level).

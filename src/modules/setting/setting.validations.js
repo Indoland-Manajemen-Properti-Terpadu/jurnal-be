@@ -73,7 +73,9 @@ module.exports.batchUpdateAccountMappings = {
 module.exports.updateGeneralSetting = {
   body: Joi.object().keys({
     decimalPrecision: Joi.number().integer().min(0).max(4),
-    isPropertyManagement: Joi.boolean(),
+    // removed: petty cash approval levels now come from Settings > Alur Persetujuan. Accepted and ignored so a
+    // frontend that still sends it keeps working; remove once the frontend no longer does
+    isPropertyManagement: Joi.any().strip(),
     purchaseHighValueLimit: Joi.number().min(0),
     purchaseSegregationOfDuties: Joi.boolean(),
   }),

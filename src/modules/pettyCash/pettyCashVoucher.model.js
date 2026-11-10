@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
+const { approvalFields } = require('../approval/approval.fields');
+const { approvalView } = require('../approval/approval.engine');
 const { CASH_POCKET, VOUCHER_STATUS, VOUCHER_SOURCE } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
@@ -41,6 +43,8 @@ const pettyCashVoucherSchema = mongoose.Schema(
     totalAmount: { type: Number, required: true, min: 0.01 },
     status: { type: String, enum: Object.values(VOUCHER_STATUS), default: VOUCHER_STATUS.DRAFT },
     requestedBy: { type: ObjectId, ref: 'User', required: true },
+    // approvalPlan / approvalStage / approvals: see `approvalFields` (Settings > Alur Persetujuan)
+    ...approvalFields,
     submittedAt: { type: Date, default: null },
     approvedBy: { type: ObjectId, ref: 'User', default: null },
     approvedAt: { type: Date, default: null },
@@ -63,6 +67,13 @@ pettyCashVoucherSchema.index(
 pettyCashVoucherSchema.index({ site: 1, fund: 1, status: 1 });
 pettyCashVoucherSchema.index({ fund: 1, receiptNumber: 1 });
 
+// `approvalStage` is absent when the document is populated with a narrow `select`; skip it then
+pettyCashVoucherSchema.options.toJSON = {
+  transform: (doc, ret) => {
+    if (ret.approvalStage !== undefined) ret.pendingApprovers = approvalView(ret).pendingApprovers; // eslint-disable-line no-param-reassign
+    return ret;
+  },
+};
 pettyCashVoucherSchema.plugin(toJSON);
 pettyCashVoucherSchema.plugin(paginate);
 pettyCashVoucherSchema.plugin(mongooseDelete, { deletedAt: true });

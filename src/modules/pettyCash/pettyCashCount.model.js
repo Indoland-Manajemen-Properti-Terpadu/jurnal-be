@@ -1,18 +1,10 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { APPROVAL_LEVEL, pendingApproversOf, COUNT_STATUS, VARIANCE_TYPE } = require('./pettyCash.constant');
+const { approvalFields } = require('../approval/approval.fields');
+const { approvalView } = require('../approval/approval.engine');
+const { COUNT_STATUS, VARIANCE_TYPE } = require('./pettyCash.constant');
 
 const { ObjectId } = mongoose.Schema.Types;
-
-/** One approval level given (see `APPROVAL_FLOWS`). */
-const approvalSchema = mongoose.Schema(
-  {
-    level: { type: String, enum: Object.values(APPROVAL_LEVEL), required: true },
-    by: { type: ObjectId, ref: 'User', required: true },
-    at: { type: Date, required: true },
-  },
-  { _id: false }
-);
 
 /** Count result of one pocket: cash is counted by denomination, non-cash pockets by their reported balance. */
 const pocketResultSchema = mongoose.Schema(
@@ -56,13 +48,9 @@ const pettyCashCountSchema = mongoose.Schema(
     varianceType: { type: String, enum: Object.values(VARIANCE_TYPE), required: true },
     reason: { type: String, trim: true, default: null, maxlength: 500 },
     status: { type: String, enum: Object.values(COUNT_STATUS), default: COUNT_STATUS.DRAFT },
+    // approvalPlan / approvalStage / approvals: see `approvalFields` (Settings > Alur Persetujuan)
+    ...approvalFields,
     submittedAt: { type: Date, default: null },
-    // approval levels of this document, in order (BM then CF, or FINANCE); empty on documents submitted
-    // before the setting existed, which follow BM then CF
-    approvalFlow: { type: [{ type: String, enum: Object.values(APPROVAL_LEVEL) }], default: [] },
-    // next approval level while SUBMITTED; null once approved
-    approvalStage: { type: String, enum: Object.values(APPROVAL_LEVEL), default: null },
-    approvals: { type: [approvalSchema], default: [] },
     approvedBy: { type: ObjectId, ref: 'User', default: null },
     approvedAt: { type: Date, default: null },
     rejectedBy: { type: ObjectId, ref: 'User', default: null },
@@ -77,9 +65,10 @@ pettyCashCountSchema.index({ site: 1, countNumber: 1 }, { unique: true });
 pettyCashCountSchema.index({ site: 1, fund: 1, status: 1 });
 
 // `approvalStage` is absent when the document is populated with a narrow `select`; skip it then
+// (`canDecide` needs the user: services add it with `common.withApprovalView`)
 pettyCashCountSchema.options.toJSON = {
   transform: (doc, ret) => {
-    if (ret.approvalStage !== undefined) ret.pendingApprovers = pendingApproversOf(ret); // eslint-disable-line no-param-reassign
+    if (ret.approvalStage !== undefined) ret.pendingApprovers = approvalView(ret).pendingApprovers; // eslint-disable-line no-param-reassign
     return ret;
   },
 };

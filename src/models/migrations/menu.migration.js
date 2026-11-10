@@ -132,7 +132,7 @@ const data = [
     name: 'Alur Persetujuan',
     parentMenuId: MENU.SETTING,
     description:
-      'Mengatur siapa yang menyetujui setiap langkah persetujuan (saat ini pembelian): tingkat berurutan, role pada tiap tingkat, dan apakah cukup salah satu atau harus semua role. Memilih role otomatis memberinya hak menu persetujuan yang sesuai.',
+      'Mengatur siapa yang menyetujui setiap langkah persetujuan (pembelian dan kas kecil): tingkat berurutan, role pada tiap tingkat, dan apakah cukup salah satu atau harus semua role. Memilih role otomatis memberinya hak menu persetujuan yang sesuai.',
     actions: {
       read: 'Melihat pengaturan alur persetujuan dan daftar role yang bisa dipilih.',
       update:
@@ -236,14 +236,13 @@ const data = [
   },
   {
     menuId: MENU.PETTY_CASH_APPROVAL,
-    name: 'Persetujuan Kas Kecil',
+    name: 'Persetujuan Kas Kecil (lama)',
     parentMenuId: MENU.PETTY_CASH,
     description:
-      'Persetujuan Finance atas voucher dan kasbon, serta opname dan reimbursement bila aplikasi tidak dipakai untuk property management (Pengaturan > Umum). Untuk property management, opname dan reimbursement disetujui lewat menu Persetujuan Building Manager dan Chief Finance. Tidak bisa menyetujui dokumen yang dibuat sendiri (pemisahan tugas).',
+      'Tidak dipakai lagi: persetujuan kas kecil kini diatur per dokumen di Pengaturan > Alur Persetujuan (menu Persetujuan Opname, Reimbursement, Voucher, Kasbon, dan Verifikasi Kasbon). Menu ini hanya dipertahankan agar data role lama tidak hilang.',
     actions: {
-      read: 'Melihat voucher, kasbon, opname, dan reimbursement yang menunggu persetujuan.',
-      update:
-        'Menyetujui atau menolak voucher di atas batas dan pengajuan kasbon; menyetujui atau menolak opname dan reimbursement bila aplikasi tidak dipakai untuk property management; mengisi atau mengoreksi akun beban pertanggungjawaban kasbon; memverifikasi atau mengembalikan pertanggungjawaban kasbon (verifikasi Finance).',
+      read: 'Tidak dipakai.',
+      update: 'Tidak dipakai.',
     },
     enabled: ['r', 'u'],
   },
@@ -262,26 +261,82 @@ const data = [
   },
   {
     menuId: MENU.PETTY_CASH_APPROVAL_BM,
-    name: 'Persetujuan Building Manager',
+    name: 'Persetujuan Building Manager (lama)',
     parentMenuId: MENU.PETTY_CASH,
     description:
-      'Khusus property management (Pengaturan > Umum): persetujuan tahap pertama untuk opname kas dan reimbursement (top-up) kas kecil, sebelum Chief Finance. Tidak bisa menyetujui dokumen yang dibuat atau dihitung sendiri.',
-    actions: {
-      read: 'Melihat opname dan reimbursement yang menunggu persetujuan.',
-      update: 'Menyetujui atau menolak opname kas dan reimbursement pada tahap Building Manager.',
-    },
+      'Tidak dipakai lagi: tingkat persetujuan opname dan reimbursement kini diatur di Pengaturan > Alur Persetujuan. Menu ini hanya dipertahankan agar data role lama tidak hilang.',
+    actions: { read: 'Tidak dipakai.', update: 'Tidak dipakai.' },
     enabled: ['r', 'u'],
   },
   {
     menuId: MENU.PETTY_CASH_APPROVAL_CF,
-    name: 'Persetujuan Chief Finance',
+    name: 'Persetujuan Chief Finance (lama)',
     parentMenuId: MENU.PETTY_CASH,
     description:
-      'Khusus property management (Pengaturan > Umum): persetujuan tahap akhir untuk opname kas dan reimbursement (top-up) kas kecil, setelah Building Manager. Harus orang yang berbeda dari penyetuju Building Manager.',
+      'Tidak dipakai lagi: tingkat persetujuan opname dan reimbursement kini diatur di Pengaturan > Alur Persetujuan. Menu ini hanya dipertahankan agar data role lama tidak hilang.',
+    actions: { read: 'Tidak dipakai.', update: 'Tidak dipakai.' },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL_COUNT,
+    name: 'Persetujuan Opname Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Persetujuan opname (penghitungan fisik) kas kecil. Role dan tingkat persetujuannya diatur di Pengaturan > Alur Persetujuan; hak ini otomatis diberikan ke role yang dipilih di sana. Tidak bisa menyetujui opname yang dibuat atau dihitung sendiri (pemisahan tugas).',
     actions: {
-      read: 'Melihat opname dan reimbursement yang menunggu persetujuan.',
+      read: 'Melihat opname yang menunggu persetujuan.',
       update:
-        'Menyetujui atau menolak opname kas dan reimbursement pada tahap Chief Finance. Opname yang disetujui di tahap ini menyesuaikan buku kas; reimbursement siap diterima dananya.',
+        'Menyetujui atau menolak opname kas pada tingkat yang sedang menunggu. Opname yang disetujui di tingkat terakhir menyesuaikan buku kas kecil.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL_RMB,
+    name: 'Persetujuan Reimbursement Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Persetujuan reimbursement (pengisian kembali) kas kecil. Role dan tingkatnya diatur di Pengaturan > Alur Persetujuan; hak ini otomatis diberikan ke role yang dipilih di sana. Tidak bisa menyetujui reimbursement yang diajukan sendiri.',
+    actions: {
+      read: 'Melihat reimbursement yang menunggu persetujuan.',
+      update:
+        'Menyetujui atau menolak reimbursement pada tingkat yang sedang menunggu. Reimbursement yang ditolak melepas vouchernya untuk diajukan ulang.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL_VCH,
+    name: 'Persetujuan Voucher Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Persetujuan voucher kas kecil yang nilainya mencapai batas persetujuan kas kecil tersebut. Role dan tingkatnya diatur di Pengaturan > Alur Persetujuan. Tidak bisa menyetujui voucher yang dibuat sendiri.',
+    actions: {
+      read: 'Melihat voucher yang menunggu persetujuan.',
+      update: 'Menyetujui voucher (uang baru boleh dikeluarkan setelah disetujui) atau menolaknya.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL_ADV,
+    name: 'Persetujuan Kasbon',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Persetujuan pengajuan kasbon yang nilainya mencapai batas persetujuan kasbon kas kecil tersebut. Role dan tingkatnya diatur di Pengaturan > Alur Persetujuan. Tidak bisa menyetujui kasbon sendiri.',
+    actions: {
+      read: 'Melihat pengajuan kasbon yang menunggu persetujuan.',
+      update: 'Menyetujui pengajuan kasbon (boleh dengan nominal lebih kecil) atau menolaknya.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_APPROVAL_ADV_VERIFY,
+    name: 'Verifikasi Pertanggungjawaban Kasbon',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Verifikasi Finance atas pertanggungjawaban kasbon (setelah diperiksa custodian). Role dan tingkatnya diatur di Pengaturan > Alur Persetujuan. Verifikator harus orang lain dari pengaju dan custodian yang memeriksa.',
+    actions: {
+      read: 'Melihat pertanggungjawaban kasbon yang menunggu verifikasi Finance.',
+      update:
+        'Memverifikasi pertanggungjawaban kasbon (kwitansi menjadi voucher menunggu reimbursement), mengembalikannya ke pengaju, dan mengisi atau mengoreksi akun beban baris kwitansi.',
     },
     enabled: ['r', 'u'],
   },

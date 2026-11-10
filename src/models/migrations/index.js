@@ -18,6 +18,7 @@ const paymentMethodMigration = require('./paymentMethod.migration');
 const accountMappingMigration = require('./accountMapping.migration');
 const approvalRuleMigration = require('./approvalRule.migration');
 const approvalDocsMigration = require('./approvalDocs.migration');
+const pettyCashApprovalDocsMigration = require('./pettyCashApprovalDocs.migration');
 const productMasterMigration = require('./productMaster.migration');
 const saleAdjustedAmountMigration = require('./saleAdjustedAmount.migration');
 const userExternalIndexMigration = require('./userExternalIndex.migration');
@@ -64,6 +65,8 @@ const startMigration = validate(async () => {
   await approvalRuleMigration.migrate();
   // documents that were waiting for approval keep waiting, now against the plan of the rule
   await approvalDocsMigration.migrate();
+  // petty cash documents that were waiting for the old hardcoded levels wait against the plan of the rule
+  await pettyCashApprovalDocsMigration.migrate();
 
   console.log('--- All Migrations Finished ---');
 });

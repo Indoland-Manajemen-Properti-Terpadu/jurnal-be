@@ -22,9 +22,13 @@ const ctxOf = (req) => ({ site: req.site.id, actor: req.user, ip: req.ip });
  * Users who only have the "Kasbon" menu (staff requesting advances) see their own advances only.
  */
 const seesAllAdvances = (user) =>
-  [MENU.PETTY_CASH, MENU.PETTY_CASH_CUSTODIAN, MENU.PETTY_CASH_APPROVAL, MENU.PETTY_CASH_ADVANCE_CONTROL].some((menuId) =>
-    hasRight(user, menuId, ACCESS_METHOD.READ)
-  );
+  [
+    MENU.PETTY_CASH,
+    MENU.PETTY_CASH_CUSTODIAN,
+    MENU.PETTY_CASH_APPROVAL_ADV,
+    MENU.PETTY_CASH_APPROVAL_ADV_VERIFY,
+    MENU.PETTY_CASH_ADVANCE_CONTROL,
+  ].some((menuId) => hasRight(user, menuId, ACCESS_METHOD.READ));
 
 const assertCanSeeAdvance = async (req, advanceId) => {
   if (seesAllAdvances(req.user)) return;
@@ -99,7 +103,7 @@ module.exports.createVoucher = catchAsync(async (req, res) => {
 });
 
 module.exports.getVoucher = catchAsync(async (req, res) => {
-  const data = await voucherService.getVoucher(req.params.voucherId, req.site.id);
+  const data = await voucherService.getVoucher(req.params.voucherId, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get petty cash voucher success', data);
 });
 
@@ -148,7 +152,8 @@ module.exports.getAttachmentUrl = catchAsync(async (req, res) => {
   const voucherReaders = [
     MENU.PETTY_CASH,
     MENU.PETTY_CASH_VOUCHER,
-    MENU.PETTY_CASH_APPROVAL,
+    MENU.PETTY_CASH_APPROVAL_VCH,
+    MENU.PETTY_CASH_APPROVAL_RMB,
     MENU.PETTY_CASH_REIMBURSEMENT,
     MENU.PETTY_CASH_DISBURSE,
   ];
@@ -184,7 +189,7 @@ module.exports.createCount = catchAsync(async (req, res) => {
 });
 
 module.exports.getCount = catchAsync(async (req, res) => {
-  const data = await countService.getCount(req.params.countId, req.site.id);
+  const data = await countService.getCount(req.params.countId, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get petty cash count success', data);
 });
 
@@ -226,7 +231,7 @@ module.exports.getReimbursements = catchAsync(async (req, res) => {
 });
 
 module.exports.getReimbursement = catchAsync(async (req, res) => {
-  const data = await reimbursementService.getReimbursement(req.params.reimbursementId, req.site.id);
+  const data = await reimbursementService.getReimbursement(req.params.reimbursementId, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get reimbursement success', data);
 });
 
@@ -254,7 +259,7 @@ module.exports.disburseReimbursement = catchAsync(async (req, res) => {
 
 module.exports.getAdvances = catchAsync(async (req, res) => {
   const scope = seesAllAdvances(req.user) ? {} : { requester: req.user.id };
-  const data = await advanceService.getAdvances(req.site.id, req.query, scope);
+  const data = await advanceService.getAdvances(req.site.id, req.query, scope, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get cash advances success', data);
 });
 
@@ -265,7 +270,7 @@ module.exports.createAdvance = catchAsync(async (req, res) => {
 
 module.exports.getAdvance = catchAsync(async (req, res) => {
   await assertCanSeeAdvance(req, req.params.advanceId);
-  const data = await advanceService.getAdvance(req.params.advanceId, req.site.id);
+  const data = await advanceService.getAdvance(req.params.advanceId, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get cash advance success', data);
 });
 
