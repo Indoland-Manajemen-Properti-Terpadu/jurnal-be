@@ -10,6 +10,7 @@
 const mongoose = require('mongoose');
 const moment = require('moment');
 const config = require('../src/config/config');
+require('../src/modules/tag/tag.model'); // Asset autopopulates tags, so the Tag model must be registered
 const { Asset } = require('../src/modules/asset/asset.model');
 const proappsClient = require('../src/modules/asset/proapps.client');
 
