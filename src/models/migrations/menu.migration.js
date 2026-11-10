@@ -43,7 +43,7 @@ const data = [
     name: 'Profit & Loss',
     parentMenuId: MENU.GENLEDGER,
     description: 'Laporan Laba Rugi (Profit & Loss) per periode. Hanya untuk dilihat, tidak ada aksi ubah data.',
-    actions: { read: 'Melihat laporan Profit & Loss.' },
+    actions: { read: 'Melihat laporan Profit & Loss, termasuk export PDF/Excel/CSV dan print.' },
     enabled: ['r'],
   },
   {
