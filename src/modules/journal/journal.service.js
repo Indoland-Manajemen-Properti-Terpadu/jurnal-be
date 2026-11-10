@@ -26,6 +26,7 @@ const { Tag } = require('../tag/tag.model');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
 const { Account } = AccountModule.model;
+const { getSourceLabel } = require('./journal.source');
 const { assertPostableAccounts, isHeadAccount, isPostableEnforced } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
@@ -202,6 +203,7 @@ const attachJournalDetails = async (journals) => {
     const details = (journal.transactionDetail || []).map((id) => detailById.get(String(id))).filter(Boolean);
     return {
       ...journal,
+      sourceLabel: getSourceLabel(journal.sourceType),
       transactionDetail: details,
       totalDebit: _.sumBy(details, 'debit') || 0,
       totalCredit: _.sumBy(details, 'credit') || 0,

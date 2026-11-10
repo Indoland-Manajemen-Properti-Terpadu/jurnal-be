@@ -8,6 +8,7 @@ const { Account } = require('../account/account.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { JournalTransaction } = require('../journal/journal.model');
 const journalService = require('../journal/journal.service');
+const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const { BankStatement } = require('./bankStatement.model');
 const { ReconciliationMatch } = require('./reconciliationMatch.model');
 const { Tax } = require('../tax/tax.model');
@@ -749,6 +750,8 @@ const createReconciliationAdjustment = async (
         transactionType: 'DEFAULT',
         transactionDetail: [bankDetail, offsetDetail],
         notes: notes || bankStatement.description || 'Auto adjustment from bank reconciliation',
+        sourceType: SOURCE.BANK_RECONCILIATION,
+        sourceId: bankStatement._id,
         site,
       },
       session,
@@ -1187,6 +1190,8 @@ const createMappingCash = async ({ bankStatementId, accountId, taxId, notes, des
         transactionType: 'DEFAULT',
         transactionDetail,
         notes: notes || bankStatement.description || 'Transaction Mapping from bank reconciliation',
+        sourceType: SOURCE.BANK_RECONCILIATION,
+        sourceId: bankStatement._id,
         site,
       },
       session,

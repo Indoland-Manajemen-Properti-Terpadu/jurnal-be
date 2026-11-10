@@ -27,6 +27,7 @@ const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('../pendingChange
 const pendingChangeService = require('../pendingChange/pendingChange.service');
 const settingService = require('../setting/setting.service');
 const journalService = require('../journal/journal.service');
+const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const { API_ACTOR } = require('../../constant/actor');
@@ -218,6 +219,8 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
             site: sale.site,
             transactionDate: sale.transactionDate,
             description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
+            sourceType: SOURCE.SALE,
+            sourceId: sale._id,
             transactionDetail: journalDetails,
           }, session, performedBy);
 
@@ -960,6 +963,8 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
             site: sale.site,
             transactionDate: new Date(),
             description: `Auto journal reversal denda for Voided Sale ${sale.transactionNumber}`,
+            sourceType: SOURCE.SALE,
+            sourceId: sale._id,
             transactionDetail: journalDetails,
           },
           null,

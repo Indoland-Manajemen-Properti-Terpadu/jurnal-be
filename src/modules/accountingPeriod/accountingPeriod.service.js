@@ -217,6 +217,8 @@ module.exports.processCloseBook = async (period, data, session) => {
         transactionType: 'CLOSING',
         transactionDetail: closingDetailsPayload,
         notes: `Jurnal Penutup Periode ${period.name}`,
+        sourceType: 'PERIOD_CLOSING',
+        sourceId: period._id,
         site,
       },
       session,
