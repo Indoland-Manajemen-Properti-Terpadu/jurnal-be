@@ -11,6 +11,7 @@ const { Sale } = require('../sale/sale.model');
 const { Tax } = require('../tax/tax.model');
 const { SALE_STATUS, SALE_ADJUSTMENT_TYPE } = require('../sale/sale.constant');
 const journalService = require('../journal/journal.service');
+const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
@@ -354,6 +355,8 @@ const _approveFineChange = async (pendingChange, siteId) => {
         site: siteId,
         transactionDate: new Date(), // Always use current date for approval
         description: `Penyesuaian Denda Invoice ${sale.transactionNumber}`,
+        sourceType: SOURCE.SALE_ADJUSTMENT,
+        sourceId: sale._id,
         transactionDetail: journalDetails,
       },
       null,
@@ -656,6 +659,8 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
       site: siteId,
       transactionDate: new Date(),
       description: `Penyesuaian Nilai Invoice ${sale.transactionNumber}`,
+      sourceType: SOURCE.SALE_ADJUSTMENT,
+      sourceId: sale._id,
       transactionDetail: journalDetails,
     },
     null,
@@ -769,6 +774,8 @@ const _approveSaleAddItemChange = async (pendingChange, siteId) => {
         site: siteId,
         transactionDate: sale.transactionDate || new Date(),
         description: `Auto journal for Sale ${sale.transactionNumber} - ${payload.productName}`,
+        sourceType: SOURCE.SALE_ADJUSTMENT,
+        sourceId: sale._id,
         transactionDetail: journalDetails,
       },
       null,
@@ -908,6 +915,8 @@ const _approveSaleRemoveItemChange = async (pendingChange, siteId) => {
           site: siteId,
           transactionDate: new Date(),
           description: `Auto Journal Reversal for Removed Item ${payload.productName} - Sale ${sale.transactionNumber}`,
+          sourceType: SOURCE.SALE_ADJUSTMENT,
+          sourceId: sale._id,
           transactionDetail: [
             {
               account: revAccount._id || revAccount,

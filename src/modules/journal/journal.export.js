@@ -8,6 +8,7 @@
  */
 const moment = require('moment');
 const { PDF_COLOR } = require('../../constant/pdf');
+const { getSourceLabel } = require('./journal.source');
 
 const HEADER = [
   'No. Jurnal',
@@ -25,7 +26,7 @@ const HEADER = [
 
 const formatDate = (d) => (d ? moment(d).format('DD/MM/YYYY') : '-');
 const formatNumber = (n) => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 });
-const sourceLabel = (journal) => (journal.sourceType ? journal.sourceType : 'Manual');
+const sourceLabel = (journal) => journal.sourceLabel || getSourceLabel(journal.sourceType);
 
 const escapeHtml = (value) =>
   String(value === undefined || value === null ? '' : value)

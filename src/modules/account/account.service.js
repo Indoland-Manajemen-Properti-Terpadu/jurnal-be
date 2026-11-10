@@ -1148,6 +1148,7 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
         transactionType: 'OPENING_BALANCE',
         isOpeningBalance: true,
         notes: 'Saldo awal',
+        sourceType: 'OPENING_BALANCE',
         site,
         transactionDetail: lines.map((line) => ({
           ...line,

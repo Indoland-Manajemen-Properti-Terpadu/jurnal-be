@@ -13,6 +13,7 @@ const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model
 const settingService = require('../setting/setting.service');
 const { PDF_COLOR } = require('../../constant/pdf');
 const journalService = require('../journal/journal.service');
+const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
@@ -451,6 +452,8 @@ const applySalePayment = async (data, performedBy, session) => {
       transactionType: 'DEFAULT',
       transactionDetail,
       notes: `Penerimaan pembayaran penjualan ${sale.transactionNumber}`,
+      sourceType: SOURCE.SALE_PAYMENT,
+      sourceId: sale._id,
       site: data.site,
     },
     session,
