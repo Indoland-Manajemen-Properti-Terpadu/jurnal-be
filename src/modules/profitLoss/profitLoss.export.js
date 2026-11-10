@@ -3,7 +3,7 @@ const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { ROW } = require('./profitLoss.calc');
+const { ROW, labelsOf } = require('./profitLoss.calc');
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -17,18 +17,22 @@ const numberOf = (row) => (row.account ? row.account.accountNumber : '');
 const day = (d) => moment(d).format('DD/MM/YYYY');
 
 /** Heading lines of the sheet: title, company, period, currency. */
-const headerLines = (report, companyName) => [
-  'PROFIT & LOSS',
-  companyName || '',
-  `PERIODE ${day(report.startDate)} S/D ${day(report.endDate)}`,
-  '(dalam Rupiah)',
-];
+const headerLines = (report, companyName) => {
+  const text = labelsOf(report.lang).report;
+  return [
+    text.title,
+    companyName || '',
+    `${text.period} ${day(report.startDate)} ${text.until} ${day(report.endDate)}`,
+    text.currency,
+  ];
+};
 
 const fileName = (report, ext) =>
   `profit-loss-${moment(report.startDate).format('YYYYMMDD')}-${moment(report.endDate).format('YYYYMMDD')}.${ext}`;
 
 const toHtml = (report, companyName) => {
   const [title, company, period, currency] = headerLines(report, companyName);
+  const text = labelsOf(report.lang).report;
   const body = report.rows
     .map((row) => {
       if (row.type === ROW.BLANK) return '<tr class="blank"><td colspan="4">&nbsp;</td></tr>';
@@ -54,7 +58,11 @@ const toHtml = (report, companyName) => {
 <div class="head"><b>${escapeHtml(title)}</b><br>${escapeHtml(company)}<br>${escapeHtml(period)}<br>${escapeHtml(
     currency
   )}</div>
-<table><thead><tr><th rowspan="2">Account Number</th><th rowspan="2">Account Name</th><th colspan="2" class="center">RUPIAH</th></tr><tr><th class="right">Debit</th><th class="right">Credit</th></tr></thead><tbody>${body}</tbody></table>
+<table><thead><tr><th rowspan="2">${escapeHtml(text.number)}</th><th rowspan="2">${escapeHtml(
+    text.name
+  )}</th><th colspan="2" class="center">RUPIAH</th></tr><tr><th class="right">${escapeHtml(
+    text.debit
+  )}</th><th class="right">${escapeHtml(text.credit)}</th></tr></thead><tbody>${body}</tbody></table>
 </body></html>`;
 };
 
@@ -63,11 +71,12 @@ const toPdf = (report, companyName) => htmlToPdf(toHtml(report, companyName), { 
 
 /** @returns {Buffer} */
 const toXlsx = (report, companyName) => {
+  const text = labelsOf(report.lang).report;
   const sheet = [
     ...headerLines(report, companyName).map((line) => [line]),
     [],
     ['', '', 'RUPIAH', ''],
-    ['Account Number', 'Account Name', 'Debit', 'Credit'],
+    [text.number, text.name, text.debit, text.credit],
     ...report.rows.map((row) => [
       numberOf(row),
       row.label,
@@ -91,8 +100,9 @@ const toXlsx = (report, companyName) => {
 /** @returns {Promise<string>} */
 const toCsv = (report) =>
   new Promise((resolve, reject) => {
+    const text = labelsOf(report.lang).report;
     const rows = [
-      ['Account Number', 'Account Name', 'Debit', 'Credit'],
+      [text.number, text.name, text.debit, text.credit],
       ...report.rows
         .filter((r) => r.type !== ROW.BLANK)
         .map((r) => [numberOf(r), r.label, r.debit === null ? '' : r.debit, r.credit === null ? '' : r.credit]),

@@ -239,6 +239,8 @@ module.exports.getJournalTransactions = async ({ site, filters = {}, options = {
 
 // Hard cap so an export cannot load an unbounded number of journals into memory
 const EXPORT_MAX_JOURNALS = 20000;
+// A PDF is rendered by Chromium from one HTML table; a very large table makes the render fail (CSV and Excel are fine)
+const EXPORT_MAX_JOURNALS_PDF = 2000;
 
 /**
  * All journals matching the same filters as getJournalTransactions, without pagination (for export).
@@ -247,15 +249,19 @@ const EXPORT_MAX_JOURNALS = 20000;
  * @param {String} params.site
  * @param {Object} [params.filters]
  * @param {String} [params.sortBy] - e.g. 'transactionDate:asc'
+ * @param {Number} [params.maxJournals] - cap of this export, default EXPORT_MAX_JOURNALS
+ * @param {String} [params.format] - named in the message when the cap is exceeded, e.g. 'PDF'
  * @returns {Promise<Array>}
  */
-module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy }) => {
+module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy, maxJournals = EXPORT_MAX_JOURNALS, format }) => {
   const filter = await resolveJournalFilter(site, filters);
   const total = await JournalTransaction.countDocuments({ ...filter, deleted: false });
-  if (total > EXPORT_MAX_JOURNALS) {
+  if (total > maxJournals) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      `Jumlah jurnal (${total}) melebihi batas export ${EXPORT_MAX_JOURNALS}. Persempit filter, mis. rentang tanggal.`
+      `Jumlah jurnal (${total}) melebihi batas export${format ? ` ${format}` : ''} ${maxJournals}. Persempit filter, mis. rentang tanggal${
+        format === 'PDF' ? ', atau gunakan export Excel/CSV' : ''
+      }.`
     );
   }
 
@@ -271,6 +277,7 @@ module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy }
 };
 
 module.exports.EXPORT_MAX_JOURNALS = EXPORT_MAX_JOURNALS;
+module.exports.EXPORT_MAX_JOURNALS_PDF = EXPORT_MAX_JOURNALS_PDF;
 
 module.exports.getJournalTransactionByAccount = async (filter, options = {}, performedBy = null) => {
   const { transactionDetail, ...transactionFilterBase } = filter;

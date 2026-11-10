@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const profitLossService = require('./profitLoss.service');
 const exporter = require('./profitLoss.export');
+const { accountIdsOf } = require('../../utils/reportFilter');
 
 const load = (req, paged = false) =>
   profitLossService.getProfitLoss({
@@ -10,7 +11,8 @@ const load = (req, paged = false) =>
     period: req.query.period,
     startDate: req.query.startDate,
     endDate: req.query.endDate,
-    accountIds: req.query.accountIds ? [].concat(req.query.accountIds) : undefined,
+    accountIds: accountIdsOf(req.query),
+    lang: req.query.lang,
     ...(paged ? { page: req.query.page, limit: req.query.limit } : {}),
   });
 

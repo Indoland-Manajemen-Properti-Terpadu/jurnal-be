@@ -47,6 +47,14 @@ const data = [
     enabled: ['r'],
   },
   {
+    menuId: MENU.GENLEDGER_TB,
+    name: 'Trial Balance',
+    parentMenuId: MENU.GENLEDGER,
+    description: 'Laporan Neraca Saldo (Trial Balance) per periode. Hanya untuk dilihat, tidak ada aksi ubah data.',
+    actions: { read: 'Melihat laporan Trial Balance, termasuk export PDF/Excel/CSV dan print.' },
+    enabled: ['r'],
+  },
+  {
     menuId: MENU.SALES,
     name: 'Sales',
     description: 'Penjualan: invoice, pembayaran, kwitansi, dan piutang per customer.',

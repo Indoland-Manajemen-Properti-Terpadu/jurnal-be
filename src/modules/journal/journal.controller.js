@@ -75,7 +75,7 @@ module.exports.getJournalTransactions = catchAsync(async (req, res) => {
 const UTF8_BOM = String.fromCharCode(0xfeff);
 
 // Same filters as getJournalTransactions, so an export always matches what the list shows
-const loadJournalsForExport = async (req) => {
+const loadJournalsForExport = async (req, limits = {}) => {
   const asArray = (value) => (value === undefined ? undefined : [].concat(value));
   const { account, tags, status, sortBy, ...query } = req.query;
   const filters = {
@@ -89,6 +89,7 @@ const loadJournalsForExport = async (req) => {
     site: req.site.id,
     filters,
     sortBy: sortBy || 'transactionDate:asc',
+    ...limits,
   });
   return { journals, startDate, endDate };
 };
@@ -118,7 +119,10 @@ module.exports.exportJournalsCsv = catchAsync(async (req, res) => {
 });
 
 module.exports.exportJournalsPdf = catchAsync(async (req, res) => {
-  const { journals, startDate, endDate } = await loadJournalsForExport(req);
+  const { journals, startDate, endDate } = await loadJournalsForExport(req, {
+    maxJournals: journalTransactionService.EXPORT_MAX_JOURNALS_PDF,
+    format: 'PDF',
+  });
   let buffer;
   try {
     buffer = await htmlToPdf(journalExport.buildPdfHtml(journals, startDate, endDate), {

@@ -10,6 +10,8 @@ const CHROME_PATHS = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 ];
 
+const RENDER_TIMEOUT_MS = 120000;
+
 let browserPromise = null;
 
 const findChrome = () => {
@@ -51,8 +53,10 @@ const htmlToPdf = async (html, { format = 'A4', landscape = false, margin = '15m
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
-    await page.setContent(html, { waitUntil: 'load' });
+    // a large table needs longer than the 30 seconds default of puppeteer
+    await page.setContent(html, { waitUntil: 'load', timeout: RENDER_TIMEOUT_MS });
     const pdf = await page.pdf({
+      timeout: RENDER_TIMEOUT_MS,
       format,
       landscape,
       printBackground: true,
@@ -60,7 +64,8 @@ const htmlToPdf = async (html, { format = 'A4', landscape = false, margin = '15m
     });
     return Buffer.from(pdf);
   } catch (error) {
-    logger.error('PDF render failed', { error: error.message });
+    // the logger prints the message only, so the cause goes in the message
+    logger.error(`PDF render failed: ${error.message}`);
     throw error;
   } finally {
     await page.close().catch(() => {});

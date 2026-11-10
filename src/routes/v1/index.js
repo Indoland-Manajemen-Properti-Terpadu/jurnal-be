@@ -16,6 +16,7 @@ const AccountingPeriodModule = require('../../modules/accountingPeriod');
 const GeneralLedgerModule = require('../../modules/generalLedger');
 const BalanceSheetModule = require('../../modules/balanceSheet');
 const ProfitLossModule = require('../../modules/profitLoss');
+const TrialBalanceModule = require('../../modules/trialBalance');
 const BankReconciliationModule = require('../../modules/bankReconciliation');
 const ContactModule = require('../../modules/contact');
 const UnitModule = require('../../modules/unit');
@@ -122,6 +123,10 @@ const defaultRoutes = [
   {
     path: '/reports',
     route: ProfitLossModule.routes,
+  },
+  {
+    path: '/reports',
+    route: TrialBalanceModule.routes,
   },
   {
     path: '/tags',

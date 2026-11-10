@@ -2,8 +2,8 @@
  * Pure calculations of the profit & loss report (no database), so they can be unit tested.
  * Layout follows the "PROFIT LOSS" sheet of the PRO-GL report.
  */
-const moment = require('moment');
 const { isHeadAccount, getNormalBalance } = require('../account/account.hierarchy');
+const { PERIOD, resolvePeriod, paginateRows } = require('../../utils/reportFilter');
 
 const SECTION = {
   REVENUE: 'revenue',
@@ -96,10 +96,16 @@ const buildProfitLoss = ({ accounts, totalsById, headOf }) => {
   });
 
   const total = (key) => sections.find((s) => s.key === key).total;
+  // revenue before and after the contra accounts (sales discount, sales return): a contra balance is negative here
+  const revenueItems = sections.find((s) => s.key === SECTION.REVENUE).accounts;
+  const contraBalance = round2(revenueItems.filter((i) => i.account.isContra).reduce((sum, i) => sum + i.balance, 0));
   const grossProfit = round2(total(SECTION.REVENUE) - total(SECTION.DIRECT_COST));
   const profitAfterOpex = round2(grossProfit - total(SECTION.OPEX));
   const profitNett = round2(profitAfterOpex + total(SECTION.OTHER_INCOME) - total(SECTION.OTHER_EXPENSE));
   const summary = {
+    grossRevenue: round2(total(SECTION.REVENUE) - contraBalance),
+    totalContra: round2(-contraBalance),
+    netRevenue: total(SECTION.REVENUE),
     totalRevenue: total(SECTION.REVENUE),
     totalDirectCost: total(SECTION.DIRECT_COST),
     grossProfit,
@@ -115,42 +121,6 @@ const buildProfitLoss = ({ accounts, totalsById, headOf }) => {
   return { sections, summary };
 };
 
-const PERIOD = {
-  THIS_MONTH: 'this_month',
-  LAST_MONTH: 'last_month',
-  THIS_QUARTER: 'this_quarter',
-  THIS_YEAR: 'this_year',
-  CUSTOM: 'custom',
-};
-
-/**
- * Dates of a period filter (This Month, Last Month, This Quarter, This Year, Custom).
- * @param {string} period one of PERIOD
- * @param {Object} [options]
- * @param {Date|string} [options.startDate] used by `custom`
- * @param {Date|string} [options.endDate] used by `custom`
- * @param {Date} [options.now]
- * @returns {{startDate: Date, endDate: Date}}
- */
-const resolvePeriod = (period, { startDate, endDate, now = new Date() } = {}) => {
-  const range = (unit, offset = 0) => {
-    const base = moment(now).add(offset, unit);
-    return { startDate: base.clone().startOf(unit).toDate(), endDate: base.clone().endOf(unit).toDate() };
-  };
-  switch (period) {
-    case PERIOD.THIS_MONTH:
-      return range('month');
-    case PERIOD.LAST_MONTH:
-      return range('month', -1);
-    case PERIOD.THIS_QUARTER:
-      return range('quarter');
-    case PERIOD.THIS_YEAR:
-      return range('year');
-    default:
-      return { startDate: moment(startDate).startOf('day').toDate(), endDate: moment(endDate).endOf('day').toDate() };
-  }
-};
-
 const ROW = {
   HEAD: 'head',
   ACCOUNT: 'account',
@@ -161,15 +131,124 @@ const ROW = {
   BLANK: 'blank',
 };
 
-// label of the total row of a section and the profit row that follows it, as in the PRO-GL sheet
-const TOTAL_LABEL = {
-  [SECTION.REVENUE]: 'TOTAL PENDAPATAN',
-  [SECTION.DIRECT_COST]: 'TOTAL BEBAN LANGSUNG',
-  [SECTION.OPEX]: 'TOTAL BEBAN OPERASIONAL',
-  [SECTION.OTHER_INCOME]: 'TOTAL OTHER INCOME',
-  [SECTION.OTHER_EXPENSE]: 'TOTAL OTHER EXPENSES',
-  [SECTION.TAX]: 'TOTAL TAXES',
+const bySection = (revenue, directCost, opex, otherIncome, otherExpense, tax) => ({
+  [SECTION.REVENUE]: revenue,
+  [SECTION.DIRECT_COST]: directCost,
+  [SECTION.OPEX]: opex,
+  [SECTION.OTHER_INCOME]: otherIncome,
+  [SECTION.OTHER_EXPENSE]: otherExpense,
+  [SECTION.TAX]: tax,
+});
+const profits = (gross, afterOpex, nett, afterTax) => ({
+  grossProfit: gross,
+  profitAfterOpex: afterOpex,
+  profitNett: nett,
+  profitAfterTax: afterTax,
+});
+
+/**
+ * Texts of the report per language. Without `lang` the texts are those of the PRO-GL sheet, which mixes Indonesian and
+ * English; `id` and `en` use one language for every text (section titles, total and profit rows, export headings).
+ */
+const LABELS = {
+  sheet: {
+    sections: bySection(
+      'Pendapatan',
+      'Beban Langsung',
+      'Beban Operasional',
+      'Pendapatan Lain-lain',
+      'Beban Lain-lain',
+      'Pajak'
+    ),
+    totals: bySection(
+      'TOTAL PENDAPATAN',
+      'TOTAL BEBAN LANGSUNG',
+      'TOTAL BEBAN OPERASIONAL',
+      'TOTAL OTHER INCOME',
+      'TOTAL OTHER EXPENSES',
+      'TOTAL TAXES'
+    ),
+    profits: profits('PROFIT/ LOSS GROSS', 'PROFIT/LOSS AFTER OPEX', 'PROFIT/ LOSS NETT', 'PROFIT/LOSS AFTER TAX'),
+    subtotal: 'SUB TOTAL',
+    taxTitle: 'TAXES',
+    report: {
+      title: 'PROFIT & LOSS',
+      period: 'PERIODE',
+      until: 'S/D',
+      currency: '(dalam Rupiah)',
+      number: 'Account Number',
+      name: 'Account Name',
+      debit: 'Debit',
+      credit: 'Credit',
+    },
+  },
+  id: {
+    sections: bySection(
+      'Pendapatan',
+      'Beban Langsung',
+      'Beban Operasional',
+      'Pendapatan Lain-lain',
+      'Beban Lain-lain',
+      'Pajak'
+    ),
+    totals: bySection(
+      'TOTAL PENDAPATAN',
+      'TOTAL BEBAN LANGSUNG',
+      'TOTAL BEBAN OPERASIONAL',
+      'TOTAL PENDAPATAN LAIN-LAIN',
+      'TOTAL BEBAN LAIN-LAIN',
+      'TOTAL PAJAK'
+    ),
+    profits: profits(
+      'LABA/RUGI KOTOR',
+      'LABA/RUGI SETELAH BEBAN OPERASIONAL',
+      'LABA/RUGI BERSIH',
+      'LABA/RUGI SETELAH PAJAK'
+    ),
+    subtotal: 'SUB TOTAL',
+    taxTitle: 'PAJAK',
+    report: {
+      title: 'LAPORAN LABA RUGI',
+      period: 'PERIODE',
+      until: 'S/D',
+      currency: '(dalam Rupiah)',
+      number: 'Nomor Akun',
+      name: 'Nama Akun',
+      debit: 'Debit',
+      credit: 'Kredit',
+    },
+  },
+  en: {
+    sections: bySection('Revenue', 'Direct Costs', 'Operating Expenses', 'Other Income', 'Other Expenses', 'Taxes'),
+    totals: bySection(
+      'TOTAL REVENUE',
+      'TOTAL DIRECT COSTS',
+      'TOTAL OPERATING EXPENSES',
+      'TOTAL OTHER INCOME',
+      'TOTAL OTHER EXPENSES',
+      'TOTAL TAXES'
+    ),
+    profits: profits(
+      'GROSS PROFIT/LOSS',
+      'PROFIT/LOSS AFTER OPERATING EXPENSES',
+      'NET PROFIT/LOSS',
+      'PROFIT/LOSS AFTER TAX'
+    ),
+    subtotal: 'SUB TOTAL',
+    taxTitle: 'TAXES',
+    report: {
+      title: 'PROFIT & LOSS',
+      period: 'PERIOD',
+      until: 'TO',
+      currency: '(in Rupiah)',
+      number: 'Account Number',
+      name: 'Account Name',
+      debit: 'Debit',
+      credit: 'Credit',
+    },
+  },
 };
+const labelsOf = (lang) => LABELS[lang] || LABELS.sheet;
 // the column (debit / credit) where a positive amount of a section is shown; a negative amount goes to the other one
 const SECTION_SIDE = {
   [SECTION.REVENUE]: 'credit',
@@ -179,24 +258,29 @@ const SECTION_SIDE = {
   [SECTION.OTHER_EXPENSE]: 'debit',
   [SECTION.TAX]: 'debit',
 };
+// the profit row that follows the total row of a section
 const PROFIT_AFTER = {
-  [SECTION.DIRECT_COST]: ['PROFIT/ LOSS GROSS', 'grossProfit'],
-  [SECTION.OPEX]: ['PROFIT/LOSS AFTER OPEX', 'profitAfterOpex'],
-  [SECTION.OTHER_EXPENSE]: ['PROFIT/ LOSS NETT', 'profitNett'],
-  [SECTION.TAX]: ['PROFIT/LOSS AFTER TAX', 'profitAfterTax'],
+  [SECTION.DIRECT_COST]: 'grossProfit',
+  [SECTION.OPEX]: 'profitAfterOpex',
+  [SECTION.OTHER_EXPENSE]: 'profitNett',
+  [SECTION.TAX]: 'profitAfterTax',
 };
 
 /**
  * The report as the flat list of rows of the PRO-GL "PROFIT LOSS" sheet: a head account, its sub accounts and a
  * SUB TOTAL, accounts without a head on their own, then the totals and profit lines. Used by the exports.
- * @param {{sections: Array<Object>, summary: Object}} report result of `buildProfitLoss`
- * @returns {Array<{type: string, account: Object|null, label: string, amount: number|null, debit: number|null, credit: number|null}>}
+ * @param {{sections: Array<Object>, summary: Object, lang?: string}} report result of `buildProfitLoss`; `lang` is `id`, `en` or
+ *   absent for the texts of the sheet
+ * @returns {Array<{type: string, key: string|null, groupId: *, parentId: *, account: Object|null, label: string, amount: number|null, debit: number|null, credit: number|null}>}
  */
-const buildRows = ({ sections, summary }) => {
+const buildRows = ({ sections, summary, lang }) => {
+  const labels = labelsOf(lang);
   const rows = [];
-  const push = (type, account, label, amount = null, side = null) => {
+  // `key` names a total or profit row, `groupId` the head account a head / sub total row belongs to and `parentId` the
+  // head account of an account row, so that a client does not have to derive them from the order of the rows
+  const push = (type, account, label, amount = null, side = null, { key = null, groupId = null, parentId = null } = {}) => {
     if (amount === null) {
-      rows.push({ type, account, label, amount, debit: null, credit: null });
+      rows.push({ type, key, groupId, parentId, account, label, amount, debit: null, credit: null });
       return;
     }
     // a positive amount goes to the column of the section, a negative one to the other column
@@ -205,6 +289,9 @@ const buildRows = ({ sections, summary }) => {
     const isDebitSide = side === 'debit';
     rows.push({
       type,
+      key,
+      groupId,
+      parentId,
       account,
       label,
       amount,
@@ -214,11 +301,14 @@ const buildRows = ({ sections, summary }) => {
   };
 
   sections.forEach((section) => {
-    if (section.key === SECTION.TAX) push(ROW.TITLE, null, 'TAXES');
+    if (section.key === SECTION.TAX) push(ROW.TITLE, null, labels.taxTitle, null, null, { key: section.key });
     const groups = new Map();
     const units = [];
+    // The tax accounts hang under the head of the other expenses (8-10000) in the chart of accounts, but the report
+    // shows them as a group of their own, so they are listed without a head.
+    const grouped = section.key !== SECTION.TAX;
     section.accounts.forEach((item) => {
-      if (!item.headAccount) {
+      if (!item.headAccount || !grouped) {
         units.push({ number: item.accountNumber, items: [item] });
         return;
       }
@@ -233,45 +323,35 @@ const buildRows = ({ sections, summary }) => {
     units
       .sort((a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true }))
       .forEach((unit) => {
-        if (unit.head) push(ROW.HEAD, unit.head, unit.head.name);
+        if (unit.head) push(ROW.HEAD, unit.head, unit.head.name, null, null, { groupId: unit.head.id });
         unit.items.forEach((item) =>
-          push(ROW.ACCOUNT, item.account, item.account.name, item.balance, SECTION_SIDE[section.key])
+          push(ROW.ACCOUNT, item.account, item.account.name, item.balance, SECTION_SIDE[section.key], {
+            parentId: unit.head ? unit.head.id : null,
+          })
         );
         if (unit.head)
           push(
             ROW.SUBTOTAL,
             null,
-            'SUB TOTAL',
+            labels.subtotal,
             round2(unit.items.reduce((sum, item) => sum + item.balance, 0)),
-            SECTION_SIDE[section.key]
+            SECTION_SIDE[section.key],
+            { groupId: unit.head.id }
           );
       });
-    push(ROW.TOTAL, null, TOTAL_LABEL[section.key], section.total, SECTION_SIDE[section.key]);
+    push(ROW.TOTAL, null, labels.totals[section.key], section.total, SECTION_SIDE[section.key], { key: section.key });
     if (PROFIT_AFTER[section.key]) {
-      const [label, field] = PROFIT_AFTER[section.key];
-      push(ROW.PROFIT, null, label, summary[field], 'credit');
+      const field = PROFIT_AFTER[section.key];
+      push(ROW.PROFIT, null, labels.profits[field], summary[field], 'credit', { key: field });
       push(ROW.BLANK, null, '');
     }
   });
   return rows;
 };
 
-/**
- * @param {Array} rows
- * @param {number} [page=1]
- * @param {number} [limit] omitted = everything on one page (exports)
- * @returns {{items: Array, pagination: {page: number, limit: number, totalRows: number, totalPages: number}}}
- */
-const paginateRows = (rows, page = 1, limit = null) => {
-  const totalRows = rows.length;
-  if (!limit) return { items: rows, pagination: { page: 1, limit: totalRows, totalRows, totalPages: 1 } };
-  return {
-    items: rows.slice((page - 1) * limit, page * limit),
-    pagination: { page, limit, totalRows, totalPages: Math.max(1, Math.ceil(totalRows / limit)) },
-  };
-};
-
 module.exports = {
+  LABELS,
+  labelsOf,
   paginateRows,
   PERIOD,
   ROW,

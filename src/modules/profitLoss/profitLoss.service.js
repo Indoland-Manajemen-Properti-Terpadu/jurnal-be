@@ -4,7 +4,8 @@ const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
-const { buildProfitLoss, buildRows, paginateRows, resolvePeriod, P_AND_L_CATEGORY_IDS } = require('./profitLoss.calc');
+const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
+const { buildProfitLoss, buildRows, labelsOf, P_AND_L_CATEGORY_IDS } = require('./profitLoss.calc');
 
 /**
  * Profit & loss of a site for a period (layout of the PRO-GL "PROFIT LOSS" sheet).
@@ -14,6 +15,7 @@ const { buildProfitLoss, buildRows, paginateRows, resolvePeriod, P_AND_L_CATEGOR
  * @param {Date|string} [params.startDate] required for `custom`
  * @param {Date|string} [params.endDate] required for `custom`
  * @param {string[]} [params.accountIds] only these accounts (a head account stands for its sub accounts)
+ * @param {string} [params.lang] `id` or `en`: one language for every text; without it the texts of the sheet
  * @param {number} [params.page=1] page of rows
  * @param {number} [params.limit] rows per page; omitted = all rows (exports)
  * @returns {Promise<{period: string, startDate: string, endDate: string, sections: Array<{key: string, title: string, total: number}>, summary: Object, rows: Array<Object>, pagination: Object}>}
@@ -24,6 +26,7 @@ module.exports.getProfitLoss = async ({
   startDate,
   endDate,
   accountIds,
+  lang,
   page = 1,
   limit = null,
 }) => {
@@ -61,6 +64,8 @@ module.exports.getProfitLoss = async ({
         deleted: false,
         account: { $in: reportAccounts.map((a) => a._id) },
         transactionDate: { $gte: start, $lte: end },
+        // the closing journal of a period zeroes the nominal accounts; the report is the one before closing
+        transactionType: { $ne: 'CLOSING' },
       },
     },
     {
@@ -75,12 +80,13 @@ module.exports.getProfitLoss = async ({
 
   const report = buildProfitLoss({ accounts: reportAccounts, totalsById, headOf });
   // totals cover every row, only the rows are paged
-  const { items, pagination } = paginateRows(buildRows(report), page, limit);
+  const { items, pagination } = paginateRows(buildRows({ ...report, lang }), page, limit);
   return {
     period,
     startDate: moment(start).format('YYYY-MM-DD'),
     endDate: moment(end).format('YYYY-MM-DD'),
-    sections: report.sections.map(({ key, title, total }) => ({ key, title, total })),
+    lang: lang || null,
+    sections: report.sections.map(({ key, total }) => ({ key, title: labelsOf(lang).sections[key], total })),
     summary: report.summary,
     rows: items,
     pagination,
