@@ -2,8 +2,41 @@ const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { ASSET_STATUS } = require('./asset.model');
 const { DEPRECIATION_METHOD } = require('./asset.constant');
+const { ASSET_CONDITION, MAX_PHOTOS } = require('./asset.info');
 
 const money = Joi.number().min(0);
+
+const text = (max) => Joi.string().trim().max(max).allow('', null);
+
+// absolute http(s) link, or a path proapps serves (`/storage/...`) that is resolved against the proapps host
+const photo = Joi.string()
+  .trim()
+  .max(500)
+  .pattern(/^(https?:\/\/|\/(?!\/))\S+$/);
+
+// descriptive data; `vendor` is free text like in proapps, so email is not format-checked
+const detailFields = {
+  brand: text(255),
+  modelType: text(255),
+  serialNumber: text(255),
+  warrantyUntil: Joi.date().iso().allow(null),
+  condition: Joi.string()
+    .valid(...ASSET_CONDITION)
+    .allow(null),
+  location: text(500),
+  vendor: Joi.object()
+    .keys({ name: text(255), phone: text(50), email: text(255), address: text(1000) })
+    .allow(null),
+  photos: Joi.array().items(photo).max(MAX_PHOTOS),
+};
+
+// a sync batch must not fail on one odd value from proapps: an unknown condition or empty date is read as empty
+const syncDetailFields = {
+  ...detailFields,
+  warrantyUntil: Joi.date().iso().allow('', null),
+  condition: Joi.string().trim().max(30).allow('', null),
+  photos: Joi.array().items(Joi.string().trim().max(500)).max(MAX_PHOTOS),
+};
 
 // master data only; fields from older proapps payloads (depreciation, status, schedule) are stripped
 const assetSnapshot = Joi.object()
@@ -16,6 +49,7 @@ const assetSnapshot = Joi.object()
     acquisitionDate: Joi.date().iso().required(),
     acquisitionCost: money.required(),
     notes: Joi.string().trim().allow('', null),
+    ...syncDetailFields,
   })
   .options({ stripUnknown: true });
 
@@ -81,6 +115,7 @@ module.exports.createAsset = {
     acquisitionDate: Joi.date().iso().required(),
     acquisitionCost: money.required(),
     notes: Joi.string().trim().allow('', null),
+    ...detailFields,
     tags: tagIds.default([]),
     // given: the asset is active right away; omitted: it waits as pending
     activation: Joi.object().keys(activationFields),
@@ -100,6 +135,7 @@ module.exports.updateAsset = {
       acquisitionDate: Joi.date().iso(),
       acquisitionCost: money,
       notes: Joi.string().trim().allow('', null),
+      ...detailFields,
       tags: tagIds,
       // accounts and depreciation of an active asset (same fields as when activating)
       activation: Joi.object().keys(activationFields),

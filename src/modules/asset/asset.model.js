@@ -2,6 +2,18 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 
 const ASSET_STATUS = ['pending', 'active', 'fully_depreciated', 'disposed'];
+const { ASSET_CONDITION } = require('./asset.info');
+
+// vendor as free text, the way proapps keeps it
+const vendorSchema = mongoose.Schema(
+  {
+    name: { type: String, trim: true, default: null },
+    phone: { type: String, trim: true, default: null },
+    email: { type: String, trim: true, default: null },
+    address: { type: String, trim: true, default: null },
+  },
+  { _id: false }
+);
 
 const scheduleRowSchema = mongoose.Schema(
   {
@@ -56,6 +68,17 @@ const assetSchema = mongoose.Schema(
     disposalPrice: { type: Number, default: null },
     disposalGainLoss: { type: Number, default: null },
     notes: { type: String, trim: true, default: null },
+    // descriptive data kept by proapps (or entered here for assets created here); shown on the asset's journals
+    brand: { type: String, trim: true, default: null },
+    modelType: { type: String, trim: true, default: null },
+    serialNumber: { type: String, trim: true, default: null },
+    warrantyUntil: { type: Date, default: null },
+    condition: { type: String, enum: [...ASSET_CONDITION, null], default: null },
+    // tower - floor - room as text; the tower/floor/room masters live in proapps
+    location: { type: String, trim: true, default: null },
+    vendor: { type: vendorSchema, default: null },
+    // absolute links to the photos (max 5), not copies of the files
+    photos: { type: [String], default: [] },
     syncedAt: { type: Date, default: Date.now },
     // last status call to proapps; `proappsSyncError` is set while it keeps failing
     proappsSyncedAt: { type: Date, default: null },

@@ -27,6 +27,9 @@ const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model
 
 const { Account } = AccountModule.model;
 const { getSourceLabel } = require('./journal.source');
+const { Asset } = require('../asset/asset.model');
+const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constant');
+const { buildAssetInfo } = require('../asset/asset.info');
 const { assertPostableAccounts, isHeadAccount, isPostableEnforced } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
@@ -125,6 +128,24 @@ const assertNoPettyCashAccount = async (data, session) => {
 
 module.exports.getVoidability = getVoidability;
 
+/**
+ * Add an `asset` block (code, name, vendor, location, photos, ...) to the journals an asset created.
+ * Other journals come back unchanged.
+ * @param {Array<Object>} journals - plain journals
+ */
+const attachAssetInfo = async (journals) => {
+  const assetSources = Object.values(ASSET_JOURNAL_SOURCE);
+  const ids = [...new Set(journals.filter((j) => assetSources.includes(j.sourceType) && j.sourceId).map((j) => String(j.sourceId)))];
+  if (ids.length === 0) return journals;
+
+  const assets = await Asset.find({ _id: { $in: ids } }, {}, { autopopulate: false }).select('-schedule').lean();
+  const infoById = new Map(assets.map((asset) => [String(asset._id), buildAssetInfo(asset)]));
+  return journals.map((journal) => {
+    const asset = infoById.get(String(journal.sourceId));
+    return assetSources.includes(journal.sourceType) && asset ? { ...journal, asset } : journal;
+  });
+};
+
 module.exports.getJournalTransaction = async (filter) => {
   const data = await JournalTransaction.find({ ...filter, deleted: false });
   return data;
@@ -135,7 +156,7 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
   if (!data) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Data journal detail tidak ditemukan');
   }
-  const journal = data.toJSON();
+  const [journal] = await attachAssetInfo([data.toJSON()]);
   const voidability = await getVoidability([journal], site, performedBy);
   return { ...journal, ...voidability.get(String(journal.id)) };
 };
@@ -199,7 +220,7 @@ const attachJournalDetails = async (journals) => {
     ])
   );
 
-  return journals.map((journal) => {
+  return (await attachAssetInfo(journals)).map((journal) => {
     const details = (journal.transactionDetail || []).map((id) => detailById.get(String(id))).filter(Boolean);
     return {
       ...journal,

@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const moment = require('moment');
+const { omit } = require('lodash');
 const { Asset } = require('./asset.model');
 const { Account } = require('../account/account.model');
 const { Tag } = require('../tag/tag.model');
@@ -9,9 +10,14 @@ const journalService = require('../journal/journal.service');
 const { JOURNAL_SOURCE } = require('./asset.constant');
 const { monthlySchedule, calendarSchedule } = require('./asset.calculator');
 const proappsClient = require('./proapps.client');
+const config = require('../../config/config');
+const { DETAIL_FIELDS, proappsOrigin, normalizeDetails } = require('./asset.info');
 const ApiError = require('../../utils/ApiError');
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Descriptive fields of a payload (vendor, location, photos, ...) ready to store; relative photo paths get the proapps host. */
+const detailsOf = (data) => normalizeDetails(data, proappsOrigin(config.proapps.apiUrl));
 
 /**
  * Upsert the master data pushed by proapps. New assets start as `pending`. Accounting fields and status are
@@ -41,6 +47,7 @@ const syncAssets = async (siteId, assets, full = false) => {
                 categoryCode: asset.categoryCode || null,
                 categoryName: asset.categoryName || null,
                 notes: asset.notes || null,
+                ...detailsOf(asset),
                 syncedAt,
                 updatedAt: syncedAt,
               },
@@ -395,6 +402,7 @@ const dateOnly = (value) => moment(value).format('YYYY-MM-DD');
 const PROAPPS_FIELDS = ['name', 'notes', 'categoryCode', 'categoryName'];
 const PENDING_ONLY_FIELDS = ['code', 'acquisitionDate', 'acquisitionCost'];
 
+// proapps shows these in its asset register (vendor, location, photos), so assets made here carry them over
 const proappsPayload = (asset) => ({
   code: asset.code,
   name: asset.name,
@@ -403,6 +411,16 @@ const proappsPayload = (asset) => ({
   acquisitionDate: dateOnly(asset.acquisitionDate),
   acquisitionCost: asset.acquisitionCost,
   notes: asset.notes,
+  brand: asset.brand,
+  modelType: asset.modelType,
+  serialNumber: asset.serialNumber,
+  warrantyUntil: asset.warrantyUntil ? dateOnly(asset.warrantyUntil) : null,
+  condition: asset.condition,
+  location: asset.location,
+  vendor: asset.vendor
+    ? { name: asset.vendor.name, phone: asset.vendor.phone, email: asset.vendor.email, address: asset.vendor.address }
+    : null,
+  photos: asset.photos,
 });
 
 const assertCodeFree = async (siteId, code, exceptId = null) => {
@@ -430,7 +448,10 @@ const createAsset = async (siteId, data, actorId = null) => {
   if (data.activation) await assertActivationInput(siteId, data.activation, data.acquisitionCost);
   const id = new mongoose.Types.ObjectId();
 
-  const result = await proappsClient.createAsset(siteId, { accountingAssetId: String(id), ...proappsPayload(data) });
+  const result = await proappsClient.createAsset(siteId, {
+    accountingAssetId: String(id),
+    ...proappsPayload({ ...data, ...detailsOf(data) }),
+  });
   if (!result.ok && result.status === 422) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Proapps menolak aset ini (${result.error})`);
   }
@@ -449,6 +470,7 @@ const createAsset = async (siteId, data, actorId = null) => {
     acquisitionCost: data.acquisitionCost,
     netBookValue: data.acquisitionCost,
     notes: data.notes || null,
+    ...detailsOf(data),
     tags,
     proappsSyncedAt: result.ok ? new Date() : null,
     proappsSyncError: result.error,
@@ -477,7 +499,9 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
   }
 
   const changed = [...PROAPPS_FIELDS, ...PENDING_ONLY_FIELDS].filter((field) => data[field] !== undefined);
-  if (changed.length > 0 && asset.source === 'proapps') {
+  // the descriptive fields stay here (proapps has no place for them in its update call), but proapps owns them for its own assets
+  const edited = [...changed, ...DETAIL_FIELDS.filter((field) => data[field] !== undefined)];
+  if (edited.length > 0 && asset.source === 'proapps') {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
       'Data aset ini dikelola di Proapps. Ubah di Proapps; di sini hanya tag yang bisa diubah'
@@ -502,10 +526,13 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
   [...PROAPPS_FIELDS, ...PENDING_ONLY_FIELDS].forEach((field) => {
     if (data[field] !== undefined) asset[field] = data[field];
   });
+  Object.assign(asset, detailsOf(data));
   if (asset.status === 'pending') asset.netBookValue = asset.acquisitionCost;
 
-  if (changed.length > 0) {
-    const result = await proappsClient.updateAsset(siteId, asset.externalId, proappsPayload(asset));
+  if (edited.length > 0) {
+    // proapps refuses code, date and cost once the asset is active; they cannot change here either
+    const payload = asset.status === 'pending' ? proappsPayload(asset) : omit(proappsPayload(asset), PENDING_ONLY_FIELDS);
+    const result = await proappsClient.updateAsset(siteId, asset.externalId, payload);
     if (result.ok) asset.proappsSyncedAt = new Date();
     asset.proappsSyncError = result.error;
   }

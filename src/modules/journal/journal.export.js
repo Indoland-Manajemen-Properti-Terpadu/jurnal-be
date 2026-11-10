@@ -4,7 +4,7 @@
  * The input is the result of journalService.getAllJournalTransactions:
  * [{ transactionNumber, transactionDate, status, transactionType, sourceType, notes,
  *    transactionDetail: [{ account: { accountNumber, name } | null, description, debit, credit }],
- *    totalDebit, totalCredit }]
+ *    totalDebit, totalCredit, asset?: { vendor: { name } | null, location } }]
  */
 const moment = require('moment');
 const { PDF_COLOR } = require('../../constant/pdf');
@@ -22,11 +22,19 @@ const HEADER = [
   'Keterangan',
   'Debit',
   'Kredit',
+  'Vendor',
+  'Lokasi',
 ];
 
 const formatDate = (d) => (d ? moment(d).format('DD/MM/YYYY') : '-');
 const formatNumber = (n) => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 });
 const sourceLabel = (journal) => journal.sourceLabel || getSourceLabel(journal.sourceType);
+
+/** `code - name`, plus vendor and location when the asset has them. */
+const assetLine = (asset) =>
+  [`${asset.code} - ${asset.name}`, asset.vendor && asset.vendor.name && `Vendor ${asset.vendor.name}`, asset.location && `Lokasi ${asset.location}`]
+    .filter(Boolean)
+    .join(' · ');
 
 const escapeHtml = (value) =>
   String(value === undefined || value === null ? '' : value)
@@ -60,6 +68,8 @@ const buildJournalRows = (journals) => {
       sourceLabel(journal),
       safeCell(journal.notes || ''),
     ];
+    const asset = journal.asset || {};
+    const assetCells = [safeCell((asset.vendor && asset.vendor.name) || ''), safeCell(asset.location || '')];
     (journal.transactionDetail || []).forEach((detail) => {
       rows.push([
         ...base,
@@ -68,9 +78,10 @@ const buildJournalRows = (journals) => {
         safeCell(detail.description || ''),
         detail.debit || 0,
         detail.credit || 0,
+        ...assetCells,
       ]);
     });
-    rows.push([...base.slice(0, 5), '', '', '', 'Total', journal.totalDebit || 0, journal.totalCredit || 0]);
+    rows.push([...base.slice(0, 5), '', '', '', 'Total', journal.totalDebit || 0, journal.totalCredit || 0, '', '']);
   });
   return rows;
 };
@@ -95,7 +106,8 @@ const buildPdfHtml = (journals, startDate, endDate) => {
         <td colspan="5"><strong>${escapeHtml(journal.transactionNumber || '-')}</strong>
           &middot; ${formatDate(journal.transactionDate)} &middot; ${escapeHtml(journal.transactionType || '-')}
           &middot; ${escapeHtml(journal.status || '-')} &middot; ${escapeHtml(sourceLabel(journal))}
-          ${journal.notes ? `<br/><em>${escapeHtml(journal.notes)}</em>` : ''}</td>
+          ${journal.notes ? `<br/><em>${escapeHtml(journal.notes)}</em>` : ''}
+          ${journal.asset ? `<br/>Aset: ${escapeHtml(assetLine(journal.asset))}` : ''}</td>
       </tr>`;
     (journal.transactionDetail || []).forEach((detail) => {
       body += `

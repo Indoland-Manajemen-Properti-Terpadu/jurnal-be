@@ -36,12 +36,12 @@ describe('buildJournalRows', () => {
   });
 
   test('detail rows carry account, debit and credit', () => {
-    expect(rows[0].slice(6)).toEqual(['1-10001', 'Kas', 'Terima', 1000, 0]);
-    expect(rows[1].slice(9)).toEqual([0, 1000]);
+    expect(rows[0].slice(6, 11)).toEqual(['1-10001', 'Kas', 'Terima', 1000, 0]);
+    expect(rows[1].slice(9, 11)).toEqual([0, 1000]);
   });
 
   test('total row repeats the journal totals', () => {
-    expect(rows[2].slice(8)).toEqual(['Total', 1000, 1000]);
+    expect(rows[2].slice(8, 11)).toEqual(['Total', 1000, 1000]);
   });
 
   test('manual journals show Manual as source', () => {
@@ -52,6 +52,31 @@ describe('buildJournalRows', () => {
     expect(rows[1][8]).toBe('\'=HYPERLINK("x")');
     expect(safeCell('Kas')).toBe('Kas');
     expect(safeCell(5)).toBe(5);
+  });
+});
+
+describe('asset journals', () => {
+  const assetJournal = {
+    ...journals[0],
+    sourceType: 'ASSET_PURCHASE',
+    asset: { code: 'AST-1', name: 'Genset <A>', vendor: { name: '=PT Maju' }, location: 'Tower A - Lt 2' },
+  };
+
+  test('detail rows carry vendor and location, the total row leaves them empty', () => {
+    const rows = buildJournalRows([assetJournal]);
+    expect(rows[0].slice(11)).toEqual(["'=PT Maju", 'Tower A - Lt 2']);
+    expect(rows[1].slice(11)).toEqual(["'=PT Maju", 'Tower A - Lt 2']);
+    expect(rows[2].slice(11)).toEqual(['', '']);
+  });
+
+  test('journals without an asset leave vendor and location empty', () => {
+    expect(buildJournalRows(journals)[0].slice(11)).toEqual(['', '']);
+  });
+
+  test('pdf shows the asset line, escaped', () => {
+    const html = buildPdfHtml([assetJournal], '2026-11-01', '2026-11-30');
+    expect(html).toContain('Aset: AST-1 - Genset &lt;A&gt;');
+    expect(html).toContain('Lokasi Tower A - Lt 2');
   });
 });
 
