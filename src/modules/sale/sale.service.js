@@ -119,6 +119,17 @@ const calculateSaleTotals = async (data, siteId) => {
   };
 };
 
+/**
+ * A sale (draft or sent) must never have a total below zero.
+ * @param {{total: number, finalAmount: number}} calculated
+ * @throws {ApiError}
+ */
+const assertTotalNotNegative = (calculated) => {
+  if (calculated.total < 0 || calculated.finalAmount < 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Total penjualan tidak boleh kurang dari 0');
+  }
+};
+
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 
 /**
@@ -347,6 +358,7 @@ const createSale = async (data, performedBy = null) => {
 
   // Backend calculation
   const calculated = await calculateSaleTotals(saleData, saleData.site);
+  assertTotalNotNegative(calculated);
   await assertPostableAccounts([saleData.withholdingAccount]);
   // A sent sale posts its journals right away, so fail before saving when the discount / withholding account is missing
   if (saleData.status !== SALE_STATUS.DRAFT) {
@@ -842,6 +854,7 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
   // Recalculate if items changed
   if (updateData.items) {
     const calculated = await calculateSaleTotals(updateData, siteId);
+    assertTotalNotNegative(calculated);
     Object.assign(updateData, calculated);
     updateData.remainingAmount = calculated.finalAmount - sale.paidAmount;
   }

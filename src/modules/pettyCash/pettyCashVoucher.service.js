@@ -48,14 +48,14 @@ const findVoucherInSession = async (voucherId, site, session) => {
 /**
  * Detail of a voucher with its attachments (for a voucher made from a cash advance: the advance receipts).
  */
-const getVoucher = async (voucherId, site) => {
+const getVoucher = async (voucherId, site, actor) => {
   const voucher = await PettyCashVoucher.findOne({ _id: voucherId, site }).populate(VOUCHER_POPULATE);
   if (!voucher) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Voucher tidak ditemukan');
   const attachments =
     voucher.source === VOUCHER_SOURCE.ADVANCE
       ? await attachmentService.listAttachments(ATTACHMENT_OWNER.ADVANCE, voucher.advance, site)
       : await attachmentService.listAttachments(ATTACHMENT_OWNER.VOUCHER, voucher._id, site);
-  return { ...voucher.toJSON(), attachments, warnings: await duplicateReceiptWarnings(voucher) };
+  return common.withApprovalView(voucher, actor, { attachments, warnings: await duplicateReceiptWarnings(voucher) });
 };
 
 /**
@@ -109,6 +109,14 @@ const submitInSession = async (voucher, fund, ctx) => {
 
   const needsApproval = fund.voucherApprovalThreshold !== null && voucher.totalAmount >= fund.voucherApprovalThreshold;
   const before = voucher.status;
+  if (needsApproval) {
+    // the levels of the rule PETTY_CASH_VOUCHER (Settings > Alur Persetujuan) that apply to this amount
+    await common.submitForApproval(voucher, 'PETTY_CASH_VOUCHER', voucher.totalAmount);
+  } else {
+    voucher.approvalPlan = [];
+    voucher.approvalStage = null;
+    voucher.approvals = [];
+  }
   voucher.status = needsApproval ? VOUCHER_STATUS.PENDING_APPROVAL : VOUCHER_STATUS.PENDING_REIMBURSE;
   voucher.submittedAt = new Date();
   voucher.rejectedReason = null;
@@ -204,7 +212,7 @@ const createVoucher = async (body, files, ctx) => {
     return voucher._id;
   });
   logger.info('Petty cash voucher created', { voucherId: String(voucherId) });
-  return getVoucher(voucherId, site);
+  return getVoucher(voucherId, site, ctx.actor);
 };
 
 /**
@@ -242,7 +250,7 @@ const updateVoucher = async (voucherId, body, ctx) => {
     );
     if (body.submit) await submitInSession(voucher, fund, txCtx);
   });
-  return getVoucher(voucherId, site);
+  return getVoucher(voucherId, site, ctx.actor);
 };
 
 /**
@@ -263,22 +271,37 @@ const submitVoucher = async (voucherId, ctx) => {
     common.assertCustodian(fund, ctx.actor);
     await submitInSession(voucher, fund, txCtx);
   });
-  return getVoucher(voucherId, ctx.site);
+  return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
 /**
- * Approve a voucher above the threshold: only now may the cash be handed out.
+ * Approve a voucher above the threshold, one level at a time (the levels of the rule PETTY_CASH_VOUCHER): only after
+ * the last level may the cash be handed out.
  */
 const approveVoucher = async (voucherId, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
     common.assertStatus(voucher, [VOUCHER_STATUS.PENDING_APPROVAL], 'Voucher');
-    await common.assertDifferentUsers(
+    const level = voucher.approvalStage + 1;
+    const isLast = await common.recordApproval(
+      voucher,
       fund,
-      voucher.requestedBy,
-      ctx.actor.id,
-      'Pembuat voucher tidak boleh menyetujui voucher sendiri',
+      [[voucher.requestedBy, 'Pembuat voucher tidak boleh menyetujui voucher sendiri']],
       txCtx
     );
+    if (!isLast) {
+      await voucher.save({ session: txCtx.session });
+      await common.audit(
+        {
+          site: fund.site,
+          entityType: 'VOUCHER',
+          entityId: voucher._id,
+          action: `APPROVE_L${level}`,
+          after: { status: voucher.status, approvalStage: voucher.approvalStage },
+        },
+        txCtx
+      );
+      return;
+    }
     await common.assertDateAllowed(voucher.transactionDate, fund.site);
     // the voucher itself is already counted as reserved
     await common.assertAvailable(fund, voucher.totalAmount, txCtx.session, voucher.totalAmount);
@@ -309,18 +332,19 @@ const approveVoucher = async (voucherId, ctx) => {
         site: fund.site,
         entityType: 'VOUCHER',
         entityId: voucher._id,
-        action: 'APPROVE',
+        action: `APPROVE_L${level}`,
         after: { status: voucher.status },
       },
       txCtx
     );
   });
-  return getVoucher(voucherId, ctx.site);
+  return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
 const rejectVoucher = async (voucherId, reason, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
     common.assertStatus(voucher, [VOUCHER_STATUS.PENDING_APPROVAL], 'Voucher');
+    common.assertApprovalLevel(voucher, ctx.actor);
     await common.assertDifferentUsers(
       fund,
       voucher.requestedBy,
@@ -328,6 +352,7 @@ const rejectVoucher = async (voucherId, reason, ctx) => {
       'Pembuat voucher tidak boleh menolak voucher sendiri',
       txCtx
     );
+    common.recordRejection(voucher, reason, ctx);
     Object.assign(voucher, {
       status: VOUCHER_STATUS.REJECTED,
       rejectedBy: ctx.actor.id,
@@ -347,7 +372,7 @@ const rejectVoucher = async (voucherId, reason, ctx) => {
       txCtx
     );
   });
-  return getVoucher(voucherId, ctx.site);
+  return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
 /**
@@ -371,6 +396,7 @@ const voidVoucher = async (voucherId, reason, ctx) => {
       );
     }
     const before = voucher.status;
+    voucher.approvalStage = null;
     Object.assign(voucher, {
       status: VOUCHER_STATUS.VOID,
       voidedBy: ctx.actor.id,
@@ -410,7 +436,7 @@ const voidVoucher = async (voucherId, reason, ctx) => {
     );
   });
   logger.info('Petty cash voucher voided', { voucherId: String(voucherId) });
-  return getVoucher(voucherId, ctx.site);
+  return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
 const addAttachments = async (voucherId, files, ctx) => {
@@ -429,7 +455,7 @@ const addAttachments = async (voucherId, files, ctx) => {
       { ...txCtx, site: fund.site }
     );
   });
-  return getVoucher(voucherId, ctx.site);
+  return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
 const removeAttachment = async (voucherId, attachmentId, ctx) => {
@@ -445,7 +471,7 @@ const removeAttachment = async (voucherId, attachmentId, ctx) => {
     { site: ctx.site, entityType: 'VOUCHER', entityId: voucher._id, action: 'REMOVE_ATTACHMENT', after: { attachmentId } },
     ctx
   );
-  return getVoucher(voucherId, ctx.site);
+  return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
 module.exports = {

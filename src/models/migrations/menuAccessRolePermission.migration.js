@@ -45,8 +45,7 @@ const dataAccessRole = [
     isDefault: true,
     description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
 • Pembelian: semua dokumen dan laporan hutang; default menyetujui pembayaran vendor (diatur di Pengaturan > Alur Persetujuan)
-• Opname dan reimbursement kas kecil: disetujui Accountant bila bukan property management; untuk property management oleh Building Manager lalu Chief Finance
-• Kas kecil: membentuk dan menutup dana, menyetujui voucher/opname/reimbursement/kasbon, verifikasi Finance kasbon, kontrol blokir kasbon
+• Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
   {
@@ -86,14 +85,14 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
     isDefault: true,
-    description: `Persetujuan tahap pertama opname kas dan reimbursement (top-up) kas kecil.
+    description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat pertama (diatur di Pengaturan > Alur Persetujuan).
 • Default menyetujui purchase request (PR; diatur di Pengaturan > Alur Persetujuan)
 • Bisa mengajukan kasbon`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
-    description: `Persetujuan tahap akhir opname kas dan reimbursement (top-up) kas kecil, setelah Building Manager.
+    description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
 • Default menyetujui PO dan pembayaran vendor (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang
 • Bisa mengajukan kasbon`,
   },
@@ -150,9 +149,15 @@ const dataPermission = [
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
-      // the two approval levels of counts and reimbursements belong to Building Manager and Chief Finance
+      // who approves each petty cash document is set in Settings > Alur Persetujuan, which gives the approval
+      // menus to the chosen roles (a sub menu would otherwise inherit the parent's rights)
       { menuId: MENU.PETTY_CASH_APPROVAL_BM },
       { menuId: MENU.PETTY_CASH_APPROVAL_CF },
+      { menuId: MENU.PETTY_CASH_APPROVAL_COUNT },
+      { menuId: MENU.PETTY_CASH_APPROVAL_RMB },
+      { menuId: MENU.PETTY_CASH_APPROVAL_VCH },
+      { menuId: MENU.PETTY_CASH_APPROVAL_ADV },
+      { menuId: MENU.PETTY_CASH_APPROVAL_ADV_VERIFY },
       // purchase: everything except approving PRs and POs (approved by Building Manager and Chief Finance)
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       // who approves is set in Settings > Alur Persetujuan, which gives the approval menus to the chosen roles
@@ -206,20 +211,14 @@ const dataPermission = [
   menuMigration.data.map(setCRUD([{ menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue }, advanceRequester])),
   // 8 - Production (no feature yet)
   menuMigration.data.map(setCRUD([advanceRequester])),
-  // 9 - Building Manager (first approval of petty cash counts and reimbursements)
+  // 9 - Building Manager (first approval of petty cash counts and reimbursements, by the rules of Alur Persetujuan)
   menuMigration.data.map(
-    setCRUD([
-      { menuId: MENU.PETTY_CASH, read: tr },
-      { menuId: MENU.PETTY_CASH_APPROVAL_BM, ...allTrue },
-      { menuId: MENU.PURCHASE, read: tr },
-      advanceRequester,
-    ])
+    setCRUD([{ menuId: MENU.PETTY_CASH, read: tr }, { menuId: MENU.PURCHASE, read: tr }, advanceRequester])
   ),
-  // 10 - Chief Finance (last approval of petty cash counts and reimbursements)
+  // 10 - Chief Finance (last approval of petty cash counts and reimbursements, by the rules of Alur Persetujuan)
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.PETTY_CASH, read: tr },
-      { menuId: MENU.PETTY_CASH_APPROVAL_CF, ...allTrue },
       { menuId: MENU.PURCHASE, read: tr },
       { menuId: MENU.PURCHASE_REPORT, read: tr },
       advanceRequester,

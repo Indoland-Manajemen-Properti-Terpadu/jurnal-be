@@ -500,6 +500,7 @@ Jurnal retur: Dr Hutang usaha 103.550, Dr Diskon pembelian 5.000, Dr Hutang PPh 
 - Menu baru dan hak role bawaan (`JP-PURCH*`, `JP-SETT-AF`).
 - Mapping akun baru (`purchase_discount`, `purchase_withholding_payable`).
 - `approvalRule.migration`: membuat aturan approval default tiap site beserta haknya, termasuk role custom yang dulu memegang menu approval.
+- Petty cash juga memakai engine ini (langkah `PETTY_CASH_COUNT`, `PETTY_CASH_REIMBURSEMENT`, `PETTY_CASH_VOUCHER`, `PETTY_CASH_ADVANCE`, `PETTY_CASH_ADVANCE_VERIFY`); lihat `docs/PETTY_CASH_APPROVAL_FRONTEND.md` dan `pettyCashApprovalDocs.migration`.
 - `approvalDocs.migration`: mengonversi dokumen PR/PO/voucher yang sedang menunggu approval dari bentuk lama (`approvalFlow`) ke `approvalPlan`, dengan tahap yang dipertahankan. Aman dijalankan ulang.
 
 Tanpa migrasi, akun Super Admin tidak punya hak menu pembelian di database itu (respons `403 Forbidden Access Role`).

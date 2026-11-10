@@ -11,44 +11,6 @@ const POCKET_TYPE = {
 
 const CASH_POCKET = 'TUNAI';
 
-/**
- * Approval levels of cash counts and reimbursements (top-up). Each level is its own permission
- * (see `APPROVAL_MENU` in `pettyCash.common.js`).
- */
-const APPROVAL_LEVEL = {
-  FINANCE: 'FINANCE',
-  BM: 'BM',
-  CF: 'CF',
-};
-
-/**
- * Levels in order, chosen by Settings > General `isPropertyManagement` when a document is submitted
- * (and kept on the document, so changing the setting does not affect documents already submitted).
- */
-const APPROVAL_FLOWS = {
-  PROPERTY_MANAGEMENT: [APPROVAL_LEVEL.BM, APPROVAL_LEVEL.CF],
-  DEFAULT: [APPROVAL_LEVEL.FINANCE],
-};
-
-const APPROVAL_LEVEL_LABEL = {
-  FINANCE: 'Finance',
-  BM: 'Building Manager',
-  CF: 'Chief Finance',
-};
-
-/**
- * Approval levels a SUBMITTED count or reimbursement still waits for, in order (first = current turn);
- * empty once it is no longer SUBMITTED. Pure on purpose: the models use it in their JSON output.
- * @param {Object} doc - plain count or reimbursement
- * @returns {Array<{level: string, label: string}>}
- */
-const pendingApproversOf = (doc) => {
-  if (doc.status !== 'SUBMITTED') return [];
-  const flow = doc.approvalFlow && doc.approvalFlow.length > 0 ? doc.approvalFlow : APPROVAL_FLOWS.PROPERTY_MANAGEMENT;
-  const given = (doc.approvals || []).map((a) => a.level);
-  return flow.filter((level) => !given.includes(level)).map((level) => ({ level, label: APPROVAL_LEVEL_LABEL[level] }));
-};
-
 const FUND_STATUS = {
   ACTIVE: 'ACTIVE',
   INACTIVE: 'INACTIVE',
@@ -229,10 +191,6 @@ const ATTACHMENT_DIR = './private-uploads/petty-cash';
 const APP_TIMEZONE = 'Asia/Jakarta';
 
 module.exports = {
-  APPROVAL_LEVEL,
-  APPROVAL_FLOWS,
-  APPROVAL_LEVEL_LABEL,
-  pendingApproversOf,
   POCKET_TYPE,
   CASH_POCKET,
   FUND_STATUS,

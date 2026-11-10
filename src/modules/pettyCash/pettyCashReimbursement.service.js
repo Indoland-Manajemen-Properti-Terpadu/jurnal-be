@@ -259,12 +259,13 @@ const previewDisbursement = async (reimbursementId, query, ctx) => {
   };
 };
 
-const getReimbursement = async (reimbursementId, site) => {
+/** @param {Object} [actor] - with the user, the JSON of the reimbursement with `canDecide`; without, the document */
+const getReimbursement = async (reimbursementId, site, actor) => {
   const reimbursement = await PettyCashReimbursement.findOne({ _id: reimbursementId, site }).populate(
     REIMBURSEMENT_POPULATE
   );
   if (!reimbursement) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Reimbursement tidak ditemukan');
-  return reimbursement;
+  return actor ? common.withApprovalView(reimbursement, actor) : reimbursement;
 };
 
 /**
@@ -310,7 +311,6 @@ const createReimbursement = async (body, ctx) => {
     }
 
     const requestDate = common.toDate(common.today());
-    const approvalFlow = await common.approvalFlowFor(site, session);
     const [reimbursement] = await PettyCashReimbursement.create(
       [
         {
@@ -329,13 +329,13 @@ const createReimbursement = async (body, ctx) => {
           notes: body.notes || '',
           submittedBy: ctx.actor.id,
           submittedAt: new Date(),
-          // Building Manager then Chief Finance, or Finance alone (Settings > General)
-          approvalFlow,
-          approvalStage: approvalFlow[0],
         },
       ],
       { session }
     );
+    // the levels of the rule PETTY_CASH_REIMBURSEMENT (Settings > Alur Persetujuan)
+    await common.submitForApproval(reimbursement, 'PETTY_CASH_REIMBURSEMENT');
+    await reimbursement.save({ session });
     const locked = await PettyCashVoucher.updateMany(
       { _id: { $in: result.vouchers.map((v) => v._id) }, status: VOUCHER_STATUS.PENDING_REIMBURSE },
       { $set: { status: VOUCHER_STATUS.IN_REIMBURSEMENT, reimbursement: reimbursement._id } },
@@ -361,7 +361,7 @@ const createReimbursement = async (body, ctx) => {
     return reimbursement._id;
   });
   logger.info('Petty cash reimbursement submitted', { reimbursementId: String(reimbursementId) });
-  return getReimbursement(reimbursementId, site);
+  return getReimbursement(reimbursementId, site, ctx.actor);
 };
 
 const withLockedReimbursement = (reimbursementId, ctx, fn) =>
@@ -376,12 +376,12 @@ const withLockedReimbursement = (reimbursementId, ctx, fn) =>
   });
 
 /**
- * Approve a reimbursement (top-up), one level at a time: Building Manager, then Chief Finance.
+ * Approve a reimbursement (top-up), one level at a time (the levels of the rule PETTY_CASH_REIMBURSEMENT).
  */
 const approveReimbursement = async (reimbursementId, ctx) => {
   await withLockedReimbursement(reimbursementId, ctx, async (reimbursement, fund, txCtx) => {
     common.assertStatus(reimbursement, [REIMBURSEMENT_STATUS.SUBMITTED], 'Reimbursement');
-    const level = common.approvalStageOf(reimbursement);
+    const level = reimbursement.approvalStage + 1;
     const isLast = await common.recordApproval(
       reimbursement,
       fund,
@@ -401,13 +401,13 @@ const approveReimbursement = async (reimbursementId, ctx) => {
         site: fund.site,
         entityType: 'REIMBURSEMENT',
         entityId: reimbursement._id,
-        action: `APPROVE_${level}`,
+        action: `APPROVE_L${level}`,
         after: { status: reimbursement.status, approvalStage: reimbursement.approvalStage },
       },
       txCtx
     );
   });
-  return getReimbursement(reimbursementId, ctx.site);
+  return getReimbursement(reimbursementId, ctx.site, ctx.actor);
 };
 
 const releaseVouchers = (reimbursement, session) =>
@@ -429,9 +429,9 @@ const rejectReimbursement = async (reimbursementId, reason, ctx) => {
       'Pengaju reimbursement tidak boleh menolak reimbursement sendiri',
       txCtx
     );
+    common.recordRejection(reimbursement, reason, ctx);
     Object.assign(reimbursement, {
       status: REIMBURSEMENT_STATUS.REJECTED,
-      approvalStage: null,
       rejectedBy: ctx.actor.id,
       rejectedAt: new Date(),
       rejectedReason: reason,
@@ -443,7 +443,7 @@ const rejectReimbursement = async (reimbursementId, reason, ctx) => {
       txCtx
     );
   });
-  return getReimbursement(reimbursementId, ctx.site);
+  return getReimbursement(reimbursementId, ctx.site, ctx.actor);
 };
 
 /** Cancel a reimbursement before it is disbursed: its vouchers wait for a new reimbursement again. */
@@ -463,7 +463,7 @@ const cancelReimbursement = async (reimbursementId, reason, ctx) => {
       txCtx
     );
   });
-  return getReimbursement(reimbursementId, ctx.site);
+  return getReimbursement(reimbursementId, ctx.site, ctx.actor);
 };
 
 /**

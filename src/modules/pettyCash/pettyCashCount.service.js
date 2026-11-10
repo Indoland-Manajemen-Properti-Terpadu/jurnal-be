@@ -37,10 +37,10 @@ const isStale = async (count, session) =>
     createdAt: { $gt: count.countedAt },
   }).session(session || null));
 
-const getCount = async (countId, site) => {
+const getCount = async (countId, site, actor) => {
   const count = await PettyCashCount.findOne({ _id: countId, site }).populate(COUNT_POPULATE);
   if (!count) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Opname tidak ditemukan');
-  return { ...count.toJSON(), isStale: await isStale(count) };
+  return common.withApprovalView(count, actor, { isStale: await isStale(count) });
 };
 
 /**
@@ -126,13 +126,10 @@ const pocketCounts = async (fund, physicalCash, nonCashBalances, session) => {
     }));
 };
 
-/** Send a count for approval (Building Manager then Chief Finance, or Finance: see `approvalFlowFor`). */
-const submit = async (count, session) => {
+/** Send a count for approval: it keeps the levels of the rule PETTY_CASH_COUNT (Settings > Alur Persetujuan). */
+const submit = async (count) => {
+  await common.submitForApproval(count, 'PETTY_CASH_COUNT');
   count.status = COUNT_STATUS.SUBMITTED;
-  count.submittedAt = new Date();
-  count.approvalFlow = await common.approvalFlowFor(count.site, session);
-  [count.approvalStage] = count.approvalFlow;
-  count.approvals = [];
 };
 
 /**
@@ -185,12 +182,12 @@ const createCount = async (body, ctx) => {
     );
     if (body.submit) {
       assertReason(count);
-      await submit(count, session);
+      await submit(count);
       await count.save({ session });
     }
     return count._id;
   });
-  return getCount(countId, site);
+  return getCount(countId, site, ctx.actor);
 };
 
 const withLockedCount = (countId, ctx, fn) =>
@@ -212,18 +209,18 @@ const submitCount = async (countId, body, ctx) => {
     if (await isStale(count, txCtx.session)) {
       throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.COUNT_STALE, 'Ada transaksi kas setelah opname. Lakukan opname ulang.');
     }
-    await submit(count, txCtx.session);
+    await submit(count);
     await count.save({ session: txCtx.session });
     await common.audit(
       { site: fund.site, entityType: 'COUNT', entityId: count._id, action: 'SUBMIT', after: { status: count.status } },
       txCtx
     );
   });
-  return getCount(countId, ctx.site);
+  return getCount(countId, ctx.site, ctx.actor);
 };
 
 /**
- * Approve a count, one level at a time (Building Manager, then Chief Finance). At the last level earlier
+ * Approve a count, one level at a time (the levels of the rule PETTY_CASH_COUNT). At the last level earlier
  * approved counts of the fund that are not settled yet are superseded, and the cash book of each pocket is
  * adjusted to what was counted. No journal: the variance goes to the general ledger with the next reimbursement.
  */
@@ -233,7 +230,7 @@ const approveCount = async (countId, ctx) => {
     if (await isStale(count, txCtx.session)) {
       throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.COUNT_STALE, 'Ada transaksi kas setelah opname. Lakukan opname ulang.');
     }
-    const level = common.approvalStageOf(count);
+    const level = count.approvalStage + 1;
     const isLast = await common.recordApproval(
       count,
       fund,
@@ -281,23 +278,37 @@ const approveCount = async (countId, ctx) => {
         site: fund.site,
         entityType: 'COUNT',
         entityId: count._id,
-        action: `APPROVE_${level}`,
+        action: `APPROVE_L${level}`,
         after: { status: count.status, approvalStage: count.approvalStage, variance: count.varianceAmount },
       },
       txCtx
     );
   });
   logger.info('Petty cash count approval', { countId: String(countId) });
-  return getCount(countId, ctx.site);
+  return getCount(countId, ctx.site, ctx.actor);
 };
 
 const rejectCount = async (countId, reason, ctx) => {
   await withLockedCount(countId, ctx, async (count, fund, txCtx) => {
     common.assertStatus(count, [COUNT_STATUS.SUBMITTED], 'Opname');
     common.assertApprovalLevel(count, ctx.actor);
+    await common.assertDifferentUsers(
+      fund,
+      count.custodian,
+      ctx.actor.id,
+      'Custodian tidak boleh menolak opname kas sendiri',
+      txCtx
+    );
+    await common.assertDifferentUsers(
+      fund,
+      count.countedBy,
+      ctx.actor.id,
+      'Penghitung opname tidak boleh menolak opnamenya',
+      txCtx
+    );
+    common.recordRejection(count, reason, ctx);
     Object.assign(count, {
       status: COUNT_STATUS.REJECTED,
-      approvalStage: null,
       rejectedBy: ctx.actor.id,
       rejectedAt: new Date(),
       rejectedReason: reason,
@@ -315,7 +326,7 @@ const rejectCount = async (countId, reason, ctx) => {
       txCtx
     );
   });
-  return getCount(countId, ctx.site);
+  return getCount(countId, ctx.site, ctx.actor);
 };
 
 module.exports = {

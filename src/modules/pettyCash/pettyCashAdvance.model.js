@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
+const { approvalFields } = require('../approval/approval.fields');
+const { approvalView } = require('../approval/approval.engine');
 const { ADVANCE_STATUS, CASH_POCKET } = require('./pettyCash.constant');
 const { expenseLineSchema } = require('./pettyCashVoucher.model');
 
@@ -49,6 +51,8 @@ const pettyCashAdvanceSchema = mongoose.Schema(
     sortRank: { type: Number, default: 0 },
     statusHistory: { type: [statusHistorySchema], default: [] },
 
+    // approval of the request (rule PETTY_CASH_ADVANCE): approvalPlan / approvalStage / approvals
+    ...approvalFields,
     approvedBy: { type: ObjectId, ref: 'User', default: null },
     approvedAt: { type: Date, default: null },
     rejectedReason: { type: String, trim: true, default: null, maxlength: 255 },
@@ -69,6 +73,10 @@ const pettyCashAdvanceSchema = mongoose.Schema(
     financeVerifiedAt: { type: Date, default: null },
     settlementRejectedReason: { type: String, trim: true, default: null, maxlength: 255 },
     voucher: { type: ObjectId, ref: 'PettyCashVoucher', default: null },
+    // Finance verification of the settlement (rule PETTY_CASH_ADVANCE_VERIFY): same shape as the approval fields
+    verifyPlan: approvalFields.approvalPlan,
+    verifyStage: approvalFields.approvalStage,
+    verifications: approvalFields.approvals,
 
     // never accounted for (e.g. the employee resigned): recorded as an employee receivable
     receivableJournal: { type: ObjectId, ref: 'JournalTransaction', default: null },
@@ -84,6 +92,24 @@ pettyCashAdvanceSchema.index({ site: 1, requester: 1, status: 1, dueAt: 1 });
 pettyCashAdvanceSchema.index({ site: 1, fund: 1, status: 1 });
 pettyCashAdvanceSchema.index({ site: 1, sortRank: 1, createdAt: -1 });
 
+// `approvalStage` is absent when the document is populated with a narrow `select`; skip it then
+pettyCashAdvanceSchema.options.toJSON = {
+  transform: (doc, ret) => {
+    if (ret.approvalStage !== undefined) ret.pendingApprovers = approvalView(ret).pendingApprovers; // eslint-disable-line no-param-reassign
+    if (ret.verifyStage !== undefined) {
+      // eslint-disable-next-line no-param-reassign
+      ret.pendingVerifiers = approvalView({
+        approvalPlan: ret.verifyPlan,
+        approvalStage: ret.verifyStage,
+        approvals: ret.verifications,
+      }).pendingApprovers;
+      // like the purchase documents, `pendingApprovers` is whoever the advance is waiting for now: in the Finance
+      // verification phase that is the verification plan (`pendingVerifiers` keeps the same list)
+      if (ret.status === ADVANCE_STATUS.CUSTODIAN_VERIFIED) ret.pendingApprovers = ret.pendingVerifiers; // eslint-disable-line no-param-reassign
+    }
+    return ret;
+  },
+};
 pettyCashAdvanceSchema.plugin(toJSON);
 pettyCashAdvanceSchema.plugin(paginate);
 pettyCashAdvanceSchema.plugin(mongooseDelete, { deletedAt: true });

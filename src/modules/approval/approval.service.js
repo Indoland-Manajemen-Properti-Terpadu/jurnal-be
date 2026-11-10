@@ -22,13 +22,15 @@ const findRoles = (filter) =>
   AccessRole.find(filter).setOptions({ autopopulate: false }).select('_id name description isDefault site').lean();
 
 /**
- * Custom roles of the site that hold `update` on the approval menu of a step: before approval rules existed they
- * could approve it, so they stay approvers when the site gets its default rule.
+ * Custom roles of the site that hold `update` on one of the menus: before approval rules existed they
+ * could approve, so they stay approvers when the site gets its default rule.
  */
-const customHoldersOf = async (site, step) => {
-  const menu = await Menu.findOne({ menuId: step.menuId }).select('_id').lean();
-  if (!menu) return [];
-  const permissions = await MenuAccessRolePermission.find({ menu: menu._id, update: true })
+const customHoldersOf = async (site, menuIds) => {
+  const menus = await Menu.find({ menuId: { $in: menuIds } })
+    .select('_id')
+    .lean();
+  if (menus.length === 0) return [];
+  const permissions = await MenuAccessRolePermission.find({ menu: { $in: menus.map((m) => m._id) }, update: true })
     .setOptions({ autopopulate: false })
     .select('_id')
     .lean();
@@ -41,15 +43,32 @@ const customHoldersOf = async (site, step) => {
   return roles.map((r) => r._id);
 };
 
-/** Default levels of a step for a site that has no rule yet: they reproduce who could approve before. */
-const defaultLevels = async (site, step) => {
-  const names = [...new Set([...step.defaultRoles, ...HIGH_VALUE_DEFAULT_ROLES])];
+/** The default levels of a step as specs: several levels, or the single first level of `defaultRoles`. */
+const specsOf = (step) =>
+  step.defaultLevels || [{ name: 'Persetujuan', roles: step.defaultRoles, legacyMenuIds: step.legacyMenuIds }];
+
+/**
+ * Default levels of a step for a site that has no rule yet: they reproduce who could approve before.
+ * @param {Array} [specs] - `{ name, roles, legacyMenuIds }` per level; the step's own defaults when omitted
+ */
+const defaultLevels = async (site, step, specs = specsOf(step)) => {
+  const names = [...new Set([...specs.flatMap((spec) => spec.roles), ...HIGH_VALUE_DEFAULT_ROLES])];
   const roles = await findRoles({ isDefault: true, name: { $in: names } });
   const idByName = new Map(roles.map((r) => [r.name, r._id]));
   const idsOf = (list) => list.map((name) => idByName.get(name)).filter(Boolean);
 
-  const first = [...idsOf(step.defaultRoles), ...(await customHoldersOf(site, step))];
-  const levels = first.length > 0 ? [{ name: 'Persetujuan', mode: APPROVAL_MODE.ANY, roles: first, minAmount: 0 }] : [];
+  const levels = [];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const spec of specs) {
+    const holders = [
+      ...idsOf(spec.roles),
+      // eslint-disable-next-line no-await-in-loop
+      ...(await customHoldersOf(site, [...(levels.length === 0 ? [step.menuId] : []), ...(spec.legacyMenuIds || [])])),
+    ];
+    if (holders.length > 0) {
+      levels.push({ name: spec.name, mode: APPROVAL_MODE.ANY, roles: [...new Set(holders.map(String))], minAmount: 0 });
+    }
+  }
 
   if (levels.length > 0 && step.supportsAmount && step.highValueLimitField) {
     const setting = await settingService.getGeneralSetting(site);
@@ -106,15 +125,17 @@ const syncGrants = async (site, step, levels, session) => {
 /**
  * Create the rule of every step for a site that has none yet (with its grants). Safe to call often.
  * @param {string} site
+ * @param {Object} [overrides] - default level specs per step key, for sites whose old behaviour differs from the
+ *   step default (see `defaultLevels`)
  */
-const ensureRules = async (site) => {
+const ensureRules = async (site, overrides = {}) => {
   const existing = await ApprovalRule.find({ site }).select('key').lean();
   const have = new Set(existing.map((r) => r.key));
   // eslint-disable-next-line no-restricted-syntax
   for (const step of Object.values(APPROVAL_STEPS)) {
     if (!have.has(step.key)) {
       // eslint-disable-next-line no-await-in-loop
-      const levels = await defaultLevels(site, step);
+      const levels = await defaultLevels(site, step, overrides[step.key]);
       try {
         // eslint-disable-next-line no-await-in-loop
         await ApprovalRule.create({ site, key: step.key, levels });
