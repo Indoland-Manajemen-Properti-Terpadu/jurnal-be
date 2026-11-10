@@ -140,16 +140,12 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
 };
 
 /**
- * List journals of all accounts with pagination and filters.
- * Each row carries its detail lines (account number/name, debit, credit), the totals and void info.
- * @param {Object} params
- * @param {String} params.site
- * @param {Object} [params.filters] - startDate, endDate, status, transactionType, source, tags, search, accounts
- * @param {Object} [params.options] - sortBy, limit, page
- * @param {String} [performedBy] - requester, API_ACTOR when called through an API token
- * @returns {Promise<{results: Array, page: number, limit: number, totalPages: number, totalResults: number}>}
+ * Turn list filters into a mongo filter, resolving the account and search lookups against the detail lines.
+ * Shared by the paginated list and the export so both always match the same journals.
+ * @param {String} site
+ * @param {Object} filters - startDate, endDate, status, transactionType, source, tags, search, accounts
  */
-module.exports.getJournalTransactions = async ({ site, filters = {}, options = {} }, performedBy = null) => {
+const resolveJournalFilter = async (site, filters = {}) => {
   const { accounts, search, ...rest } = filters;
   let detailIds;
   let searchDetailIds;
@@ -173,14 +169,14 @@ module.exports.getJournalTransactions = async ({ site, filters = {}, options = {
     ).distinct('_id');
   }
 
-  const filter = buildJournalListFilter({ site, ...rest, search, detailIds, searchDetailIds });
-  const paginated = await JournalTransaction.paginate(filter, {
-    ...options,
-    sortBy: options.sortBy || 'transactionDate:desc,transactionNumber:desc',
-    autopopulate: false,
-  });
+  return buildJournalListFilter({ site, ...rest, search, detailIds, searchDetailIds });
+};
 
-  const journals = (paginated.results || []).map((doc) => doc.toJSON());
+/**
+ * Attach detail lines (account number/name, debit, credit) and totals to plain journals.
+ * @param {Array<Object>} journals - plain journals whose transactionDetail is a list of detail ids
+ */
+const attachJournalDetails = async (journals) => {
   const pageDetailIds = journals.flatMap((j) => j.transactionDetail || []);
   const detailDocs = await JournalTransactionDetail.find(
     { _id: { $in: pageDetailIds }, deleted: false },
@@ -202,7 +198,7 @@ module.exports.getJournalTransactions = async ({ site, filters = {}, options = {
     ])
   );
 
-  const rows = journals.map((journal) => {
+  return journals.map((journal) => {
     const details = (journal.transactionDetail || []).map((id) => detailById.get(String(id))).filter(Boolean);
     return {
       ...journal,
@@ -211,11 +207,64 @@ module.exports.getJournalTransactions = async ({ site, filters = {}, options = {
       totalCredit: _.sumBy(details, 'credit') || 0,
     };
   });
+};
+
+/**
+ * List journals of all accounts with pagination and filters.
+ * Each row carries its detail lines (account number/name, debit, credit), the totals and void info.
+ * @param {Object} params
+ * @param {String} params.site
+ * @param {Object} [params.filters] - startDate, endDate, status, transactionType, source, tags, search, accounts
+ * @param {Object} [params.options] - sortBy, limit, page
+ * @param {String} [performedBy] - requester, API_ACTOR when called through an API token
+ * @returns {Promise<{results: Array, page: number, limit: number, totalPages: number, totalResults: number}>}
+ */
+module.exports.getJournalTransactions = async ({ site, filters = {}, options = {} }, performedBy = null) => {
+  const filter = await resolveJournalFilter(site, filters);
+  const paginated = await JournalTransaction.paginate(filter, {
+    ...options,
+    sortBy: options.sortBy || 'transactionDate:desc,transactionNumber:desc',
+    autopopulate: false,
+  });
+
+  const journals = (paginated.results || []).map((doc) => doc.toJSON());
+  const rows = await attachJournalDetails(journals);
 
   const voidability = await getVoidability(rows, site, performedBy);
   paginated.results = rows.map((journal) => ({ ...journal, ...voidability.get(String(journal.id)) }));
   return paginated;
 };
+
+// Hard cap so an export cannot load an unbounded number of journals into memory
+const EXPORT_MAX_JOURNALS = 20000;
+
+/**
+ * All journals matching the same filters as getJournalTransactions, without pagination (for export).
+ * Skips the voidability lookups since exports do not need them.
+ * @param {Object} params
+ * @param {String} params.site
+ * @param {Object} [params.filters]
+ * @param {String} [params.sortBy] - e.g. 'transactionDate:asc'
+ * @returns {Promise<Array>}
+ */
+module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy }) => {
+  const filter = await resolveJournalFilter(site, filters);
+  const total = await JournalTransaction.countDocuments({ ...filter, deleted: false });
+  if (total > EXPORT_MAX_JOURNALS) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Jumlah jurnal (${total}) melebihi batas export ${EXPORT_MAX_JOURNALS}. Persempit filter, mis. rentang tanggal.`
+    );
+  }
+
+  const [field, direction] = (sortBy || 'transactionDate:desc').split(':');
+  const dir = direction === 'asc' ? 1 : -1;
+  const sort = { [field]: dir, transactionNumber: dir };
+  const docs = await JournalTransaction.find({ ...filter, deleted: false }, {}, { autopopulate: false }).sort(sort);
+  return attachJournalDetails(docs.map((doc) => doc.toJSON()));
+};
+
+module.exports.EXPORT_MAX_JOURNALS = EXPORT_MAX_JOURNALS;
 
 module.exports.getJournalTransactionByAccount = async (filter, options = {}, performedBy = null) => {
   const { transactionDetail, ...transactionFilterBase } = filter;

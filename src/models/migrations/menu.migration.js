@@ -24,7 +24,7 @@ const data = [
     actions: {
       create:
         'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi saldo awal, dan reset akun; membuat periode akuntansi; import bank statement dan menyimpan pemetaan kas.',
-      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, periode akuntansi, bank statement, dan laporan Buku Besar (termasuk export PDF/Excel/CSV).',
+      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, periode akuntansi, bank statement, dan laporan Buku Besar; juga mengekspor daftar jurnal dan Buku Besar ke PDF/Excel/CSV.',
       update: 'Mengubah atau mengarsipkan akun, mengubah periode akuntansi, dan mencocokkan rekonsiliasi bank.',
       delete: 'Membatalkan (void) jurnal, menghapus akun, dan menghapus periode akuntansi.',
     },

@@ -339,6 +339,14 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     isDebit: true,
     accountNumber: '1-10105',
   },
+  {
+    // Selisih lebih bayar dari pelanggan (pembayaran > sisa invoice). Liabilitas, bukan pendapatan.
+    key: 'sales_overpayment',
+    label: 'Kelebihan Pembayaran Pelanggan',
+    group: 'sales',
+    isDebit: false,
+    accountNumber: '2-40005',
+  },
   // Fit Out
   {
     key: 'fitout_deposit',

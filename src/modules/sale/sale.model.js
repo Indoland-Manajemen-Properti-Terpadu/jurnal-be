@@ -275,8 +275,12 @@ saleSchema.options.toJSON = Object.assign(saleSchema.options.toJSON || {}, {
     if (Array.isArray(ret.items)) {
       ret.items.forEach((item) => {
         item.adjustedAmount = typeof item.adjustedAmount === 'number' ? item.adjustedAmount : 0;
+        // Unpaid part of the item, the cap for allocating a partial payment (same basis as auto-allocation)
+        item.outstandingAmount = Math.max(0, (Number(item.amount) || 0) - (Number(item.paidAmount) || 0));
       });
     }
+    // Unpaid late fee, the cap for the late-fee line of a partial payment
+    ret.outstandingLateFee = Math.max(0, (Number(ret.lateFeeAmount) || 0) - (Number(ret.lateFeePaidAmount) || 0));
     return ret;
   },
 });

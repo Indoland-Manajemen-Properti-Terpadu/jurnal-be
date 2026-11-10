@@ -19,6 +19,7 @@ const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { API_ACTOR } = require('../../constant/actor');
+const { splitPayment, validateItemAllocation, appliedAmount } = require('./salePayment.overpayment');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -135,8 +136,19 @@ const applySalePayment = async (data, performedBy, session) => {
   if (data.amount <= 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
   }
-  if (data.amount > sale.remainingAmount) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount exceeds remaining amount');
+  // Amount above the remaining balance is allowed: it is journaled to the `sales_overpayment` mapping
+  const { applied: appliedAmountValue, overpayment: overpaymentAmount } = splitPayment(data.amount, sale.remainingAmount);
+
+  let overpaymentAccount = null;
+  if (overpaymentAmount > 0) {
+    const overpaymentMapping = await settingService.getAccountMappingByKey(data.site, 'sales_overpayment');
+    if (!overpaymentMapping || !overpaymentMapping.account) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Pemetaan akun "Kelebihan Pembayaran Pelanggan" belum diatur (Pengaturan > Pemetaan Akun)'
+      );
+    }
+    overpaymentAccount = overpaymentMapping.account._id || overpaymentMapping.account;
   }
 
   // Generate transaction number
@@ -324,10 +336,16 @@ const applySalePayment = async (data, performedBy, session) => {
     if (allocatedLateFee > remainingLateFee) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Pembayaran denda melebihi sisa tagihan denda');
     }
+
+    const allocationError = validateItemAllocation(sale, data.items);
+    if (allocationError) {
+      throw new ApiError(httpStatus.BAD_REQUEST, allocationError);
+    }
   } else {
-    // Full payment logic (Pay all remaining balances proportionally)
+    // Full payment logic (Pay all remaining balances proportionally).
+    // Only the part up to the remaining balance is allocated; any excess goes to the overpayment account.
     allocatedLateFee = (sale.lateFeeAmount || 0) - (sale.lateFeePaidAmount || 0);
-    const amountForBase = data.amount - allocatedLateFee;
+    const amountForBase = appliedAmountValue - allocatedLateFee;
 
     let totalSaleAR = 0;
     sale.items.forEach((item) => {
@@ -416,6 +434,16 @@ const applySalePayment = async (data, performedBy, session) => {
     }
   }
 
+  // 4. Overpayment: excess over the invoice is a liability to the customer
+  if (overpaymentAmount > 0) {
+    transactionDetail.push({
+      account: overpaymentAccount,
+      description: `Kelebihan pembayaran ${sale.transactionNumber}`,
+      debit: 0,
+      credit: overpaymentAmount,
+    });
+  }
+
   // Generate journal transaction number
   const journalTrxNumber = await journalService.generateTransactionNumber(data.site, session);
 
@@ -440,13 +468,14 @@ const applySalePayment = async (data, performedBy, session) => {
     depositAccount: debitAccount,
     paymentMethod: data.paymentMethod || null,
     attachments,
+    overpaymentAmount,
     journalTransaction: journalTrx._id,
   };
 
   const [salePayment] = await SalePayment.create([paymentData], { session });
 
-  // Update sale payment tracking
-  sale.paidAmount += data.amount;
+  // Update sale payment tracking (only the applied part; the excess is not part of the invoice)
+  sale.paidAmount += appliedAmountValue;
   sale.remainingAmount = sale.finalAmount - sale.paidAmount;
   sale.lateFeePaidAmount = (sale.lateFeePaidAmount || 0) + allocatedLateFee;
 
@@ -553,9 +582,6 @@ const createExternalSalePayment = async (data) => {
 
   if (data.amount <= 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount must be greater than 0');
-  }
-  if (data.amount > sale.remainingAmount) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment amount exceeds remaining amount');
   }
 
   // Generate transaction number
@@ -778,7 +804,7 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
     // Update sale
     const sale = await Sale.findById(payment.sale._id || payment.sale).session(session);
     if (sale) {
-      sale.paidAmount -= payment.amount;
+      sale.paidAmount -= appliedAmount(payment);
       sale.remainingAmount = sale.finalAmount - sale.paidAmount;
       sale.lateFeePaidAmount = (sale.lateFeePaidAmount || 0) - (payment.lateFeeAmount || 0);
 
@@ -945,6 +971,7 @@ const getSalePayments = async (
     customer,
     paymentMethod,
     depositAccount,
+    hasOverpayment,
     startDate,
     endDate,
     sortBy = 'paymentDate',
@@ -1025,6 +1052,12 @@ const getSalePayments = async (
     filter.depositAccount = toObjectId(depositAccount, 'depositAccount');
   }
 
+  if (hasOverpayment === true || hasOverpayment === 'true') {
+    filter.overpaymentAmount = { $gt: 0 };
+  } else if (hasOverpayment === false || hasOverpayment === 'false') {
+    filter.overpaymentAmount = { $not: { $gt: 0 } };
+  }
+
   if (search) {
     const escapedSearch = escapeRegex(String(search));
     const matchedSales = await Sale.find({
@@ -1054,7 +1087,7 @@ const getSalePayments = async (
     if (endDate) filter.paymentDate.$lte = moment(endDate).endOf('day').toDate();
   }
 
-  const ALLOWED_SORT = ['createdAt', 'paymentDate', 'transactionNumber', 'amount', 'dueDate'];
+  const ALLOWED_SORT = ['createdAt', 'paymentDate', 'transactionNumber', 'amount', 'dueDate', 'overpaymentAmount'];
   const safeSortBy = ALLOWED_SORT.includes(sortBy) ? sortBy : 'paymentDate';
   const sort = {
     [safeSortBy]: sortOrder === 'asc' ? 1 : -1,
