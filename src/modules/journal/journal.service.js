@@ -257,9 +257,13 @@ module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy }
     );
   }
 
-  const [field, direction] = (sortBy || 'transactionDate:desc').split(':');
-  const dir = direction === 'asc' ? 1 : -1;
-  const sort = { [field]: dir, transactionNumber: dir };
+  // 'field:dir' keys joined by commas; transactionNumber breaks ties in the direction of the first key
+  const sort = {};
+  (sortBy || 'transactionDate:desc').split(',').forEach((key) => {
+    const [field, direction] = key.trim().split(':');
+    sort[field] = direction === 'asc' ? 1 : -1;
+  });
+  if (!sort.transactionNumber) sort.transactionNumber = Object.values(sort)[0];
   const docs = await JournalTransaction.find({ ...filter, deleted: false }, {}, { autopopulate: false }).sort(sort);
   return attachJournalDetails(docs.map((doc) => doc.toJSON()));
 };

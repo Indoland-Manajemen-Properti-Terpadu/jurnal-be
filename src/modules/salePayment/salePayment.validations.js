@@ -18,10 +18,14 @@ module.exports.createSalePayment = {
     autoAllocate: Joi.boolean().default(false),
     items: Joi.array()
       .items(
-        Joi.object().keys({
-          productExternalCode: Joi.string().required(),
-          amount: Joi.number().min(0.01).required(),
-        })
+        Joi.object()
+          .keys({
+            // identify the sale item by its own id (works for every product) or by the product external code
+            saleItem: Joi.string().custom(objectId),
+            productExternalCode: Joi.string().trim(),
+            amount: Joi.number().min(0.01).required(),
+          })
+          .or('saleItem', 'productExternalCode')
       )
       .optional(),
   }),

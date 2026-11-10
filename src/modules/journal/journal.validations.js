@@ -45,7 +45,10 @@ const maxOneYear = (value, helpers) => {
 module.exports.exportJournals = {
   query: Joi.object()
     .keys({
-      sortBy: Joi.string().valid(...SORT_OPTIONS),
+      // one key or several joined by commas, like the list default ('transactionDate:desc,transactionNumber:desc')
+      sortBy: Joi.string().custom((value, helpers) =>
+        value.split(',').every((key) => SORT_OPTIONS.includes(key.trim())) ? value : helpers.error('any.invalid')
+      ),
       startDate: Joi.date().format('YYYY-MM-DD').required(),
       endDate: Joi.date().format('YYYY-MM-DD').min(Joi.ref('startDate')).required(),
       status: Joi.alternatives().try(

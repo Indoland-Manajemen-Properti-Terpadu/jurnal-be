@@ -1,5 +1,6 @@
 const {
   splitPayment,
+  findSaleItemIndex,
   validateItemAllocation,
   appliedAmount,
 } = require('../../../src/modules/salePayment/salePayment.overpayment');
@@ -85,5 +86,53 @@ describe('appliedAmount', () => {
 
   test('payments created before overpayment existed have no overpayment', () => {
     expect(appliedAmount({ amount: 700 })).toBe(700);
+  });
+});
+
+describe('items without a product external code (not created by proapps)', () => {
+  const sale = {
+    items: [
+      { _id: 'a1', amount: 1000, paidAmount: 0, product: { name: 'Sewa' } },
+      { _id: 'a2', amount: 500, paidAmount: 100, product: { name: 'Parkir', external_code: 'parking' } },
+      { _id: 'a3', amount: 700, paidAmount: 0, product: { name: 'Sewa' } },
+    ],
+  };
+
+  test('finds an item by its own id', () => {
+    expect(findSaleItemIndex(sale, { saleItem: 'a1' })).toBe(0);
+    expect(findSaleItemIndex(sale, { saleItem: 'a3' })).toBe(2);
+  });
+
+  test('also accepts the id exposed as `id` by API responses', () => {
+    expect(findSaleItemIndex({ items: [{ id: 'z9' }] }, { saleItem: 'z9' })).toBe(0);
+  });
+
+  test('falls back to the product external code', () => {
+    expect(findSaleItemIndex(sale, { productExternalCode: 'parking' })).toBe(1);
+  });
+
+  test('the id wins over the code, and unknown references are -1', () => {
+    expect(findSaleItemIndex(sale, { saleItem: 'a1', productExternalCode: 'parking' })).toBe(0);
+    expect(findSaleItemIndex(sale, { saleItem: 'nope' })).toBe(-1);
+    expect(findSaleItemIndex(sale, {})).toBe(-1);
+  });
+
+  test('allocation by id respects each item balance', () => {
+    expect(
+      validateItemAllocation(sale, [
+        { saleItem: 'a1', amount: 1000 },
+        { saleItem: 'a2', amount: 400 },
+      ])
+    ).toBeNull();
+    expect(validateItemAllocation(sale, [{ saleItem: 'a2', amount: 401 }])).toMatch(/melebihi sisa tagihan/);
+  });
+
+  test('two lines for the same sale item are rejected, even when one uses the id and one the code', () => {
+    expect(
+      validateItemAllocation(sale, [
+        { saleItem: 'a2', amount: 10 },
+        { productExternalCode: 'parking', amount: 10 },
+      ])
+    ).toMatch(/lebih dari satu kali/);
   });
 });

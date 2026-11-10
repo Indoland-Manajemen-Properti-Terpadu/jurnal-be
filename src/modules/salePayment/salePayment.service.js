@@ -19,7 +19,7 @@ const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { API_ACTOR } = require('../../constant/actor');
-const { splitPayment, validateItemAllocation, appliedAmount } = require('./salePayment.overpayment');
+const { splitPayment, findSaleItemIndex, validateItemAllocation, appliedAmount } = require('./salePayment.overpayment');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -78,6 +78,19 @@ const autoAllocatePartialPayment = (sale, amount, precision = 2) => {
   }
 
   return { lateFeeAmount, items };
+};
+
+/**
+ * Payment line stored for an allocated sale item: its _id (always there) and the product external code
+ * (proapps only, may be empty).
+ */
+const toPaymentItem = (sale) => (it) => {
+  const saleItem = sale.items[it.saleItemIndex];
+  return {
+    saleItem: saleItem ? saleItem._id : null,
+    productExternalCode: (saleItem && saleItem.product && saleItem.product.external_code) || null,
+    amount: it.amount,
+  };
 };
 
 /**
@@ -285,15 +298,7 @@ const applySalePayment = async (data, performedBy, session) => {
       });
     });
 
-    data.items = itemsToPay.map((it) => {
-      const saleItem = sale.items[it.saleItemIndex];
-      const extCode =
-        saleItem && saleItem.product && saleItem.product.external_code ? saleItem.product.external_code : 'UNKNOWN';
-      return {
-        productExternalCode: extCode,
-        amount: it.amount,
-      };
-    });
+    data.items = itemsToPay.map(toPaymentItem(sale));
     data.lateFeeAmount = allocatedLateFee;
   } else if (isPartialPayment) {
     if (!data.items || data.items.length === 0) {
@@ -310,16 +315,13 @@ const applySalePayment = async (data, performedBy, session) => {
 
     // Map frontend items to sale.items
     for (const reqItem of data.items) {
-      // Find corresponding item in sale.items by product.external_code
-      const saleItemIndex = sale.items.findIndex((item) => {
-        const extCode = item.product && item.product.external_code ? item.product.external_code : null;
-        return extCode === reqItem.productExternalCode;
-      });
+      // Find the sale item by its own id, or by product external code (proapps)
+      const saleItemIndex = findSaleItemIndex(sale, reqItem);
 
       if (saleItemIndex === -1) {
         throw new ApiError(
           httpStatus.BAD_REQUEST,
-          `Produk dengan kode ${reqItem.productExternalCode} tidak ditemukan di invoice ini`
+          `Produk ${reqItem.saleItem || reqItem.productExternalCode} tidak ditemukan di invoice ini`
         );
       }
 
@@ -386,15 +388,7 @@ const applySalePayment = async (data, performedBy, session) => {
     }
 
     // Update data.items for Full Payment so it's saved correctly
-    data.items = itemsToPay.map((it) => {
-      const saleItem = sale.items[it.saleItemIndex];
-      const extCode =
-        saleItem && saleItem.product && saleItem.product.external_code ? saleItem.product.external_code : 'UNKNOWN';
-      return {
-        productExternalCode: extCode,
-        amount: it.amount,
-      };
-    });
+    data.items = itemsToPay.map(toPaymentItem(sale));
     data.lateFeeAmount = allocatedLateFee;
   }
 
@@ -812,9 +806,7 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
         // Need to populate product for items to match external_code
         await sale.populate('items.product');
         for (const paymentItem of payment.items) {
-          const saleItem = sale.items.find(
-            (item) => item.product && item.product.external_code === paymentItem.productExternalCode
-          );
+          const saleItem = sale.items[findSaleItemIndex(sale, paymentItem)];
           if (saleItem) {
             saleItem.paidAmount = (saleItem.paidAmount || 0) - paymentItem.amount;
           }

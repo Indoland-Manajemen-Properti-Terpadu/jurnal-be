@@ -102,6 +102,20 @@ describe('exportJournals validation', () => {
     expect(error).toBeUndefined();
   });
 
+  test('accepts the combined sort used by the list default', () => {
+    const { error } = validate({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      sortBy: 'transactionDate:desc,transactionNumber:desc',
+    });
+    expect(error).toBeUndefined();
+  });
+
+  test('rejects an unknown sort key', () => {
+    const { error } = validate({ startDate: '2026-11-01', endDate: '2026-11-30', sortBy: 'transactionDate:desc,notes:asc' });
+    expect(error).toBeDefined();
+  });
+
   test('rejects a period longer than one year', () => {
     const { error } = validate({ startDate: '2025-01-01', endDate: '2026-11-30' });
     expect(error.message).toMatch(/maksimal adalah 1 tahun/);
