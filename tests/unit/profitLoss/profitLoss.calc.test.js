@@ -1,0 +1,147 @@
+const {
+  buildProfitLoss,
+  buildRows,
+  paginateRows,
+  resolvePeriod,
+  sectionOf,
+} = require('../../../src/modules/profitLoss/profitLoss.calc');
+
+const cat = (categoryID, isDebit) => ({ categoryID, isDebit });
+const acc = (id, accountNumber, category, extra = {}) => ({ _id: id, accountNumber, name: id, category, ...extra });
+
+describe('profitLoss.calc', () => {
+  test('sectionOf splits tax from other expense by account number', () => {
+    expect(sectionOf(acc('a', '8-10002', cat('BLN', true)))).toBe('otherExpense');
+    expect(sectionOf(acc('b', '8-20002', cat('BLN', true)))).toBe('tax');
+    expect(sectionOf(acc('c', '1-10000', cat('KB', true)))).toBeNull();
+  });
+
+  test('builds subtotals and profit lines, skips heads without postings, counts contra accounts', () => {
+    const head = acc('head', '4-10000', cat('PDP', false), { subAccount: ['rev1'] });
+    const accounts = [
+      head,
+      acc('rev1', '4-10001', cat('PDP', false)),
+      acc('disc', '4-30000', cat('PDP', false), { isContra: true }),
+      acc('cogs', '5-10001', cat('HPP', true)),
+      acc('opex', '6-10001', cat('BOP', true)),
+      acc('oi', '7-10001', cat('PLN', false)),
+      acc('oe', '8-10002', cat('BLN', true)),
+      acc('tax', '8-20002', cat('BLN', true)),
+    ];
+    const totalsById = new Map([
+      ['rev1', { debit: 0, credit: 1000 }],
+      ['disc', { debit: 100, credit: 0 }], // discount posted as debit reduces revenue
+      ['cogs', { debit: 200, credit: 0 }],
+      ['opex', { debit: 150, credit: 0 }],
+      ['oi', { debit: 0, credit: 50 }],
+      ['oe', { debit: 20, credit: 0 }],
+      ['tax', { debit: 30, credit: 0 }],
+    ]);
+    const headOf = new Map([['rev1', head]]);
+
+    const { sections, summary } = buildProfitLoss({ accounts, totalsById, headOf });
+
+    const revenue = sections.find((s) => s.key === 'revenue');
+    expect(revenue.accounts.map((a) => a.account.id)).toEqual(['rev1', 'disc']);
+    expect(revenue.accounts[0].headAccount.accountNumber).toBe('4-10000');
+    expect(revenue.total).toBe(900); // 1000 - 100 discount
+    expect(summary).toEqual({
+      totalRevenue: 900,
+      totalDirectCost: 200,
+      grossProfit: 700,
+      totalOpex: 150,
+      profitAfterOpex: 550,
+      totalOtherIncome: 50,
+      totalOtherExpense: 20,
+      profitNett: 580,
+      totalTaxes: 30,
+      profitAfterTax: 550,
+    });
+  });
+
+  test('resolvePeriod presets', () => {
+    const now = new Date(2026, 10, 10); // 10 Nov 2026
+    const fmt = (p) => {
+      const r = resolvePeriod(p, { now });
+      return [
+        `${r.startDate.getMonth() + 1}/${r.startDate.getDate()}`,
+        `${r.endDate.getMonth() + 1}/${r.endDate.getDate()}`,
+      ];
+    };
+    expect(fmt('this_month')).toEqual(['11/1', '11/30']);
+    expect(fmt('last_month')).toEqual(['10/1', '10/31']);
+    expect(fmt('this_quarter')).toEqual(['10/1', '12/31']);
+    expect(fmt('this_year')).toEqual(['1/1', '12/31']);
+    const custom = resolvePeriod('custom', { startDate: '2026-02-03', endDate: '2026-02-05' });
+    expect(custom.startDate.getDate()).toBe(3);
+    expect(custom.endDate.getDate()).toBe(5);
+  });
+
+  test('buildRows groups sub accounts under head with SUB TOTAL, then totals and profit rows', () => {
+    const head = acc('head', '4-10000', cat('PDP', false), { subAccount: ['r1', 'r2'] });
+    const accounts = [
+      head,
+      acc('r1', '4-10001', cat('PDP', false)),
+      acc('r2', '4-10002', cat('PDP', false)),
+      acc('solo', '4-30000', cat('PDP', false)),
+    ];
+    const totalsById = new Map([
+      ['r1', { debit: 0, credit: 10 }],
+      ['r2', { debit: 0, credit: 5 }],
+      ['solo', { debit: 0, credit: 1 }],
+    ]);
+    const report = buildProfitLoss({
+      accounts,
+      totalsById,
+      headOf: new Map([
+        ['r1', head],
+        ['r2', head],
+      ]),
+    });
+    const rows = buildRows(report).filter((r) =>
+      ['4-10000', '4-10001', '4-10002', '4-30000', 'SUB TOTAL', 'TOTAL PENDAPATAN'].some(
+        (k) => (r.account && r.account.accountNumber) === k || r.label === k
+      )
+    );
+    expect(rows.map((r) => [r.type, (r.account && r.account.accountNumber) || r.label, r.amount])).toEqual([
+      ['head', '4-10000', null],
+      ['account', '4-10001', 10],
+      ['account', '4-10002', 5],
+      ['subtotal', 'SUB TOTAL', 15],
+      ['account', '4-30000', 1],
+      ['total', 'TOTAL PENDAPATAN', 16],
+    ]);
+    const all = buildRows(report);
+    expect(all.find((r) => r.label === 'PROFIT/LOSS AFTER TAX').amount).toBe(16);
+  });
+
+  test('paginateRows pages rows, no limit = everything', () => {
+    const rows = [1, 2, 3, 4, 5];
+    expect(paginateRows(rows, 2, 2)).toEqual({
+      items: [3, 4],
+      pagination: { page: 2, limit: 2, totalRows: 5, totalPages: 3 },
+    });
+    expect(paginateRows(rows).items).toHaveLength(5);
+  });
+
+  test('rows split amounts into debit and credit columns by section side', () => {
+    const accounts = [
+      acc('rev', '4-10001', cat('PDP', false)),
+      acc('disc', '4-30000', cat('PDP', false)),
+      acc('cogs', '5-10001', cat('HPP', true)),
+    ];
+    const totalsById = new Map([
+      ['rev', { debit: 0, credit: 1000 }],
+      ['disc', { debit: 100, credit: 0 }],
+      ['cogs', { debit: 200, credit: 0 }],
+    ]);
+    const rows = buildRows(buildProfitLoss({ accounts, totalsById, headOf: new Map() }));
+    const by = (n) => rows.find((r) => (r.account && r.account.accountNumber) === n || r.label === n);
+    expect(by('4-10001')).toMatchObject({ debit: 0, credit: 1000 });
+    expect(by('4-30000')).toMatchObject({ debit: 100, credit: 0 }); // discount reduces revenue: opposite column
+    expect(by('5-10001')).toMatchObject({ debit: 200, credit: 0 });
+    expect(by('TOTAL PENDAPATAN')).toMatchObject({ debit: 0, credit: 900 });
+    expect(by('PROFIT/ LOSS GROSS')).toMatchObject({ debit: 0, credit: 700 });
+    expect(rows.find((r) => r.type === 'head')).toBeUndefined();
+  });
+});

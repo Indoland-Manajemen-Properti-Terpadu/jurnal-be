@@ -72,7 +72,7 @@ mongoose
         }
         const result = await proappsClient.notifyStatus(asset.site, asset.externalId, body);
         asset.proappsSyncedAt = result.ok ? new Date() : asset.proappsSyncedAt;
-        asset.proappsSyncError = result.error;
+        asset.proappsSyncError = result.error; 
         await asset.save();
         console.log(`${result.ok ? 'ok    ' : 'FAILED'}: ${line}${result.error ? ` | ${result.error}` : ''}`);
         if (result.ok) sent += 1;

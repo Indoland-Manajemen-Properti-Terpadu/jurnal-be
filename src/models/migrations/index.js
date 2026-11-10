@@ -84,6 +84,7 @@ if (require.main === module) {
       logger.error('Could not connect to MongoDB:', err);
       process.exit(1);
     });
-} else {
+} else if (!process.env.SKIP_MIGRATION_ON_IMPORT) {
+  // scripts that need only one migration set the flag, so that importing the models does not run all of them
   startMigration();
 }
