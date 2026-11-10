@@ -87,7 +87,10 @@ const journalTransactionSchema = mongoose.Schema(
 );
 
 journalTransactionSchema.index({ transactionDetail: 1 });
-journalTransactionSchema.index({ site: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
+journalTransactionSchema.index(
+  { site: 1, externalId: 1 },
+  { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } }
+);
 
 // add plugin that converts mongoose to json
 journalTransactionSchema.plugin(paginate);
