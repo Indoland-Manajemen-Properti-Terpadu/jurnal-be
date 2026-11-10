@@ -61,6 +61,17 @@ router
     ).create
   );
 
+// Export all journals matching the list filters, one route per format like the general ledger export
+router
+  .route('/export/xlsx')
+  .get(accessMiddleware(validate(journalValidation.exportJournals), journalTransactionController.exportJournalsXlsx).read);
+router
+  .route('/export/csv')
+  .get(accessMiddleware(validate(journalValidation.exportJournals), journalTransactionController.exportJournalsCsv).read);
+router
+  .route('/export/pdf')
+  .get(accessMiddleware(validate(journalValidation.exportJournals), journalTransactionController.exportJournalsPdf).read);
+
 router
   .route('/external')
   .post(

@@ -1,4 +1,8 @@
 const httpStatus = require('http-status');
+const XLSX = require('xlsx');
+const { stringify } = require('csv');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
+const journalExport = require('./journal.export');
 const ApiError = require('../../utils/ApiError');
 const catchAsync = require('../../utils/catchAsync');
 const journalTransactionService = require('./journal.service');
@@ -65,6 +69,70 @@ module.exports.getJournalTransactions = catchAsync(async (req, res) => {
   const data = await journalTransactionService.getJournalTransactions({ site: req.site.id, filters, options }, performedBy);
 
   return ApiResponse.success(res, httpStatus.OK, 'Get journal transactions success', data);
+});
+
+// Written as an escape: a literal BOM character is flagged as irregular whitespace
+const UTF8_BOM = String.fromCharCode(0xfeff);
+
+// Same filters as getJournalTransactions, so an export always matches what the list shows
+const loadJournalsForExport = async (req) => {
+  const asArray = (value) => (value === undefined ? undefined : [].concat(value));
+  const { account, tags, status, sortBy, ...query } = req.query;
+  const filters = {
+    ...pick(query, ['startDate', 'endDate', 'transactionType', 'source', 'search']),
+    status: asArray(status),
+    tags: asArray(tags),
+    accounts: asArray(account),
+  };
+  const { startDate, endDate } = req.query;
+  const journals = await journalTransactionService.getAllJournalTransactions({
+    site: req.site.id,
+    filters,
+    sortBy: sortBy || 'transactionDate:asc',
+  });
+  return { journals, startDate, endDate };
+};
+
+module.exports.exportJournalsXlsx = catchAsync(async (req, res) => {
+  const { journals, startDate, endDate } = await loadJournalsForExport(req);
+  const ws = XLSX.utils.aoa_to_sheet(journalExport.buildXlsxRows(journals, startDate, endDate));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Jurnal');
+  const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${journalExport.exportFilename(startDate, endDate, 'xlsx')}"`);
+  res.send(buffer);
+});
+
+module.exports.exportJournalsCsv = catchAsync(async (req, res) => {
+  const { journals, startDate, endDate } = await loadJournalsForExport(req);
+  const output = await new Promise((resolve, reject) => {
+    stringify(journalExport.buildCsvRows(journals), { delimiter: ',' }, (err, out) => (err ? reject(err) : resolve(out)));
+  });
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${journalExport.exportFilename(startDate, endDate, 'csv')}"`);
+  // BOM so Excel reads UTF-8 (Indonesian account names) correctly
+  res.send(UTF8_BOM + output);
+});
+
+module.exports.exportJournalsPdf = catchAsync(async (req, res) => {
+  const { journals, startDate, endDate } = await loadJournalsForExport(req);
+  let buffer;
+  try {
+    buffer = await htmlToPdf(journalExport.buildPdfHtml(journals, startDate, endDate), {
+      format: 'A4',
+      landscape: true,
+      margin: '10mm',
+    });
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal generate PDF');
+  }
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${journalExport.exportFilename(startDate, endDate, 'pdf')}"`);
+  res.send(buffer);
 });
 
 module.exports.getJournalTransactionByAccount = catchAsync(async (req, res) => {

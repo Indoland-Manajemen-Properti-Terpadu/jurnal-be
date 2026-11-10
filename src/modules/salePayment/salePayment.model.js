@@ -15,9 +15,13 @@ const salePaymentSchema = mongoose.Schema(
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     amount: { type: Number, required: true, min: 0 },
     lateFeeAmount: { type: Number, default: 0 },
+    // Bagian dari `amount` yang melebihi sisa invoice, dijurnal ke mapping `sales_overpayment`.
+    overpaymentAmount: { type: Number, default: 0, min: 0 },
     items: [
       {
-        productExternalCode: { type: String, required: true },
+        // _id of the sale item; the reliable identity (products made outside proapps have no external code)
+        saleItem: { type: mongoose.Schema.Types.ObjectId, default: null },
+        productExternalCode: { type: String, default: null },
         amount: { type: Number, required: true, min: 0 },
       },
     ],

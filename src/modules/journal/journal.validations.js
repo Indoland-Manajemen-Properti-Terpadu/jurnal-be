@@ -30,6 +30,41 @@ module.exports.getJournals = {
   }),
 };
 
+const maxOneYear = (value, helpers) => {
+  const start = new Date(value.startDate);
+  const end = new Date(value.endDate);
+  const oneYearLater = new Date(start);
+  oneYearLater.setFullYear(start.getFullYear() + 1);
+  if (end > oneYearLater) {
+    return helpers.message('Rentang waktu maksimal adalah 1 tahun');
+  }
+  return value;
+};
+
+// Same filters as getJournals (without paging); the period is required and limited to one year
+module.exports.exportJournals = {
+  query: Joi.object()
+    .keys({
+      // one key or several joined by commas, like the list default ('transactionDate:desc,transactionNumber:desc')
+      sortBy: Joi.string().custom((value, helpers) =>
+        value.split(',').every((key) => SORT_OPTIONS.includes(key.trim())) ? value : helpers.error('any.invalid')
+      ),
+      startDate: Joi.date().format('YYYY-MM-DD').required(),
+      endDate: Joi.date().format('YYYY-MM-DD').min(Joi.ref('startDate')).required(),
+      status: Joi.alternatives().try(
+        Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'),
+        Joi.array().items(Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'))
+      ),
+      transactionType: Joi.string().valid('DEFAULT', 'OPENING_BALANCE', 'EXPENSE', 'CLOSING'),
+      source: Joi.string().valid('manual', 'system'),
+      account: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
+      tags: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
+      search: Joi.string().trim().max(100),
+    })
+    .custom(maxOneYear),
+};
+module.exports.maxOneYear = maxOneYear;
+
 module.exports.getJournalByAccount = {
   query: Joi.object().keys({
     sortBy: Joi.string(),

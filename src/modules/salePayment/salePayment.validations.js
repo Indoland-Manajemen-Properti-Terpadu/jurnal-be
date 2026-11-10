@@ -14,12 +14,18 @@ module.exports.createSalePayment = {
     memo: Joi.string().trim().allow('', null),
     amount: Joi.number().min(0.01).required(),
     lateFeeAmount: Joi.number().min(0).default(0),
+    // Alokasi otomatis untuk pembayaran parsial tanpa `items` (prioritas: listrik, air, IPL SC, IPL SF, lainnya, denda).
+    autoAllocate: Joi.boolean().default(false),
     items: Joi.array()
       .items(
-        Joi.object().keys({
-          productExternalCode: Joi.string().required(),
-          amount: Joi.number().min(0.01).required(),
-        })
+        Joi.object()
+          .keys({
+            // identify the sale item by its own id (works for every product) or by the product external code
+            saleItem: Joi.string().custom(objectId),
+            productExternalCode: Joi.string().trim(),
+            amount: Joi.number().min(0.01).required(),
+          })
+          .or('saleItem', 'productExternalCode')
       )
       .optional(),
   }),
@@ -81,6 +87,7 @@ module.exports.getSalePayments = {
     customer: Joi.string().custom(objectId).allow(''),
     paymentMethod: Joi.string().trim().allow(''),
     depositAccount: Joi.string().custom(objectId).allow(''),
+    hasOverpayment: Joi.boolean(),
     startDate: Joi.date(),
     endDate: Joi.date(),
     sortBy: Joi.string().trim().default('paymentDate'),
