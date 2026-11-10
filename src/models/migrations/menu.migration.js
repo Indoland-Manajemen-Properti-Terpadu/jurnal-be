@@ -377,7 +377,7 @@ const data = [
   },
   {
     menuId: MENU.ASSET,
-    name: 'Aset Tetap',
+    name: 'Asset',
     description:
       'Aset tetap beserta nilai buku, akumulasi penyusutan, dan jadwal penyusutan. Aset masuk dari proapps berstatus pending; di sini akun (COA) dan penyusutan ditetapkan untuk mengaktifkannya.',
     actions: {
