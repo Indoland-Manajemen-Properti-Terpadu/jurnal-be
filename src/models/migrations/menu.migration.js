@@ -39,6 +39,14 @@ const data = [
     enabled: ['r'],
   },
   {
+    menuId: MENU.GENLEDGER_PL,
+    name: 'Profit & Loss',
+    parentMenuId: MENU.GENLEDGER,
+    description: 'Laporan Laba Rugi (Profit & Loss) per periode. Hanya untuk dilihat, tidak ada aksi ubah data.',
+    actions: { read: 'Melihat laporan Profit & Loss, termasuk export PDF/Excel/CSV dan print.' },
+    enabled: ['r'],
+  },
+  {
     menuId: MENU.SALES,
     name: 'Sales',
     description: 'Penjualan: invoice, pembayaran, kwitansi, dan piutang per customer.',

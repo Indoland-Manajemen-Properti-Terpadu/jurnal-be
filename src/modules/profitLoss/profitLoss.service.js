@@ -1,0 +1,88 @@
+const moment = require('moment');
+const mongoose = require('mongoose');
+const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { Account } = require('../account/account.model');
+const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
+const { buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
+const { buildProfitLoss, buildRows, paginateRows, resolvePeriod, P_AND_L_CATEGORY_IDS } = require('./profitLoss.calc');
+
+/**
+ * Profit & loss of a site for a period (layout of the PRO-GL "PROFIT LOSS" sheet).
+ * @param {Object} params
+ * @param {string} params.site site id
+ * @param {string} [params.period] this_month | last_month | this_quarter | this_year | custom (default)
+ * @param {Date|string} [params.startDate] required for `custom`
+ * @param {Date|string} [params.endDate] required for `custom`
+ * @param {string[]} [params.accountIds] only these accounts (a head account stands for its sub accounts)
+ * @param {number} [params.page=1] page of rows
+ * @param {number} [params.limit] rows per page; omitted = all rows (exports)
+ * @returns {Promise<{period: string, startDate: string, endDate: string, sections: Array<{key: string, title: string, total: number}>, summary: Object, rows: Array<Object>, pagination: Object}>}
+ */
+module.exports.getProfitLoss = async ({
+  site,
+  period = 'custom',
+  startDate,
+  endDate,
+  accountIds,
+  page = 1,
+  limit = null,
+}) => {
+  const siteId = new mongoose.Types.ObjectId(site);
+  const { startDate: start, endDate: end } = resolvePeriod(period, { startDate, endDate });
+
+  const categories = await CategoryAccount.find({ categoryID: { $in: P_AND_L_CATEGORY_IDS } }, '_id')
+    .setOptions({ autopopulate: false })
+    .lean();
+
+  const [accounts, allAccounts] = await Promise.all([
+    Account.find({ site: siteId, deleted: false, category: { $in: categories.map((c) => c._id) } })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
+      .lean(),
+    Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
+      .setOptions({ autopopulate: false })
+      .lean(),
+  ]);
+
+  let reportAccounts = accounts;
+  if (accountIds && accountIds.length > 0) {
+    const { childrenOf } = buildAccountTree(allAccounts);
+    const wanted = new Set(accountIds.flatMap((id) => [String(id), ...getDescendantIds(id, childrenOf)]));
+    reportAccounts = accounts.filter((a) => wanted.has(String(a._id)));
+  }
+
+  const headOf = new Map();
+  allAccounts.forEach((head) => (head.subAccount || []).forEach((sub) => headOf.set(String(sub), head)));
+
+  const rows = await JournalTransactionDetail.aggregate([
+    {
+      $match: {
+        site: siteId,
+        deleted: false,
+        account: { $in: reportAccounts.map((a) => a._id) },
+        transactionDate: { $gte: start, $lte: end },
+      },
+    },
+    {
+      $group: {
+        _id: '$account',
+        debit: { $sum: { $ifNull: ['$debit', 0] } },
+        credit: { $sum: { $ifNull: ['$credit', 0] } },
+      },
+    },
+  ]);
+  const totalsById = new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
+
+  const report = buildProfitLoss({ accounts: reportAccounts, totalsById, headOf });
+  // totals cover every row, only the rows are paged
+  const { items, pagination } = paginateRows(buildRows(report), page, limit);
+  return {
+    period,
+    startDate: moment(start).format('YYYY-MM-DD'),
+    endDate: moment(end).format('YYYY-MM-DD'),
+    sections: report.sections.map(({ key, title, total }) => ({ key, title, total })),
+    summary: report.summary,
+    rows: items,
+    pagination,
+  };
+};
