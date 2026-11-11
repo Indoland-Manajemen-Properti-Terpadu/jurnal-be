@@ -9,6 +9,8 @@ const MENU = {
   GENLEDGER_PL: 'JP-GL-PL',
   GENLEDGER_TB: 'JP-GL-TB',
   GENLEDGER_EC: 'JP-GL-EC',
+  // lock period and book closing (tutup buku); separate from the journal rights because closing is high risk
+  PERIOD_CLOSING: 'JP-GL-PC',
   SALES: 'JP-SALES',
   PRODUCT: 'JP-PRDCT',
   CONTACT: 'JP-CNTCT',

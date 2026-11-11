@@ -41,6 +41,15 @@ const accountingPeriodSchema = mongoose.Schema(
       ref: 'User',
       default: null,
     },
+    reopenedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reopenedAt: {
+      type: Date,
+      default: null,
+    },
     closingJournalId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'JournalTransaction',
