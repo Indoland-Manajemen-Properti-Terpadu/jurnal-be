@@ -8,6 +8,8 @@ const { JournalTransaction } = require('../journal/journal.model');
 const journalService = require('../journal/journal.service');
 const { JOURNAL_SOURCE } = require('./asset.constant');
 const { monthlySchedule, calendarSchedule } = require('./asset.calculator');
+const settingService = require('../setting/setting.service');
+const { roundMoney, roundAll } = require('../../utils/money');
 const proappsClient = require('./proapps.client');
 const ApiError = require('../../utils/ApiError');
 
@@ -182,17 +184,20 @@ const getAssetById = async (assetId, siteId) => {
  * Totals of the site's assets. Pending and disposed assets are left out of the money totals.
  */
 const getSummary = async (siteId) => {
-  const rows = await Asset.aggregate([
-    { $match: { site: new mongoose.Types.ObjectId(siteId), deleted: false } },
-    {
-      $group: {
-        _id: '$status',
-        count: { $sum: 1 },
-        cost: { $sum: '$acquisitionCost' },
-        accumulated: { $sum: '$accumulatedDepreciation' },
-        bookValue: { $sum: '$netBookValue' },
+  const [rows, precision] = await Promise.all([
+    Asset.aggregate([
+      { $match: { site: new mongoose.Types.ObjectId(siteId), deleted: false } },
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          cost: { $sum: '$acquisitionCost' },
+          accumulated: { $sum: '$accumulatedDepreciation' },
+          bookValue: { $sum: '$netBookValue' },
+        },
       },
-    },
+    ]),
+    settingService.getDecimalPrecision(siteId),
   ]);
 
   const counts = { pending: 0, active: 0, fully_depreciated: 0, disposed: 0 };
@@ -206,7 +211,35 @@ const getSummary = async (siteId) => {
     }
   });
 
-  return { ...totals, counts };
+  // totals are added up raw and rounded to the precision of the site (Settings > General) only here
+  return { ...roundAll(totals, precision), precision, counts };
+};
+
+/**
+ * Depreciation schedule of an asset for display: the stored amounts at the precision of the site. The schedule and
+ * the journals stay as they were calculated; only what is shown is rounded.
+ */
+const getAssetSchedule = async (assetId, siteId) => {
+  const [asset, precision] = await Promise.all([getAssetById(assetId, siteId), settingService.getDecimalPrecision(siteId)]);
+  const round = (value) => roundMoney(value, precision);
+  return {
+    id: asset.id,
+    code: asset.code,
+    name: asset.name,
+    depreciationMethod: asset.depreciationMethod,
+    usefulLifeYears: asset.usefulLifeYears,
+    residualValue: round(asset.residualValue),
+    monthlyEstimate: round(asset.monthlyEstimate),
+    precision,
+    schedule: (asset.schedule || []).map((row) => ({
+      year: row.year,
+      months: row.months,
+      beginning: round(row.beginning),
+      expense: round(row.expense),
+      accumulated: round(row.accumulated),
+      ending: round(row.ending),
+    })),
+  };
 };
 
 const ACCOUNT_FIELDS = ACCOUNT_REFS.slice(0, 4);
@@ -675,6 +708,7 @@ module.exports = {
   getAssets,
   getAssetById,
   getSummary,
+  getAssetSchedule,
   activateAsset,
   createAsset,
   updateAsset,

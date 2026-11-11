@@ -28,18 +28,8 @@ module.exports.getAssetDetail = catchAsync(async (req, res) => {
 });
 
 module.exports.getAssetSchedule = catchAsync(async (req, res) => {
-  const asset = await assetService.getAssetById(req.params.assetId, req.site.id);
-  const { id, code, name, depreciationMethod, usefulLifeYears, residualValue, monthlyEstimate, schedule } = asset;
-  return ApiResponse.success(res, httpStatus.OK, 'Get asset schedule success', {
-    id,
-    code,
-    name,
-    depreciationMethod,
-    usefulLifeYears,
-    residualValue,
-    monthlyEstimate,
-    schedule,
-  });
+  const schedule = await assetService.getAssetSchedule(req.params.assetId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get asset schedule success', schedule);
 });
 
 module.exports.activateAsset = catchAsync(async (req, res) => {
