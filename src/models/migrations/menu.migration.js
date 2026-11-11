@@ -55,6 +55,15 @@ const data = [
     enabled: ['r'],
   },
   {
+    menuId: MENU.GENLEDGER_EC,
+    name: 'Perubahan Modal',
+    parentMenuId: MENU.GENLEDGER,
+    description:
+      'Laporan Perubahan Modal (ekuitas awal, laba tahun berjalan, ekuitas akhir) per periode. Hanya untuk dilihat, tidak ada aksi ubah data.',
+    actions: { read: 'Melihat laporan Perubahan Modal, termasuk export PDF/Excel/CSV dan print.' },
+    enabled: ['r'],
+  },
+  {
     menuId: MENU.SALES,
     name: 'Sales',
     description: 'Penjualan: invoice, pembayaran, kwitansi, dan piutang per customer.',
