@@ -5,6 +5,8 @@ const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
 const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
+const { roundMoney, roundAll } = require('../../utils/money');
+const settingService = require('../setting/setting.service');
 const { buildProfitLoss, buildRows, labelsOf, P_AND_L_CATEGORY_IDS } = require('./profitLoss.calc');
 
 /**
@@ -18,7 +20,7 @@ const { buildProfitLoss, buildRows, labelsOf, P_AND_L_CATEGORY_IDS } = require('
  * @param {string} [params.lang] `id` or `en`: one language for every text; without it the texts of the sheet
  * @param {number} [params.page=1] page of rows
  * @param {number} [params.limit] rows per page; omitted = all rows (exports)
- * @returns {Promise<{period: string, startDate: string, endDate: string, sections: Array<{key: string, title: string, total: number}>, summary: Object, rows: Array<Object>, pagination: Object}>}
+ * @returns {Promise<{period: string, startDate: string, endDate: string, precision: number, sections: Array<{key: string, title: string, total: number}>, summary: Object, rows: Array<Object>, pagination: Object}>}
  */
 module.exports.getProfitLoss = async ({
   site,
@@ -37,7 +39,7 @@ module.exports.getProfitLoss = async ({
     .setOptions({ autopopulate: false })
     .lean();
 
-  const [accounts, allAccounts] = await Promise.all([
+  const [accounts, allAccounts, precision] = await Promise.all([
     Account.find({ site: siteId, deleted: false, category: { $in: categories.map((c) => c._id) } })
       .setOptions({ autopopulate: false })
       .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
@@ -45,6 +47,7 @@ module.exports.getProfitLoss = async ({
     Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
       .setOptions({ autopopulate: false })
       .lean(),
+    settingService.getDecimalPrecision(site),
   ]);
 
   let reportAccounts = accounts;
@@ -79,15 +82,21 @@ module.exports.getProfitLoss = async ({
   const totalsById = new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
 
   const report = buildProfitLoss({ accounts: reportAccounts, totalsById, headOf });
-  // totals cover every row, only the rows are paged
-  const { items, pagination } = paginateRows(buildRows({ ...report, lang }), page, limit);
+  // totals cover every row, only the rows are paged; amounts are rounded to the precision of the site here, after the
+  // totals were added up from the raw balances
+  const { items, pagination } = paginateRows(buildRows({ ...report, lang, precision }), page, limit);
   return {
     period,
     startDate: moment(start).format('YYYY-MM-DD'),
     endDate: moment(end).format('YYYY-MM-DD'),
     lang: lang || null,
-    sections: report.sections.map(({ key, total }) => ({ key, title: labelsOf(lang).sections[key], total })),
-    summary: report.summary,
+    precision,
+    sections: report.sections.map(({ key, total }) => ({
+      key,
+      title: labelsOf(lang).sections[key],
+      total: roundMoney(total, precision),
+    })),
+    summary: roundAll(report.summary, precision),
     rows: items,
     pagination,
   };

@@ -5,10 +5,12 @@
  * [{ transactionNumber, transactionDate, status, transactionType, sourceType, notes,
  *    transactionDetail: [{ account: { accountNumber, name } | null, description, debit, credit }],
  *    totalDebit, totalCredit }]
+ * `precision` is the decimal places of the site (general settings, `settingService.getDecimalPrecision`).
  */
 const moment = require('moment');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { getSourceLabel } = require('./journal.source');
+const { roundMoney, formatMoney, DEFAULT_PRECISION } = require('../../utils/money');
 
 const HEADER = [
   'No. Jurnal',
@@ -25,7 +27,6 @@ const HEADER = [
 ];
 
 const formatDate = (d) => (d ? moment(d).format('DD/MM/YYYY') : '-');
-const formatNumber = (n) => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 2 });
 const sourceLabel = (journal) => journal.sourceLabel || getSourceLabel(journal.sourceType);
 
 const escapeHtml = (value) =>
@@ -47,9 +48,11 @@ const safeCell = (value) => {
 /**
  * One row per detail line, followed by a total row per journal.
  * @param {Array<Object>} journals
+ * @param {number} [precision=2]
  * @returns {Array<Array>} rows without the header
  */
-const buildJournalRows = (journals) => {
+const buildJournalRows = (journals, precision = DEFAULT_PRECISION) => {
+  const round = (n) => roundMoney(n, precision);
   const rows = [];
   journals.forEach((journal) => {
     const base = [
@@ -66,28 +69,29 @@ const buildJournalRows = (journals) => {
         detail.account ? detail.account.accountNumber : '-',
         detail.account ? safeCell(detail.account.name) : '-',
         safeCell(detail.description || ''),
-        detail.debit || 0,
-        detail.credit || 0,
+        round(detail.debit),
+        round(detail.credit),
       ]);
     });
-    rows.push([...base.slice(0, 5), '', '', '', 'Total', journal.totalDebit || 0, journal.totalCredit || 0]);
+    rows.push([...base.slice(0, 5), '', '', '', 'Total', round(journal.totalDebit), round(journal.totalCredit)]);
   });
   return rows;
 };
 
 /** Rows for xlsx: title, period, blank line, header, data. */
-const buildXlsxRows = (journals, startDate, endDate) => [
+const buildXlsxRows = (journals, startDate, endDate, precision = DEFAULT_PRECISION) => [
   ['Daftar Jurnal'],
   [`Periode: ${formatDate(startDate)} s.d. ${formatDate(endDate)}`],
   [],
   HEADER,
-  ...buildJournalRows(journals),
+  ...buildJournalRows(journals, precision),
 ];
 
 /** Rows for csv: header and data only, so it can be re-imported into other tools. */
-const buildCsvRows = (journals) => [HEADER, ...buildJournalRows(journals)];
+const buildCsvRows = (journals, precision = DEFAULT_PRECISION) => [HEADER, ...buildJournalRows(journals, precision)];
 
-const buildPdfHtml = (journals, startDate, endDate) => {
+const buildPdfHtml = (journals, startDate, endDate, precision = DEFAULT_PRECISION) => {
+  const formatNumber = (n) => formatMoney(n, precision);
   let body = '';
   journals.forEach((journal) => {
     body += `

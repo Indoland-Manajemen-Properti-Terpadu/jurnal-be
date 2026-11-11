@@ -3,6 +3,8 @@ const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const journalExport = require('./journal.export');
+const settingService = require('../setting/setting.service');
+const { formatSheetMoney } = require('../../utils/money');
 const ApiError = require('../../utils/ApiError');
 const catchAsync = require('../../utils/catchAsync');
 const journalTransactionService = require('./journal.service');
@@ -85,18 +87,24 @@ const loadJournalsForExport = async (req, limits = {}) => {
     accounts: asArray(account),
   };
   const { startDate, endDate } = req.query;
-  const journals = await journalTransactionService.getAllJournalTransactions({
-    site: req.site.id,
-    filters,
-    sortBy: sortBy || 'transactionDate:asc',
-    ...limits,
-  });
-  return { journals, startDate, endDate };
+  const [journals, precision] = await Promise.all([
+    journalTransactionService.getAllJournalTransactions({
+      site: req.site.id,
+      filters,
+      sortBy: sortBy || 'transactionDate:asc',
+      ...limits,
+    }),
+    settingService.getDecimalPrecision(req.site.id),
+  ]);
+  return { journals, startDate, endDate, precision };
 };
 
 module.exports.exportJournalsXlsx = catchAsync(async (req, res) => {
-  const { journals, startDate, endDate } = await loadJournalsForExport(req);
-  const ws = XLSX.utils.aoa_to_sheet(journalExport.buildXlsxRows(journals, startDate, endDate));
+  const { journals, startDate, endDate, precision } = await loadJournalsForExport(req);
+  const ws = formatSheetMoney(
+    XLSX.utils.aoa_to_sheet(journalExport.buildXlsxRows(journals, startDate, endDate, precision)),
+    precision
+  );
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Jurnal');
   const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
@@ -107,9 +115,11 @@ module.exports.exportJournalsXlsx = catchAsync(async (req, res) => {
 });
 
 module.exports.exportJournalsCsv = catchAsync(async (req, res) => {
-  const { journals, startDate, endDate } = await loadJournalsForExport(req);
+  const { journals, startDate, endDate, precision } = await loadJournalsForExport(req);
   const output = await new Promise((resolve, reject) => {
-    stringify(journalExport.buildCsvRows(journals), { delimiter: ',' }, (err, out) => (err ? reject(err) : resolve(out)));
+    stringify(journalExport.buildCsvRows(journals, precision), { delimiter: ',' }, (err, out) =>
+      err ? reject(err) : resolve(out)
+    );
   });
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -119,13 +129,13 @@ module.exports.exportJournalsCsv = catchAsync(async (req, res) => {
 });
 
 module.exports.exportJournalsPdf = catchAsync(async (req, res) => {
-  const { journals, startDate, endDate } = await loadJournalsForExport(req, {
+  const { journals, startDate, endDate, precision } = await loadJournalsForExport(req, {
     maxJournals: journalTransactionService.EXPORT_MAX_JOURNALS_PDF,
     format: 'PDF',
   });
   let buffer;
   try {
-    buffer = await htmlToPdf(journalExport.buildPdfHtml(journals, startDate, endDate), {
+    buffer = await htmlToPdf(journalExport.buildPdfHtml(journals, startDate, endDate, precision), {
       format: 'A4',
       landscape: true,
       margin: '10mm',

@@ -3,6 +3,7 @@ const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
+const { formatMoney, formatSheetMoney } = require('../../utils/money');
 const { ROW, labelsOf } = require('./profitLoss.calc');
 
 const escapeHtml = (value) =>
@@ -12,7 +13,6 @@ const escapeHtml = (value) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-const money = (n) => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const numberOf = (row) => (row.account ? row.account.accountNumber : '');
 const day = (d) => moment(d).format('DD/MM/YYYY');
 
@@ -36,7 +36,7 @@ const toHtml = (report, companyName) => {
   const body = report.rows
     .map((row) => {
       if (row.type === ROW.BLANK) return '<tr class="blank"><td colspan="4">&nbsp;</td></tr>';
-      const cell = (n) => (n === null ? '' : money(n));
+      const cell = (n) => (n === null ? '' : formatMoney(n, report.precision));
       return `<tr class="${row.type}"><td>${escapeHtml(numberOf(row))}</td><td>${escapeHtml(
         row.label
       )}</td><td class="right">${cell(row.debit)}</td><td class="right">${cell(row.credit)}</td></tr>`;
@@ -84,7 +84,7 @@ const toXlsx = (report, companyName) => {
       row.credit === null ? '' : row.credit,
     ]),
   ];
-  const ws = XLSX.utils.aoa_to_sheet(sheet);
+  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheet), report.precision);
   ws['!cols'] = [{ wch: 16 }, { wch: 55 }, { wch: 20 }, { wch: 20 }];
   ws['!merges'] = [
     {

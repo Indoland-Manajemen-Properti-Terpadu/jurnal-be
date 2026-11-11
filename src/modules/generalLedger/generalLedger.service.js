@@ -6,6 +6,8 @@ const { Account } = require('../account/account.model');
 const { isHeadAccount } = require('../account/account.hierarchy');
 const { summarizeAccounts, grandTotals, paginate, buildTransactions } = require('./generalLedger.calc');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
+const settingService = require('../setting/setting.service');
+const { roundMoney } = require('../../utils/money');
 
 /**
  * Get General Ledger data for a site within a date range, optionally filtered by account IDs.
@@ -36,14 +38,19 @@ module.exports.getGeneralLedger = async (filter) => {
     accountMatch._id = { $in: accountIds.map((id) => new mongoose.Types.ObjectId(id)) };
   }
 
-  const accounts = await Account.find(accountMatch)
-    .setOptions({ autopopulate: false })
-    .populate({ path: 'category', select: 'name isDebit', options: { autopopulate: false } })
-    .sort({ accountNumber: 1 })
-    .lean();
+  const [accounts, precision] = await Promise.all([
+    Account.find(accountMatch)
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'category', select: 'name isDebit', options: { autopopulate: false } })
+      .sort({ accountNumber: 1 })
+      .lean(),
+    settingService.getDecimalPrecision(site),
+  ]);
+  // amounts and running balances are computed raw and rounded to the precision of the site only in the response
+  const round = (value) => roundMoney(value, precision);
 
   if (accounts.length === 0) {
-    return { accounts: [], periodLockInfo: null, startDate, endDate, ...paginate([], page, limit) };
+    return { accounts: [], periodLockInfo: null, startDate, endDate, precision, ...paginate([], page, limit) };
   }
 
   // Head accounts are not listed: they have no postings of their own, their sub accounts are listed instead. Every
@@ -74,7 +81,7 @@ module.exports.getGeneralLedger = async (filter) => {
   const openingById = toMap(openingAgg);
   const periodById = toMap(periodAgg);
 
-  const entries = summarizeAccounts({ accounts, memberIds, openingById, periodById });
+  const entries = summarizeAccounts({ accounts, memberIds, openingById, periodById, precision });
   const listed = entries.filter((entry) => entry.visible);
   const { items: pageEntries, pagination } = paginate(listed, page, limit);
 
@@ -145,23 +152,31 @@ module.exports.getGeneralLedger = async (filter) => {
         isHead: isHeadAccount(entry.account),
         normalBalance: entry.normalBalance,
       },
-      openingBalance: entry.openingBalance,
-      transactions: buildTransactions(entry, rows, infoById),
-      periodDebit: entry.periodDebit,
-      periodCredit: entry.periodCredit,
-      closingBalance: entry.closingBalance,
+      openingBalance: round(entry.openingBalance),
+      transactions: buildTransactions(entry, rows, infoById).map((t) => ({
+        ...t,
+        debit: round(t.debit),
+        credit: round(t.credit),
+        balance: round(t.balance),
+      })),
+      periodDebit: round(entry.periodDebit),
+      periodCredit: round(entry.periodCredit),
+      closingBalance: round(entry.closingBalance),
     };
   });
+  const { periodDebitTotal, periodCreditTotal } = grandTotals(listed, periodById);
 
   return {
     startDate,
     endDate,
+    precision,
     periodLockInfo: lockPeriod
       ? { name: lockPeriod.name, type: lockPeriod.type, startDate: lockPeriod.startDate, endDate: lockPeriod.endDate }
       : null,
     accounts: result,
     pagination,
     // grand totals of every listed account (all pages), each posting counted once
-    ...grandTotals(listed, periodById),
+    periodDebitTotal: round(periodDebitTotal),
+    periodCreditTotal: round(periodCreditTotal),
   };
 };

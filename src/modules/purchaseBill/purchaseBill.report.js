@@ -4,11 +4,18 @@ const ExcelJS = require('exceljs');
 const { PurchaseBill } = require('./purchaseBill.model');
 const { BILL_PAYABLE_STATUSES } = require('./purchaseBill.constant');
 const { AGING_BUCKETS, bucketOf } = require('./purchaseBill.aging');
+const settingService = require('../setting/setting.service');
+const { roundMoney, excelMoneyFormat } = require('../../utils/money');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const emptyBuckets = () => Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, 0]));
-const round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+const MONEY_KEYS = ['totalRemaining', ...AGING_BUCKETS.map(({ key }) => key)];
+// amounts are added up raw and rounded to the precision of the site at the end
+const roundRow = (row, precision) => ({
+  ...row,
+  ...Object.fromEntries(MONEY_KEYS.map((key) => [key, roundMoney(row[key], precision)])),
+});
 
 /**
  * Accounts payable per vendor with aging: the verified bills that still owe money, by days past their due
@@ -17,7 +24,7 @@ const round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
  * @param {Object} [options]
  * @param {Date|string} [options.asOf=now]
  * @param {string} [options.vendor] - only this vendor
- * @returns {Promise<{asOf: Date, rows: Array, totals: Object}>}
+ * @returns {Promise<{asOf: Date, precision: number, rows: Array, totals: Object}>}
  */
 const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
   const asOfDate = asOf ? moment(asOf).endOf('day').toDate() : new Date();
@@ -29,9 +36,9 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
   };
   if (vendor) match.vendor = new mongoose.Types.ObjectId(String(vendor));
 
-  const bills = await PurchaseBill.aggregate([
-    { $match: match },
-    { $project: { vendor: 1, remainingAmount: 1, dueDate: 1 } },
+  const [bills, precision] = await Promise.all([
+    PurchaseBill.aggregate([{ $match: match }, { $project: { vendor: 1, remainingAmount: 1, dueDate: 1 } }]),
+    settingService.getDecimalPrecision(site),
   ]);
 
   const byVendor = new Map();
@@ -40,9 +47,9 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
     const row = byVendor.get(key) || { vendor: bill.vendor, billCount: 0, totalRemaining: 0, ...emptyBuckets() };
     const daysOverdue = Math.floor((asOfDate - bill.dueDate) / DAY_MS);
     row.billCount += 1;
-    row.totalRemaining = round2(row.totalRemaining + bill.remainingAmount);
+    row.totalRemaining += bill.remainingAmount;
     const bucket = bucketOf(daysOverdue);
-    row[bucket] = round2(row[bucket] + bill.remainingAmount);
+    row[bucket] += bill.remainingAmount;
     byVendor.set(key, row);
   });
 
@@ -53,20 +60,24 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
     .lean();
   const nameOf = new Map(contacts.map((c) => [String(c._id), c.companyName || c.displayName]));
 
-  const rows = [...byVendor.values()]
+  const rawRows = [...byVendor.values()]
     .map((row) => ({ ...row, vendor: { id: row.vendor, name: nameOf.get(String(row.vendor)) || '' } }))
     .sort((a, b) => b.totalRemaining - a.totalRemaining);
 
-  const totals = rows.reduce(
+  const totals = rawRows.reduce(
     (sum, row) => ({
       billCount: sum.billCount + row.billCount,
-      totalRemaining: round2(sum.totalRemaining + row.totalRemaining),
-      ...Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, round2(sum[key] + row[key])])),
+      ...Object.fromEntries(MONEY_KEYS.map((key) => [key, sum[key] + row[key]])),
     }),
     { billCount: 0, totalRemaining: 0, ...emptyBuckets() }
   );
 
-  return { asOf: asOfDate, rows, totals };
+  return {
+    asOf: asOfDate,
+    precision,
+    rows: rawRows.map((row) => roundRow(row, precision)),
+    totals: roundRow(totals, precision),
+  };
 };
 
 /**
@@ -74,7 +85,7 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
  * @returns {Promise<Buffer>}
  */
 const exportPayablesBySupplier = async (site, options) => {
-  const { asOf, rows, totals } = await getPayablesBySupplier(site, options);
+  const { asOf, precision, rows, totals } = await getPayablesBySupplier(site, options);
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Hutang per Vendor');
 
@@ -83,8 +94,7 @@ const exportPayablesBySupplier = async (site, options) => {
   sheet.columns = [
     { key: 'vendor', width: 35 },
     { key: 'billCount', width: 12 },
-    { key: 'totalRemaining', width: 20 },
-    ...AGING_BUCKETS.map(({ key }) => ({ key, width: 20 })),
+    ...MONEY_KEYS.map((key) => ({ key, width: 20, style: { numFmt: excelMoneyFormat(precision) } })),
   ];
   const header = sheet.addRow(['Vendor', 'Jumlah Tagihan', 'Total Hutang', ...AGING_BUCKETS.map(({ label }) => label)]);
   header.font = { bold: true };
