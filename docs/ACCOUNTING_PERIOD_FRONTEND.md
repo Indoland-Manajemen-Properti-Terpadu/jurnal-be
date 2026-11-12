@@ -46,7 +46,7 @@ Semua respons sukses berbentuk `{ code, message, data }`. Respons error berbentu
 
 ### `GET /` (read)
 Query: `type` (`LOCK`|`CLOSE`), `isActive` (`true`|`false`), `sortBy` (default `startDate:desc`), `limit`, `page`.
-`data` = `{ results: Period[], page, limit, totalPages, totalResults }`. Di sini `createdBy` berisi objek `{ id, name, email, accessRole }`.
+`data` = `{ results: Period[], page, limit, totalPages, totalResults }`. Di sini `createdBy`, `closedBy`, dan `reopenedBy` berisi objek `{ id, name, email, accessRole }` (atau `null`).
 
 ### `POST /` (create), 201
 ```json
@@ -58,7 +58,7 @@ Tanggal berformat `YYYY-MM-DD`. Untuk `CLOSE`, `data.closingJournalId` berisi ju
 `data` = `{ isLocked: boolean, period: Period | null }`.
 
 ### `GET /:id` (read)
-`data` = satu periode; `createdBy` berisi `{ id, name, email }`.
+`data` = satu periode; `createdBy`, `closedBy`, `reopenedBy` berisi `{ id, name, email }` (atau `null`).
 
 ### `PATCH /:id` (update)
 - CLOSE: hanya `name`, `notes`.

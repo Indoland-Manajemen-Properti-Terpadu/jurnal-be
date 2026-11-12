@@ -249,7 +249,11 @@ module.exports.getPeriods = async (filter, options) => {
   // countDocuments bypasses the model's find hooks, so soft-deleted rows must be excluded here or totalResults is inflated
   return AccountingPeriod.paginate({ ...filter, deleted: false }, {
     ...options,
-    populate: [{ path: 'createdBy', select: 'name email accessRole', options: { autopopulate: false } }],
+    populate: ['createdBy', 'closedBy', 'reopenedBy'].map((path) => ({
+      path,
+      select: 'name email accessRole',
+      options: { autopopulate: false },
+    })),
   });
 };
 
@@ -260,11 +264,9 @@ module.exports.getPeriods = async (filter, options) => {
  * @returns {Promise<AccountingPeriod>}
  */
 module.exports.getPeriod = async (id, site) => {
-  const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false }).populate({
-    path: 'createdBy',
-    select: 'name email',
-    options: { autopopulate: false },
-  });
+  const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false }).populate(
+    ['createdBy', 'closedBy', 'reopenedBy'].map((path) => ({ path, select: 'name email', options: { autopopulate: false } }))
+  );
   if (!period) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
   }
