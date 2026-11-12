@@ -45,6 +45,8 @@ const MENU = {
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
   PURCHASE_REPORT: 'JP-PURCH-RPT',
   ASSET: 'JP-ASSET',
+  // budgets per account and month, and their reports (budget summary, budget vs actual income statement)
+  BUDGET: 'JP-BDG',
 };
 
 const ACCESS_METHOD = {

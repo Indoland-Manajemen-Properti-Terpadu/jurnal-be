@@ -43,7 +43,7 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
-    description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
+    description: `Mengelola pembukuan (jurnal, akun, periode, rekonsiliasi, laporan termasuk anggaran vs realisasi), penjualan, pembelian, dan kas kecil.
 • Pembelian: semua dokumen dan laporan hutang; default menyetujui pembayaran vendor (diatur di Pengaturan > Alur Persetujuan)
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
@@ -133,6 +133,7 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
+      { menuId: MENU.BUDGET, parentMenuId: MENU.BUDGET, ...allTrue },
     ])
   ),
   // 1 - Admin
@@ -164,6 +165,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_APPROVAL_PR },
       { menuId: MENU.PURCHASE_APPROVAL_PO },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
+      { menuId: MENU.BUDGET, parentMenuId: MENU.BUDGET, ...allTrue },
       { menuId: MENU.PURCHASE_APPROVAL_PAY },
     ])
   ),

@@ -468,6 +468,19 @@ const data = [
     },
     enabled: ['c', 'r', 'u'],
   },
+  {
+    menuId: MENU.BUDGET,
+    name: 'Anggaran',
+    description:
+      'Anggaran per akun laba rugi dan per bulan, beserta laporannya: ringkasan anggaran dan laba rugi anggaran (anggaran dibandingkan dengan realisasi per akun).',
+    actions: {
+      read: 'Melihat daftar dan detail anggaran, ringkasan anggaran, dan laporan laba rugi anggaran vs realisasi, termasuk export PDF/Excel/CSV dan print.',
+      create: 'Membuat anggaran baru (nama, tahun, dan nilai per akun per bulan).',
+      update: 'Mengubah anggaran: nama, status draft/aktif, catatan, dan nilai per akun per bulan.',
+      delete: 'Menghapus (mengarsipkan) anggaran. Jurnal dan saldo tidak terpengaruh.',
+    },
+    enabled: ['c', 'r', 'u', 'd'],
+  },
 ];
 
 const migrate = async () => {

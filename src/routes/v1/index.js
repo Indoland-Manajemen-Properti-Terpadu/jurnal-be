@@ -17,6 +17,7 @@ const GeneralLedgerModule = require('../../modules/generalLedger');
 const BalanceSheetModule = require('../../modules/balanceSheet');
 const ProfitLossModule = require('../../modules/profitLoss');
 const TrialBalanceModule = require('../../modules/trialBalance');
+const BudgetModule = require('../../modules/budget');
 const EquityChangeModule = require('../../modules/equityChange');
 const BankReconciliationModule = require('../../modules/bankReconciliation');
 const ContactModule = require('../../modules/contact');
@@ -128,6 +129,14 @@ const defaultRoutes = [
   {
     path: '/reports',
     route: TrialBalanceModule.routes,
+  },
+  {
+    path: '/reports',
+    route: BudgetModule.routes,
+  },
+  {
+    path: '/budgets',
+    route: BudgetModule.crudRoutes,
   },
   {
     path: '/reports',
