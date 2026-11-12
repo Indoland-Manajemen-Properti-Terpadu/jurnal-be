@@ -6,9 +6,12 @@ const { AccountingPeriod } = require('./accountingPeriod.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const settingService = require('../setting/setting.service');
+const rules = require('./accountingPeriod.rules');
 
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
+
+const toApiError = (error) => (error instanceof rules.PeriodRuleError ? new ApiError(httpStatus.BAD_REQUEST, error.message) : error);
 
 /**
  * Check if a date falls within any active locked/closed period for a given site
@@ -67,7 +70,9 @@ module.exports.createPeriod = async (data) => {
       );
     }
 
-    const [period] = await AccountingPeriod.create([data], { session });
+    const [period] = await AccountingPeriod.create([{ ...data, closedBy: data.type === 'CLOSE' ? data.createdBy : null }], {
+      session,
+    });
 
     logger.info('Accounting period created', {
       type: data.type,
@@ -266,7 +271,8 @@ module.exports.getPeriod = async (id, site) => {
 };
 
 /**
- * Update a period by ID
+ * Update a period by ID. A CLOSE period only takes name and notes; a LOCK period may also change its dates and
+ * active flag, as long as it does not overlap another active LOCK period.
  * @param {string} id
  * @param {Object} updateBody
  * @param {string} site
@@ -278,9 +284,28 @@ module.exports.updatePeriod = async (id, updateBody, site) => {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
   }
 
-  // Cannot change type from CLOSE
-  if (period.type === 'CLOSE' && updateBody.type && updateBody.type !== 'CLOSE') {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Tipe periode tutup buku tidak dapat diubah');
+  try {
+    rules.assertUpdateAllowed(period, updateBody);
+  } catch (error) {
+    throw toApiError(error);
+  }
+
+  if (rules.affectsCoverage(period, updateBody)) {
+    const next = { ...period.toObject(), ...updateBody };
+    if (next.isActive) {
+      const overlapping = await AccountingPeriod.findOne({
+        _id: { $ne: period._id },
+        site,
+        isActive: true,
+        deleted: false,
+        type: period.type,
+        startDate: { $lte: moment(next.endDate).toDate() },
+        endDate: { $gte: moment(next.startDate).toDate() },
+      });
+      if (overlapping) {
+        throw new ApiError(httpStatus.CONFLICT, 'Rentang tanggal bertabrakan dengan Lock Period aktif lain');
+      }
+    }
   }
 
   Object.assign(period, updateBody);
@@ -290,7 +315,7 @@ module.exports.updatePeriod = async (id, updateBody, site) => {
 };
 
 /**
- * Soft-delete a period by ID
+ * Soft-delete a LOCK period by ID. A CLOSE period has a closing journal, so it goes through reopenPeriod.
  * @param {string} id
  * @param {string} site
  * @returns {Promise<AccountingPeriod>}
@@ -300,9 +325,63 @@ module.exports.deletePeriod = async (id, site) => {
   if (!period) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
   }
+  try {
+    rules.assertDeleteAllowed(period);
+  } catch (error) {
+    throw toApiError(error);
+  }
   await period.delete();
   logger.info('Accounting period deleted', { id, site });
   return period;
+};
+
+/**
+ * Reopen the latest CLOSE period: release its lock, void its closing journal (a reversal is posted, so the revenue
+ * and expense balances come back) and remove the period. All in one transaction.
+ * @param {string} id
+ * @param {string} site
+ * @param {string} performedBy user id
+ * @returns {Promise<AccountingPeriod>}
+ */
+module.exports.reopenPeriod = async (id, site, performedBy) => {
+  // lazy: journal.service pulls in modules that depend on this one
+  // eslint-disable-next-line global-require
+  const journalService = require('../journal/journal.service');
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false }).session(session);
+    if (!period) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
+    }
+    const activeClosePeriods = await AccountingPeriod.find({ site, type: 'CLOSE', isActive: true, deleted: false })
+      .session(session)
+      .lean();
+    try {
+      rules.assertReopenAllowed(period, activeClosePeriods);
+    } catch (error) {
+      throw toApiError(error);
+    }
+
+    if (period.closingJournalId) {
+      await journalService.voidJournalTransaction(period.closingJournalId, performedBy, { session });
+    }
+
+    period.isActive = false;
+    period.reopenedBy = performedBy;
+    period.reopenedAt = new Date();
+    await period.save({ session });
+    await AccountingPeriod.updateOne({ _id: period._id }, { deleted: true, deletedAt: new Date() }, { session });
+
+    await session.commitTransaction();
+    logger.info('Accounting period reopened', { id, site, performedBy, closingJournalId: period.closingJournalId });
+    return period;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
 };
 
 /**

@@ -42,6 +42,11 @@ module.exports.deletePeriod = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Periode berhasil dihapus');
 });
 
+module.exports.reopenPeriod = catchAsync(async (req, res) => {
+  const data = await accountingPeriodService.reopenPeriod(req.params.id, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Periode Tutup Buku berhasil dibuka kembali', data);
+});
+
 module.exports.checkDateLock = catchAsync(async (req, res) => {
   const { date } = req.query;
   const result = await accountingPeriodService.checkDateLock(date, req.site.id);

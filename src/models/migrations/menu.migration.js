@@ -20,13 +20,13 @@ const data = [
     menuId: MENU.GENLEDGER,
     name: 'General Ledger',
     description:
-      'Pembukuan inti: jurnal, daftar akun (Chart of Accounts), periode akuntansi, rekonsiliasi bank, dan laporan Buku Besar.',
+      'Pembukuan inti: jurnal, daftar akun (Chart of Accounts), rekonsiliasi bank, dan laporan Buku Besar. Lock Period dan Tutup Buku ada di menu sendiri.',
     actions: {
       create:
-        'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi saldo awal, dan reset akun; membuat periode akuntansi; import bank statement dan menyimpan pemetaan kas.',
-      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, periode akuntansi, bank statement, dan laporan Buku Besar; juga mengekspor daftar jurnal dan Buku Besar ke PDF/Excel/CSV.',
-      update: 'Mengubah atau mengarsipkan akun, mengubah periode akuntansi, dan mencocokkan rekonsiliasi bank.',
-      delete: 'Membatalkan (void) jurnal, menghapus akun, dan menghapus periode akuntansi.',
+        'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi saldo awal, dan reset akun; import bank statement dan menyimpan pemetaan kas.',
+      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, bank statement, dan laporan Buku Besar; juga mengekspor daftar jurnal dan Buku Besar ke PDF/Excel/CSV.',
+      update: 'Mengubah atau mengarsipkan akun dan mencocokkan rekonsiliasi bank.',
+      delete: 'Membatalkan (void) jurnal dan menghapus akun.',
     },
     enabled: allEnabled,
   },
@@ -62,6 +62,22 @@ const data = [
       'Laporan Perubahan Modal (ekuitas awal, laba tahun berjalan, ekuitas akhir) per periode. Hanya untuk dilihat, tidak ada aksi ubah data.',
     actions: { read: 'Melihat laporan Perubahan Modal, termasuk export PDF/Excel/CSV dan print.' },
     enabled: ['r'],
+  },
+  {
+    menuId: MENU.PERIOD_CLOSING,
+    name: 'Tutup Buku & Lock Period',
+    parentMenuId: MENU.GENLEDGER,
+    description:
+      'Mengunci tanggal transaksi (Lock Period) dan menutup buku (Tutup Buku). Tutup Buku memposting jurnal penutup pendapatan dan beban ke Laba Ditahan lalu mengunci periodenya, jadi sebaiknya hanya untuk akuntan.',
+    actions: {
+      create: 'Membuat Lock Period atau Tutup Buku (memposting jurnal penutup).',
+      read: 'Melihat daftar periode terkunci/ditutup dan mengecek apakah suatu tanggal terkunci.',
+      update:
+        'Mengubah nama/catatan periode, serta tanggal dan status Lock Period (periode Tutup Buku tidak bisa diubah tanggalnya).',
+      delete:
+        'Membuka kembali (reopen) Tutup Buku terakhir dengan membatalkan jurnal penutupnya, dan menghapus Lock Period.',
+    },
+    enabled: allEnabled,
   },
   {
     menuId: MENU.SALES,
