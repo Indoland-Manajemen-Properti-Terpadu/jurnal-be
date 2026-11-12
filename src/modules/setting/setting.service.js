@@ -451,6 +451,20 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     accountNumber: '1-10300',
   },
   {
+    key: 'inventory_adjustment',
+    label: 'Penyesuaian Persediaan (selisih stok)',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '8-10001',
+  },
+  {
+    key: 'sales_cogs',
+    label: 'Harga Pokok Penjualan (HPP)',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '5-10006',
+  },
+  {
     key: 'inventory_damaged',
     label: 'Persediaan Rusak',
     group: 'inventory',

@@ -47,6 +47,8 @@ const MENU = {
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
   PURCHASE_REPORT: 'JP-PURCH-RPT',
   ASSET: 'JP-ASSET',
+  // stock and warehouses; sub menus (stock card, transfer, adjustment, opname) are added with their routes
+  STOCK: 'JP-STOCK',
 };
 
 const ACCESS_METHOD = {
