@@ -6,6 +6,7 @@ const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const settingService = require('../setting/setting.service');
 const { roundMoney } = require('../../utils/money');
+const { headPathResolver, accumulateHeadTotals } = require('./balanceSheet.calc');
 
 const ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL', 'AT', 'DA', 'ALN'];
 const CURRENT_ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL'];
@@ -176,14 +177,14 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     },
   ]);
 
-  // Postings sit on sub accounts. Each line says which head account it belongs to, and `headAccounts` holds the
-  // head subtotals, so the report can group sub accounts under their head without counting a head twice.
+  // Postings sit on sub accounts. Each line says which head account it belongs to (`headAccountId`, the direct head,
+  // and `headPath`, every head from the top level down), and `headAccounts` holds the subtotal of every head at every
+  // level, so the report can nest sub accounts under their heads without counting a head twice.
   const siteAccounts = await Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
     .setOptions({ autopopulate: false })
     .lean();
-  const headOfSub = new Map();
-  siteAccounts.forEach((head) => (head.subAccount || []).forEach((sub) => headOfSub.set(String(sub), head)));
-  const headTotals = new Map();
+  const headPathOf = headPathResolver(siteAccounts);
+  const accountLines = [];
 
   const currentAssets = [];
   const nonCurrentAssets = [];
@@ -206,25 +207,15 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
       headAccountId: null,
       headAccountNumber: null,
       headAccountName: null,
+      headPath: headPathOf(item.accountId),
     };
-    const head = headOfSub.get(String(item.accountId));
+    const head = accountItem.headPath[accountItem.headPath.length - 1];
     if (head) {
-      accountItem.headAccountId = head._id;
+      accountItem.headAccountId = head.accountId;
       accountItem.headAccountNumber = head.accountNumber;
-      accountItem.headAccountName = head.name;
-      if (['assets', 'liabilities', 'equity'].includes(section)) {
-        const key = String(head._id);
-        const total = headTotals.get(key) || {
-          accountId: head._id,
-          accountNumber: head.accountNumber,
-          accountName: head.name,
-          section,
-          balance: 0,
-        };
-        total.balance += accountItem.balance;
-        headTotals.set(key, total);
-      }
+      accountItem.headAccountName = head.accountName;
     }
+    accountLines.push({ section, balance: accountItem.balance, headPath: accountItem.headPath });
 
     if (section === 'assets') {
       if (CURRENT_ASSET_CATEGORY_IDS.includes(normalizedCategoryId)) {
@@ -294,9 +285,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     },
     liabilities: rounded(liabilities),
     equity: rounded(equity),
-    headAccounts: rounded(
-      [...headTotals.values()].sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber)))
-    ),
+    headAccounts: rounded(accumulateHeadTotals(accountLines)),
     totalAssets: round(totalAssets),
     totalLiabilities: round(totalLiabilities),
     totalEquity: round(totalEquity),

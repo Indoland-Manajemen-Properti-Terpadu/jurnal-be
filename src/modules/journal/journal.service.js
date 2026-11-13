@@ -27,7 +27,13 @@ const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model
 
 const { Account } = AccountModule.model;
 const { getSourceLabel } = require('./journal.source');
-const { assertPostableAccounts, isHeadAccount, isPostableEnforced } = require('../account/account.hierarchy');
+const {
+  assertPostableAccounts,
+  isHeadAccount,
+  isPostableEnforced,
+  buildAccountTree,
+  getDescendantIds,
+} = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
@@ -152,9 +158,18 @@ const resolveJournalFilter = async (site, filters = {}) => {
   let searchDetailIds;
 
   if (accounts && accounts.length) {
-    // a head account is never posted to, so searching it means searching all of its sub accounts
-    const found = await Account.find({ _id: { $in: accounts }, site }, { subAccount: 1 }, { autopopulate: false }).lean();
-    const accountIds = [...new Set(found.flatMap((a) => [String(a._id), ...(a.subAccount || []).map(String)]))];
+    // a head account is never posted to, so searching it means searching all of its sub accounts (every level)
+    const siteAccounts = await Account.find({ site }, { subAccount: 1 }, { autopopulate: false }).lean();
+    const { childrenOf } = buildAccountTree(siteAccounts);
+    const known = new Set(siteAccounts.map((a) => String(a._id)));
+    const accountIds = [
+      ...new Set(
+        accounts
+          .map(String)
+          .filter((id) => known.has(id))
+          .flatMap((id) => [id, ...getDescendantIds(id, childrenOf)])
+      ),
+    ];
     detailIds = await JournalTransactionDetail.find(
       { site, deleted: false, account: { $in: accountIds } },
       { _id: 1 },

@@ -14,6 +14,13 @@ const {
   accountFlags,
   assertPostableAccounts,
   rollUpBalances,
+  buildAccountTree,
+  buildHeadOf,
+  getAncestorIds,
+  getDescendantIds,
+  checkHeadPlacement,
+  HEAD_PLACEMENT_ERROR,
+  MAX_ACCOUNT_DEPTH,
   NORMAL_BALANCE,
 } = require('./account.hierarchy');
 const ApiError = require('../../utils/ApiError');
@@ -86,6 +93,20 @@ const describeAccount = (accountId, context, defaultTax) => {
   };
 };
 
+/**
+ * Keep only the sub accounts that pass `keep`, at every level of the populated `subAccount` tree.
+ * @returns {Object} the same account
+ */
+const pruneSubAccounts = (account, keep) => {
+  if (account.subAccount && account.subAccount.length > 0) {
+    account.subAccount = account.subAccount.filter(keep);
+    account.subAccount.forEach((sub) => {
+      if (sub && typeof sub === 'object') pruneSubAccounts(sub, keep);
+    });
+  }
+  return account;
+};
+
 module.exports.getAccounts = async (filter, req) => {
   const userRoleIds = req.user.accessRole.map((role) => role.id);
   const showArchived = Boolean(req.query.showArchived);
@@ -110,10 +131,13 @@ module.exports.getAccounts = async (filter, req) => {
 
   // Filter out archived sub-accounts if showArchived is false
   if (!showArchived && results.length > 0) {
-    // Get all sub-account IDs from master accounts
-    const allSubAccountIds = results
-      .filter((acc) => acc.subAccount && acc.subAccount.length > 0)
-      .flatMap((acc) => acc.subAccount.map((sub) => (sub._id || sub).toString()));
+    // Get all sub-account IDs, nested sub accounts included
+    const collectSubIds = (acc) =>
+      (acc.subAccount || []).flatMap((sub) => [
+        (sub._id || sub).toString(),
+        ...(sub && typeof sub === 'object' ? collectSubIds(sub) : []),
+      ]);
+    const allSubAccountIds = [...new Set(results.flatMap(collectSubIds))];
 
     if (allSubAccountIds.length > 0) {
       // Find archived sub-accounts
@@ -139,22 +163,17 @@ module.exports.getAccounts = async (filter, req) => {
           return true;
         })
         .map((account) => {
-          // If this is a master account, filter its sub-accounts
-          if (account.subAccount && account.subAccount.length > 0) {
-            account.subAccount = account.subAccount.filter((sub) => !archivedSubIdSet.has((sub._id || sub).toString()));
-          }
+          // a head shows only its active sub accounts, at every level of the hierarchy
+          pruneSubAccounts(account, (sub) => !archivedSubIdSet.has((sub._id || sub).toString()));
           return account;
         });
     }
   }
 
   // A sub account restricted to certain users/roles must not show up under its header for everyone else
-  results = results.map((account) => {
-    if (account.subAccount && account.subAccount.length > 0) {
-      account.subAccount = account.subAccount.filter((sub) => canUserAccessAccount(sub, req.user.id, userRoleIds));
-    }
-    return account;
-  });
+  results = results.map((account) =>
+    pruneSubAccounts(account, (sub) => canUserAccessAccount(sub, req.user.id, userRoleIds))
+  );
 
   if (results.length === 0) return { results };
 
@@ -252,13 +271,23 @@ const sameValue = (current, next) => {
 };
 
 /**
- * Check that `headId` can hold sub accounts: an existing, active, top level account of the same category
- * that has no journal history of its own (a head only sums its sub accounts).
+ * Head/sub structure of every account of a site.
+ * @returns {Promise<{childrenOf: Map<string, string[]>, headOf: Map<string, string>}>}
+ */
+const loadHierarchy = async (site, session = null) => {
+  const accounts = await Account.find({ site }, 'subAccount').setOptions({ autopopulate: false }).session(session).lean();
+  return { childrenOf: buildAccountTree(accounts).childrenOf, headOf: buildHeadOf(accounts) };
+};
+
+/**
+ * Check that `headId` can hold sub accounts: an existing, active account of the same category that has no journal
+ * history of its own (a head only sums its sub accounts). The head may itself be a sub account (nested hierarchy, at
+ * most MAX_ACCOUNT_DEPTH levels), but never the moved account or one of its sub accounts.
  * @param {ObjectId} headId
  * @param {Object} options
  * @param {ObjectId} options.site
  * @param {ObjectId} [options.categoryId] category the new sub account has
- * @param {ObjectId} [options.selfId] the account being moved (cannot be its own head)
+ * @param {ObjectId} [options.selfId] the account being moved, together with its sub accounts
  * @param {ClientSession} [options.session]
  * @returns {Promise<Account>} the head account
  */
@@ -267,17 +296,27 @@ const assertValidHead = async (headId, { site, categoryId, selfId = null, sessio
   if (!head) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Head Account not found');
   }
-  if (selfId && idOf(selfId) === idOf(head._id)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak dapat menjadi sub akun dari dirinya sendiri');
-  }
   if (head.isArchived) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Akun induk "${head.name}" sudah diarsipkan`);
   }
-  const headIsSub = head.level === 'sub' || (await Account.exists({ subAccount: head._id, site }).session(session));
-  if (headIsSub) {
+  const placementError = checkHeadPlacement({
+    headId: idOf(head._id),
+    movingId: selfId ? idOf(selfId) : null,
+    ...(await loadHierarchy(site, session)),
+  });
+  if (placementError === HEAD_PLACEMENT_ERROR.SELF) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak dapat menjadi sub akun dari dirinya sendiri');
+  }
+  if (placementError === HEAD_PLACEMENT_ERROR.CYCLE) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      `Akun "${head.name}" adalah sub akun, sub akun tidak dapat memiliki sub akun lagi`
+      `Akun "${head.name}" adalah turunan dari akun yang dipindah. Akun tidak dapat dipindah ke bawah sub akunnya sendiri`
+    );
+  }
+  if (placementError === HEAD_PLACEMENT_ERROR.TOO_DEEP) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Hierarki akun maksimal ${MAX_ACCOUNT_DEPTH} level. Akun tidak dapat ditempatkan di bawah "${head.name}"`
     );
   }
   if (categoryId && idOf(head.category) !== idOf(categoryId)) {
@@ -319,7 +358,7 @@ const attachToHead = async (head, subId, session) => {
 };
 
 /**
- * Move an account under another head (or detach it with `headId = null`). Only a leaf account can become a sub account.
+ * Move an account, together with its sub accounts, under another head (or detach it with `headId = null`).
  */
 const moveUnderHead = async (account, headId, site, session) => {
   const currentHead = await Account.findOne({ subAccount: account._id, site })
@@ -336,12 +375,6 @@ const moveUnderHead = async (account, headId, site, session) => {
   }
   if (currentHead && idOf(currentHead._id) === idOf(headId)) return;
 
-  if (isHeadAccount(account)) {
-    throw new ApiError(
-      httpStatus.BAD_REQUEST,
-      `Akun "${account.name}" memiliki sub akun sehingga tidak dapat dijadikan sub akun dari akun lain`
-    );
-  }
   const head = await assertValidHead(headId, { site, categoryId: account.category, selfId: account._id, session });
 
   if (currentHead) {
@@ -373,8 +406,9 @@ const assertMappingsStayValid = async (account, { isContra, category }, site, se
 
 /**
  * Update account by id.
- * - `headAccountId` moves the account under another head account (or detaches it with `null`). An account can become
- *   a sub account here, but never a head account. This is the only change a locked account accepts.
+ * - `headAccountId` moves the account (with its sub accounts) under another account (or detaches it with `null`); the
+ *   target becomes a head through `assertValidHead`. The account itself never becomes a head here. A locked account
+ *   accepts this change.
  * @param {ObjectId} accountId
  * @param {Object} updateBody
  * @param {ObjectId} site
@@ -555,7 +589,7 @@ module.exports.createAccount = async (requestBody, externalSession = null) => {
  * Delete accounts by ids
  * - Accounts must not have journal transaction history
  * - Accounts must not be locked
- * - If a master/header account is deleted, all sub-accounts are deleted too
+ * - If a head account is deleted, all its sub accounts (every level) are deleted too
  *   (unless a sub-account has journal history — in that case the whole operation is blocked)
  * @param {ObjectId[]} accountIds
  * @param {ObjectId} site
@@ -566,9 +600,10 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
   session.startTransaction();
   try {
     const accounts = await Account.find({ _id: { $in: accountIds }, site }).session(session);
+    const { childrenOf } = await loadHierarchy(site, session);
 
-    // Collect all IDs to delete (including sub-accounts of master accounts)
-    const allIdsToDelete = [...accountIds];
+    // Collect all IDs to delete (including the sub accounts of a head, at every level)
+    const allIdsToDelete = accountIds.map(String);
 
     await Promise.all(
       accounts.map(async (account) => {
@@ -585,9 +620,9 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
           );
         }
 
-        // Collect sub-accounts for master/header accounts
-        if (account.subAccount && account.subAccount.length > 0) {
-          const subIds = account.subAccount.map((s) => (s._id || s).toString());
+        // Collect every sub account below a head
+        const subIds = getDescendantIds(account.id, childrenOf);
+        if (subIds.length > 0) {
           await Promise.all(
             subIds.map(async (subId) => {
               const subAccount = await Account.findOne({ _id: subId, site }).session(session);
@@ -673,7 +708,8 @@ const parseYesNo = (value) => {
 
 /**
  * Preview an account import. Every rule of `createAccount` is checked here so the commit step does not fail halfway:
- * unique number and name, category, contra flag, default tax and the head account (same category, top level, no journals).
+ * unique number and name, category, contra flag, default tax and the head account (same category, no journals, at most
+ * MAX_ACCOUNT_DEPTH levels, no cycle between rows).
  * @param {Object} file uploaded xlsx
  * @param {ObjectId} site
  * @returns {Promise<Array>} [{totalData}, {correctData}, {wrongData}, {wrongMessages}]
@@ -722,6 +758,29 @@ module.exports.importAccount = async (file, site) => {
     items.forEach((item) => nameCount.set(item.name.toLowerCase(), (nameCount.get(item.name.toLowerCase()) || 0) + 1));
     const fileByNumber = new Map(items.map((item) => [item.accountNumber, item]));
     const headNumbersInFile = new Set(items.map((item) => item.headAccountNumber).filter(Boolean));
+    const dbHeadOf = buildHeadOf(siteAccounts);
+
+    // level of a row in the hierarchy (1 = top level), following its head through the file and then the database;
+    // null when the heads of the file form a cycle
+    const levelOf = (item) => {
+      let level = 1;
+      const seen = new Set([item.accountNumber]);
+      let headNumber = item.headAccountNumber;
+      while (headNumber) {
+        if (seen.has(headNumber)) return null;
+        seen.add(headNumber);
+        level += 1;
+        const fileHead = fileByNumber.get(headNumber);
+        if (fileHead) {
+          headNumber = fileHead.headAccountNumber;
+        } else {
+          const dbHead = dbByNumber.get(headNumber);
+          if (dbHead) level += getAncestorIds(String(dbHead._id), dbHeadOf).length;
+          headNumber = null;
+        }
+      }
+      return level;
+    };
 
     const categoryCache = new Map();
     const findCategory = async (categoryID) => {
@@ -772,18 +831,19 @@ module.exports.importAccount = async (file, site) => {
       if (item.headAccountNumber) {
         const fileHead = fileByNumber.get(item.headAccountNumber);
         const dbHead = dbByNumber.get(item.headAccountNumber);
+        const level = levelOf(item);
         if (item.headAccountNumber === item.accountNumber) {
           fail('headAccountNumber', 'An account cannot be its own head account');
+        } else if (level === null) {
+          fail('headAccountNumber', 'Head accounts in the file form a cycle');
+        } else if (level > MAX_ACCOUNT_DEPTH) {
+          fail('headAccountNumber', `The account hierarchy is at most ${MAX_ACCOUNT_DEPTH} levels`);
         } else if (fileHead) {
-          if (fileHead.headAccountNumber)
-            fail('headAccountNumber', `Account ${fileHead.accountNumber} is a sub account, it cannot be a head account`);
-          else if (fileHead.categoryID !== item.categoryID)
+          if (fileHead.categoryID !== item.categoryID)
             fail('headAccountNumber', 'Category must be the same as the head account');
         } else if (dbHead) {
           headAccountId = dbHead._id.toString();
-          if (dbHead.level === 'sub')
-            fail('headAccountNumber', `Account ${dbHead.accountNumber} is a sub account, it cannot be a head account`);
-          else if (dbHead.isArchived) fail('headAccountNumber', `Head account ${dbHead.accountNumber} is archived`);
+          if (dbHead.isArchived) fail('headAccountNumber', `Head account ${dbHead.accountNumber} is archived`);
           else if (category && String(dbHead.category) !== String(category._id))
             fail('headAccountNumber', 'Category must be the same as the head account');
           // eslint-disable-next-line no-await-in-loop
@@ -829,13 +889,29 @@ module.exports.importAccount = async (file, site) => {
 
 /**
  * Create the accounts of a previewed import in one transaction. Rows are created with `createAccount`, so every rule of
- * the create form applies. An account that is a head of other rows is created first.
+ * the create form applies. A head is created before the rows under it (heads of the file can be nested).
  * @param {Array} data correctData of the preview
  * @param {ObjectId} site
  * @returns {Promise<Array>}
  */
 module.exports.confirmImportAccount = async (data, site) => {
-  const ordered = [...data].sort((a, b) => Number(Boolean(a.headAccountNumber)) - Number(Boolean(b.headAccountNumber)));
+  const byNumber = new Map(data.map((item) => [item.accountNumber, item]));
+  // number of heads of a row that are rows of the file too
+  const depthInFile = (item) => {
+    let depth = 0;
+    const seen = new Set([item.accountNumber]);
+    let head = byNumber.get(item.headAccountNumber);
+    while (head && !seen.has(head.accountNumber)) {
+      depth += 1;
+      seen.add(head.accountNumber);
+      head = byNumber.get(head.headAccountNumber);
+    }
+    return depth;
+  };
+  const ordered = data
+    .map((item) => ({ item, depth: depthInFile(item) }))
+    .sort((a, b) => a.depth - b.depth)
+    .map(({ item }) => item);
   await runInTransaction(null, async (session) => {
     // sequential: a sub account needs its head to exist, and creating accounts of one head must not race
     // eslint-disable-next-line no-restricted-syntax
@@ -1455,17 +1531,27 @@ module.exports.getCategoryInfo = async (categoryId, siteId, excludeAccountId = n
     .select('name accountNumber level')
     .sort({ accountNumber: 1 });
 
-  // Possible head accounts: same category, not locked, currently at master or header level.
-  // An account that is used somewhere (account mapping, tax, product...) must stay postable, so it is not offered.
-  const headCandidates = await Account.find({
-    ...baseFilter,
-    level: { $in: ['master', 'header'] },
-  })
+  // Possible head accounts: same category, not locked, at any level of the hierarchy (a sub account can hold sub
+  // accounts too) as long as the result stays within MAX_ACCOUNT_DEPTH levels. Left out: the edited account and its
+  // own sub accounts (cycle), accounts used somewhere (account mapping, tax, product...) or with journal history,
+  // which must stay postable (same rules as `assertValidHead`).
+  const headCandidates = await Account.find(baseFilter)
     .setOptions({ autopopulate: false })
     .select('name accountNumber level')
     .sort({ accountNumber: 1 });
-  const usedAccountIds = await findReferencesTo(headCandidates.map((account) => account.id));
-  const possibleHeadAccounts = headCandidates.filter((account) => !usedAccountIds.has(account.id));
+  const candidateIds = headCandidates.map((account) => account._id);
+  const [usedAccountIds, postedAccountIds, hierarchy] = await Promise.all([
+    findReferencesTo(candidateIds),
+    JournalTransactionDetail.distinct('account', { account: { $in: candidateIds } }),
+    loadHierarchy(siteId),
+  ]);
+  const posted = new Set(postedAccountIds.map(String));
+  const possibleHeadAccounts = headCandidates.filter(
+    (account) =>
+      !usedAccountIds.has(account.id) &&
+      !posted.has(account.id) &&
+      !checkHeadPlacement({ headId: account.id, movingId: excludeAccountId ? String(excludeAccountId) : null, ...hierarchy })
+  );
 
   // Suggested account number: max account number in category + 1
   const maxAccountNumber = await Account.getMaxAccountNumber(categoryId, siteId);
@@ -1597,7 +1683,7 @@ module.exports.downloadImportTemplate = async () => {
       [
         'Head Account Number',
         'Tidak',
-        'Nomor akun induk bila akun ini sub akun. Induk boleh akun yang sudah ada atau baris lain di file, harus satu kategori, bukan sub akun, dan belum punya riwayat jurnal. Akun induk tidak dapat diposting transaksi, saldonya adalah total sub akunnya.',
+        `Nomor akun induk bila akun ini sub akun. Induk boleh akun yang sudah ada atau baris lain di file (termasuk sub akun, sehingga hierarki bisa bertingkat sampai ${MAX_ACCOUNT_DEPTH} level), harus satu kategori dan belum punya riwayat jurnal. Akun induk tidak dapat diposting transaksi, saldonya adalah total sub akunnya.`,
       ],
       ['', '', 'Saldo awal tidak diisi di sini, gunakan menu Saldo Awal.'],
       ['', '', ''],
