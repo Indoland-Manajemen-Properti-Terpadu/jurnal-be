@@ -53,6 +53,10 @@ module.exports.createPeriod = async (data) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'End date tidak boleh sebelum start date');
     }
 
+    if (data.type === 'CLOSE') {
+      rules.assertCloseDatesAllowed({ startDate, endDate });
+    }
+
     // Check for overlap with existing active periods
     const overlapping = await AccountingPeriod.findOne({
       site,
@@ -66,7 +70,11 @@ module.exports.createPeriod = async (data) => {
     if (overlapping) {
       throw new ApiError(
         httpStatus.CONFLICT,
-        `There is already an active ${data.type === 'LOCK' ? 'locked' : 'closed'} period that overlaps with the given date range`
+        `Rentang tanggal bertabrakan dengan ${data.type === 'LOCK' ? 'Lock Period' : 'Tutup Buku'} aktif "${overlapping.name}" (${moment(
+          overlapping.startDate
+        ).format('DD/MM/YYYY')} - ${moment(overlapping.endDate).format('DD/MM/YYYY')}).${
+          data.type === 'CLOSE' ? ' Buka kembali periode tersebut terlebih dahulu.' : ''
+        }`
       );
     }
 

@@ -98,3 +98,33 @@ describe('assertNoOpenPettyCashItems', () => {
     );
   });
 });
+
+describe('assertCloseDatesAllowed', () => {
+  const now = new Date(2026, 10, 12, 15, 30); // 12 Nov 2026, afternoon
+
+  test('accepts a range that ends today or earlier and spans at most one year', () => {
+    expect(() =>
+      rules.assertCloseDatesAllowed({ startDate: new Date(2026, 0, 1), endDate: new Date(2026, 9, 31) }, now)
+    ).not.toThrow();
+    expect(() =>
+      rules.assertCloseDatesAllowed({ startDate: new Date(2026, 10, 1), endDate: new Date(2026, 10, 12) }, now)
+    ).not.toThrow();
+  });
+
+  test('rejects an end date after today', () => {
+    const run = () =>
+      rules.assertCloseDatesAllowed({ startDate: new Date(2027, 0, 1), endDate: new Date(2027, 0, 31) }, now);
+    expect(run).toThrow(rules.PeriodRuleError);
+    expect(run).toThrow(/31\/01\/2027 melewati hari ini \(12\/11\/2026\)/);
+    expect(() =>
+      rules.assertCloseDatesAllowed({ startDate: new Date(2026, 10, 1), endDate: new Date(2026, 10, 13) }, now)
+    ).toThrow(rules.PeriodRuleError);
+  });
+
+  test('rejects a range longer than one year, naming the latest end date', () => {
+    const run = () =>
+      rules.assertCloseDatesAllowed({ startDate: new Date(2024, 0, 1), endDate: new Date(2025, 11, 31) }, now);
+    expect(run).toThrow(rules.PeriodRuleError);
+    expect(run).toThrow(/maksimal 1 tahun.*paling lambat 01\/01\/2025/);
+  });
+});

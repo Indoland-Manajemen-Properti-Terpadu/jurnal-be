@@ -27,6 +27,7 @@
     "migrate:head-accounts": "cross-env NODE_ENV=development node scripts/migrate-head-accounts.js",
     "audit:sales": "cross-env NODE_ENV=development node scripts/audit-sales.js",
     "stock:default-warehouses": "cross-env NODE_ENV=development node scripts/ensure-default-warehouses.js",
+    "fix:reversal-line-types": "cross-env NODE_ENV=development node scripts/fix-reversal-line-types.js",
     "migrate:account-numbers": "cross-env NODE_ENV=development node scripts/migrate-account-numbers.js",
     "migration:make": "node bin/makeMigration.js",
     "route:list": "cross-env NODE_ENV=development node bin/routeList.js",

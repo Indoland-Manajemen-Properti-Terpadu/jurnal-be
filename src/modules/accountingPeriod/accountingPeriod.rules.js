@@ -3,6 +3,8 @@
  * LOCK only blocks the dates; CLOSE also posts a closing journal, so its dates cannot change and it can only be
  * taken back through a reopen that voids that journal.
  */
+const { getRangeError, formatDay } = require('../../utils/reportFilter');
+
 const PERIOD_TYPE = { LOCK: 'LOCK', CLOSE: 'CLOSE' };
 
 /** Fields of a CLOSE period that may still be edited (the dates and status are tied to the closing journal). */
@@ -79,6 +81,31 @@ const assertReopenAllowed = (period, activeClosePeriods) => {
   }
 };
 
+const startOfDay = (value) => {
+  const d = new Date(value);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
+
+/**
+ * Dates of a new CLOSE period. The books can only be closed for days that are over (the end date is not after
+ * today), and the range follows the trial balance limit (max 1 year), since closing is reviewed on that report.
+ * @param {Object} data { startDate, endDate }
+ * @param {Date} [now]
+ * @throws {PeriodRuleError}
+ */
+const assertCloseDatesAllowed = ({ startDate, endDate }, now = new Date()) => {
+  if (startOfDay(endDate) > startOfDay(now)) {
+    throw new PeriodRuleError(
+      `Tutup Buku hanya bisa untuk tanggal yang sudah lewat. Tanggal akhir ${formatDay(
+        endDate
+      )} melewati hari ini (${formatDay(now)}).`
+    );
+  }
+  const rangeError = getRangeError(startDate, endDate);
+  if (rangeError) throw new PeriodRuleError(rangeError);
+};
+
 /**
  * A CLOSE period must not leave petty cash items behind: vouchers not replenished by the period end have their
  * expense outside the general ledger, and advances still out are not settled. Once the dates are closed they can no
@@ -104,6 +131,7 @@ const assertNoOpenPettyCashItems = (check) => {
 module.exports = {
   PERIOD_TYPE,
   assertNoOpenPettyCashItems,
+  assertCloseDatesAllowed,
   CLOSE_EDITABLE_FIELDS,
   PeriodRuleError,
   assertUpdateAllowed,

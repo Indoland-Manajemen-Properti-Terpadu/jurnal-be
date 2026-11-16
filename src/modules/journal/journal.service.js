@@ -38,6 +38,7 @@ const {
   normalizeReferenceNumber,
   MESSAGES: JOURNAL_RULE_MESSAGES,
 } = require('./journal.rules');
+const { buildReversalDetails } = require('./journal.reversal');
 const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
 const {
   assertPostableAccounts,
@@ -609,12 +610,8 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
 
     // Buat data untuk jurnal pembalik
-    const reversalDetails = jouralDetails.map((jd) => ({
-      account: jd.account._id || jd.account,
-      description: `Reversal of Journal #${journal.transactionNumber} - ${jd.description}`,
-      debit: jd.credit || 0, // Tukar posisi
-      credit: jd.debit || 0, // Tukar posisi
-    }));
+    // debit/kredit ditukar; tipe baris ikut (mis. CLOSING) supaya laporan menghitung atau mengecualikan keduanya bersama
+    const reversalDetails = buildReversalDetails(jouralDetails, journal.transactionNumber);
 
     const reversalData = {
       transactionDate: journal.transactionDate,
