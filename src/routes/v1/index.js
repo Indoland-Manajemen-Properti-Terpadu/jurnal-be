@@ -26,6 +26,7 @@ const ProductCategoryModule = require('../../modules/productCategory');
 const ProductModule = require('../../modules/product');
 const TagModule = require('../../modules/tag');
 const AssetModule = require('../../modules/asset');
+const WarehouseModule = require('../../modules/warehouse');
 const PaymentTermModule = require('../../modules/paymentTerm');
 const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
@@ -92,6 +93,10 @@ const defaultRoutes = [
   {
     path: '/units',
     route: UnitModule.routes,
+  },
+  {
+    path: '/warehouses',
+    route: WarehouseModule.routes,
   },
   {
     path: '/taxes',

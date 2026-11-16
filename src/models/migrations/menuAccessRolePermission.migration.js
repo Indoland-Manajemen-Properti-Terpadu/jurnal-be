@@ -76,7 +76,7 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.WAREHOUSING,
     isDefault: true,
-    description: 'Mengelola produk, kategori, satuan, dan pajak. Bisa mengajukan kasbon.',
+    description: 'Mengelola produk, kategori, satuan, pajak, dan gudang. Bisa mengajukan kasbon.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.PRODUCTION,
@@ -133,6 +133,7 @@ const dataPermission = [
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
     ])
   ),
@@ -167,6 +168,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_APPROVAL_PR },
       { menuId: MENU.PURCHASE_APPROVAL_PO },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
+      { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       { menuId: MENU.PURCHASE_APPROVAL_PAY },
     ])
   ),
@@ -192,6 +194,7 @@ const dataPermission = [
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, create: tr, read: tr, update: tr },
+      { menuId: MENU.STOCK, read: tr },
       { menuId: MENU.PURCHASE_APPROVAL_PR },
       { menuId: MENU.PURCHASE_APPROVAL_PO },
       { menuId: MENU.PURCHASE_APPROVAL_PAY },
@@ -211,7 +214,13 @@ const dataPermission = [
     ])
   ),
   // 7 - Warehousing
-  menuMigration.data.map(setCRUD([{ menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue }, advanceRequester])),
+  menuMigration.data.map(
+    setCRUD([
+      { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+      { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
+      advanceRequester,
+    ])
+  ),
   // 8 - Production (no feature yet)
   menuMigration.data.map(setCRUD([advanceRequester])),
   // 9 - Building Manager (first approval of petty cash counts and reimbursements, by the rules of Alur Persetujuan)

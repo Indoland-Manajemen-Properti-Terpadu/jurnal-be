@@ -133,6 +133,78 @@ const getDescendantIds = (headId, childrenOf) => {
 };
 
 /**
+ * Deepest level of the account hierarchy: a top level account is level 1.
+ */
+const MAX_ACCOUNT_DEPTH = 5;
+
+/**
+ * Sub account id → head account id, from the `subAccount` lists.
+ * @param {Array<Object>} accounts
+ * @returns {Map<string, string>}
+ */
+const buildHeadOf = (accounts) => {
+  const headOf = new Map();
+  (accounts || []).forEach((head) => (head.subAccount || []).forEach((sub) => headOf.set(idOf(sub), idOf(head))));
+  return headOf;
+};
+
+/**
+ * Ancestors of an account, nearest first: [head, head of the head, ...]. Stops at a cycle.
+ * @param {string} id
+ * @param {Map<string, string>} headOf
+ * @returns {string[]}
+ */
+const getAncestorIds = (id, headOf) => {
+  const ancestors = [];
+  const seen = new Set([String(id)]);
+  let current = headOf.get(String(id));
+  while (current && !seen.has(current)) {
+    ancestors.push(current);
+    seen.add(current);
+    current = headOf.get(current);
+  }
+  return ancestors;
+};
+
+/**
+ * Number of levels below an account: 0 for an account without sub accounts.
+ * @param {string} id
+ * @param {Map<string, string[]>} childrenOf
+ * @returns {number}
+ */
+const getSubtreeHeight = (id, childrenOf, trail = new Set()) => {
+  const key = String(id);
+  if (trail.has(key)) return 0;
+  const children = childrenOf.get(key) || [];
+  if (children.length === 0) return 0;
+  const next = new Set(trail).add(key);
+  return 1 + Math.max(...children.map((child) => getSubtreeHeight(child, childrenOf, next)));
+};
+
+const HEAD_PLACEMENT_ERROR = { SELF: 'SELF', CYCLE: 'CYCLE', TOO_DEEP: 'TOO_DEEP' };
+
+/**
+ * Whether an account (new when `movingId` is empty, or an existing one together with its sub accounts) can be placed
+ * under `headId` in the hierarchy.
+ * @param {Object} params
+ * @param {string} params.headId
+ * @param {string} [params.movingId]
+ * @param {Map<string, string[]>} params.childrenOf
+ * @param {Map<string, string>} params.headOf
+ * @returns {string|null} one of HEAD_PLACEMENT_ERROR, or null when the placement is valid
+ */
+const checkHeadPlacement = ({ headId, movingId = null, childrenOf, headOf }) => {
+  const head = String(headId);
+  const moving = movingId ? String(movingId) : null;
+  if (moving && moving === head) return HEAD_PLACEMENT_ERROR.SELF;
+  if (moving && getDescendantIds(moving, childrenOf).includes(head)) return HEAD_PLACEMENT_ERROR.CYCLE;
+  const headLevel = getAncestorIds(head, headOf).length + 1;
+  const height = moving ? getSubtreeHeight(moving, childrenOf) : 0;
+  if (headLevel + 1 + height > MAX_ACCOUNT_DEPTH) return HEAD_PLACEMENT_ERROR.TOO_DEEP;
+  return null;
+};
+
+/**
  * Balance of every account. A postable account uses its own postings, a head account is the sum of the
  * postings of its sub accounts (debit and credit add up, so a contra sub account reduces the head).
  * @param {Array<Object>} accounts accounts with `category`, `isContra`, `subAccount`
@@ -192,6 +264,12 @@ const nextSubAccountNumber = (headNumber, siblingNumbers, used) => {
 
 module.exports = {
   NORMAL_BALANCE,
+  MAX_ACCOUNT_DEPTH,
+  HEAD_PLACEMENT_ERROR,
+  buildHeadOf,
+  getAncestorIds,
+  getSubtreeHeight,
+  checkHeadPlacement,
   nextSubAccountNumber,
   idOf,
   isPostableEnforced,

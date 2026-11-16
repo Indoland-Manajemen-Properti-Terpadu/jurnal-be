@@ -103,6 +103,9 @@ const generalSettingSchema = mongoose.Schema(
     // post the return, and one person cannot give two approval levels. Off by default (small teams); a company that
     // needs the control switches it on.
     purchaseSegregationOfDuties: { type: Boolean, default: false },
+    // a sale made in the app takes its products out of stock and posts the cost of goods sold. Off until the stock
+    // of the site has been set up (opening balances), otherwise every sale would be refused for lack of stock.
+    stockDeductOnSale: { type: Boolean, default: false },
   },
   {
     timestamps: true,

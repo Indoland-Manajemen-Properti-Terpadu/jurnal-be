@@ -79,8 +79,31 @@ const assertReopenAllowed = (period, activeClosePeriods) => {
   }
 };
 
+/**
+ * A CLOSE period must not leave petty cash items behind: vouchers not replenished by the period end have their
+ * expense outside the general ledger, and advances still out are not settled. Once the dates are closed they can no
+ * longer be finished with a date inside the period.
+ * @param {Object} check result of the petty cash period end check ({ hasOpenItems, funds })
+ * @throws {PeriodRuleError}
+ */
+const assertNoOpenPettyCashItems = (check) => {
+  if (!check || !check.hasOpenItems) return;
+  const lines = check.funds.map((fund) => {
+    const parts = [];
+    if (fund.vouchers.length > 0) parts.push(`${fund.vouchers.length} voucher belum diganti`);
+    if (fund.advances.length > 0) parts.push(`${fund.advances.length} kasbon belum selesai`);
+    return `${fund.fund.code} ${fund.fund.name} (${parts.join(', ')})`;
+  });
+  throw new PeriodRuleError(
+    `Tutup Buku sampai ${check.date} belum bisa dilakukan karena masih ada item kas kecil yang menggantung: ${lines.join(
+      '; '
+    )}. Selesaikan reimbursement dan kasbon tersebut terlebih dahulu.`
+  );
+};
+
 module.exports = {
   PERIOD_TYPE,
+  assertNoOpenPettyCashItems,
   CLOSE_EDITABLE_FIELDS,
   PeriodRuleError,
   assertUpdateAllowed,

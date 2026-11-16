@@ -12,7 +12,7 @@ const toDate = (value, edge) => moment(value)[edge === 'end' ? 'endOf' : 'startO
  * @param {String} [params.startDate] - YYYY-MM-DD, inclusive
  * @param {String} [params.endDate] - YYYY-MM-DD, inclusive
  * @param {String|String[]} [params.status] - ACTIVE | VOID | REVERSAL
- * @param {String} [params.transactionType] - DEFAULT | OPENING_BALANCE | EXPENSE | CLOSING
+ * @param {String} [params.transactionType] - one of TRANSACTION_TYPES (journal.constant.js)
  * @param {String} [params.source] - `manual` (sourceType empty) or `system` (created by another module)
  * @param {String[]} [params.tags]
  * @param {String} [params.search] - matches transaction number and notes

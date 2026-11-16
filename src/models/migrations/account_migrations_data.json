@@ -1790,6 +1790,20 @@
     "isBankAndCash": false
   },
   {
+    "type": "Harga Pokok Penjualan",
+    "isLocked": false,
+    "accountNumber": "5-10006",
+    "name": "Harga Pokok Penjualan Barang",
+    "categoryId": "HPP",
+    "isAllUser": true,
+    "tax": 0,
+    "level": "master",
+    "debit": 0,
+    "credit": 0,
+    "desc": "Harga Pokok Penjualan",
+    "isBankAndCash": false
+  },
+  {
     "type": "Beban",
     "isLocked": false,
     "accountNumber": "6-10000",

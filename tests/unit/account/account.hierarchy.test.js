@@ -13,6 +13,12 @@ const {
   getDescendantIds,
   rollUpBalances,
   nextSubAccountNumber,
+  MAX_ACCOUNT_DEPTH,
+  HEAD_PLACEMENT_ERROR,
+  buildHeadOf,
+  getAncestorIds,
+  getSubtreeHeight,
+  checkHeadPlacement,
 } = require('../../../src/modules/account/account.hierarchy');
 
 const debitCategory = { isDebit: true };
@@ -169,5 +175,67 @@ describe('nextSubAccountNumber', () => {
   test('uses a suffix when the number is not numeric', () => {
     expect(nextSubAccountNumber('KAS', [], new Set())).toBe('KAS-01');
     expect(nextSubAccountNumber('KAS', [], new Set(['KAS-01']))).toBe('KAS-02');
+  });
+});
+
+describe('nested hierarchy', () => {
+  // A > B > C > D, E standalone
+  const accounts = [
+    { _id: 'A', subAccount: ['B'] },
+    { _id: 'B', subAccount: ['C'] },
+    { _id: 'C', subAccount: ['D'] },
+    { _id: 'D', subAccount: [] },
+    { _id: 'E', subAccount: [] },
+  ];
+  const { childrenOf } = buildAccountTree(accounts);
+  const headOf = buildHeadOf(accounts);
+  const place = (headId, movingId) => checkHeadPlacement({ headId, movingId, childrenOf, headOf });
+
+  test('ancestors are listed nearest first', () => {
+    expect(getAncestorIds('D', headOf)).toEqual(['C', 'B', 'A']);
+    expect(getAncestorIds('A', headOf)).toEqual([]);
+  });
+
+  test('ancestors stop at a cycle', () => {
+    const cyclic = new Map([
+      ['X', 'Y'],
+      ['Y', 'X'],
+    ]);
+    expect(getAncestorIds('X', cyclic)).toEqual(['Y']);
+  });
+
+  test('subtree height counts the levels below an account', () => {
+    expect(getSubtreeHeight('A', childrenOf)).toBe(3);
+    expect(getSubtreeHeight('D', childrenOf)).toBe(0);
+  });
+
+  test('a sub account can become the head of a new account', () => {
+    expect(place('B', null)).toBeNull();
+    expect(place('D', null)).toBeNull();
+  });
+
+  test('a head can move with its sub accounts under another account', () => {
+    expect(place('E', 'B')).toBeNull();
+  });
+
+  test('an account cannot move under itself or one of its sub accounts', () => {
+    expect(place('B', 'B')).toBe(HEAD_PLACEMENT_ERROR.SELF);
+    expect(place('D', 'B')).toBe(HEAD_PLACEMENT_ERROR.CYCLE);
+  });
+
+  test(`the hierarchy is at most ${MAX_ACCOUNT_DEPTH} levels`, () => {
+    const deep = [...accounts.slice(0, 3), { _id: 'D', subAccount: ['F'] }, { _id: 'F', subAccount: [] }, accounts[4]];
+    const tree = buildAccountTree(deep).childrenOf;
+    const heads = buildHeadOf(deep);
+    // F is level 5: a new account under F would be level 6
+    expect(checkHeadPlacement({ headId: 'F', childrenOf: tree, headOf: heads })).toBe(HEAD_PLACEMENT_ERROR.TOO_DEEP);
+    // A has 3 levels below it: under E (level 1) it ends at level 5
+    expect(place('E', 'A')).toBeNull();
+    // under D (level 4) the moved E is level 5
+    expect(place('D', 'E')).toBeNull();
+    // with F, A has 4 levels below it: under E it would reach level 6
+    expect(checkHeadPlacement({ headId: 'E', movingId: 'A', childrenOf: tree, headOf: heads })).toBe(
+      HEAD_PLACEMENT_ERROR.TOO_DEEP
+    );
   });
 });

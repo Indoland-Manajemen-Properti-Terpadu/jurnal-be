@@ -12,10 +12,29 @@ const { removeFile } = require('../../utils/multer');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { BANK_NAMES, DEFAULT_PAYMENT_TERM_DAYS } = require('./contact.constant');
 const INDONESIA_REGIONS = require('./data/indonesiaRegions.json');
+const { Sale } = require('../sale/sale.model');
+const { SALE_STATUS } = require('../sale/sale.constant');
+const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
+const settingService = require('../setting/setting.service');
+const { roundMoney, formatMoney } = require('../../utils/money');
+const {
+  CONTACT_ACCOUNT_RULES,
+  ContactRowError,
+  normalizeKey,
+  getAccountsToCheck,
+  getAccountCategoryError,
+  findCategoryViolations,
+  normalizeIdentityNumber,
+  getIdentityError,
+  resolvePaymentTermDays,
+  findDuplicateDisplayNames,
+  displayNameMatcher,
+} = require('./contact.rules');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, `Invalid ${fieldName}`);
+    throw new ApiError(httpStatus.BAD_REQUEST, `${fieldName} tidak valid`);
   }
   return new mongoose.Types.ObjectId(value);
 };
@@ -36,12 +55,12 @@ const TEMPLATE_COLUMNS = [
   'Telephone',
   'Fax',
   'NPWP',
-  'Billing Alamat Lengkap',
+  'Billing Address',
   'Billing Zip Code',
   'Billing Province',
   'Billing City',
   'Shipping Same As Billing',
-  'Shipping Alamat Lengkap',
+  'Shipping Address',
   'Shipping Zip Code',
   'Shipping Province',
   'Shipping City',
@@ -65,12 +84,12 @@ const TEMPLATE_MIN_ROWS = 100;
 
 const TEMPLATE_GROUPS = [
   { title: 'STEP 1: CONTACT & IDENTITY', from: 'Display Name', to: 'NPWP', color: 'FF002B7F' },
-  { title: 'STEP 2: BILLING ADDRESS', from: 'Billing Alamat Lengkap', to: 'Billing City', color: 'FF0284C7' },
+  { title: 'STEP 2: BILLING ADDRESS', from: 'Billing Address', to: 'Billing City', color: 'FF0284C7' },
   { title: 'STEP 3: SHIPPING ADDRESS', from: 'Shipping Same As Billing', to: 'Shipping City', color: 'FF002B7F' },
   { title: 'STEP 4: BANK & ACCOUNTING', from: 'Bank Name', to: 'Default Payment Term', color: 'FF0284C7' },
 ];
 
-const TEMPLATE_WIDE_COLUMNS = ['Billing Alamat Lengkap', 'Shipping Alamat Lengkap'];
+const TEMPLATE_WIDE_COLUMNS = ['Billing Address', 'Shipping Address'];
 const TEMPLATE_LEFT_ALIGNED_COLUMNS = ['Display Name', ...TEMPLATE_WIDE_COLUMNS];
 
 const BORDER_COLOR_HEADER = 'FFCBD5E1';
@@ -83,11 +102,6 @@ const thinBorder = (argb) => ({
 });
 
 const PROVINCE_NAMES = Object.keys(INDONESIA_REGIONS);
-
-const normalizeKey = (value) =>
-  String(value || '')
-    .trim()
-    .toLowerCase();
 
 /** Named range for a province's city list on the hidden Options sheet (province names only contain letters/digits/spaces). */
 const provinceRangeName = (province) => `P_${province.replace(/ /g, '_')}`;
@@ -159,7 +173,7 @@ const resolveContactGroupIds = async ({ siteObjectId, contactGroups, groupMapByL
   const parsedGroups = parseContactGroupValues(contactGroups);
 
   if (parsedGroups.length > 3) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Maximum 3 contact groups allowed');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Maksimal 3 grup kontak');
   }
 
   if (!parsedGroups.length) return [];
@@ -188,7 +202,7 @@ const resolveContactGroupIds = async ({ siteObjectId, contactGroups, groupMapByL
     const invalidIds = groupObjectIds.filter((groupId) => !foundGroupIds.has(String(groupId)));
 
     if (invalidIds.length) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Contact group not found: ${invalidIds.join(', ')}`);
+      throw new ApiError(httpStatus.BAD_REQUEST, `Grup kontak tidak ditemukan: ${invalidIds.join(', ')}`);
     }
 
     groupIds.push(...existingGroups.map((group) => group._id));
@@ -206,7 +220,7 @@ const resolveContactGroupIds = async ({ siteObjectId, contactGroups, groupMapByL
 
     const missingNames = groupNames.filter((name) => !groupByName[name.toLowerCase()]);
     if (missingNames.length) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Contact group not found: ${missingNames.join(', ')}`);
+      throw new ApiError(httpStatus.BAD_REQUEST, `Grup kontak tidak ditemukan: ${missingNames.join(', ')}`);
     }
 
     groupIds.push(...groupNames.map((name) => groupByName[name.toLowerCase()]._id));
@@ -264,8 +278,62 @@ const normalizeAddresses = (addresses = {}) => {
   };
 };
 
+/**
+ * Reject AR/AP accounts chosen by the user that are not in the Piutang/Hutang category.
+ * Accounts that did not change compared to the stored contact are not checked again.
+ */
+const assertMappingAccountCategories = async (mappingAccount, existingMappingAccount) => {
+  const checks = getAccountsToCheck(mappingAccount, existingMappingAccount);
+  if (!checks.length) return;
+  const accounts = await Account.find({ _id: { $in: checks.map((check) => check.accountId) } })
+    .setOptions({ autopopulate: false })
+    .select('accountNumber name category')
+    .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } });
+  const errors = findCategoryViolations(checks, accounts);
+  if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('; '));
+};
+
+/**
+ * Reject a display name that another active contact of the site already uses (case and surrounding spaces ignored).
+ * Contacts synced through the API (proapps) are not checked: tenants of different units may share a name.
+ */
+const assertUniqueDisplayName = async (siteObjectId, displayName, excludeId = null) => {
+  const name = String(displayName || '').trim();
+  if (!name) return;
+  const query = { site: siteObjectId, deleted: false, displayName: displayNameMatcher(name) };
+  if (excludeId) query._id = { $ne: excludeId };
+  const duplicate = await Contact.findOne(query).setOptions({ autopopulate: false }).select('displayName contactNumber');
+  if (duplicate) {
+    throw new ApiError(
+      httpStatus.CONFLICT,
+      `Nama tampilan "${name}" sudah dipakai kontak lain (${duplicate.contactNumber}). Gunakan nama yang berbeda`
+    );
+  }
+};
+
+/**
+ * @param {Object} payload
+ * @param {string} siteId
+ * @param {Object} [options]
+ * @param {Object} [options.groupMapByLowerName] contact groups already loaded (import)
+ * @param {Object} [options.existing] stored contact when updating; unchanged account/identity are not checked again
+ * @param {boolean} [options.skipAccountCategoryCheck] the caller already checked the AR/AP categories (import)
+ */
 const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
   const siteObjectId = toObjectId(siteId, 'siteId');
+  const { existing = null } = options;
+
+  if (payload.identity) {
+    const identity = { ...payload.identity, number: normalizeIdentityNumber(payload.identity.number) };
+    const unchanged =
+      existing &&
+      normalizeKey(existing.identity?.type) === normalizeKey(identity.type) &&
+      normalizeIdentityNumber(existing.identity?.number) === identity.number;
+    const identityError = unchanged ? null : getIdentityError(identity);
+    if (identityError) throw new ApiError(httpStatus.BAD_REQUEST, identityError);
+    payload = { ...payload, identity };
+  }
+
   const contactGroups = await resolveContactGroupIds({
     siteObjectId,
     contactGroups: payload.contactGroups,
@@ -273,7 +341,12 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
   });
   const addresses = normalizeAddresses(payload.addresses || {});
 
-  const mappingAccount = payload.mappingAccount || {};
+  const mappingAccount = { ...(payload.mappingAccount || {}) };
+
+  // only the accounts the user chose; the defaults below come from the site's account mapping settings
+  if (!options.skipAccountCategoryCheck) {
+    await assertMappingAccountCategories(mappingAccount, existing?.mappingAccount);
+  }
 
   if (!mappingAccount.arAccount) {
     const arMapping = await AccountMapping.findOne({ site: siteObjectId, key: 'accounts_receivable' });
@@ -363,6 +436,8 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
   });
 
   const lastDataRow = TEMPLATE_HEADER_ROW + dataRowCount;
+  // text columns: Excel would turn a typed 16 digit NIK (or a long account number) into a rounded number
+  const TEXT_COLUMNS = ['Identity Number', 'NPWP', 'Mobile Phone', 'Telephone', 'Fax', 'Bank Account Number'];
   for (let rowNumber = TEMPLATE_FIRST_DATA_ROW; rowNumber <= lastDataRow; rowNumber += 1) {
     const row = templateSheet.getRow(rowNumber);
     row.height = 24;
@@ -376,6 +451,7 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
         horizontal: TEMPLATE_LEFT_ALIGNED_COLUMNS.includes(header) ? 'left' : 'center',
         vertical: 'middle',
       };
+      if (TEXT_COLUMNS.includes(header)) cell.numFmt = '@';
     });
   }
 
@@ -390,7 +466,7 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
   const optionsSheet = workbook.addWorksheet('Options');
   optionsSheet.state = 'hidden';
 
-  const contactTypeOptions = ['Pelanggan', 'Supplier', 'Karyawan', 'Lainnya'];
+  const contactTypeOptions = Contact.schema.path('contactType').caster.enumValues;
   const identityTypeOptions = ['KTP', 'SIM', 'Passport', 'Other'];
   const booleanOptions = ['TRUE', 'FALSE'];
   const groupOptions = [...new Set(contactGroupNames.filter(Boolean))];
@@ -433,7 +509,9 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
     workbook.definedNames.add(`'Options'!$${letter}$1:$${letter}$${cities.length}`, provinceRangeName(province));
   });
 
-  const applyValidation = (columnName, formula, error) => {
+  // `allowOther`: the dropdown only suggests; other values (several comma separated values, a number of days) only
+  // get a warning in Excel and are checked by the import
+  const applyValidation = (columnName, formula, error, { allowOther = false } = {}) => {
     const col = TEMPLATE_COLUMNS.indexOf(columnName) + 1;
     for (let i = TEMPLATE_FIRST_DATA_ROW; i <= lastDataRow; i += 1) {
       templateSheet.getCell(i, col).dataValidation = {
@@ -441,6 +519,7 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
         allowBlank: true,
         formulae: [typeof formula === 'function' ? formula(i) : formula],
         showErrorMessage: true,
+        errorStyle: allowOther ? 'warning' : 'stop',
         errorTitle: 'Invalid value',
         error,
       };
@@ -456,12 +535,18 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
     );
   };
 
-  applyValidation('Contact Type', `'Options'!$A$1:$A$${contactTypeOptions.length}`, 'Pilih jenis kontak yang tersedia');
+  applyValidation(
+    'Contact Type',
+    `'Options'!$A$1:$A$${contactTypeOptions.length}`,
+    'Pilih jenis kontak yang tersedia. Beberapa jenis dipisahkan koma',
+    { allowOther: true }
+  );
   if (groupOptions.length) {
     applyValidation(
       'Contact Groups',
       `'Options'!$B$1:$B$${groupOptions.length}`,
-      'Pilih Contact Group dari master data. Maksimal 3 group dipisahkan koma'
+      'Pilih Contact Group dari master data. Maksimal 3 group dipisahkan koma',
+      { allowOther: true }
     );
   }
   applyValidation('Shipping Same As Billing', `'Options'!$C$1:$C$${booleanOptions.length}`, 'Pilih TRUE, FALSE');
@@ -471,7 +556,8 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
     applyValidation(
       'Default Payment Term',
       `'Options'!$G$1:$G$${paymentTermOptions.length}`,
-      'Pilih Payment Term dari master data'
+      'Pilih Payment Term dari master data atau isi jumlah hari (contoh: 45)',
+      { allowOther: true }
     );
   }
   ['Billing', 'Shipping'].forEach((prefix) => {
@@ -500,7 +586,7 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
   });
 
   const guideRows = [
-    ['Display Name', 'Free text', 'Mandatory', 'PT Maju Jaya'],
+    ['Display Name', 'Free text', 'Mandatory. Must be unique (not used by another contact or row)', 'PT Maju Jaya'],
     [
       'Contact Type',
       contactTypeOptions.join(', '),
@@ -515,6 +601,12 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
     ],
     ['Prefix', 'Free text', 'Optional', 'Bapak'],
     ['Identity Type', identityTypeOptions.join(', '), 'Dropdown List', 'KTP'],
+    [
+      'Identity Number',
+      'Digits / text',
+      'KTP (NIK) must be exactly 16 digits. Column is formatted as text',
+      '3273012345670001',
+    ],
     ['Emails', 'Valid email addresses', 'Mandatory. Multiple emails separated by comma', 'a@mail.com, b@mail.com'],
     ['Billing / Shipping Province', 'All Indonesian provinces', 'Dropdown List', 'Jawa Barat'],
     [
@@ -525,14 +617,30 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
     ],
     ['Shipping Same As Billing', booleanOptions.join(', '), 'Dropdown List. TRUE copies the billing address', 'TRUE'],
     ['Bank Name', BANK_NAMES.join(', '), 'Dropdown List', BANK_NAMES[0]],
-    ['AR / AP Account Code', 'Account Number from Chart of Accounts', 'Must match an account of the same site', '1-10200'],
+    [
+      'AR Account Code',
+      'Account Number from Chart of Accounts',
+      'Optional. Must be a postable account in the "Akun Piutang" category. Empty = default mapping',
+      '1-10200',
+    ],
+    [
+      'AP Account Code',
+      'Account Number from Chart of Accounts',
+      'Optional. Must be a postable account in the "Akun Hutang" category. Empty = default mapping',
+      '2-20100',
+    ],
     [
       'Default Payment Term',
       paymentTermOptions.join(', ') || '(no payment term yet)',
-      'Dropdown List. Empty = 30 days',
+      'Dropdown List or a number of days (e.g. 45). Empty = 30 days',
       paymentTermOptions[0] || '',
     ],
-    ['Import Behaviour', 'All rows or nothing', 'If one row fails validation, all rows are canceled', '-'],
+    [
+      'Import Behaviour',
+      'All rows or nothing',
+      'If one row fails validation, all rows are canceled. The error lists the row, column and reason',
+      '-',
+    ],
   ];
   guideRows.forEach((values, rowIndex) => {
     const row = guideSheet.getRow(4 + rowIndex);
@@ -618,7 +726,8 @@ const parseFileRows = async (filePath) => {
         npwp: getCell('NPWP'),
         addresses: {
           billing: {
-            general: getCell('Billing Alamat Lengkap') ?? getCell('Billing Address'),
+            // "Alamat Lengkap": header of templates downloaded before the headers were all in English
+            general: getCell('Billing Address') ?? getCell('Billing Alamat Lengkap'),
             detail: {
               zipCode: getCell('Billing Zip Code'),
               city: getCell('Billing City'),
@@ -627,7 +736,7 @@ const parseFileRows = async (filePath) => {
           },
           shipping: {
             isSameAsBilling: toBoolean(getCell('Shipping Same As Billing'), true),
-            general: getCell('Shipping Alamat Lengkap') ?? getCell('Shipping Address'),
+            general: getCell('Shipping Address') ?? getCell('Shipping Alamat Lengkap'),
             detail: {
               zipCode: getCell('Shipping Zip Code'),
               city: getCell('Shipping City'),
@@ -655,13 +764,6 @@ const parseFileRows = async (filePath) => {
 
 const getSitePaymentTerms = async (siteObjectId) => PaymentTerm.find({ site: siteObjectId }).sort({ days: 1, name: 1 });
 
-const resolvePaymentTermDays = (value, paymentTerms) => {
-  if (value === null || value === undefined || String(value).trim() === '') return DEFAULT_PAYMENT_TERM_DAYS;
-  const term = paymentTerms.find((item) => normalizeKey(item.name) === normalizeKey(value));
-  if (term) return term.days;
-  throw new Error(`Default Payment Term "${value}" not found`);
-};
-
 /** Validates Province/City against the Indonesia region list and returns canonical names. */
 const resolveRegion = (label, detail = {}) => {
   const provinceValue = String(detail.province || '').trim();
@@ -669,13 +771,18 @@ const resolveRegion = (label, detail = {}) => {
   if (!provinceValue && !cityValue) return { province: '', city: '' };
 
   const province = provinceValue ? findProvince(provinceValue) : null;
-  if (provinceValue && !province) throw new Error(`${label} Province "${provinceValue}" not found`);
+  if (provinceValue && !province) {
+    throw new ContactRowError(`${label} Province`, `${label} Province "${provinceValue}" tidak ditemukan`);
+  }
   if (!cityValue) return { province: province || '', city: '' };
 
   const cities = province ? INDONESIA_REGIONS[province] : Object.values(INDONESIA_REGIONS).flat();
   const city = cities.find((name) => normalizeKey(name) === normalizeKey(cityValue));
   if (!city) {
-    throw new Error(`${label} City "${cityValue}" not found${province ? ` in ${province}` : ''}`);
+    throw new ContactRowError(
+      `${label} City`,
+      `${label} City "${cityValue}" tidak ditemukan${province ? ` di provinsi ${province}` : ''}`
+    );
   }
   return { province: province || '', city };
 };
@@ -725,13 +832,13 @@ module.exports.createContactGroup = async (payload, siteId) => {
   const name = String(payload.name || '').trim();
 
   if (!name) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Contact group name is required');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Nama grup kontak wajib diisi');
   }
 
   const existingGroup = await findDuplicateContactGroupByName(parsedSiteId, name);
 
   if (existingGroup) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Contact group name already exists');
+    throw new ApiError(httpStatus.BAD_REQUEST, `Nama grup kontak "${name}" sudah ada`);
   }
 
   const deletedGroup = await findSoftDeletedContactGroupByName(parsedSiteId, name);
@@ -769,18 +876,18 @@ module.exports.updateContactGroupById = async (id, payload, siteId) => {
   const name = String(payload.name || '').trim();
 
   if (!name) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Contact group name is required');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Nama grup kontak wajib diisi');
   }
 
   const contactGroup = await ContactGroup.findOne({ _id: groupId, site: parsedSiteId });
   if (!contactGroup) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Contact group not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Grup kontak tidak ditemukan');
   }
 
   const duplicateGroup = await findDuplicateContactGroupByName(parsedSiteId, name, contactGroup._id);
 
   if (duplicateGroup) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Contact group name already exists');
+    throw new ApiError(httpStatus.BAD_REQUEST, `Nama grup kontak "${name}" sudah ada`);
   }
 
   contactGroup.name = name;
@@ -794,7 +901,7 @@ module.exports.deleteContactGroupById = async (id, siteId) => {
   const contactGroup = await ContactGroup.findOne({ _id: groupId, site: parsedSiteId });
 
   if (!contactGroup) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Contact group not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Grup kontak tidak ditemukan');
   }
 
   const relatedContactsCount = await Contact.countDocuments({
@@ -804,7 +911,10 @@ module.exports.deleteContactGroupById = async (id, siteId) => {
   });
 
   if (relatedContactsCount > 0) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Contact group cannot be deleted because it is used by one or more contacts');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Grup kontak tidak bisa dihapus karena masih dipakai ${relatedContactsCount} kontak. Lepaskan grup dari kontak tersebut terlebih dahulu`
+    );
   }
 
   await contactGroup.delete();
@@ -812,6 +922,7 @@ module.exports.deleteContactGroupById = async (id, siteId) => {
 };
 
 module.exports.createContact = async (payload) => {
+  await assertUniqueDisplayName(toObjectId(payload.site, 'siteId'), payload.displayName);
   const contactPayload = await normalizeContactPayload(
     {
       ...payload,
@@ -937,7 +1048,7 @@ module.exports.getContactById = async (id, siteId) => {
     });
 
   if (!contact) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Kontak tidak ditemukan');
   }
 
   return contact;
@@ -957,22 +1068,72 @@ module.exports.getContactByExternalId = async (externalId, siteId) => {
     });
 
   if (!contact) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Kontak tidak ditemukan');
   }
 
   return contact;
+};
+
+const sumOpen = async (Model, match) => {
+  const [result] = await Model.aggregate([
+    { $match: match },
+    { $group: { _id: null, total: { $sum: '$remainingAmount' }, count: { $sum: 1 } } },
+  ]);
+  return result || { total: 0, count: 0 };
+};
+
+/** Reject archiving a contact that still has unpaid sales invoices or purchase bills. */
+const assertNoOpenBalance = async (contact) => {
+  const siteId = contact.site?._id || contact.site;
+  const [receivable, payable, precision] = await Promise.all([
+    sumOpen(Sale, {
+      site: siteId,
+      customer: contact._id,
+      status: { $nin: [SALE_STATUS.DRAFT, SALE_STATUS.VOID, SALE_STATUS.PAID] },
+      remainingAmount: { $gt: 0 },
+      deleted: { $ne: true },
+    }),
+    sumOpen(PurchaseBill, {
+      site: siteId,
+      vendor: contact._id,
+      status: { $in: [BILL_STATUS.VERIFIED, BILL_STATUS.PARTIAL_PAID] },
+      remainingAmount: { $gt: 0 },
+      deleted: { $ne: true },
+    }),
+    settingService.getDecimalPrecision(siteId),
+  ]);
+
+  const parts = [];
+  if (receivable.count) {
+    parts.push(`piutang Rp ${formatMoney(receivable.total, precision)} dari ${receivable.count} faktur penjualan`);
+  }
+  if (payable.count) {
+    parts.push(`hutang Rp ${formatMoney(payable.total, precision)} dari ${payable.count} tagihan pembelian`);
+  }
+  if (parts.length) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Kontak "${contact.displayName}" tidak bisa diarsipkan karena masih memiliki ${parts.join(' dan ')} yang belum lunas`,
+      {
+        precision,
+        receivable: { count: receivable.count, total: roundMoney(receivable.total, precision) },
+        payable: { count: payable.count, total: roundMoney(payable.total, precision) },
+      }
+    );
+  }
 };
 
 module.exports.archiveContactById = async (id, siteId) => {
   const contact = await Contact.findOne({
     _id: toObjectId(id, 'contactId'),
     site: toObjectId(siteId, 'siteId'),
-  });
+  }).setOptions({ autopopulate: false });
 
   if (!contact) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Kontak tidak ditemukan');
   }
 
+  await assertNoOpenBalance(contact);
   await contact.delete();
   return contact;
 };
@@ -986,14 +1147,17 @@ module.exports.unarchiveContactById = async (id, siteId) => {
   });
 
   if (!contact) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Archived contact not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Kontak yang diarsipkan tidak ditemukan');
   }
 
   if (contact.external_id) {
     const duplicate = await Contact.exists({ site: parsedSiteId, external_id: contact.external_id, deleted: false });
     if (duplicate) {
-      throw new ApiError(httpStatus.CONFLICT, 'Another active contact already uses the same external ID');
+      throw new ApiError(httpStatus.CONFLICT, 'Kontak aktif lain sudah memakai external ID yang sama');
     }
+  } else {
+    // contacts synced through the API (with external ID) may share a name, see assertUniqueDisplayName
+    await assertUniqueDisplayName(parsedSiteId, contact.displayName, contact._id);
   }
 
   await contact.restore();
@@ -1001,15 +1165,21 @@ module.exports.unarchiveContactById = async (id, siteId) => {
 };
 
 module.exports.updateContactById = async (id, payload, siteId) => {
-  const contact = await Contact.findOne({ _id: toObjectId(id, 'contactId'), site: toObjectId(siteId, 'siteId') }).setOptions(
-    { autopopulate: false }
-  );
+  const parsedSiteId = toObjectId(siteId, 'siteId');
+  const contact = await Contact.findOne({ _id: toObjectId(id, 'contactId'), site: parsedSiteId }).setOptions({
+    autopopulate: false,
+  });
 
   if (!contact) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Kontak tidak ditemukan');
   }
 
-  const normalizedPayload = await normalizeContactPayload(payload, siteId);
+  // a name that was already duplicated before this rule does not block other edits
+  if (payload.displayName !== undefined && normalizeKey(payload.displayName) !== normalizeKey(contact.displayName)) {
+    await assertUniqueDisplayName(parsedSiteId, payload.displayName, contact._id);
+  }
+
+  const normalizedPayload = await normalizeContactPayload(payload, siteId, { existing: contact });
   Object.assign(contact, normalizedPayload);
   // someone looked at the data and saved it, so it no longer needs review
   contact.needsReview = false;
@@ -1024,10 +1194,10 @@ module.exports.updateContactByExternalId = async (externalId, payload, siteId) =
   });
 
   if (!contact) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Contact not found');
+    throw new ApiError(httpStatus.NOT_FOUND, 'Kontak tidak ditemukan');
   }
 
-  const normalizedPayload = await normalizeContactPayload(payload, siteId);
+  const normalizedPayload = await normalizeContactPayload(payload, siteId, { existing: contact });
   Object.assign(contact, normalizedPayload);
   await contact.save();
 
@@ -1041,7 +1211,7 @@ module.exports.syncContact = async (payload, siteId) => {
     site: parsedSiteId,
   }).setOptions({ autopopulate: false });
 
-  const normalizedPayload = await normalizeContactPayload(payload, siteId);
+  const normalizedPayload = await normalizeContactPayload(payload, siteId, { existing: existingContact });
 
   if (existingContact) {
     // If displayName is not provided, keep the old one since it's required for create but maybe omitted in sync
@@ -1055,7 +1225,7 @@ module.exports.syncContact = async (payload, siteId) => {
 
   // Create
   if (!normalizedPayload.displayName) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'displayName is required to create a new contact');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Nama tampilan wajib diisi untuk membuat kontak baru');
   }
   const contact = await Contact.create(normalizedPayload);
   return contact;
@@ -1074,103 +1244,193 @@ module.exports.getTemplateBuffer = async (siteId) => {
   return workbook.xlsx.writeBuffer();
 };
 
+const CONTACT_TYPES = Contact.schema.path('contactType').caster.enumValues;
+
+/** Text of an Excel cell: hyperlinks and rich text come as objects. */
+const cellText = (value) => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object') {
+    if (value.text !== undefined) return cellText(value.text);
+    if (Array.isArray(value.richText))
+      return value.richText
+        .map((part) => part.text)
+        .join('')
+        .trim();
+    if (value.result !== undefined) return cellText(value.result);
+  }
+  return String(value).trim();
+};
+
+/** Display names of the import rows already used by active contacts of the site: normalized name -> contact number. */
+const findExistingDisplayNames = async (siteObjectId, rows) => {
+  const names = [...new Set(rows.map((row) => row.displayName).filter(Boolean))];
+  if (!names.length) return new Map();
+  const contacts = await Contact.find({
+    site: siteObjectId,
+    deleted: false,
+    displayName: { $in: names.map(displayNameMatcher) },
+  })
+    .setOptions({ autopopulate: false })
+    .select('displayName contactNumber');
+  return new Map(contacts.map((contact) => [normalizeKey(contact.displayName), contact.contactNumber]));
+};
+
 module.exports.importContacts = async (file, siteId) => {
   if (!file?.path) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Import file is required');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'File impor wajib diunggah');
   }
 
   try {
     const rows = await parseFileRows(file.path);
+    rows.forEach((row) => {
+      row.displayName = cellText(row.displayName);
+    });
     if (!rows.length) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'No valid rows found in import file');
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada baris data di file impor');
     }
 
     const parsedSiteId = toObjectId(siteId, 'siteId');
-    const accountByCode = await resolveAccountMapping(parsedSiteId, rows);
-    const contactGroupByName = await resolveContactGroupMapping(parsedSiteId, rows);
-    const paymentTerms = await getSitePaymentTerms(parsedSiteId);
+    const [accountByCode, contactGroupByName, paymentTerms, existingNames] = await Promise.all([
+      resolveAccountMapping(parsedSiteId, rows),
+      resolveContactGroupMapping(parsedSiteId, rows),
+      getSitePaymentTerms(parsedSiteId),
+      findExistingDisplayNames(parsedSiteId, rows),
+    ]);
+    const duplicateNamesInFile = findDuplicateDisplayNames(rows);
+
     const rowResults = await Promise.all(
-      rows.map(async (row, index) => {
+      rows.map(async (row) => {
+        const errors = [];
+        const addError = (field, message) => errors.push({ row: row.rowNumber, field, message });
+        // runs one check; a failing check is recorded so the user sees every problem of the row at once
+        const check = (field, fn) => {
+          try {
+            return fn();
+          } catch (err) {
+            addError(err.field || field, err.message);
+            return undefined;
+          }
+        };
+
+        const { displayName } = row;
+        const nameKey = normalizeKey(displayName);
+        if (duplicateNamesInFile.has(nameKey)) {
+          addError(
+            'Display Name',
+            `Nama tampilan "${displayName}" dipakai lebih dari sekali di file (baris ${duplicateNamesInFile
+              .get(nameKey)
+              .join(', ')})`
+          );
+        }
+        if (existingNames.has(nameKey)) {
+          addError(
+            'Display Name',
+            `Nama tampilan "${displayName}" sudah dipakai kontak lain (${existingNames.get(nameKey)})`
+          );
+        }
+
+        const contactTypes = splitByComma(row.contactType);
+        if (!contactTypes.length) addError('Contact Type', 'Contact Type wajib diisi');
+        const invalidTypes = contactTypes.filter((type) => !CONTACT_TYPES.includes(type));
+        if (invalidTypes.length) {
+          addError(
+            'Contact Type',
+            `Contact Type "${invalidTypes.join(', ')}" tidak dikenal. Pilihan: ${CONTACT_TYPES.join(', ')}`
+          );
+        }
+
+        const identity = { type: cellText(row.identity.type), number: normalizeIdentityNumber(row.identity.number) };
+        const identityError = getIdentityError(identity);
+        if (identityError) addError('Identity Number', identityError);
+
+        const emailList = splitByComma(cellText(row.emails));
+        if (!emailList.length) addError('Emails', 'Emails wajib diisi');
+        const invalidEmails = emailList.filter((email) => !EMAIL_PATTERN.test(email));
+        if (invalidEmails.length) addError('Emails', `Email tidak valid: ${invalidEmails.join(', ')}`);
+
+        const mappingAccount = {
+          defaultPaymentTerm: check('Default Payment Term', () =>
+            resolvePaymentTermDays(row.mappingAccount?.defaultPaymentTerm, paymentTerms)
+          ),
+        };
+
+        const billingRegion = check('Billing Province', () => resolveRegion('Billing', row.addresses.billing.detail));
+        if (billingRegion) row.addresses.billing.detail = { ...row.addresses.billing.detail, ...billingRegion };
+        if (!row.addresses.shipping.isSameAsBilling) {
+          const shippingRegion = check('Shipping Province', () => resolveRegion('Shipping', row.addresses.shipping.detail));
+          if (shippingRegion) row.addresses.shipping.detail = { ...row.addresses.shipping.detail, ...shippingRegion };
+        }
+
+        const bankName = row.bankAccounts[0]?.bankName;
+        if (bankName) {
+          const bank = BANK_NAMES.find((name) => normalizeKey(name) === normalizeKey(bankName));
+          if (bank) row.bankAccounts[0].bankName = bank;
+          else addError('Bank Name', `Bank Name "${bankName}" tidak ada di daftar bank`);
+        }
+
+        const accountCodes = { arAccount: row.mappingAccount.arAccountCode, apAccount: row.mappingAccount.apAccountCode };
+        CONTACT_ACCOUNT_RULES.forEach((rule) => {
+          const code = cellText(accountCodes[rule.key]);
+          if (!code) return;
+          const account = accountByCode[code];
+          if (!account) {
+            addError(rule.field, `${rule.field} "${code}" tidak ditemukan di daftar akun`);
+            return;
+          }
+          const categoryError = getAccountCategoryError(rule, account);
+          if (categoryError) {
+            addError(rule.field, categoryError);
+            return;
+          }
+          mappingAccount[rule.key] = account.id;
+        });
+
+        if (errors.length) return { doc: null, errors };
+
         try {
-          const mappingAccount = {
-            defaultPaymentTerm: resolvePaymentTermDays(row.mappingAccount?.defaultPaymentTerm, paymentTerms),
-          };
-
-          const billingRegion = resolveRegion('Billing', row.addresses.billing.detail);
-          row.addresses.billing.detail = { ...row.addresses.billing.detail, ...billingRegion };
-          if (!row.addresses.shipping.isSameAsBilling) {
-            const shippingRegion = resolveRegion('Shipping', row.addresses.shipping.detail);
-            row.addresses.shipping.detail = { ...row.addresses.shipping.detail, ...shippingRegion };
-          }
-
-          const bankName = row.bankAccounts[0]?.bankName;
-          if (bankName) {
-            const bank = BANK_NAMES.find((name) => normalizeKey(name) === normalizeKey(bankName));
-            if (!bank) throw new Error(`Bank Name "${bankName}" not found`);
-            row.bankAccounts[0].bankName = bank;
-          }
-
-          if (row.mappingAccount.arAccountCode) {
-            const arAccount = accountByCode[String(row.mappingAccount.arAccountCode).trim()];
-            if (!arAccount) throw new Error(`AR Account Code "${row.mappingAccount.arAccountCode}" not found`);
-            mappingAccount.arAccount = arAccount.id;
-          }
-
-          if (row.mappingAccount.apAccountCode) {
-            const apAccount = accountByCode[String(row.mappingAccount.apAccountCode).trim()];
-            if (!apAccount) throw new Error(`AP Account Code "${row.mappingAccount.apAccountCode}" not found`);
-            mappingAccount.apAccount = apAccount.id;
-          }
-
           const payload = await normalizeContactPayload(
             {
               ...row,
+              displayName,
+              contactType: contactTypes,
+              identity,
+              emails: emailList,
               bankAccounts: row.bankAccounts.filter(
                 (bank) => bank.bankName || bank.branch || bank.accountHolder || bank.accountNumber
               ),
               mappingAccount,
             },
             parsedSiteId,
-            { groupMapByLowerName: contactGroupByName }
+            { groupMapByLowerName: contactGroupByName, skipAccountCategoryCheck: true }
           );
-
-          // If email field is object (happens when email interpreted as hyperlink), convert to string
-          if (payload.emails && typeof payload.emails === 'object' && payload.emails.text) {
-            payload.emails = payload.emails.text;
-          }
-
-          const emailList = (Array.isArray(payload.emails) ? payload.emails : splitByComma(payload.emails)).filter(Boolean);
-          if (!emailList.length) throw new Error('Emails is required');
-          const invalidEmail = emailList.find((email) => !EMAIL_PATTERN.test(email));
-          if (invalidEmail) throw new Error(`Emails "${invalidEmail}" is not a valid email address`);
-          payload.emails = emailList;
-          if (!payload.contactType.length) throw new Error('Contact Type is required');
 
           const doc = new Contact(payload);
           const err = doc.validateSync();
           if (err) {
-            throw new Error(err.message);
+            Object.values(err.errors || {}).forEach((item) => addError(item.path, item.message));
+            if (!errors.length) addError(null, err.message);
+            return { doc: null, errors };
           }
-
-          return { doc, error: null, index };
+          return { doc, errors };
         } catch (err) {
-          return {
-            doc: null,
-            error: {
-              row: rows[index].rowNumber,
-              message: err.message,
-            },
-            index,
-          };
+          // contact groups and head (non postable) accounts are checked while normalizing
+          const field = /grup kontak/i.test(err.message) ? 'Contact Groups' : err.field || null;
+          addError(field, err.message);
+          return { doc: null, errors };
         }
       })
     );
 
     const docs = rowResults.filter((item) => item.doc).map((item) => item.doc);
-    const validationErrors = rowResults.filter((item) => item.error).map((item) => item.error);
+    const validationErrors = rowResults.flatMap((item) => item.errors);
 
     if (validationErrors.length) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Import validation failed', validationErrors);
+      const failedRows = new Set(validationErrors.map((item) => item.row)).size;
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Impor dibatalkan: ${failedRows} dari ${rows.length} baris tidak valid. Tidak ada kontak yang disimpan, perbaiki baris berikut lalu impor ulang`,
+        validationErrors
+      );
     }
 
     const session = await mongoose.startSession();
@@ -1215,8 +1475,6 @@ module.exports.exportContacts = async (siteId) => {
   };
 
   contacts.forEach((contact, index) => {
-    console.log('Exporting contact:', contact.displayName);
-
     const billing = contact.addresses?.billing || {};
     const shipping = contact.addresses?.shipping || {};
     const bankAccount = contact.bankAccounts?.[0] || {};
@@ -1245,7 +1503,7 @@ module.exports.exportContacts = async (siteId) => {
       billing.detail?.zipCode || '',
       billing.detail?.province || '',
       billing.detail?.city || '',
-      shipping.isSameAsBilling !== undefined ? String(shipping.isSameAsBilling) : 'true',
+      shipping.isSameAsBilling === false ? 'FALSE' : 'TRUE',
       shipping.general || '',
       shipping.detail?.zipCode || '',
       shipping.detail?.province || '',

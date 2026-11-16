@@ -78,6 +78,7 @@ module.exports.updateGeneralSetting = {
     isPropertyManagement: Joi.any().strip(),
     purchaseHighValueLimit: Joi.number().min(0),
     purchaseSegregationOfDuties: Joi.boolean(),
+    stockDeductOnSale: Joi.boolean(),
   }),
 };
 

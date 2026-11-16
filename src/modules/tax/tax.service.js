@@ -5,6 +5,7 @@ const { Account } = require('../account/account.model');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
+const { changedTaxAccountIds, forbiddenTaxAccountMessage } = require('./tax.rules');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'rate'];
 
@@ -17,8 +18,27 @@ const toObjectId = (value, fieldName = 'id') => {
   return new mongoose.Types.ObjectId(value);
 };
 
+/**
+ * Reject a new sales / purchase account in a category a tax must not post to (see tax.rules.js).
+ * @param {Object} payload
+ * @param {Object} [current] stored tax, its unchanged accounts are not checked again
+ * @returns {Promise<void>}
+ */
+const assertTaxAccountCategories = async (payload, current = null) => {
+  const ids = changedTaxAccountIds(payload, current);
+  if (ids.length === 0) return;
+  const accounts = await Account.find({ _id: { $in: ids } })
+    .setOptions({ autopopulate: false })
+    .select('name accountNumber category')
+    .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .lean();
+  const message = forbiddenTaxAccountMessage(accounts);
+  if (message) throw new ApiError(httpStatus.BAD_REQUEST, message);
+};
+
 const createTax = async (payload) => {
   await assertPostableAccounts([payload.salesAccount, payload.purchaseAccount]);
+  await assertTaxAccountCategories(payload);
   const tax = await Tax.create(payload);
   return tax;
 };
@@ -102,6 +122,7 @@ const getTaxById = async (taxId, siteId) => {
 const updateTaxById = async (taxId, payload, siteId) => {
   const tax = await getTaxById(taxId, siteId);
   await assertPostableAccounts([payload.salesAccount, payload.purchaseAccount]);
+  await assertTaxAccountCategories(payload, tax);
   Object.assign(tax, payload);
   await tax.save();
   return tax;

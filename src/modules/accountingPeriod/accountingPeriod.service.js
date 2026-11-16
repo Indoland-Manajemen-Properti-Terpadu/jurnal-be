@@ -70,6 +70,15 @@ module.exports.createPeriod = async (data) => {
       );
     }
 
+    // Closing the books must not strand petty cash vouchers/advances that can no longer be finished inside the period
+    if (data.type === 'CLOSE') {
+      // lazy: the petty cash module depends on this service
+      // eslint-disable-next-line global-require
+      const pettyCashReportService = require('../pettyCash/pettyCashReport.service');
+      const check = await pettyCashReportService.getPeriodEndCheck(site, moment(endDate).format('YYYY-MM-DD'));
+      rules.assertNoOpenPettyCashItems(check);
+    }
+
     const [period] = await AccountingPeriod.create([{ ...data, closedBy: data.type === 'CLOSE' ? data.createdBy : null }], {
       session,
     });
@@ -92,7 +101,7 @@ module.exports.createPeriod = async (data) => {
     return period;
   } catch (error) {
     await session.abortTransaction();
-    throw error;
+    throw toApiError(error);
   } finally {
     session.endSession();
   }
@@ -246,9 +255,14 @@ module.exports.processCloseBook = async (period, data, session) => {
  * @returns {Promise<QueryResult>}
  */
 module.exports.getPeriods = async (filter, options) => {
-  return AccountingPeriod.paginate(filter, {
+  // countDocuments bypasses the model's find hooks, so soft-deleted rows must be excluded here or totalResults is inflated
+  return AccountingPeriod.paginate({ ...filter, deleted: false }, {
     ...options,
-    populate: [{ path: 'createdBy', select: 'name email accessRole', options: { autopopulate: false } }],
+    populate: ['createdBy', 'closedBy', 'reopenedBy'].map((path) => ({
+      path,
+      select: 'name email accessRole',
+      options: { autopopulate: false },
+    })),
   });
 };
 
@@ -259,11 +273,9 @@ module.exports.getPeriods = async (filter, options) => {
  * @returns {Promise<AccountingPeriod>}
  */
 module.exports.getPeriod = async (id, site) => {
-  const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false }).populate({
-    path: 'createdBy',
-    select: 'name email',
-    options: { autopopulate: false },
-  });
+  const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false }).populate(
+    ['createdBy', 'closedBy', 'reopenedBy'].map((path) => ({ path, select: 'name email', options: { autopopulate: false } }))
+  );
   if (!period) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
   }
@@ -336,8 +348,8 @@ module.exports.deletePeriod = async (id, site) => {
 };
 
 /**
- * Reopen the latest CLOSE period: release its lock, void its closing journal (a reversal is posted, so the revenue
- * and expense balances come back) and remove the period. All in one transaction.
+ * Reopen the latest CLOSE period: release its lock and void its closing journal (a reversal is posted, so the revenue
+ * and expense balances come back). The period stays as history: isActive false plus reopenedBy/reopenedAt. All in one transaction.
  * @param {string} id
  * @param {string} site
  * @param {string} performedBy user id
@@ -371,7 +383,6 @@ module.exports.reopenPeriod = async (id, site, performedBy) => {
     period.reopenedBy = performedBy;
     period.reopenedAt = new Date();
     await period.save({ session });
-    await AccountingPeriod.updateOne({ _id: period._id }, { deleted: true, deletedAt: new Date() }, { session });
 
     await session.commitTransaction();
     logger.info('Accounting period reopened', { id, site, performedBy, closingJournalId: period.closingJournalId });

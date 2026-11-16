@@ -25,6 +25,7 @@
     "prettier:fix": "prettier --write **/*.js",
     "migrate": "cross-env NODE_ENV=development node src/models/migrations/index.js",
     "migrate:head-accounts": "cross-env NODE_ENV=development node scripts/migrate-head-accounts.js",
+    "stock:default-warehouses": "cross-env NODE_ENV=development node scripts/ensure-default-warehouses.js",
     "migrate:account-numbers": "cross-env NODE_ENV=development node scripts/migrate-account-numbers.js",
     "migration:make": "node bin/makeMigration.js",
     "route:list": "cross-env NODE_ENV=development node bin/routeList.js",

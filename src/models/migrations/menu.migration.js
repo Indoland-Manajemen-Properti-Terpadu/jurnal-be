@@ -472,6 +472,21 @@ const data = [
     enabled: ['r'],
   },
   {
+    menuId: MENU.STOCK,
+    name: 'Stok & Gudang',
+    description:
+      'Daftar gudang tempat barang disimpan. Stok per gudang akan mengikuti penerimaan barang, retur, dan penjualan; laporan, transfer, dan penyesuaian stok menyusul sebagai menu tersendiri.',
+    actions: {
+      create: 'Menambah gudang baru.',
+      read: 'Melihat daftar dan detail gudang.',
+      update:
+        'Mengubah nama, kode, atau alamat gudang, menjadikannya gudang default, dan menonaktifkan gudang yang sudah kosong.',
+      delete:
+        'Menghapus gudang yang belum pernah dipakai (gudang default dan gudang yang sudah punya riwayat stok tidak bisa dihapus).',
+    },
+    enabled: allEnabled,
+  },
+  {
     menuId: MENU.ASSET,
     name: 'Asset',
     description:

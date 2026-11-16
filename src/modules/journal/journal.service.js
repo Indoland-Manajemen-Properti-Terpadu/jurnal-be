@@ -31,7 +31,15 @@ const { Asset } = require('../asset/asset.model');
 const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constant');
 const { buildAssetInfo } = require('../asset/asset.info');
 const { withLiveVendor } = require('../asset/asset.vendor');
-const { assertPostableAccounts, isHeadAccount, isPostableEnforced } = require('../account/account.hierarchy');
+const { getLineError, hasDistinctAccounts, isTransactionDateAllowed } = require('./journal.rules');
+const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
+const {
+  assertPostableAccounts,
+  isHeadAccount,
+  isPostableEnforced,
+  buildAccountTree,
+  getDescendantIds,
+} = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
@@ -175,9 +183,18 @@ const resolveJournalFilter = async (site, filters = {}) => {
   let searchDetailIds;
 
   if (accounts && accounts.length) {
-    // a head account is never posted to, so searching it means searching all of its sub accounts
-    const found = await Account.find({ _id: { $in: accounts }, site }, { subAccount: 1 }, { autopopulate: false }).lean();
-    const accountIds = [...new Set(found.flatMap((a) => [String(a._id), ...(a.subAccount || []).map(String)]))];
+    // a head account is never posted to, so searching it means searching all of its sub accounts (every level)
+    const siteAccounts = await Account.find({ site }, { subAccount: 1 }, { autopopulate: false }).lean();
+    const { childrenOf } = buildAccountTree(siteAccounts);
+    const known = new Set(siteAccounts.map((a) => String(a._id)));
+    const accountIds = [
+      ...new Set(
+        accounts
+          .map(String)
+          .filter((id) => known.has(id))
+          .flatMap((id) => [id, ...getDescendantIds(id, childrenOf)])
+      ),
+    ];
     detailIds = await JournalTransactionDetail.find(
       { site, deleted: false, account: { $in: accountIds } },
       { _id: 1 },
@@ -330,6 +347,14 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
   //   options: { autopopulate: false },
   // });
 
+  // running balance over every posting of the account (like the general ledger), not only this page or day
+  const allPostings = await JournalTransactionDetail.find(
+    { account: accountId, site: filter.site, deleted: false },
+    { debit: 1, credit: 1, transactionDate: 1, createdAt: 1 },
+    { autopopulate: false }
+  ).lean();
+  const runningById = computeRunningBalances(allPostings, account);
+
   const detailById = detailDocs.reduce((accumulator, detailDoc) => {
     const detail = detailDoc.toJSON();
     accumulator[detail.id] = detail;
@@ -345,7 +370,8 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
 
   const paginateOptions = {
     ...options,
-    sortBy: options.sortBy || 'transactionNumber:desc',
+    // newest first by date, the order the running balance is computed in
+    sortBy: options.sortBy || 'transactionDate:desc,createdAt:desc',
     autopopulate: false,
   };
 
@@ -355,11 +381,15 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
 
     const transactionDetails = (journal.transactionDetail || [])
       .map((detailId) => detailById[detailId])
-      .filter((detailId) => Boolean(detailId));
+      .filter((detailId) => Boolean(detailId))
+      .map((detail) => ({ ...detail, balance: balanceAfterJournal([detail.id], runningById) }));
 
     const credit = _.sumBy(transactionDetails, 'credit') || 0;
     const debit = _.sumBy(transactionDetails, 'debit') || 0;
-    const balance = transactionDetails.length > 0 && transactionDetails[0].balance ? transactionDetails[0].balance : 0;
+    const balance = balanceAfterJournal(
+      transactionDetails.map((detail) => detail.id),
+      runningById
+    );
 
     return {
       ...journal,
@@ -629,6 +659,7 @@ module.exports.importJournalTransaction = async (file, site) => {
                     };
                     let countTransaction = 0;
                     let totalTransaction = 0;
+                    const groupAccounts = [];
                     _.chain(a)
                       .groupBy((f) => `${f[0]}_${f[1]}`)
                       .get(`${e[0]}_${e[1]}`)
@@ -636,18 +667,23 @@ module.exports.importJournalTransaction = async (file, site) => {
                         countTransaction += 1;
                         totalTransaction += parseInt(g[4], 10) || 0;
                         totalTransaction -= parseInt(g[5], 10) || 0;
+                        groupAccounts.push({ account: g[2] });
                       })
                       .value();
 
-                    if (countTransaction < 2) {
+                    if (countTransaction < 2 || !isTransactionDateAllowed(mapData.transactionDate)) {
                       errors.push('transactionNumber');
                       errors.push('transactionDate');
+                    }
+                    // all lines on one account change nothing
+                    if (!hasDistinctAccounts(groupAccounts)) {
+                      errors.push('accountNumber');
                     }
                     // a head account only groups its sub accounts, it cannot be posted to
                     if (!accounts[mapData.accountNumber] || (isPostableEnforced() && isHeadAccount(accounts[mapData.accountNumber]))) {
                       errors.push('accountNumber');
                     }
-                    if ([mapData.debit <= 0 && mapData.credit <= 0, totalTransaction !== 0].includes(true)) {
+                    if (getLineError(mapData) || totalTransaction !== 0) {
                       errors.push('debit');
                       errors.push('credit');
                     }
