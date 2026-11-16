@@ -150,6 +150,8 @@ const dataPermission = [
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
       // closing the books is the accountant's job, but reopening a closed period (delete) stays with the Super Admin
       { menuId: MENU.PERIOD_CLOSING, create: tr, read: tr, update: tr },
+      // connecting a bank holds e-banking credentials: connect/pull yes, disconnect (delete) stays with the Super Admin
+      { menuId: MENU.BANK_CONNECTION, create: tr, read: tr, update: tr },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       // who approves each petty cash document is set in Settings > Alur Persetujuan, which gives the approval

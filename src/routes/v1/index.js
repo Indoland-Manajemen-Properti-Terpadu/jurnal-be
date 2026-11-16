@@ -19,6 +19,7 @@ const ProfitLossModule = require('../../modules/profitLoss');
 const TrialBalanceModule = require('../../modules/trialBalance');
 const EquityChangeModule = require('../../modules/equityChange');
 const BankReconciliationModule = require('../../modules/bankReconciliation');
+const BankConnectionModule = require('../../modules/bankConnection');
 const ContactModule = require('../../modules/contact');
 const UnitModule = require('../../modules/unit');
 const TaxModule = require('../../modules/tax');
@@ -200,6 +201,10 @@ const defaultRoutes = [
   {
     path: '/',
     route: BankReconciliationModule.routes,
+  },
+  {
+    path: '/bank-connections',
+    route: BankConnectionModule.routes,
   },
 ];
 

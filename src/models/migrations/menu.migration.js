@@ -80,6 +80,20 @@ const data = [
     enabled: allEnabled,
   },
   {
+    menuId: MENU.BANK_CONNECTION,
+    name: 'Koneksi Bank',
+    parentMenuId: MENU.GENLEDGER,
+    description:
+      'Menghubungkan rekening Kas & Bank ke bank lewat layanan agregator (Mutasibank) supaya mutasi rekening masuk otomatis untuk rekonsiliasi. Menyimpan akses internet banking (read-only), jadi sebaiknya hanya untuk orang yang dipercaya.',
+    actions: {
+      create: 'Menghubungkan rekening bank baru ke agregator (memasukkan user ID dan password e-banking).',
+      read: 'Melihat daftar bank yang didukung, rekening yang terhubung, dan status koneksinya.',
+      update: 'Memasukkan kode OTP, menjalankan ulang pengecekan, dan menarik mutasi bank ke Rekonsiliasi.',
+      delete: 'Memutuskan koneksi rekening bank dari agregator.',
+    },
+    enabled: allEnabled,
+  },
+  {
     menuId: MENU.SALES,
     name: 'Sales',
     description: 'Penjualan: invoice, pembayaran, kwitansi, dan piutang per customer.',

@@ -11,6 +11,8 @@ const MENU = {
   GENLEDGER_EC: 'JP-GL-EC',
   // lock period and book closing (tutup buku); separate from the journal rights because closing is high risk
   PERIOD_CLOSING: 'JP-GL-PC',
+  // links a bank account to the Mutasibank aggregator and pulls its statements (holds e-banking credentials, so separate)
+  BANK_CONNECTION: 'JP-GL-BC',
   SALES: 'JP-SALES',
   PRODUCT: 'JP-PRDCT',
   CONTACT: 'JP-CNTCT',

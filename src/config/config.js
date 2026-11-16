@@ -37,6 +37,8 @@ const envVarsSchema = Joi.object()
       .description('comma separated IPs/CIDRs allowed to use the API token (required in production)'),
     PROAPPS_API_URL: Joi.string().uri().allow('').description('proapps api base, e.g. https://proapps.id/api/v1'),
     PROAPPS_API_TOKEN: Joi.string().allow('').description('shared secret proapps expects in x-api-token (ACCOUNTING_INBOUND_TOKEN there)'),
+    MUTASIBANK_API_KEY: Joi.string().allow('').description('Mutasibank API token (sent raw in the Authorization header)'),
+    MUTASIBANK_API_URL: Joi.string().uri().default('https://app.mutasibank.co.id/api/v1'),
     SITE_MANAGER_EMAILS: Joi.string()
       .allow('')
       .description('comma separated emails allowed to manage sites (default: the platform owner)'),
@@ -97,6 +99,10 @@ module.exports = {
   proapps: {
     apiUrl: envVars.PROAPPS_API_URL,
     apiToken: envVars.PROAPPS_API_TOKEN,
+  },
+  mutasibank: {
+    apiUrl: envVars.MUTASIBANK_API_URL.replace(/\/+$/, ''),
+    apiKey: envVars.MUTASIBANK_API_KEY,
   },
   // limited rollout of "Manage Sites": only these users may use it, whatever their role
   siteManagerEmails: (envVars.SITE_MANAGER_EMAILS || 'aldimdiansyah@gmail.com')
