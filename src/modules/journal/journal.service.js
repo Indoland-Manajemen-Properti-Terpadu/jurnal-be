@@ -30,6 +30,7 @@ const { getSourceLabel } = require('./journal.source');
 const { Asset } = require('../asset/asset.model');
 const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constant');
 const { buildAssetInfo } = require('../asset/asset.info');
+const { withLiveVendor } = require('../asset/asset.vendor');
 const { assertPostableAccounts, isHeadAccount, isPostableEnforced } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
@@ -139,6 +140,7 @@ const attachAssetInfo = async (journals) => {
   if (ids.length === 0) return journals;
 
   const assets = await Asset.find({ _id: { $in: ids } }, {}, { autopopulate: false }).select('-schedule').lean();
+  await withLiveVendor(assets);
   const infoById = new Map(assets.map((asset) => [String(asset._id), buildAssetInfo(asset)]));
   return journals.map((journal) => {
     const asset = infoById.get(String(journal.sourceId));

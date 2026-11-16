@@ -1,5 +1,13 @@
 /* eslint-disable no-script-url */
-const { proappsOrigin, photoUrl, normalizeDetails, buildAssetInfo } = require('../../../src/modules/asset/asset.info');
+const {
+  proappsOrigin,
+  photoUrl,
+  normalizeDetails,
+  buildAssetInfo,
+  contactToVendor,
+  vendorToContactPayload,
+  billingAddress,
+} = require('../../../src/modules/asset/asset.info');
 
 const origin = proappsOrigin('https://proapps.id/api/v1');
 
@@ -84,5 +92,69 @@ describe('buildAssetInfo', () => {
     });
     expect(info.photos).toEqual(['https://x.io/a.jpg']);
     expect(buildAssetInfo({ _id: 'a2', code: 'c', name: 'n' }).photos).toEqual([]);
+  });
+});
+
+describe('contactToVendor', () => {
+  test('copies name, phone, email and billing address from a contact', () => {
+    expect(
+      contactToVendor({
+        displayName: 'PT Maju',
+        phones: { mobile: '0812', telephone: '021' },
+        emails: ['a@maju.id', 'b@maju.id'],
+        addresses: { billing: { general: 'Jl. Merdeka 1' } },
+      })
+    ).toEqual({ name: 'PT Maju', phone: '0812', email: 'a@maju.id', address: 'Jl. Merdeka 1' });
+  });
+
+  test('falls back to the landline and survives a contact with only a name', () => {
+    expect(contactToVendor({ displayName: 'CV Satu', phones: { telephone: '021' } })).toEqual({
+      name: 'CV Satu',
+      phone: '021',
+      email: null,
+      address: null,
+    });
+    expect(contactToVendor({ displayName: 'CV Dua', emails: [] }).email).toBeNull();
+  });
+});
+
+describe('vendorToContactPayload', () => {
+  test('makes a supplier contact from vendor text', () => {
+    expect(
+      vendorToContactPayload({ name: 'PT Maju', phone: '0812', email: 'a@maju.id', address: 'Jl. Merdeka 1' })
+    ).toMatchObject({
+      displayName: 'PT Maju',
+      companyName: 'PT Maju',
+      contactType: ['Supplier'],
+      emails: ['a@maju.id'],
+      phones: { mobile: '0812' },
+      addresses: { billing: { general: 'Jl. Merdeka 1' } },
+      needsReview: true,
+      createdFrom: 'proapps',
+    });
+  });
+
+  test('leaves out an email that is not valid and empty fields', () => {
+    const payload = vendorToContactPayload({ name: 'PT Maju', phone: null, email: 'bukan email', address: null });
+    expect(payload.emails).toEqual([]);
+    expect(payload.phones).toEqual({});
+    expect(payload.addresses).toEqual({});
+  });
+});
+
+describe('billingAddress', () => {
+  test('joins street, city, province and postal code', () => {
+    expect(
+      billingAddress({
+        general: 'Jl. Merdeka 1',
+        detail: { city: 'Jakarta Pusat', province: 'DKI Jakarta', zipCode: '10110' },
+      })
+    ).toBe('Jl. Merdeka 1, Jakarta Pusat, DKI Jakarta, 10110');
+  });
+
+  test('skips empty parts and is null without any', () => {
+    expect(billingAddress({ general: '', detail: { city: 'Bandung', province: '' } })).toBe('Bandung');
+    expect(billingAddress({ general: '', detail: {} })).toBeNull();
+    expect(billingAddress(undefined)).toBeNull();
   });
 });

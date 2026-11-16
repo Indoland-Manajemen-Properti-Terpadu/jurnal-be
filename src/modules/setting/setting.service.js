@@ -493,6 +493,14 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     accountNumber: '1-20004',
   },
   {
+    // posted by an asset disposal when the user does not pick a gain/loss account
+    key: 'asset_disposal_gain_loss',
+    label: '(Laba)/Rugi Pelepasan Aset Tetap',
+    group: 'other',
+    isDebit: true,
+    accountNumber: '8-10005',
+  },
+  {
     key: 'admin_fee_expense',
     label: 'Beban Biaya Admin Bank',
     group: 'other',

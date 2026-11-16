@@ -27,6 +27,7 @@ const journal = require('../journal');
 const logger = require('../../config/logger');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { PRODUCT_ACCOUNT_RULES } = require('../product/product.accounts');
+const { ASSET_ACCOUNT_CATEGORIES } = require('../asset/asset.constant');
 
 const { buildOpeningBalanceLines, balanceWithEquity } = require('./openingBalance.util');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
@@ -1381,9 +1382,10 @@ module.exports.getSimpleAccounts = async (
   const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
 
   // type sales / purchase: only the categories a product's sales / purchase account may use
-  const categoryRule = PRODUCT_ACCOUNT_RULES[type];
-  if (categoryRule) {
-    const categories = await CategoryAccount.find({ categoryID: { $in: categoryRule.categories } }, { _id: 1 })
+  // type fixed_asset / accumulated_depreciation / depreciation_expense: the same for the asset form
+  const allowedCategories = (PRODUCT_ACCOUNT_RULES[type] || {}).categories || ASSET_ACCOUNT_CATEGORIES[type];
+  if (allowedCategories) {
+    const categories = await CategoryAccount.find({ categoryID: { $in: allowedCategories } }, { _id: 1 })
       .setOptions({ autopopulate: false })
       .lean();
     query.category = { $in: categories.map((c) => c._id) };
@@ -1421,8 +1423,8 @@ module.exports.getSimpleAccounts = async (
         isContra: account.isContra,
         ...accountFlags(account),
       }))
-      // debit / credit filter on the normal balance; sales / purchase were already applied in the query
-      .filter((account) => !type || categoryRule || account.type === type)
+      // debit / credit filter on the normal balance; the category types (sales, purchase, asset) were already applied in the query
+      .filter((account) => !type || allowedCategories || account.type === type)
   );
 };
 

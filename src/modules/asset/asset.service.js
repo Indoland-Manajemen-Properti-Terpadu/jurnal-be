@@ -8,16 +8,75 @@ const { Tag } = require('../tag/tag.model');
 const { JournalTransaction } = require('../journal/journal.model');
 const journalService = require('../journal/journal.service');
 const { JOURNAL_SOURCE } = require('./asset.constant');
-const { monthlySchedule, calendarSchedule } = require('./asset.calculator');
+const { monthlySchedule, calendarSchedule, disposalFigures } = require('./asset.calculator');
 const proappsClient = require('./proapps.client');
 const config = require('../../config/config');
-const { DETAIL_FIELDS, proappsOrigin, normalizeDetails } = require('./asset.info');
+const { DETAIL_FIELDS, proappsOrigin, normalizeDetails, contactToVendor, vendorToContactPayload } = require('./asset.info');
+const { Contact } = require('../contact/contact.model');
+const { AccountMapping } = require('../setting/setting.model');
+const { withLiveVendor } = require('./asset.vendor');
+const contactService = require('../contact/contact.service');
 const ApiError = require('../../utils/ApiError');
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Descriptive fields of a payload (vendor, location, photos, ...) ready to store; relative photo paths get the proapps host. */
 const detailsOf = (data) => normalizeDetails(data, proappsOrigin(config.proapps.apiUrl));
+
+const sameName = (a, b) =>
+  String(a || '')
+    .trim()
+    .toLowerCase() ===
+  String(b || '')
+    .trim()
+    .toLowerCase();
+
+/**
+ * Descriptive fields of a payload with the vendor tied to a supplier contact.
+ * - `vendorContactId`: the vendor text is copied from that contact (null clears the vendor).
+ * - vendor text only: linked to the supplier contact with the same name. Without one, `createContact` makes it
+ *   (proapps sync); otherwise the text stays unlinked, because creating contacts needs the contact permission.
+ * @param {string} siteId
+ * @param {Object} data
+ * @param {{createContact?: boolean, cache?: Map}} [options] - `cache` shares lookups inside one batch
+ * @returns {Promise<Object>}
+ */
+const vendorDetails = async (siteId, data, { createContact = false, cache = new Map() } = {}) => {
+  const details = detailsOf(data);
+  if (data.vendorContactId !== undefined) {
+    if (data.vendorContactId === null) return { ...details, vendor: null, vendorContact: null };
+    const contact = await Contact.findOne({ _id: data.vendorContactId, site: siteId })
+      .setOptions({ autopopulate: false })
+      .lean();
+    if (!contact) throw new ApiError(httpStatus.BAD_REQUEST, 'Kontak vendor tidak ditemukan');
+    return { ...details, vendor: contactToVendor(contact), vendorContact: contact._id };
+  }
+  if (details.vendor === undefined) return details;
+  if (!details.vendor || !details.vendor.name) return { ...details, vendorContact: null };
+
+  const key = details.vendor.name.toLowerCase();
+  if (!cache.has(key)) {
+    // shortcut: two syncs of a new vendor at the same moment can both create it, add a unique key if that shows up
+    cache.set(
+      key,
+      (async () => {
+        const found = await Contact.findOne({
+          site: siteId,
+          contactType: 'Supplier',
+          // eslint-disable-next-line security/detect-non-literal-regexp
+          displayName: new RegExp(`^${escapeRegex(details.vendor.name)}$`, 'i'),
+        })
+          .setOptions({ autopopulate: false })
+          .select('_id')
+          .lean();
+        if (found || !createContact) return found ? found._id : null;
+        const created = await contactService.createContact({ ...vendorToContactPayload(details.vendor), site: siteId });
+        return created._id;
+      })()
+    );
+  }
+  return { ...details, vendorContact: await cache.get(key) };
+};
 
 /**
  * Upsert the master data pushed by proapps. New assets start as `pending`. Accounting fields and status are
@@ -34,7 +93,25 @@ const syncAssets = async (siteId, assets, full = false) => {
   let updated = 0;
 
   if (assets.length > 0) {
-    const operations = assets.flatMap((asset) => {
+    // an asset whose vendor name did not change keeps its contact link, even when the contact was renamed here
+    const known = new Map(
+      (
+        await Asset.find({ site, externalId: { $in: assets.map((asset) => asset.externalId) }, deleted: false })
+          .select('externalId vendor.name vendorContact')
+          .lean()
+      ).map((asset) => [asset.externalId, asset])
+    );
+    const cache = new Map();
+    // concurrent is safe: the first asset of a new vendor puts its lookup in `cache` before any await
+    const details = await Promise.all(
+      assets.map((asset) => {
+        const before = known.get(asset.externalId);
+        const unchanged =
+          before && before.vendorContact && asset.vendor && sameName(asset.vendor.name, before.vendor && before.vendor.name);
+        return vendorDetails(siteId, unchanged ? omit(asset, 'vendor') : asset, { createContact: true, cache });
+      })
+    );
+    const operations = assets.flatMap((asset, index) => {
       const filter = { site, externalId: asset.externalId, deleted: false };
       return [
         {
@@ -47,7 +124,7 @@ const syncAssets = async (siteId, assets, full = false) => {
                 categoryCode: asset.categoryCode || null,
                 categoryName: asset.categoryName || null,
                 notes: asset.notes || null,
-                ...detailsOf(asset),
+                ...details[index],
                 syncedAt,
                 updatedAt: syncedAt,
               },
@@ -182,6 +259,7 @@ const getAssetById = async (assetId, siteId) => {
   if (!asset) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
   }
+  await withLiveVendor([asset]);
   return asset;
 };
 
@@ -318,6 +396,10 @@ const activateAsset = async (siteId, assetId, data, actorId = null) => {
     if (asset.status !== 'pending') {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset berstatus pending yang bisa diaktifkan');
     }
+    // the purchase journal is booked on the acquisition date, which cannot be in the future
+    if (moment(asset.acquisitionDate).isAfter(moment(), 'day')) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal perolehan tidak boleh di masa depan');
+    }
     await assertActivationInput(siteId, data, asset.acquisitionCost, session);
     const opening = data.accumulatedDepreciation || 0;
 
@@ -446,11 +528,12 @@ const createAsset = async (siteId, data, actorId = null) => {
   const tags = await assertTags(siteId, data.tags);
   // checked before anything is created, here or in proapps
   if (data.activation) await assertActivationInput(siteId, data.activation, data.acquisitionCost);
+  const details = await vendorDetails(siteId, data);
   const id = new mongoose.Types.ObjectId();
 
   const result = await proappsClient.createAsset(siteId, {
     accountingAssetId: String(id),
-    ...proappsPayload({ ...data, ...detailsOf(data) }),
+    ...proappsPayload({ ...data, ...details }),
   });
   if (!result.ok && result.status === 422) {
     throw new ApiError(httpStatus.BAD_REQUEST, `Proapps menolak aset ini (${result.error})`);
@@ -470,7 +553,7 @@ const createAsset = async (siteId, data, actorId = null) => {
     acquisitionCost: data.acquisitionCost,
     netBookValue: data.acquisitionCost,
     notes: data.notes || null,
-    ...detailsOf(data),
+    ...details,
     tags,
     proappsSyncedAt: result.ok ? new Date() : null,
     proappsSyncError: result.error,
@@ -526,7 +609,7 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
   [...PROAPPS_FIELDS, ...PENDING_ONLY_FIELDS].forEach((field) => {
     if (data[field] !== undefined) asset[field] = data[field];
   });
-  Object.assign(asset, detailsOf(data));
+  Object.assign(asset, await vendorDetails(siteId, data));
   if (asset.status === 'pending') asset.netBookValue = asset.acquisitionCost;
 
   if (edited.length > 0) {
@@ -545,6 +628,50 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
   }
 
   return getAssetById(asset._id, siteId);
+};
+
+/** The account the site maps for the gain or loss on disposing an asset, or null when none is set. */
+const defaultGainLossAccount = async (siteId, session = null) => {
+  const mapping = await AccountMapping.findOne({ site: siteId, key: 'asset_disposal_gain_loss' })
+    .select('account')
+    .session(session)
+    .lean();
+  return mapping && mapping.account ? mapping.account : null;
+};
+
+/**
+ * What disposing an asset would book, without booking it: the depreciation still to catch up, the book value and
+ * the gain or loss. It uses the same figures as the disposal itself.
+ * @param {string} siteId
+ * @param {string} assetId
+ * @param {{disposalDate: Date, disposalPrice: number}} data
+ * @returns {Promise<Object>}
+ */
+const getDisposalPreview = async (siteId, assetId, data) => {
+  const asset = await Asset.findOne({ _id: assetId, site: siteId }).lean();
+  if (!asset) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
+  }
+  if (asset.status !== 'active') {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset aktif yang bisa dilepas');
+  }
+  if (moment(data.disposalDate).isBefore(asset.acquisitionDate, 'day')) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal pelepasan tidak boleh sebelum tanggal perolehan');
+  }
+  const { months, accumulated, catchUp, bookValue, gainLoss } = disposalFigures(
+    asset,
+    data.disposalDate,
+    data.disposalPrice
+  );
+  return {
+    acquisitionCost: asset.acquisitionCost,
+    depreciationMonths: months,
+    catchUpDepreciation: catchUp,
+    accumulatedDepreciation: accumulated,
+    bookValue,
+    disposalPrice: data.disposalPrice,
+    gainLoss,
+  };
 };
 
 /**
@@ -576,38 +703,28 @@ const disposeAsset = async (siteId, assetId, data, actorId = null) => {
     }
 
     const cost = asset.acquisitionCost;
-    const depreciates = asset.depreciationMethod !== 'none';
-    const maxAccumulated = round2(cost - asset.residualValue);
+    const { accumulated, catchUp, gainLoss, lastMonth } = disposalFigures(asset, data.disposalDate, data.disposalPrice);
 
-    // months from the one after the start date up to the month before the disposal month
-    const first = moment(asset.depreciationStartDate || asset.acquisitionDate)
-      .startOf('month')
-      .add(1, 'month');
-    const last = moment(data.disposalDate).startOf('month').subtract(1, 'month');
-    const months = depreciates ? Math.max(0, last.diff(first, 'months') + 1) : 0;
-    const scheduled = monthlySchedule(asset.depreciationMethod, cost, asset.residualValue, asset.usefulLifeYears)
-      .slice(0, months)
-      .reduce((sum, amount) => sum + amount, 0);
-    const accumulated = depreciates
-      ? Math.min(maxAccumulated, Math.max(asset.accumulatedDepreciation, round2(scheduled)))
-      : 0;
-    const catchUp = round2(accumulated - asset.accumulatedDepreciation);
-
-    const bookValue = round2(cost - accumulated);
-    const gainLoss = round2(data.disposalPrice - bookValue);
-    if (gainLoss !== 0 && !data.gainLossAccount) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun laba/rugi pelepasan wajib diisi');
+    // the gain/loss account is optional on screen: without one the site's default mapping is used
+    const gainLossAccount = gainLoss !== 0 ? data.gainLossAccount || (await defaultGainLossAccount(siteId, session)) : null;
+    if (gainLoss !== 0 && !gainLossAccount) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Akun laba/rugi pelepasan wajib diisi, atau atur akun "Laba/Rugi Pelepasan Aset" di pemetaan akun'
+      );
     }
 
-    const used = [asset.assetAccount, asset.accumDeprAccount, data.proceedsAccount, data.gainLossAccount].filter(Boolean);
+    const used = [asset.assetAccount, asset.accumDeprAccount, data.proceedsAccount, gainLossAccount].filter(Boolean);
     assertDistinct(used);
-    await assertAccounts(siteId, [data.proceedsAccount, data.gainLossAccount], session);
+    await assertAccounts(siteId, [data.proceedsAccount, gainLossAccount], session);
 
     const tags = asset.tags.map((tag) => String(tag._id || tag));
     const label = `${asset.code} - ${asset.name}`;
 
     if (catchUp > 0) {
-      const description = `Penyusutan Aset ${label} s/d ${last.format('MMMM YYYY')}`;
+      const description = `Penyusutan Aset ${label} s/d ${moment
+        .utc([lastMonth.year, lastMonth.month])
+        .format('MMMM YYYY')}`;
       await journalService.createJournalTransaction(
         {
           site: siteId,
@@ -631,7 +748,7 @@ const disposeAsset = async (siteId, assetId, data, actorId = null) => {
     const lines = [
       { account: asset.accumDeprAccount, debit: accumulated, credit: 0 },
       { account: data.proceedsAccount, debit: data.disposalPrice, credit: 0 },
-      { account: data.gainLossAccount, debit: gainLoss < 0 ? -gainLoss : 0, credit: gainLoss > 0 ? gainLoss : 0 },
+      { account: gainLossAccount, debit: gainLoss < 0 ? -gainLoss : 0, credit: gainLoss > 0 ? gainLoss : 0 },
       { account: asset.assetAccount, debit: 0, credit: cost },
     ]
       .filter((line) => line.account && (line.debit > 0 || line.credit > 0))
@@ -657,7 +774,7 @@ const disposeAsset = async (siteId, assetId, data, actorId = null) => {
       disposalPrice: data.disposalPrice,
       disposalGainLoss: gainLoss,
       disposalProceedsAccount: data.proceedsAccount || null,
-      disposalGainLossAccount: data.gainLossAccount || null,
+      disposalGainLossAccount: gainLossAccount || null,
       accumulatedDepreciation: accumulated,
       netBookValue: 0,
       monthlyEstimate: 0,
@@ -706,5 +823,6 @@ module.exports = {
   createAsset,
   updateAsset,
   disposeAsset,
+  getDisposalPreview,
   getAssetJournals,
 };

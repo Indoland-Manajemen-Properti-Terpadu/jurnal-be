@@ -77,6 +77,8 @@ const assetSchema = mongoose.Schema(
     // tower - floor - room as text; the tower/floor/room masters live in proapps
     location: { type: String, trim: true, default: null },
     vendor: { type: vendorSchema, default: null },
+    // supplier contact behind the vendor text; the text is a copy kept for proapps and the journals
+    vendorContact: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', default: null, autopopulate: false },
     // absolute links to the photos (max 5), not copies of the files
     photos: { type: [String], default: [] },
     syncedAt: { type: Date, default: Date.now },

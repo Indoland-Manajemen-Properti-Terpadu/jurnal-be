@@ -84,6 +84,9 @@ const contactSchema = mongoose.Schema(
     otherInfo: { type: String },
     bankAccounts: [bankAccountSchema],
     mappingAccount: mappingAccountSchema,
+    // made automatically from another app (a vendor typed in proapps) with only a few fields; cleared when someone saves it here
+    needsReview: { type: Boolean, default: false },
+    createdFrom: { type: String, enum: ['proapps', null], default: null },
   },
   {
     timestamps: true,

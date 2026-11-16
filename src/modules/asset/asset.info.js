@@ -9,7 +9,17 @@ const ASSET_CONDITION = ['new', 'second', 'refurbished'];
 const VENDOR_KEYS = ['name', 'phone', 'email', 'address'];
 
 /** Descriptive fields, kept on the asset as sent. Locked for assets whose master data lives in proapps. */
-const DETAIL_FIELDS = ['brand', 'modelType', 'serialNumber', 'warrantyUntil', 'condition', 'location', 'vendor', 'photos'];
+const DETAIL_FIELDS = [
+  'brand',
+  'modelType',
+  'serialNumber',
+  'warrantyUntil',
+  'condition',
+  'location',
+  'vendor',
+  'vendorContactId',
+  'photos',
+];
 
 /** The most photos proapps allows per asset. */
 const MAX_PHOTOS = 5;
@@ -57,6 +67,46 @@ const cleanVendor = (vendor) => {
   return VENDOR_KEYS.every((key) => cleaned[key] === null) ? null : cleaned;
 };
 
+/** Billing address of a contact on one line: street, city, province, postal code. */
+const billingAddress = (billing) => {
+  if (!billing) return null;
+  const detail = billing.detail || {};
+  const parts = [billing.general, detail.city, detail.province, detail.zipCode].map(cleanText).filter(Boolean);
+  return parts.length ? parts.join(', ') : null;
+};
+
+/**
+ * The vendor text of an asset, copied from a contact (the contact stays the source of truth for editing).
+ * @param {Object} contact - plain contact
+ * @returns {Object|null}
+ */
+const contactToVendor = (contact) =>
+  cleanVendor({
+    name: contact.displayName,
+    phone: contact.phones && (contact.phones.mobile || contact.phones.telephone),
+    email: contact.emails && contact.emails[0],
+    address: billingAddress(contact.addresses && contact.addresses.billing),
+  });
+
+/**
+ * Payload of the supplier contact made for a vendor typed as text. An email that is not valid is left out,
+ * because contact edits would later fail on it.
+ * @param {Object} vendor - cleaned vendor with a name
+ * @returns {Object}
+ */
+const vendorToContactPayload = (vendor) => ({
+  displayName: vendor.name,
+  // a vendor is a business: the company name starts as the vendor name
+  companyName: vendor.name,
+  contactType: ['Supplier'],
+  emails: vendor.email && /^\S+@\S+\.\S+$/.test(vendor.email) ? [vendor.email] : [],
+  phones: vendor.phone ? { mobile: vendor.phone } : {},
+  addresses: vendor.address ? { billing: { general: vendor.address }, shipping: { isSameAsBilling: true } } : {},
+  // only a few fields are known, so finance is told to complete it
+  needsReview: true,
+  createdFrom: 'proapps',
+});
+
 /**
  * Descriptive fields in the shape stored on the asset. Only the fields present in `input` come back, so a
  * partial payload (an older proapps, an edit of one field) never wipes the others.
@@ -102,7 +152,19 @@ const buildAssetInfo = (asset) => ({
   condition: asset.condition || null,
   location: asset.location || null,
   vendor: asset.vendor || null,
+  vendorContact: asset.vendorContact ? String(asset.vendorContact) : null,
   photos: asset.photos || [],
 });
 
-module.exports = { ASSET_CONDITION, DETAIL_FIELDS, MAX_PHOTOS, proappsOrigin, photoUrl, normalizeDetails, buildAssetInfo };
+module.exports = {
+  ASSET_CONDITION,
+  DETAIL_FIELDS,
+  MAX_PHOTOS,
+  proappsOrigin,
+  photoUrl,
+  normalizeDetails,
+  contactToVendor,
+  billingAddress,
+  vendorToContactPayload,
+  buildAssetInfo,
+};

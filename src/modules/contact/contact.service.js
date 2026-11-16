@@ -1011,6 +1011,8 @@ module.exports.updateContactById = async (id, payload, siteId) => {
 
   const normalizedPayload = await normalizeContactPayload(payload, siteId);
   Object.assign(contact, normalizedPayload);
+  // someone looked at the data and saved it, so it no longer needs review
+  contact.needsReview = false;
   await contact.save();
 
   return contact;

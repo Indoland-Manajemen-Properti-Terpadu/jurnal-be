@@ -38,16 +38,20 @@ const monthlySchedule = (method, price, residual, lifeYears) => {
   return schedule;
 };
 
+/** Months since year 0 of a date, in UTC so the month does not shift with the server's time zone. */
+const monthIndex = (date) => {
+  const d = new Date(date);
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
+};
+
 /**
- * Schedule by calendar year. Depreciation starts the month after `startDate`, so the first year is usually partial
- * and the last one too. Each row: the year, how many months of it are depreciated, beginning value, expense,
- * accumulated and ending value.
+ * Schedule by calendar year. Depreciation starts in the month of `startDate` (the date the asset starts being
+ * depreciated), so the first year is partial unless that is January, and the last one too. Each row: the year,
+ * how many months of it are depreciated, beginning value, expense, accumulated and ending value.
  */
 const calendarSchedule = (method, price, residual, lifeYears, startDate) => {
   const months = monthlySchedule(method, price, residual, lifeYears);
-  const first = new Date(startDate);
-  // the month after the start date; UTC so the year does not shift with the server's time zone
-  const firstMonth = first.getUTCFullYear() * 12 + first.getUTCMonth() + 1;
+  const firstMonth = monthIndex(startDate);
 
   const byYear = new Map();
   months.forEach((amount, index) => {
@@ -67,4 +71,37 @@ const calendarSchedule = (method, price, residual, lifeYears, startDate) => {
   });
 };
 
-module.exports = { monthlySchedule, calendarSchedule };
+/**
+ * What disposing an active asset books: depreciation is brought up to the month before the disposal month (the
+ * months from the start month on), then the asset leaves at its book value. Shared by the disposal and its preview
+ * so the estimate on screen is the figure that gets posted.
+ * @param {Object} asset - acquisitionCost, residualValue, depreciationMethod, usefulLifeYears, accumulatedDepreciation, depreciationStartDate, acquisitionDate
+ * @param {Date|string} disposalDate
+ * @param {number} disposalPrice
+ * @returns {{months: number, accumulated: number, catchUp: number, bookValue: number, gainLoss: number, lastMonth: {year: number, month: number}}}
+ *   `catchUp` is the depreciation still to book; `gainLoss` is positive for a gain; `lastMonth.month` is 0-11
+ */
+const disposalFigures = (asset, disposalDate, disposalPrice) => {
+  const cost = asset.acquisitionCost;
+  const depreciates = asset.depreciationMethod !== 'none';
+  const first = monthIndex(asset.depreciationStartDate || asset.acquisitionDate);
+  const last = monthIndex(disposalDate) - 1;
+  const months = depreciates ? Math.max(0, last - first + 1) : 0;
+  const scheduled = monthlySchedule(asset.depreciationMethod, cost, asset.residualValue, asset.usefulLifeYears)
+    .slice(0, months)
+    .reduce((sum, amount) => sum + amount, 0);
+  const accumulated = depreciates
+    ? Math.min(round(cost - asset.residualValue), Math.max(asset.accumulatedDepreciation, round(scheduled)))
+    : 0;
+  const bookValue = round(cost - accumulated);
+  return {
+    months,
+    accumulated,
+    catchUp: round(accumulated - asset.accumulatedDepreciation),
+    bookValue,
+    gainLoss: round(disposalPrice - bookValue),
+    lastMonth: { year: Math.floor(last / 12), month: ((last % 12) + 12) % 12 },
+  };
+};
+
+module.exports = { monthlySchedule, calendarSchedule, disposalFigures };

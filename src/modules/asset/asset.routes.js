@@ -44,6 +44,10 @@ router.route('/:assetId/schedule').get(read(validate(assetValidation.getAsset), 
 
 router.route('/:assetId/activate').post(update(validate(assetValidation.activateAsset), assetController.activateAsset));
 
+router
+  .route('/:assetId/dispose-preview')
+  .get(read(validate(assetValidation.disposalPreview), assetController.getDisposalPreview));
+
 router.route('/:assetId/dispose').post(update(validate(assetValidation.disposeAsset), assetController.disposeAsset));
 
 module.exports = router;

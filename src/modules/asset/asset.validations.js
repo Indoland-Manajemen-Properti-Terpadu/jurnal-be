@@ -6,6 +6,11 @@ const { ASSET_CONDITION, MAX_PHOTOS } = require('./asset.info');
 
 const money = Joi.number().min(0);
 
+// the acquisition date books the purchase journal, so it cannot be after today (Jakarta time, the app's calendar)
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+const notInFuture = (value, helpers) =>
+  value.toISOString().slice(0, 10) > today() ? helpers.message('Tanggal perolehan tidak boleh di masa depan') : value;
+
 const text = (max) => Joi.string().trim().max(max).allow('', null);
 
 // absolute http(s) link, or a path proapps serves (`/storage/...`) that is resolved against the proapps host
@@ -27,6 +32,8 @@ const detailFields = {
   vendor: Joi.object()
     .keys({ name: text(255), phone: text(50), email: text(255), address: text(1000) })
     .allow(null),
+  // supplier contact; sets the vendor text from the contact
+  vendorContactId: Joi.string().custom(objectId).allow(null),
   photos: Joi.array().items(photo).max(MAX_PHOTOS),
 };
 
@@ -112,7 +119,7 @@ module.exports.createAsset = {
     name: Joi.string().trim().max(255).required(),
     categoryCode: Joi.string().trim().max(100).allow('', null),
     categoryName: Joi.string().trim().max(255).allow('', null),
-    acquisitionDate: Joi.date().iso().required(),
+    acquisitionDate: Joi.date().iso().custom(notInFuture).required(),
     acquisitionCost: money.required(),
     notes: Joi.string().trim().allow('', null),
     ...detailFields,
@@ -132,7 +139,7 @@ module.exports.updateAsset = {
       name: Joi.string().trim().max(255),
       categoryCode: Joi.string().trim().max(100).allow('', null),
       categoryName: Joi.string().trim().max(255).allow('', null),
-      acquisitionDate: Joi.date().iso(),
+      acquisitionDate: Joi.date().iso().custom(notInFuture),
       acquisitionCost: money,
       notes: Joi.string().trim().allow('', null),
       ...detailFields,
@@ -141,6 +148,17 @@ module.exports.updateAsset = {
       activation: Joi.object().keys(activationFields),
     })
     .min(1),
+};
+
+module.exports.disposalPreview = {
+  params: Joi.object().keys({
+    assetId: Joi.string().custom(objectId).required(),
+  }),
+  query: Joi.object().keys({
+    disposalDate: Joi.date().iso().max('now').required(),
+    // 0 when the asset is scrapped
+    disposalPrice: money.default(0),
+  }),
 };
 
 module.exports.disposeAsset = {
