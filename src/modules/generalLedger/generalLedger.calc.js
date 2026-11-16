@@ -1,10 +1,10 @@
 /**
  * Pure calculations of the general ledger (no database), so they can be unit tested.
- * Amounts are compared in cents: sums of decimals leave float noise.
+ * Amounts are raw; a balance is compared at the precision of the site (sums of decimals leave float noise).
  */
 const { getNormalBalance, NORMAL_BALANCE } = require('../account/account.hierarchy');
+const { roundMoney, DEFAULT_PRECISION } = require('../../utils/money');
 
-const cents = (value) => Math.round((value || 0) * 100);
 const ZERO = { debit: 0, credit: 0, count: 0 };
 
 const sumTotals = (ids, totalsById) =>
@@ -22,9 +22,10 @@ const sumTotals = (ids, totalsById) =>
  * @param {Map<string, string[]>} params.memberIds account id → itself and its descendants
  * @param {Map<string, {debit: number, credit: number}>} params.openingById postings before the period, per account
  * @param {Map<string, {debit: number, credit: number, count: number}>} params.periodById postings in the period, per account
+ * @param {number} [params.precision=2] decimal places of the site: a balance that rounds to 0 counts as no balance
  * @returns {Array<Object>} entries in the order of `accounts`
  */
-const summarizeAccounts = ({ accounts, memberIds, openingById, periodById }) =>
+const summarizeAccounts = ({ accounts, memberIds, openingById, periodById, precision = DEFAULT_PRECISION }) =>
   accounts.map((account) => {
     const key = String(account._id);
     const members = memberIds.get(key) || [key];
@@ -45,7 +46,7 @@ const summarizeAccounts = ({ accounts, memberIds, openingById, periodById }) =>
       periodCredit: period.credit,
       transactionCount: period.count,
       closingBalance: balanceOf(opening.debit + period.debit, opening.credit + period.credit),
-      visible: period.count > 0 || cents(openingBalance) !== 0,
+      visible: period.count > 0 || roundMoney(openingBalance, precision) !== 0,
       balanceOf,
     };
   });
@@ -111,4 +112,4 @@ const buildTransactions = (entry, rows, infoById) => {
   });
 };
 
-module.exports = { cents, summarizeAccounts, grandTotals, paginate, buildTransactions };
+module.exports = { summarizeAccounts, grandTotals, paginate, buildTransactions };

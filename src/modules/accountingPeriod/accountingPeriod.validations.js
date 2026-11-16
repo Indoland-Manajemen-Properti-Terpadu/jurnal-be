@@ -27,6 +27,12 @@ module.exports.updatePeriod = {
     .min(1),
 };
 
+module.exports.reopenPeriod = {
+  params: Joi.object().keys({
+    id: Joi.string().custom(objectId).required(),
+  }),
+};
+
 module.exports.getPeriodById = {
   params: Joi.object().keys({
     id: Joi.string().custom(objectId).required(),

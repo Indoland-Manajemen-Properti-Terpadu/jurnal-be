@@ -41,3 +41,14 @@ Head account (akun yang punya `subAccount`) hanya mengelompokkan sub akunnya. He
 6. **Daftar akun untuk dropdown transaksi** harus menyembunyikan head (filter `level != 'header'` dan `subAccount.0` tidak ada, atau `isPostable`). Laporan yang menjumlahkan akun tidak boleh menghitung head bersama sub akunnya (hitung dari akun yang diposting, tampilkan head sebagai subtotal).
 7. **Perubahan data massal** (memindahkan jurnal atau referensi antar akun) dibuat sebagai skrip terpisah dengan dry-run dan `--apply`, bukan di `src/models/migrations/index.js` yang jalan di setiap startup. Contoh: `scripts/migrate-head-accounts.js`.
 8. **Test**: letakkan logika akun di file murni tanpa mongoose supaya bisa diuji (Jest 26 tidak memuat mongoose di Node 26), contoh `account.hierarchy.js`. Tambahkan unit test untuk aturan baru. Jangan menjalankan integration test di DB dev.
+
+## Presisi desimal angka uang: WAJIB untuk laporan, export, dan respons API
+
+Jumlah digit desimal angka uang diatur per site di general settings (`GeneralSetting.decimalPrecision`, 0-4, default 2; halaman pengaturan umum di frontend). Semua angka uang di laporan, export (PDF/print/Excel/CSV), dan respons API harus memakai presisi ini lewat helper bersama di `src/utils/money.js`, **bukan angka 2 yang ditulis langsung** (`round2`, `toFixed(2)`, `Math.round(x * 100) / 100`, `minimumFractionDigits: 2`).
+
+1. **Ambil presisi sekali per request** dengan `settingService.getDecimalPrecision(site)` (hanya baca, tidak membuat setting baru), lalu teruskan ke builder. Jangan membaca setting per baris.
+2. **Pembulatan**: `roundMoney(value, precision)`; objek datar berisi angka (summary): `roundAll`. Format tampilan PDF/print: `formatMoney(value, precision)`. Excel: `formatSheetMoney(ws, precision)` (SheetJS) atau `excelMoneyFormat(precision)` sebagai `numFmt` (ExcelJS).
+3. **Total dari nilai mentah**: jumlahkan saldo/nilai mentah, lalu bulatkan hasilnya saat ditampilkan. Jangan menjumlahkan nilai yang sudah dibulatkan per baris karena total akan bergeser.
+4. **Respons laporan menyertakan `precision`** supaya frontend dan export memakai angka yang sama. Builder export membaca `report.precision`.
+5. Presisi ini hanya untuk tampilan dan respons. Jangan mengubah cara jurnal dan saldo disimpan.
+6. **Test**: builder laporan dan export (`*.calc.js`, `*.export.js`) menerima `precision` dan diuji untuk minimal satu presisi selain 2 (contoh: `tests/unit/utils/reportPrecision.test.js`).

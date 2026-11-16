@@ -4,6 +4,8 @@ const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
+const settingService = require('../setting/setting.service');
+const { roundMoney } = require('../../utils/money');
 
 const ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL', 'AT', 'DA', 'ALN'];
 const CURRENT_ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL'];
@@ -30,6 +32,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
 
   const siteId = new mongoose.Types.ObjectId(site);
   const cutoffDate = moment(endDate).endOf('day').toDate();
+  const precision = await settingService.getDecimalPrecision(site);
 
   const accountBalances = await JournalTransactionDetail.aggregate([
     {
@@ -274,21 +277,28 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
   const totalLiabilities = liabilities.reduce((sum, item) => sum + item.balance, 0);
   const totalEquity = equity.reduce((sum, item) => sum + item.balance, 0);
 
+  // totals above add up the raw balances; every amount is rounded to the precision of the site only here
+  const round = (value) => roundMoney(value, precision);
+  const rounded = (items) => items.map((item) => ({ ...item, balance: round(item.balance) }));
+
   return {
     endDate: moment(cutoffDate).format('YYYY-MM-DD'),
+    precision,
     assets: {
-      currentAssets,
-      nonCurrentAssets,
-      depreciationAmortization,
-      totalCurrentAssets,
-      totalNonCurrentAssets,
-      totalDepreciationAmortization,
+      currentAssets: rounded(currentAssets),
+      nonCurrentAssets: rounded(nonCurrentAssets),
+      depreciationAmortization: rounded(depreciationAmortization),
+      totalCurrentAssets: round(totalCurrentAssets),
+      totalNonCurrentAssets: round(totalNonCurrentAssets),
+      totalDepreciationAmortization: round(totalDepreciationAmortization),
     },
-    liabilities,
-    equity,
-    headAccounts: [...headTotals.values()].sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber))),
-    totalAssets,
-    totalLiabilities,
-    totalEquity,
+    liabilities: rounded(liabilities),
+    equity: rounded(equity),
+    headAccounts: rounded(
+      [...headTotals.values()].sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber)))
+    ),
+    totalAssets: round(totalAssets),
+    totalLiabilities: round(totalLiabilities),
+    totalEquity: round(totalEquity),
   };
 };

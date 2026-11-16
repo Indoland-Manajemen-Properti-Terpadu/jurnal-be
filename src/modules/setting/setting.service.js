@@ -6,6 +6,7 @@ const { getNormalBalance, assertPostableAccounts, isHeadAccount, NORMAL_BALANCE 
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
+const { normalizePrecision } = require('../../utils/money');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -641,6 +642,19 @@ const getGeneralSetting = async (siteId) => {
 };
 
 /**
+ * Decimal places of money amounts of a site (Settings > General), 2 when not set. Read only: unlike
+ * `getGeneralSetting` it does not create the setting, so a report stays a read.
+ * @param {string} siteId
+ * @returns {Promise<number>} 0..4
+ */
+const getDecimalPrecision = async (siteId) => {
+  const setting = await GeneralSetting.findOne({ site: toObjectId(siteId, 'siteId') }, 'decimalPrecision')
+    .setOptions({ autopopulate: false })
+    .lean();
+  return normalizePrecision(setting && setting.decimalPrecision);
+};
+
+/**
  * Update general setting for a site
  * @param {string} siteId
  * @param {Object} payload
@@ -703,6 +717,7 @@ module.exports = {
   DEFAULT_ACCOUNT_MAPPINGS,
   // General Setting
   getGeneralSetting,
+  getDecimalPrecision,
   updateGeneralSetting,
   // Pending Change Setting
   getPendingChangeSetting,

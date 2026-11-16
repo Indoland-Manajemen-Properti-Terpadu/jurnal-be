@@ -4,6 +4,7 @@
  */
 const { isHeadAccount, getNormalBalance } = require('../account/account.hierarchy');
 const { PERIOD, resolvePeriod, paginateRows } = require('../../utils/reportFilter');
+const { roundMoney, DEFAULT_PRECISION } = require('../../utils/money');
 
 const SECTION = {
   REVENUE: 'revenue',
@@ -60,9 +61,9 @@ const accountInfo = (account) => ({
   normalBalance: getNormalBalance(account),
 });
 
-const round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
-
 /**
+ * Amounts are raw (not rounded) so that totals and profits add up the raw balances; `buildRows` and the service round
+ * them to the precision of the site.
  * @param {Object} params
  * @param {Array<Object>} params.accounts accounts with `_id`, `accountNumber`, `name`, `category`, `isContra`, `subAccount`
  * @param {Map<string, {debit: number, credit: number}>} params.totalsById period postings per account id
@@ -82,7 +83,7 @@ const buildProfitLoss = ({ accounts, totalsById, headOf }) => {
     bySection.get(key).push({
       account: accountInfo(account),
       accountNumber: account.accountNumber,
-      balance: round2(signedBalance(own.debit, own.credit, account)),
+      balance: signedBalance(own.debit, own.credit, account),
       // the head takes the category of its sub accounts
       headAccount: head ? accountInfo({ ...head, category: account.category, isContra: false, subAccount: [1] }) : null,
     });
@@ -92,19 +93,19 @@ const buildProfitLoss = ({ accounts, totalsById, headOf }) => {
     const items = bySection
       .get(key)
       .sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber), undefined, { numeric: true }));
-    return { key, title, accounts: items, total: round2(items.reduce((sum, item) => sum + item.balance, 0)) };
+    return { key, title, accounts: items, total: items.reduce((sum, item) => sum + item.balance, 0) };
   });
 
   const total = (key) => sections.find((s) => s.key === key).total;
   // revenue before and after the contra accounts (sales discount, sales return): a contra balance is negative here
   const revenueItems = sections.find((s) => s.key === SECTION.REVENUE).accounts;
-  const contraBalance = round2(revenueItems.filter((i) => i.account.isContra).reduce((sum, i) => sum + i.balance, 0));
-  const grossProfit = round2(total(SECTION.REVENUE) - total(SECTION.DIRECT_COST));
-  const profitAfterOpex = round2(grossProfit - total(SECTION.OPEX));
-  const profitNett = round2(profitAfterOpex + total(SECTION.OTHER_INCOME) - total(SECTION.OTHER_EXPENSE));
+  const contraBalance = revenueItems.filter((i) => i.account.isContra).reduce((sum, i) => sum + i.balance, 0);
+  const grossProfit = total(SECTION.REVENUE) - total(SECTION.DIRECT_COST);
+  const profitAfterOpex = grossProfit - total(SECTION.OPEX);
+  const profitNett = profitAfterOpex + total(SECTION.OTHER_INCOME) - total(SECTION.OTHER_EXPENSE);
   const summary = {
-    grossRevenue: round2(total(SECTION.REVENUE) - contraBalance),
-    totalContra: round2(-contraBalance),
+    grossRevenue: total(SECTION.REVENUE) - contraBalance,
+    totalContra: -contraBalance,
     netRevenue: total(SECTION.REVENUE),
     totalRevenue: total(SECTION.REVENUE),
     totalDirectCost: total(SECTION.DIRECT_COST),
@@ -115,7 +116,7 @@ const buildProfitLoss = ({ accounts, totalsById, headOf }) => {
     totalOtherExpense: total(SECTION.OTHER_EXPENSE),
     profitNett,
     totalTaxes: total(SECTION.TAX),
-    profitAfterTax: round2(profitNett - total(SECTION.TAX)),
+    profitAfterTax: profitNett - total(SECTION.TAX),
   };
 
   return { sections, summary };
@@ -269,20 +270,28 @@ const PROFIT_AFTER = {
 /**
  * The report as the flat list of rows of the PRO-GL "PROFIT LOSS" sheet: a head account, its sub accounts and a
  * SUB TOTAL, accounts without a head on their own, then the totals and profit lines. Used by the exports.
- * @param {{sections: Array<Object>, summary: Object, lang?: string}} report result of `buildProfitLoss`; `lang` is `id`, `en` or
- *   absent for the texts of the sheet
+ * @param {{sections: Array<Object>, summary: Object, lang?: string, precision?: number}} report result of `buildProfitLoss`;
+ *   `lang` is `id`, `en` or absent for the texts of the sheet; `precision` = decimal places of the amounts (default 2)
  * @returns {Array<{type: string, key: string|null, groupId: *, parentId: *, account: Object|null, label: string, amount: number|null, debit: number|null, credit: number|null}>}
  */
-const buildRows = ({ sections, summary, lang }) => {
+const buildRows = ({ sections, summary, lang, precision = DEFAULT_PRECISION }) => {
   const labels = labelsOf(lang);
   const rows = [];
   // `key` names a total or profit row, `groupId` the head account a head / sub total row belongs to and `parentId` the
   // head account of an account row, so that a client does not have to derive them from the order of the rows
-  const push = (type, account, label, amount = null, side = null, { key = null, groupId = null, parentId = null } = {}) => {
-    if (amount === null) {
-      rows.push({ type, key, groupId, parentId, account, label, amount, debit: null, credit: null });
+  const push = (
+    type,
+    account,
+    label,
+    rawAmount = null,
+    side = null,
+    { key = null, groupId = null, parentId = null } = {}
+  ) => {
+    if (rawAmount === null) {
+      rows.push({ type, key, groupId, parentId, account, label, amount: null, debit: null, credit: null });
       return;
     }
+    const amount = roundMoney(rawAmount, precision);
     // a positive amount goes to the column of the section, a negative one to the other column
     const natural = Math.max(amount, 0);
     const opposite = Math.max(-amount, 0);
@@ -334,7 +343,7 @@ const buildRows = ({ sections, summary, lang }) => {
             ROW.SUBTOTAL,
             null,
             labels.subtotal,
-            round2(unit.items.reduce((sum, item) => sum + item.balance, 0)),
+            unit.items.reduce((sum, item) => sum + item.balance, 0),
             SECTION_SIDE[section.key],
             { groupId: unit.head.id }
           );

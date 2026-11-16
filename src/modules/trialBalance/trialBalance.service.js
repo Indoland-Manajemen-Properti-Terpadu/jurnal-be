@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
+const settingService = require('../setting/setting.service');
 const { buildTrialBalance } = require('./trialBalance.calc');
 
 /**
@@ -29,10 +30,13 @@ module.exports.getTrialBalance = async ({
   const siteId = new mongoose.Types.ObjectId(site);
   const { startDate: start, endDate: end } = resolvePeriod(period, { startDate, endDate });
 
-  const accounts = await Account.find({ site: siteId, deleted: false })
-    .setOptions({ autopopulate: false })
-    .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
-    .lean();
+  const [accounts, precision] = await Promise.all([
+    Account.find({ site: siteId, deleted: false })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
+      .lean(),
+    settingService.getDecimalPrecision(site),
+  ]);
 
   const totalsPipeline = (dateMatch) => [
     // the closing journal of a period zeroes the nominal accounts; the trial balance is the one before closing
@@ -56,6 +60,7 @@ module.exports.getTrialBalance = async ({
     openingById: toMap(openingRows),
     periodById: toMap(periodRows),
     accountIds,
+    precision,
   });
   // totals cover every account, only the accounts are paged
   const { items, pagination } = paginateRows(entries, page, limit);
@@ -64,6 +69,7 @@ module.exports.getTrialBalance = async ({
     period,
     startDate: moment(start).format('YYYY-MM-DD'),
     endDate: moment(end).format('YYYY-MM-DD'),
+    precision,
     accounts: items,
     totals,
     balancing,
