@@ -28,6 +28,7 @@ const mockChain = (result) => {
 
 jest.mock('../../../src/modules/sale/sale.model', () => ({ Sale: { findOne: jest.fn() } }));
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: {} }));
+jest.mock('../../../src/modules/account/account.model', () => ({ Account: {} }));
 jest.mock('../../../src/modules/product/product.model', () => ({ Product: {} }));
 jest.mock('../../../src/modules/contact/contact.model', () => ({ Contact: {} }));
 jest.mock('../../../src/models/site.model', () => ({ Site: {} }));
@@ -58,6 +59,7 @@ const makeSale = (overrides = {}) => ({
   status: 'SENT',
   paidAmount: 0,
   lateFeeAmount: 0,
+  remainingAmount: 1000,
   items: [{ journalTransaction: 'j1' }, { journalTransaction: { _id: 'j2' } }, {}],
   save: jest.fn().mockResolvedValue(),
   ...overrides,
@@ -80,6 +82,7 @@ describe('voidSaleById', () => {
     const result = await voidSaleById('sale1', 'site1', 'user1');
 
     expect(result.status).toBe('VOID');
+    expect(result.remainingAmount).toBe(0);
     expect(journalService.voidJournalTransaction).toHaveBeenCalledTimes(2);
     expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('j1', 'user1', { session: mockSession });
     expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('j2', 'user1', { session: mockSession });
@@ -101,6 +104,7 @@ describe('voidSaleById', () => {
 
     expect(sale.save).not.toHaveBeenCalled();
     expect(sale.status).toBe('SENT');
+    expect(sale.remainingAmount).toBe(1000);
     expect(mockSession.abortTransaction).toHaveBeenCalled();
     expect(mockSession.commitTransaction).not.toHaveBeenCalled();
     expect(mockSession.endSession).toHaveBeenCalled();

@@ -267,6 +267,8 @@ module.exports.sendSale = {
   params: Joi.object().keys({ saleId: Joi.string().required() }),
   body: Joi.object().keys({
     sendEmail: Joi.boolean().default(true),
+    // recipients of the invoice email; replace the ones saved on the sale (else those, else the customer's emails)
+    emails: Joi.array().items(Joi.string().trim().email()),
   }),
 };
 

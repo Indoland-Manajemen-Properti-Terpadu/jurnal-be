@@ -21,6 +21,7 @@ const {
   Contact
 } = require('../contact/contact.model');
 const { Site } = require('../../models/site.model');
+const { Account } = require('../account/account.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { PendingChange } = require('../pendingChange/pendingChange.model');
 const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('../pendingChange/pendingChange.constant');
@@ -36,12 +37,13 @@ const config = require('../../config/config');
 const { round } = require('../../utils/math');
 const {
   SALE_STATUS,
-  DISCOUNT_TYPE,
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
 const { generateInvoiceHtml } = require('./sale.invoice');
+const { describeEmailError } = require('./sale.email');
 const { computeSaleTotals, buildSaleItemJournalLines } = require('./sale.calc');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
+const { forbiddenTaxAccountMessage } = require('../tax/tax.rules');
 const {
   SALE_DISPLAY_STATUS,
   buildDisplayStatusFilter,
@@ -128,6 +130,51 @@ const assertTotalNotNegative = (calculated) => {
   if (calculated.total < 0 || calculated.finalAmount < 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Total penjualan tidak boleh kurang dari 0');
   }
+  if (!(calculated.total > 0)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Total faktur harus lebih dari 0');
+  }
+};
+
+/**
+ * Invoice numbers are unique per site (drafts and void invoices included, a void invoice keeps its number).
+ * @param {*} siteId
+ * @param {string} transactionNumber
+ * @param {*} [excludeId] the sale being edited
+ * @throws {ApiError}
+ */
+const assertUniqueTransactionNumber = async (siteId, transactionNumber, excludeId = null) => {
+  const filter = { site: siteId, transactionNumber, deleted: false };
+  if (excludeId) filter._id = { $ne: excludeId };
+  const existing = await Sale.findOne(filter).setOptions({ autopopulate: false }).select('_id status').lean();
+  if (existing) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Nomor faktur ${transactionNumber} sudah dipakai faktur lain. Gunakan nomor lain atau kosongkan untuk nomor otomatis.`
+    );
+  }
+};
+
+/**
+ * Next number of the invoice number format, skipping numbers already typed in by hand on another invoice.
+ * Falls back to a random number when no format is set up.
+ * @param {*} siteId
+ * @returns {Promise<string>}
+ */
+const generateTransactionNumber = async (siteId) => {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let number;
+    try {
+      number = await settingService.generateNextNumber(siteId, 'invoice');
+    } catch (err) {
+      return `INV-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    }
+    const taken = await Sale.findOne({ site: siteId, transactionNumber: number, deleted: false })
+      .setOptions({ autopopulate: false })
+      .select('_id')
+      .lean();
+    if (!taken) return number;
+  }
+  throw new ApiError(httpStatus.CONFLICT, 'Gagal membuat nomor faktur otomatis yang belum dipakai. Periksa format nomor faktur.');
 };
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
@@ -168,6 +215,99 @@ const resolveDiscountWithholdingAccounts = async (sale, siteId) => {
 };
 
 /**
+ * The withholding (PPh) account chosen on a sale: postable and not in a category a tax must not post to
+ * (it is normally "Pajak Dibayar Di Muka", never cash & bank).
+ * @param {*} accountId
+ * @returns {Promise<void>}
+ * @throws {ApiError}
+ */
+const assertWithholdingAccount = async (accountId) => {
+  const id = idOf(accountId);
+  if (!id) return;
+  await assertPostableAccounts([id]);
+  const account = await Account.findById(id)
+    .setOptions({ autopopulate: false })
+    .select('name accountNumber category')
+    .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .lean();
+  if (account && forbiddenTaxAccountMessage([account])) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun ${account.accountNumber} - ${account.name} tidak boleh dipakai sebagai akun pemotongan PPh. Gunakan akun pajak dibayar di muka (mis. PPh 23).`
+    );
+  }
+};
+
+/**
+ * Sales tax account (PPN Keluaran) of every taxed item of a sale: the tax's `salesAccount`, else the
+ * `sales_tax_payable` mapping. Rejects a tax whose account is in a category a tax must not post to (cash & bank,
+ * equity, revenue, ...), so a wrongly set up tax fails with a clear message instead of crediting the bank.
+ * @param {Array<{tax?: *, taxAmount?: number}>} items
+ * @param {string} siteId
+ * @returns {Promise<Map<string, *>>} tax id ('' for the mapping fallback) -> account id
+ * @throws {ApiError}
+ */
+const resolveSaleTaxAccounts = async (items, siteId) => {
+  const taxed = (items || []).filter((item) => item.taxAmount > 0);
+  const result = new Map();
+  if (taxed.length === 0) return result;
+
+  const taxIds = [...new Set(taxed.map((item) => idOf(item.tax)).filter(Boolean).map(String))];
+  const taxes = taxIds.length
+    ? await Tax.find({ _id: { $in: taxIds } })
+      .setOptions({ autopopulate: false })
+      .select('name salesAccount')
+      .populate({
+        path: 'salesAccount',
+        select: 'name accountNumber category',
+        options: { autopopulate: false },
+        populate: { path: 'category', select: 'categoryID', options: { autopopulate: false } },
+      })
+      .lean()
+    : [];
+  const taxById = new Map(taxes.map((tax) => [String(tax._id), tax]));
+
+  let fallback;
+  const getFallback = async () => {
+    if (fallback === undefined) {
+      const mapping = await settingService.getAccountMappingByKey(siteId, 'sales_tax_payable');
+      fallback = idOf(mapping?.account);
+    }
+    return fallback;
+  };
+
+  for (const item of taxed) {
+    const taxId = idOf(item.tax) ? String(idOf(item.tax)) : '';
+    if (!result.has(taxId)) {
+      const tax = taxById.get(taxId);
+      const account = tax && tax.salesAccount;
+      if (account && account._id) {
+        const message = forbiddenTaxAccountMessage([account]);
+        if (message) {
+          throw new ApiError(
+            httpStatus.BAD_REQUEST,
+            `Pajak "${tax.name}" memakai akun penjualan ${account.accountNumber} - ${account.name} yang tidak boleh dipakai untuk pajak. Ubah akun penjualan pajak ini ke akun hutang PPN Keluaran di menu Pajak.`
+          );
+        }
+        result.set(taxId, account._id);
+      } else {
+        const accountId = await getFallback();
+        if (!accountId) {
+          throw new ApiError(
+            httpStatus.BAD_REQUEST,
+            `Akun pajak penjualan belum ditentukan${tax ? ` untuk pajak "${tax.name}"` : ''}. Atur akun penjualan pada pajak atau "sales_tax_payable" di pengaturan akun default`
+          );
+        }
+        result.set(taxId, accountId);
+      }
+    }
+  }
+
+  await assertPostableAccounts([...result.values()]);
+  return result;
+};
+
+/**
  * Post the auto journals (AR / sales / tax) of a sale, one per item, and link them to the items.
  * With `isAtomic` a failing journal aborts the caller's transaction; otherwise it is logged and skipped.
  * @param {Sale} sale
@@ -177,9 +317,9 @@ const resolveDiscountWithholdingAccounts = async (sale, siteId) => {
 const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false } = {}) => {
   const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
-  const globalTaxMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_tax_payable');
-  // Throws before any journal is posted when the sale has a discount / withholding but no account for it
+  // Throws before any journal is posted when the sale has a discount / withholding / tax but no valid account for it
   const extraAccounts = await resolveDiscountWithholdingAccounts(sale, sale.site);
+  const taxAccounts = await resolveSaleTaxAccounts(sale.items, sale.site);
 
   let isSaleUpdated = false;
 
@@ -203,16 +343,8 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
         }
 
         try {
-          let taxAccountId = null;
-          if (taxAmount > 0) {
-            if (item.tax) {
-              const taxDoc = await Tax.findById(item.tax);
-              if (taxDoc) taxAccountId = taxDoc.salesAccount || taxDoc.salesAccount?._id;
-            }
-            if (!taxAccountId) {
-              taxAccountId = globalTaxMapping?.account?._id || globalTaxMapping?.account;
-            }
-          }
+          const taxId = idOf(item.tax) ? String(idOf(item.tax)) : '';
+          const taxAccountId = taxAmount > 0 ? taxAccounts.get(taxId) : null;
 
           const journalDetails = buildSaleItemJournalLines({
             item,
@@ -332,16 +464,6 @@ const createSale = async (data, performedBy = null) => {
     }
   }
 
-  // Generate transaction number if not provided
-  if (!saleData.transactionNumber) {
-    try {
-      saleData.transactionNumber = await settingService.generateNextNumber(saleData.site, 'invoice');
-    } catch (err) {
-      // Fallback: generate a simple number
-      saleData.transactionNumber = `INV-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    }
-  }
-
   // Sales pushed from external systems are idempotent by externalId: a retry returns the sale created earlier
   if (saleData.externalId) {
     const existing = await Sale.findOne({
@@ -359,13 +481,21 @@ const createSale = async (data, performedBy = null) => {
   // Backend calculation
   const calculated = await calculateSaleTotals(saleData, saleData.site);
   assertTotalNotNegative(calculated);
-  await assertPostableAccounts([saleData.withholdingAccount]);
+  await assertWithholdingAccount(saleData.withholdingAccount);
   // A sent sale posts its journals right away, so fail before saving when the discount / withholding account is missing
   if (saleData.status !== SALE_STATUS.DRAFT) {
     await resolveDiscountWithholdingAccounts(
       { ...calculated, withholdingAccount: saleData.withholdingAccount },
       saleData.site
     );
+    await resolveSaleTaxAccounts(calculated.items, saleData.site);
+  }
+
+  // Invoice number: unique per site. Generated last, so a rejected sale does not use up a number of the sequence.
+  if (saleData.transactionNumber) {
+    await assertUniqueTransactionNumber(saleData.site, saleData.transactionNumber);
+  } else {
+    saleData.transactionNumber = await generateTransactionNumber(saleData.site);
   }
 
   // Upload attachments
@@ -593,7 +723,7 @@ const getSales = async (
 /**
  * Number of sales per display status, for the tab and filter badges of the list.
  * Follows the same search / customer / date / tag filters as the list but not its status filter.
- * `sent` is every issued sale that is not void (unpaid + overdue + paid), i.e. the "Terkirim" tab.
+ * `sent` is every issued sale (unpaid + overdue + paid + void), i.e. the "Terkirim" tab that lists every non-draft sale.
  * @param {string} siteId
  * @param {Object} options
  * @returns {Promise<Object>}
@@ -609,8 +739,8 @@ const getStatusCounts = async (siteId, options = {}) => {
   codes.forEach((code, index) => {
     result[code] = counts[index];
   });
-  result.sent = result.UNPAID + result.OVERDUE + result.PAID;
-  result.all = result.sent + result.DRAFT + result.VOID;
+  result.sent = result.UNPAID + result.OVERDUE + result.PAID + result.VOID;
+  result.all = result.sent + result.DRAFT;
   return result;
 };
 
@@ -877,7 +1007,22 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
     }
   }
 
-  await assertPostableAccounts([updateData.withholdingAccount]);
+  // only a newly chosen account is checked, so an invoice saved before this rule can still be edited
+  if (String(idOf(updateData.withholdingAccount) || '') !== String(idOf(sale.withholdingAccount) || '')) {
+    await assertWithholdingAccount(updateData.withholdingAccount);
+  }
+
+  // Invoice number: emptied on a draft -> back to the next automatic number; an issued invoice keeps a number
+  if (Object.prototype.hasOwnProperty.call(updateData, 'transactionNumber')) {
+    if (!updateData.transactionNumber) {
+      if (sale.status !== SALE_STATUS.DRAFT) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor faktur yang sudah diterbitkan tidak boleh dikosongkan');
+      }
+      updateData.transactionNumber = await generateTransactionNumber(sale.site);
+    } else if (updateData.transactionNumber !== sale.transactionNumber) {
+      await assertUniqueTransactionNumber(sale.site, updateData.transactionNumber, sale._id);
+    }
+  }
 
   Object.assign(sale, updateData);
   await sale.save();
@@ -932,6 +1077,7 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
   }
 
   const previousStatus = sale.status;
+  const previousRemaining = sale.remainingAmount;
 
   // Account mappings are read before the transaction starts; a missing mapping only skips the late fee reversal
   let lateFeeAccounts = null;
@@ -986,12 +1132,15 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
     }
 
     sale.status = SALE_STATUS.VOID;
+    // nothing is owed on a void invoice (it has no payments, see above)
+    sale.remainingAmount = 0;
     await sale.save({ session });
     await session.commitTransaction();
   } catch (error) {
     if (session.inTransaction()) await session.abortTransaction();
     // the in-memory document must not keep a status that was rolled back
     sale.status = previousStatus;
+    sale.remainingAmount = previousRemaining;
     throw error;
   } finally {
     session.endSession();
@@ -1666,10 +1815,22 @@ const sendInvoiceEmail = async (saleId, siteId) => {
     recipients = ((contact && contact.emails) || []).filter(Boolean);
   }
   if (recipients.length === 0) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Customer tidak memiliki alamat email');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Tidak ada alamat email penerima. Isi email pada faktur atau pada data kontak pelanggan.'
+    );
+  }
+  if (!(config.email && config.email.smtp && config.email.smtp.host)) {
+    throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, 'Server email (SMTP) belum dikonfigurasi, email tidak dapat dikirim.');
   }
 
-  const pdfBuffer = await printSaleToPdf(saleId, siteId);
+  let pdfBuffer;
+  try {
+    pdfBuffer = await printSaleToPdf(saleId, siteId);
+  } catch (error) {
+    logger.error('Invoice PDF for email failed', { saleId, error: error.message });
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, `PDF faktur gagal dibuat, email tidak dikirim: ${error.message}`);
+  }
   let invoiceUrl = null;
   if (config.appBaseUrl) {
     const withLink = await generateInvoiceLink(saleId, siteId);
@@ -1699,15 +1860,15 @@ Terima kasih.`;
  * Same as sendInvoiceEmail but never throws: the sale is already saved, so a mail problem is reported, not raised.
  * @param {string} saleId
  * @param {string} siteId
- * @returns {Promise<{emailSent: boolean, emailError?: string}>}
+ * @returns {Promise<{emailSent: boolean, emailRecipients?: string[], emailError?: string}>}
  */
 const trySendInvoiceEmail = async (saleId, siteId) => {
   try {
-    await sendInvoiceEmail(saleId, siteId);
-    return { emailSent: true };
+    const { recipients } = await sendInvoiceEmail(saleId, siteId);
+    return { emailSent: true, emailRecipients: recipients };
   } catch (error) {
-    logger.warn('Invoice email not sent', { saleId, error: error.message });
-    return { emailSent: false, emailError: error.message };
+    logger.warn('Invoice email not sent', { saleId, error: error.message, code: error.code, response: error.response });
+    return { emailSent: false, emailError: describeEmailError(error) };
   }
 };
 
@@ -1716,18 +1877,29 @@ const trySendInvoiceEmail = async (saleId, siteId) => {
  * @param {string} saleId
  * @param {string} siteId
  * @param {string|null} performedBy
+ * @param {{emails?: string[]}} [options] recipients for the invoice email, saved on the sale
  * @returns {Promise<Sale>}
  */
-const sendSale = async (saleId, siteId, performedBy = null) => {
+const sendSale = async (saleId, siteId, performedBy = null, { emails } = {}) => {
   const sale = await getSaleById(saleId, siteId);
   assertManageableByActor(sale, performedBy);
 
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot send a voided sale');
   }
+  // Recipients typed in the send dialog replace the ones saved on the sale
+  const recipients = Array.isArray(emails) ? emails.filter(Boolean) : null;
   if (sale.status !== SALE_STATUS.DRAFT) {
+    if (recipients && recipients.length > 0) {
+      sale.emails = recipients;
+      await sale.save();
+    }
     return sale;
   }
+  if (recipients && recipients.length > 0) sale.emails = recipients;
+  // A draft saved before these rules existed may still have a total of 0 or a number used by another invoice
+  assertTotalNotNegative(sale);
+  await assertUniqueTransactionNumber(sale.site, sale.transactionNumber, sale._id);
 
   const session = await mongoose.startSession();
   session.startTransaction();

@@ -3,7 +3,7 @@ const { generateInvoiceHtml } = require('../../../src/modules/sale/sale.invoice'
 const makeSale = (overrides = {}) => ({
   transactionNumber: 'INV-1',
   transactionDate: '2026-11-03',
-  dueDate: '2026-11-10',
+  dueDate: '2099-11-10',
   status: 'SENT',
   customer: { displayName: 'Budi' },
   items: [{ product: { name: 'Listrik' }, description: 'Okt', quantity: 1, unitPrice: 1000, taxAmount: 0, amount: 1000 }],
