@@ -1,5 +1,11 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
+const {
+  getLineError,
+  hasDistinctAccounts,
+  isTransactionDateAllowed,
+  MESSAGES: JOURNAL_RULE_MESSAGES,
+} = require('./journal.rules');
 
 const SORT_OPTIONS = ['transactionDate', 'transactionNumber', 'createdAt'].flatMap((f) => [f, `${f}:asc`, `${f}:desc`]);
 
@@ -93,29 +99,43 @@ module.exports.getJournalByAccountReconcile = {
   }),
 };
 
+const lineRule = (value, helpers) => {
+  const error = getLineError(value);
+  return error ? helpers.message(error) : value;
+};
+
+const distinctAccountsRule = (value, helpers) =>
+  hasDistinctAccounts(value) ? value : helpers.message(JOURNAL_RULE_MESSAGES.sameAccount);
+
+const transactionDateRule = (value, helpers) =>
+  isTransactionDateAllowed(value) ? value : helpers.message(JOURNAL_RULE_MESSAGES.futureDate);
+
 module.exports.createJournal = {
   body: Joi.object().keys({
     transactionNumber: Joi.number(),
-    transactionDate: Joi.date().format('YYYY-MM-DD').required(),
+    transactionDate: Joi.date().format('YYYY-MM-DD').required().custom(transactionDateRule),
     transactionDetail: Joi.array()
       .items(
-        Joi.object().keys({
-          account: Joi.required().custom(objectId),
-          description: Joi.string().allow('', null),
-          debit: Joi.alternatives().conditional('credit', {
-            is: Joi.exist(),
-            then: Joi.number(),
-            otherwise: Joi.number().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
-          }),
-          credit: Joi.alternatives().conditional('debit', {
-            is: Joi.exist(),
-            then: Joi.number(),
-            otherwise: Joi.number().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
-          }),
-        })
+        Joi.object()
+          .keys({
+            account: Joi.required().custom(objectId),
+            description: Joi.string().allow('', null),
+            debit: Joi.alternatives().conditional('credit', {
+              is: Joi.exist(),
+              then: Joi.number().min(0),
+              otherwise: Joi.number().min(0).required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
+            }),
+            credit: Joi.alternatives().conditional('debit', {
+              is: Joi.exist(),
+              then: Joi.number().min(0),
+              otherwise: Joi.number().min(0).required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
+            }),
+          })
+          .custom(lineRule)
       )
       .required()
-      .min(2),
+      .min(2)
+      .custom(distinctAccountsRule),
     notes: Joi.string(),
     externalId: Joi.string().trim().max(100),
     tags: Joi.array().items(Joi.string().custom(objectId)).unique().default([]),

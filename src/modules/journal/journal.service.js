@@ -27,6 +27,7 @@ const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model
 
 const { Account } = AccountModule.model;
 const { getSourceLabel } = require('./journal.source');
+const { getLineError, hasDistinctAccounts, isTransactionDateAllowed } = require('./journal.rules');
 const {
   assertPostableAccounts,
   isHeadAccount,
@@ -621,6 +622,7 @@ module.exports.importJournalTransaction = async (file, site) => {
                     };
                     let countTransaction = 0;
                     let totalTransaction = 0;
+                    const groupAccounts = [];
                     _.chain(a)
                       .groupBy((f) => `${f[0]}_${f[1]}`)
                       .get(`${e[0]}_${e[1]}`)
@@ -628,18 +630,23 @@ module.exports.importJournalTransaction = async (file, site) => {
                         countTransaction += 1;
                         totalTransaction += parseInt(g[4], 10) || 0;
                         totalTransaction -= parseInt(g[5], 10) || 0;
+                        groupAccounts.push({ account: g[2] });
                       })
                       .value();
 
-                    if (countTransaction < 2) {
+                    if (countTransaction < 2 || !isTransactionDateAllowed(mapData.transactionDate)) {
                       errors.push('transactionNumber');
                       errors.push('transactionDate');
+                    }
+                    // all lines on one account change nothing
+                    if (!hasDistinctAccounts(groupAccounts)) {
+                      errors.push('accountNumber');
                     }
                     // a head account only groups its sub accounts, it cannot be posted to
                     if (!accounts[mapData.accountNumber] || (isPostableEnforced() && isHeadAccount(accounts[mapData.accountNumber]))) {
                       errors.push('accountNumber');
                     }
-                    if ([mapData.debit <= 0 && mapData.credit <= 0, totalTransaction !== 0].includes(true)) {
+                    if (getLineError(mapData) || totalTransaction !== 0) {
                       errors.push('debit');
                       errors.push('credit');
                     }
