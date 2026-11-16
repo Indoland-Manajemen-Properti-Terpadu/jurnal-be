@@ -52,6 +52,11 @@ module.exports.updateAsset = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil diperbarui', asset);
 });
 
+module.exports.getDisposalPreview = catchAsync(async (req, res) => {
+  const preview = await assetService.getDisposalPreview(req.site.id, req.params.assetId, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Perkiraan pelepasan aset', preview);
+});
+
 module.exports.disposeAsset = catchAsync(async (req, res) => {
   const asset = await assetService.disposeAsset(req.site.id, req.params.assetId, req.body, req.user && req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil dilepas', asset);

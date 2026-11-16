@@ -152,9 +152,10 @@ describe('journal export', () => {
     },
   ];
 
+  // the debit and credit columns; the Vendor and Lokasi columns of asset journals follow them
   test('rows and PDF use the precision', () => {
-    expect(journalExport.buildJournalRows(journals, 0)[0].slice(9)).toEqual([1459201, 0]);
-    expect(journalExport.buildCsvRows(journals, 4)[1].slice(9)).toEqual([1459200.5678, 0]);
+    expect(journalExport.buildJournalRows(journals, 0)[0].slice(9, 11)).toEqual([1459201, 0]);
+    expect(journalExport.buildCsvRows(journals, 4)[1].slice(9, 11)).toEqual([1459200.5678, 0]);
     expect(journalExport.buildPdfHtml(journals, '2026-11-01', '2026-11-30', 4)).toContain('1.459.200,5678');
     expect(journalExport.buildPdfHtml(journals, '2026-11-01', '2026-11-30')).toContain('1.459.200,57');
   });
