@@ -69,3 +69,32 @@ describe('assertReopenAllowed', () => {
     expect(() => rules.assertReopenAllowed(close({ isActive: false }), [])).toThrow(/tidak aktif/);
   });
 });
+
+describe('assertNoOpenPettyCashItems', () => {
+  const fund = (over = {}) => ({
+    fund: { id: 'f1', code: 'KK-001', name: 'Kas Kecil Kasir' },
+    vouchers: [],
+    advances: [],
+    ...over,
+  });
+
+  test('passes when the check has no open items', () => {
+    expect(() => rules.assertNoOpenPettyCashItems({ date: '2026-12-31', hasOpenItems: false, funds: [] })).not.toThrow();
+    expect(() => rules.assertNoOpenPettyCashItems(undefined)).not.toThrow();
+  });
+
+  test('rejects with the funds and counts of vouchers and advances that are still open', () => {
+    const check = {
+      date: '2026-12-31',
+      hasOpenItems: true,
+      funds: [
+        fund({ vouchers: [{ id: 'v1' }, { id: 'v2' }] }),
+        fund({ fund: { id: 'f2', code: 'KK-002', name: 'Kas Kecil BP' }, advances: [{ id: 'a1' }] }),
+      ],
+    };
+    expect(() => rules.assertNoOpenPettyCashItems(check)).toThrow(rules.PeriodRuleError);
+    expect(() => rules.assertNoOpenPettyCashItems(check)).toThrow(
+      /2026-12-31.*KK-001.*2 voucher belum diganti.*KK-002.*1 kasbon belum selesai/
+    );
+  });
+});

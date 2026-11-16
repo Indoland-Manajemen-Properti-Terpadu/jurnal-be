@@ -70,6 +70,15 @@ module.exports.createPeriod = async (data) => {
       );
     }
 
+    // Closing the books must not strand petty cash vouchers/advances that can no longer be finished inside the period
+    if (data.type === 'CLOSE') {
+      // lazy: the petty cash module depends on this service
+      // eslint-disable-next-line global-require
+      const pettyCashReportService = require('../pettyCash/pettyCashReport.service');
+      const check = await pettyCashReportService.getPeriodEndCheck(site, moment(endDate).format('YYYY-MM-DD'));
+      rules.assertNoOpenPettyCashItems(check);
+    }
+
     const [period] = await AccountingPeriod.create([{ ...data, closedBy: data.type === 'CLOSE' ? data.createdBy : null }], {
       session,
     });
@@ -92,7 +101,7 @@ module.exports.createPeriod = async (data) => {
     return period;
   } catch (error) {
     await session.abortTransaction();
-    throw error;
+    throw toApiError(error);
   } finally {
     session.endSession();
   }
