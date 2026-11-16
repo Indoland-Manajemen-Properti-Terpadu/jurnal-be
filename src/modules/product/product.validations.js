@@ -1,17 +1,20 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
+const { MAX_UNIT_PRICE, UNIT_PRICE_MESSAGES } = require('./product.rules');
+
+const unitPrice = Joi.number().min(0).max(MAX_UNIT_PRICE).allow(null).messages(UNIT_PRICE_MESSAGES);
 
 const productBody = Joi.object().keys({
   productCategory: Joi.string().custom(objectId).allow('', null),
   unit: Joi.string().custom(objectId).allow('', null),
   name: Joi.string().trim().required(),
-  sku: Joi.string().allow('', null),
+  sku: Joi.string().trim().max(100).allow('', null),
   image: Joi.string().allow('', null),
   external_code: Joi.string().trim().allow('', null),
   buyingInfo: Joi.object()
     .keys({
       isPurchased: Joi.boolean().default(false),
-      unitPrice: Joi.number().min(0).allow(null),
+      unitPrice,
       purchaseAccount: Joi.string().custom(objectId).allow('', null),
       purchaseTax: Joi.string().custom(objectId).allow('', null),
       accountPayable: Joi.string().custom(objectId).allow('', null),
@@ -20,7 +23,7 @@ const productBody = Joi.object().keys({
   sellingInfo: Joi.object()
     .keys({
       isSold: Joi.boolean().default(false),
-      unitPrice: Joi.number().min(0).allow(null),
+      unitPrice,
       salesAccount: Joi.string().custom(objectId).allow('', null),
       salesTax: Joi.string().custom(objectId).allow('', null),
       accountReceivable: Joi.string().custom(objectId).allow('', null),

@@ -7,6 +7,7 @@ const { assertPostableAccounts, accountFlags } = require('../account/account.hie
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { PRODUCT_ACCOUNT_RULES, getAccountsToCheck, findCategoryViolations } = require('./product.accounts');
+const { DUPLICATE_MESSAGES, exactTextMatcher, needsUniqueCheck, normalizeText } = require('./product.rules');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'sku'];
 
@@ -76,18 +77,66 @@ const getProductAccountOptions = async (siteId, type, { search } = {}) => {
   }));
 };
 
-const createProduct = async (payload) => {
+/**
+ * SKU and name must be unique per site among active products (ignoring case and surrounding spaces).
+ * On edit only changed values are checked, so products that already share a value can still be edited.
+ */
+const assertUniqueProductFields = async (siteObjectId, payload, existing = null) => {
+  const excludeId = existing ? existing._id : null;
+  const findDuplicate = (field, value) => {
+    const query = { site: siteObjectId, [field]: exactTextMatcher(value) };
+    if (excludeId) query._id = { $ne: excludeId };
+    return Product.findOne(query).setOptions({ autopopulate: false }).select('name sku').lean();
+  };
+
+  if (needsUniqueCheck(payload.sku, existing ? existing.sku : undefined)) {
+    const duplicate = await findDuplicate('sku', payload.sku);
+    if (duplicate) {
+      throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.sku(normalizeText(payload.sku), duplicate.name));
+    }
+  }
+
+  if (needsUniqueCheck(payload.name, existing ? existing.name : undefined)) {
+    const duplicate = await findDuplicate('name', payload.name);
+    if (duplicate) {
+      throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.productName(normalizeText(payload.name)));
+    }
+  }
+};
+
+/** Empty SKU means "generate one" (the model's pre-validate hook), also when it is cleared on edit. */
+const normalizeSkuPayload = (payload) => {
+  if (!Object.prototype.hasOwnProperty.call(payload, 'sku')) return payload;
+  return { ...payload, sku: normalizeText(payload.sku) };
+};
+
+const saveProduct = async (product) => {
+  try {
+    await product.save();
+  } catch (error) {
+    // Two requests with the same SKU at the same time: the unique index catches the second one.
+    if (error && error.code === 11000 && error.keyPattern && error.keyPattern.sku) {
+      throw new ApiError(httpStatus.CONFLICT, `SKU "${product.sku}" sudah dipakai produk lain. Gunakan SKU yang berbeda`);
+    }
+    throw error;
+  }
+  return product;
+};
+
+const createProduct = async (rawPayload) => {
+  const payload = normalizeSkuPayload(rawPayload);
   await assertPostableAccounts(productAccountIds(payload));
   await assertProductAccountCategories(payload);
-  const product = await Product.create(payload);
-  return product;
+  await assertUniqueProductFields(toObjectId(payload.site, 'siteId'), payload);
+  return saveProduct(new Product(payload));
 };
 
 const getProducts = async (
   siteId,
   { page = 1, limit = 10, search, hasExternalCode, sortBy = 'createdAt', sortOrder = 'desc' } = {}
 ) => {
-  const filter = { site: toObjectId(siteId, 'siteId') };
+  // countDocuments does not run the model's find hooks, so deleted products are excluded here explicitly.
+  const filter = { site: toObjectId(siteId, 'siteId'), deleted: { $ne: true } };
 
   if (search) {
     const escapedSearch = escapeRegex(String(search));
@@ -140,12 +189,14 @@ const getProductById = async (productId, siteId, { populate = true } = {}) => {
   return product;
 };
 
-const updateProductById = async (productId, payload, siteId) => {
+const updateProductById = async (productId, rawPayload, siteId) => {
+  const payload = normalizeSkuPayload(rawPayload);
   const product = await getProductById(productId, siteId, { populate: false });
   await assertPostableAccounts(productAccountIds(payload));
   await assertProductAccountCategories(payload, product);
+  await assertUniqueProductFields(toObjectId(siteId, 'siteId'), payload, product);
   Object.assign(product, payload);
-  await product.save();
+  await saveProduct(product);
   return getProductById(productId, siteId);
 };
 
