@@ -67,10 +67,17 @@ const accountInfo = (account) => ({
  * @param {Object} params
  * @param {Array<Object>} params.accounts accounts with `_id`, `accountNumber`, `name`, `category`, `isContra`, `subAccount`
  * @param {Map<string, {debit: number, credit: number}>} params.totalsById period postings per account id
- * @param {Map<string, Object>} params.headOf sub account id → head account
+ * @param {Map<string, Object>} [params.headOf] sub account id → direct head account (one level)
+ * @param {(id: string) => Array<Object>} [params.headPathOf] account id → every head account above it, top level first;
+ *   takes precedence over `headOf` (nested hierarchy)
  * @returns {{sections: Array<Object>, summary: Object}}
  */
-const buildProfitLoss = ({ accounts, totalsById, headOf }) => {
+const buildProfitLoss = ({ accounts, totalsById, headOf = new Map(), headPathOf = null }) => {
+  const pathOf = (id) => {
+    if (headPathOf) return headPathOf(id) || [];
+    const head = headOf.get(id);
+    return head ? [head] : [];
+  };
   const bySection = new Map(SECTIONS.map((s) => [s.key, []]));
 
   accounts.forEach((account) => {
@@ -79,13 +86,16 @@ const buildProfitLoss = ({ accounts, totalsById, headOf }) => {
     const own = totalsById.get(String(account._id)) || { debit: 0, credit: 0 };
     // a head only groups its sub accounts; a legacy head that still carries postings is kept so nothing is dropped
     if (isHeadAccount(account) && !own.debit && !own.credit) return;
-    const head = headOf.get(String(account._id));
+    // a head takes the category of its sub accounts
+    const headPath = pathOf(String(account._id)).map((head) =>
+      accountInfo({ ...head, category: account.category, isContra: false, subAccount: [1] })
+    );
     bySection.get(key).push({
       account: accountInfo(account),
       accountNumber: account.accountNumber,
       balance: signedBalance(own.debit, own.credit, account),
-      // the head takes the category of its sub accounts
-      headAccount: head ? accountInfo({ ...head, category: account.category, isContra: false, subAccount: [1] }) : null,
+      headAccount: headPath.length > 0 ? headPath[headPath.length - 1] : null,
+      headPath,
     });
   });
 
@@ -277,18 +287,19 @@ const PROFIT_AFTER = {
 const buildRows = ({ sections, summary, lang, precision = DEFAULT_PRECISION }) => {
   const labels = labelsOf(lang);
   const rows = [];
-  // `key` names a total or profit row, `groupId` the head account a head / sub total row belongs to and `parentId` the
-  // head account of an account row, so that a client does not have to derive them from the order of the rows
+  // `key` names a total or profit row, `groupId` the head account a head / sub total row belongs to, `parentId` the
+  // head account a row sits under and `depth` its nesting level (0 = top level), so that a client does not have to
+  // derive them from the order of the rows
   const push = (
     type,
     account,
     label,
     rawAmount = null,
     side = null,
-    { key = null, groupId = null, parentId = null } = {}
+    { key = null, groupId = null, parentId = null, depth = 0 } = {}
   ) => {
     if (rawAmount === null) {
-      rows.push({ type, key, groupId, parentId, account, label, amount: null, debit: null, credit: null });
+      rows.push({ type, key, groupId, parentId, depth, account, label, amount: null, debit: null, credit: null });
       return;
     }
     const amount = roundMoney(rawAmount, precision);
@@ -301,6 +312,7 @@ const buildRows = ({ sections, summary, lang, precision = DEFAULT_PRECISION }) =
       key,
       groupId,
       parentId,
+      depth,
       account,
       label,
       amount,
@@ -311,43 +323,42 @@ const buildRows = ({ sections, summary, lang, precision = DEFAULT_PRECISION }) =
 
   sections.forEach((section) => {
     if (section.key === SECTION.TAX) push(ROW.TITLE, null, labels.taxTitle, null, null, { key: section.key });
-    const groups = new Map();
-    const units = [];
-    // The tax accounts hang under the head of the other expenses (8-10000) in the chart of accounts, but the report
-    // shows them as a group of their own, so they are listed without a head.
+    // A tree of heads (every level of the hierarchy) and accounts. The tax accounts hang under the head of the other
+    // expenses (8-10000) in the chart of accounts, but the report shows them as a group of their own, so they are listed
+    // without a head.
     const grouped = section.key !== SECTION.TAX;
+    const groups = new Map();
+    const roots = [];
     section.accounts.forEach((item) => {
-      if (!item.headAccount || !grouped) {
-        units.push({ number: item.accountNumber, items: [item] });
+      let children = roots;
+      (grouped ? item.headPath || (item.headAccount ? [item.headAccount] : []) : []).forEach((head) => {
+        const key = String(head.id);
+        if (!groups.has(key)) {
+          const group = { number: head.accountNumber, head, children: [] };
+          groups.set(key, group);
+          children.push(group);
+        }
+        children = groups.get(key).children;
+      });
+      children.push({ number: item.accountNumber, item });
+    });
+    const byNumber = (a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true });
+    // raw balance of a unit: subtotals add up the raw balances of every account below the head
+    const balanceOf = (unit) => (unit.item ? unit.item.balance : unit.children.reduce((sum, c) => sum + balanceOf(c), 0));
+    const emit = (unit, depth, parentId) => {
+      if (unit.item) {
+        push(ROW.ACCOUNT, unit.item.account, unit.item.account.name, unit.item.balance, SECTION_SIDE[section.key], {
+          parentId,
+          depth,
+        });
         return;
       }
-      const key = String(item.headAccount.id);
-      if (!groups.has(key)) {
-        const group = { number: item.headAccount.accountNumber, head: item.headAccount, items: [] };
-        groups.set(key, group);
-        units.push(group);
-      }
-      groups.get(key).items.push(item);
-    });
-    units
-      .sort((a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true }))
-      .forEach((unit) => {
-        if (unit.head) push(ROW.HEAD, unit.head, unit.head.name, null, null, { groupId: unit.head.id });
-        unit.items.forEach((item) =>
-          push(ROW.ACCOUNT, item.account, item.account.name, item.balance, SECTION_SIDE[section.key], {
-            parentId: unit.head ? unit.head.id : null,
-          })
-        );
-        if (unit.head)
-          push(
-            ROW.SUBTOTAL,
-            null,
-            labels.subtotal,
-            unit.items.reduce((sum, item) => sum + item.balance, 0),
-            SECTION_SIDE[section.key],
-            { groupId: unit.head.id }
-          );
-      });
+      const groupId = unit.head.id;
+      push(ROW.HEAD, unit.head, unit.head.name, null, null, { groupId, parentId, depth });
+      unit.children.sort(byNumber).forEach((child) => emit(child, depth + 1, groupId));
+      push(ROW.SUBTOTAL, null, labels.subtotal, balanceOf(unit), SECTION_SIDE[section.key], { groupId, parentId, depth });
+    };
+    roots.sort(byNumber).forEach((unit) => emit(unit, 0, null));
     push(ROW.TOTAL, null, labels.totals[section.key], section.total, SECTION_SIDE[section.key], { key: section.key });
     if (PROFIT_AFTER[section.key]) {
       const field = PROFIT_AFTER[section.key];

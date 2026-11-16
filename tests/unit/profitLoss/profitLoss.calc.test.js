@@ -234,3 +234,57 @@ describe('profitLoss.calc', () => {
     expect(labels('en').every((l) => !/PENDAPATAN|BEBAN|LABA/.test(l))).toBe(true);
   });
 });
+
+describe('nested head accounts', () => {
+  // 6-00000 > 6-10000 > (6-11000 > 6-11001, 6-11002), 6-10001
+  const top = acc('top', '6-00000', cat('BOP', true), { subAccount: ['mid'] });
+  const mid = acc('mid', '6-10000', cat('BOP', true), { subAccount: ['low', 'm1'] });
+  const low = acc('low', '6-11000', cat('BOP', true), { subAccount: ['l1', 'l2'] });
+  const accounts = [
+    top,
+    mid,
+    low,
+    acc('l1', '6-11001', cat('BOP', true)),
+    acc('l2', '6-11002', cat('BOP', true)),
+    acc('m1', '6-10001', cat('BOP', true)),
+  ];
+  const paths = { l1: [top, mid, low], l2: [top, mid, low], m1: [top, mid], low: [top, mid], mid: [top] };
+  const headPathOf = (id) => paths[id] || [];
+  const totalsById = new Map([
+    ['l1', { debit: 10.4, credit: 0 }],
+    ['l2', { debit: 20.4, credit: 0 }],
+    ['m1', { debit: 5.4, credit: 0 }],
+  ]);
+
+  test('items carry the whole head path and the direct head', () => {
+    const { sections } = buildProfitLoss({ accounts, totalsById, headPathOf });
+    const opex = sections.find((s) => s.key === 'opex');
+    const l1 = opex.accounts.find((a) => a.account.id === 'l1');
+    expect(l1.headPath.map((h) => h.accountNumber)).toEqual(['6-00000', '6-10000', '6-11000']);
+    expect(l1.headAccount.accountNumber).toBe('6-11000');
+    expect(opex.total).toBeCloseTo(36.2);
+  });
+
+  test('rows nest heads with a subtotal per level (precision 0)', () => {
+    const rows = buildRows({ ...buildProfitLoss({ accounts, totalsById, headPathOf }), precision: 0 });
+    const start = rows.findIndex((r) => r.type === 'head' && r.groupId === 'top');
+    const block = rows.slice(start, start + 10);
+    expect(block.map((r) => [r.type, r.groupId || r.key || (r.account && r.account.id), r.depth])).toEqual([
+      ['head', 'top', 0],
+      ['head', 'mid', 1],
+      ['account', 'm1', 2],
+      ['head', 'low', 2],
+      ['account', 'l1', 3],
+      ['account', 'l2', 3],
+      ['subtotal', 'low', 2],
+      ['subtotal', 'mid', 1],
+      ['subtotal', 'top', 0],
+      ['total', 'opex', 0],
+    ]);
+    expect(block[3].parentId).toBe('mid');
+    expect(block[4].parentId).toBe('low');
+    // subtotals add up raw balances: 10.4 + 20.4 = 30.8 → 31, the whole tree 36.2 → 36
+    expect(block[6].amount).toBe(31);
+    expect(block[8].amount).toBe(36);
+  });
+});

@@ -15,6 +15,9 @@ const escapeHtml = (value) =>
     .replace(/'/g, '&#39;');
 const numberOf = (row) => (row.account ? row.account.accountNumber : '');
 const day = (d) => moment(d).format('DD/MM/YYYY');
+// nesting of a row in the head account hierarchy; an account row sits one step inside its head
+const indentOf = (row) => (row.depth || 0) + (row.type === ROW.ACCOUNT ? 1 : 0);
+const sheetLabel = (row) => `${'  '.repeat(indentOf(row))}${row.label ?? ''}`;
 
 /** Heading lines of the sheet: title, company, period, currency. */
 const headerLines = (report, companyName) => {
@@ -37,9 +40,11 @@ const toHtml = (report, companyName) => {
     .map((row) => {
       if (row.type === ROW.BLANK) return '<tr class="blank"><td colspan="4">&nbsp;</td></tr>';
       const cell = (n) => (n === null ? '' : formatMoney(n, report.precision));
-      return `<tr class="${row.type}"><td>${escapeHtml(numberOf(row))}</td><td>${escapeHtml(
-        row.label
-      )}</td><td class="right">${cell(row.debit)}</td><td class="right">${cell(row.credit)}</td></tr>`;
+      return `<tr class="${row.type}"><td>${escapeHtml(numberOf(row))}</td><td style="padding-left: ${
+        8 + indentOf(row) * 12
+      }px">${escapeHtml(row.label)}</td><td class="right">${cell(row.debit)}</td><td class="right">${cell(
+        row.credit
+      )}</td></tr>`;
     })
     .join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -50,7 +55,6 @@ const toHtml = (report, companyName) => {
   td { padding: 3px 8px; border-bottom: 1px solid #eee; }
   .right { text-align: right; } .center { text-align: center; }
   tr.head td, tr.title td { font-weight: bold; background: #f0f4fc; }
-  tr.account td:nth-child(2) { padding-left: 20px; }
   tr.subtotal td, tr.total td { font-weight: bold; }
   tr.profit td { font-weight: bold; background: #e3eaf8; }
   tr.blank td { border: none; }
@@ -79,7 +83,7 @@ const toXlsx = (report, companyName) => {
     [text.number, text.name, text.debit, text.credit],
     ...report.rows.map((row) => [
       numberOf(row),
-      row.label,
+      sheetLabel(row),
       row.debit === null ? '' : row.debit,
       row.credit === null ? '' : row.credit,
     ]),

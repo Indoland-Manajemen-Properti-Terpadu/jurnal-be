@@ -37,8 +37,13 @@ const productSchema = mongoose.Schema(
   }
 );
 
-// Compound unique index: sku hanya unik per site, null values diabaikan
-productSchema.index({ site: 1, sku: 1 }, { unique: true, sparse: true, partialFilterExpression: { sku: { $ne: null } } });
+// SKU unik per site untuk produk yang belum dihapus. `sparse` tidak boleh digabung dengan partialFilterExpression
+// (MongoDB menolaknya sehingga index tidak pernah terbentuk). Pengecekan utama tetap di service (tanpa beda huruf besar/kecil);
+// index ini menjaga request bersamaan. Index gagal dibuat selama masih ada SKU dobel: bereskan dulu datanya.
+productSchema.index(
+  { site: 1, sku: 1 },
+  { unique: true, partialFilterExpression: { deleted: false, sku: { $type: 'string' } } }
+);
 
 productSchema.plugin(toJSON);
 productSchema.plugin(paginate);

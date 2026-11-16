@@ -1,7 +1,9 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { Unit } = require('./unit.model');
+const { Product } = require('../product/product.model');
 const ApiError = require('../../utils/ApiError');
+const { DUPLICATE_MESSAGES, exactTextMatcher, isSameText, inUseMessage } = require('../product/product.rules');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'description'];
 
@@ -14,17 +16,52 @@ const toObjectId = (value, fieldName = 'id') => {
   return new mongoose.Types.ObjectId(value);
 };
 
-const createUnit = async (payload) => {
-  const existing = await Unit.findOne({ site: payload.site, name: { $eq: String(payload.name) } });
-  if (existing) {
-    throw new ApiError(httpStatus.CONFLICT, 'Unit with this name already exists');
+/** Active unit with the same name (ignoring case and surrounding spaces), excluding `excludeId`. */
+const assertUniqueUnitName = async (siteObjectId, name, excludeId = null) => {
+  const query = { site: siteObjectId, name: exactTextMatcher(name) };
+  if (excludeId) query._id = { $ne: excludeId };
+  const duplicate = await Unit.findOne(query).setOptions({ autopopulate: false }).select('name');
+  if (duplicate) {
+    throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.unit(duplicate.name));
   }
-  const unit = await Unit.create(payload);
+};
+
+/** Soft-deleted unit with exactly this name: it still holds the unique (site, name) index. */
+const findDeletedUnitByName = (siteObjectId, name) =>
+  Unit.collection.findOne({ site: siteObjectId, name: String(name).trim(), deleted: true });
+
+const saveUnit = async (unit) => {
+  try {
+    await unit.save();
+  } catch (error) {
+    if (error && error.code === 11000) {
+      throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.unit(unit.name));
+    }
+    throw error;
+  }
   return unit;
 };
 
+const createUnit = async (payload) => {
+  const siteObjectId = toObjectId(payload.site, 'siteId');
+  const name = String(payload.name).trim();
+  await assertUniqueUnitName(siteObjectId, name);
+
+  // A unit with this name was deleted before: bring it back instead of hitting the unique index.
+  const deleted = await findDeletedUnitByName(siteObjectId, name);
+  if (deleted) {
+    const unit = Unit.hydrate(deleted);
+    unit.description = payload.description === undefined ? null : payload.description;
+    await unit.restore(); // also saves the new description
+    return Unit.findById(unit._id);
+  }
+
+  return saveUnit(new Unit({ ...payload, name }));
+};
+
 const getUnits = async (siteId, { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {
-  const filter = { site: toObjectId(siteId, 'siteId') };
+  // countDocuments does not run the model's find hooks, so deleted units are excluded here explicitly.
+  const filter = { site: toObjectId(siteId, 'siteId'), deleted: { $ne: true } };
   if (search) {
     const escapedSearch = escapeRegex(String(search));
     filter.$or = [
@@ -64,20 +101,30 @@ const getUnitById = async (unitId, siteId) => {
 const updateUnitById = async (unitId, payload, siteId) => {
   const unit = await getUnitById(unitId, siteId);
 
-  if (payload.name && payload.name !== unit.name) {
-    const existing = await Unit.findOne({ site: toObjectId(siteId, 'siteId'), name: { $eq: String(payload.name) } });
-    if (existing) {
-      throw new ApiError(httpStatus.CONFLICT, 'Unit with this name already exists');
+  if (payload.name !== undefined && !isSameText(payload.name, unit.name)) {
+    const siteObjectId = toObjectId(siteId, 'siteId');
+    await assertUniqueUnitName(siteObjectId, payload.name, unit._id);
+    if (await findDeletedUnitByName(siteObjectId, payload.name)) {
+      throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.unitDeleted(String(payload.name).trim()));
     }
   }
 
   Object.assign(unit, payload);
-  await unit.save();
-  return unit;
+  return saveUnit(unit);
 };
 
 const deleteUnitById = async (unitId, siteId) => {
   const unit = await getUnitById(unitId, siteId);
+
+  const productCount = await Product.countDocuments({
+    site: toObjectId(siteId, 'siteId'),
+    unit: unit._id,
+    deleted: { $ne: true },
+  });
+  if (productCount > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, inUseMessage('Satuan', unit.name, productCount));
+  }
+
   await unit.delete();
   return unit;
 };

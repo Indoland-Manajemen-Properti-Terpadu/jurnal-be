@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
-const { buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
+const { buildAccountTree, buildHeadOf, getAncestorIds, getDescendantIds } = require('../account/account.hierarchy');
 const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
 const { roundMoney, roundAll } = require('../../utils/money');
 const settingService = require('../setting/setting.service');
@@ -57,8 +57,14 @@ module.exports.getProfitLoss = async ({
     reportAccounts = accounts.filter((a) => wanted.has(String(a._id)));
   }
 
-  const headOf = new Map();
-  allAccounts.forEach((head) => (head.subAccount || []).forEach((sub) => headOf.set(String(sub), head)));
+  // every head above an account, top level first (nested hierarchy)
+  const headOf = buildHeadOf(allAccounts);
+  const byId = new Map(allAccounts.map((a) => [String(a._id), a]));
+  const headPathOf = (id) =>
+    getAncestorIds(id, headOf)
+      .reverse()
+      .map((headId) => byId.get(headId))
+      .filter(Boolean);
 
   const rows = await JournalTransactionDetail.aggregate([
     {
@@ -81,7 +87,7 @@ module.exports.getProfitLoss = async ({
   ]);
   const totalsById = new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
 
-  const report = buildProfitLoss({ accounts: reportAccounts, totalsById, headOf });
+  const report = buildProfitLoss({ accounts: reportAccounts, totalsById, headPathOf });
   // totals cover every row, only the rows are paged; amounts are rounded to the precision of the site here, after the
   // totals were added up from the raw balances
   const { items, pagination } = paginateRows(buildRows({ ...report, lang, precision }), page, limit);
