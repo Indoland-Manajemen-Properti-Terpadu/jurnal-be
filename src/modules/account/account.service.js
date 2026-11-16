@@ -40,6 +40,7 @@ const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model
 const { AccountMapping } = require('../setting/setting.model');
 const { Tax } = require('../tax/tax.model');
 const { findReferencesTo, describeReferences } = require('./account.references');
+const { accountNumberCategoryError, resolveImportColumns, cellOf } = require('./account.numbering');
 const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
@@ -259,6 +260,25 @@ const runInTransaction = async (externalSession, work) => {
   }
 };
 
+const ACCOUNT_NUMBER_TAKEN = (accountNumber) => `Nomor akun ${accountNumber} sudah dipakai akun lain`;
+
+/**
+ * The first digit of an account number is its class (1 aset ... 8 beban lainnya) and must match the category,
+ * otherwise reports place the account in the wrong section.
+ * @param {string} accountNumber
+ * @param {ObjectId|Object} category id or document
+ * @param {ClientSession} [session]
+ */
+const assertNumberMatchesCategory = async (accountNumber, category, session = null) => {
+  if (!accountNumber || !category) return;
+  const doc =
+    category.categoryID !== undefined
+      ? category
+      : await CategoryAccount.findById(idOf(category)).setOptions({ autopopulate: false }).session(session).lean();
+  const error = accountNumberCategoryError(accountNumber, doc);
+  if (error) throw new ApiError(httpStatus.BAD_REQUEST, error);
+};
+
 const hasJournalHistory = async (accountId, session = null) =>
   !!(await JournalTransactionDetail.findOne({ account: accountId }).select('_id').session(session));
 
@@ -431,10 +451,17 @@ module.exports.updateAccountById = async (accountId, updateBody, site) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat diubah');
     }
     if (fields.accountNumber && (await Account.isAccountNumberExist(fields.accountNumber, account.site, accountId))) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Account number already taken');
+      throw new ApiError(httpStatus.BAD_REQUEST, ACCOUNT_NUMBER_TAKEN(fields.accountNumber));
     }
 
     const changesCategory = changed.includes('category');
+    if (changesCategory || changed.includes('accountNumber')) {
+      await assertNumberMatchesCategory(
+        changed.includes('accountNumber') ? fields.accountNumber : account.accountNumber,
+        changesCategory ? fields.category : account.category,
+        session
+      );
+    }
     if (
       changesCategory &&
       (isHeadAccount(account) || (await Account.exists({ subAccount: account._id, site }).session(session)))
@@ -554,8 +581,19 @@ const createHeadAccount = async (requestBody, externalSession = null) =>
  */
 module.exports.createAccount = async (requestBody, externalSession = null) => {
   if (requestBody.accountNumber && (await Account.isAccountNumberExist(requestBody.accountNumber, requestBody.site))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Account Number already registered!');
+    throw new ApiError(httpStatus.BAD_REQUEST, ACCOUNT_NUMBER_TAKEN(requestBody.accountNumber));
   }
+
+  // a new head takes the category of its first sub account when none is sent
+  let categoryId = requestBody.category;
+  if (!categoryId && requestBody.subAccountId) {
+    const sub = await Account.findOne({ _id: requestBody.subAccountId, site: requestBody.site })
+      .setOptions({ autopopulate: false })
+      .select('category')
+      .session(externalSession);
+    categoryId = sub ? sub.category : null;
+  }
+  await assertNumberMatchesCategory(requestBody.accountNumber, categoryId, externalSession);
 
   if (requestBody.headAccountId) {
     return createSubAccount(requestBody, externalSession);
@@ -653,6 +691,25 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
       })
     );
 
+    // an account still used by configuration or documents (default mapping, tax, product, ...) cannot be deleted,
+    // otherwise those settings point to a deleted account
+    const references = await findReferencesTo(allIdsToDelete, { session });
+    if (references.size > 0) {
+      const usedIds = [...references.keys()];
+      const used = await Account.find({ _id: { $in: usedIds } }, 'name')
+        .setOptions({ autopopulate: false })
+        .session(session)
+        .lean();
+      const nameOf = new Map(used.map((a) => [String(a._id), a.name]));
+      const details = usedIds.map((id) => `"${nameOf.get(id) || id}" (${describeReferences(references.get(id))})`);
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Akun sedang dipakai sehingga tidak dapat dihapus: ${details.join(
+          '; '
+        )}. Ganti akun di pengaturan tersebut terlebih dahulu`
+      );
+    }
+
     // Remove from AccountDraft
     const accountDraftF = await AccountDraft.findOne({ site }).session(session);
     if (accountDraftF) {
@@ -723,20 +780,24 @@ module.exports.importAccount = async (file, site) => {
   try {
     const workbook = XLSX.readFile(file.path);
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const sheetRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true }).slice(1);
+    const allRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true });
+    // columns are found by header name, so a file with other or reordered columns is not read into the wrong field
+    const { columns, error: headerError } = resolveImportColumns(allRows[0]);
+    if (headerError) throw new ApiError(httpStatus.BAD_REQUEST, headerError);
+    const sheetRows = allRows.slice(1);
 
     // sheet row number is kept (header = row 1) so messages point to the right line; blank lines are skipped
     const items = sheetRows
       .map((row, i) => ({
         id: i,
         rowNumber: i + 2,
-        accountNumber: cellText(row[0]),
-        name: cellText(row[1]),
-        categoryID: cellText(row[2]),
-        isContraText: cellText(row[3]),
-        defaultTaxText: cellText(row[4]),
-        desc: cellText(row[5]),
-        headAccountNumber: cellText(row[6]),
+        accountNumber: cellText(cellOf(row, columns, 'accountNumber')),
+        name: cellText(cellOf(row, columns, 'name')),
+        categoryID: cellText(cellOf(row, columns, 'categoryID')),
+        isContraText: cellText(cellOf(row, columns, 'isContraText')),
+        defaultTaxText: cellText(cellOf(row, columns, 'defaultTaxText')),
+        desc: cellText(cellOf(row, columns, 'desc')),
+        headAccountNumber: cellText(cellOf(row, columns, 'headAccountNumber')),
       }))
       .filter((item) => item.accountNumber || item.name || item.categoryID || item.headAccountNumber);
 
@@ -806,7 +867,7 @@ module.exports.importAccount = async (file, site) => {
       };
 
       if (!item.accountNumber) fail('accountNumber', 'Account number is required');
-      else if (dbByNumber.has(item.accountNumber)) fail('accountNumber', 'Account number has been registered');
+      else if (dbByNumber.has(item.accountNumber)) fail('accountNumber', ACCOUNT_NUMBER_TAKEN(item.accountNumber));
       else if (numberCount.get(item.accountNumber) > 1) fail('accountNumber', 'Account number is duplicated in the file');
 
       if (!item.name) fail('name', 'Account name is required');
@@ -816,6 +877,10 @@ module.exports.importAccount = async (file, site) => {
       // eslint-disable-next-line no-await-in-loop
       const category = item.categoryID ? await findCategory(item.categoryID) : null;
       if (!category) fail('categoryID', 'Category is not exist');
+      else if (item.accountNumber) {
+        const numberError = accountNumberCategoryError(item.accountNumber, category);
+        if (numberError) fail('accountNumber', numberError);
+      }
 
       const isContra = parseYesNo(item.isContraText);
       if (isContra === undefined) fail('isContra', 'Is Contra must be Ya or Tidak');
@@ -1665,10 +1730,18 @@ module.exports.downloadImportTemplate = async () => {
   const template = sheetFrom(
     IMPORT_HEADERS,
     [
-      ['1100', 'Kas dan Bank', 'KB', 'Tidak', '', 'Akun induk, hanya mengelompokkan sub akun', ''],
-      ['1101', 'Kas Besar', 'KB', 'Tidak', '', '', '1100'],
-      ['1102', 'Bank BCA', 'KB', 'Tidak', '', '', '1100'],
-      ['1501', 'Akumulasi Penyusutan Kendaraan', 'AT', 'Ya', '', 'Akun kontra: saldo normal berlawanan dengan kategori', ''],
+      ['1-19000', 'Kas dan Bank Proyek', 'KB', 'Tidak', '', 'Akun induk, hanya mengelompokkan sub akun', ''],
+      ['1-19001', 'Kas Besar Proyek', 'KB', 'Tidak', '', '', '1-19000'],
+      ['1-19002', 'Bank BCA Proyek', 'KB', 'Tidak', '', '', '1-19000'],
+      [
+        '1-59001',
+        'Akumulasi Penyusutan Kendaraan Proyek',
+        'AT',
+        'Ya',
+        '',
+        'Akun kontra: saldo normal berlawanan dengan kategori',
+        '',
+      ],
     ],
     [20, 40, 14, 20, 28, 40, 20]
   );
@@ -1676,7 +1749,11 @@ module.exports.downloadImportTemplate = async () => {
   const guide = sheetFrom(
     ['Kolom', 'Wajib', 'Keterangan'],
     [
-      ['Account Number', 'Ya', 'Nomor akun, unik di seluruh akun.'],
+      [
+        'Account Number',
+        'Ya',
+        'Nomor akun, unik di seluruh akun, format seperti 1-10000. Angka pertama harus sesuai kategori: 1 aset (KB, AR, PSD, ALL, AT, DA, ALN), 2 kewajiban (AP, KLL, KJP), 3 ekuitas (EKU), 4 pendapatan (PDP), 5 HPP, 6 beban (BOP), 7 pendapatan lainnya (PLN), 8 beban lainnya (BLN).',
+      ],
       ['Account Name', 'Ya', 'Nama akun, unik.'],
       ['Category ID', 'Ya', 'Kode kategori (lihat daftar di bawah). Menentukan saldo normal akun.'],
       ['Is Contra', 'Tidak', 'Ya/Tidak (default Tidak). Akun kontra memiliki saldo normal berlawanan dengan kategorinya.'],
@@ -1688,6 +1765,11 @@ module.exports.downloadImportTemplate = async () => {
         `Nomor akun induk bila akun ini sub akun. Induk boleh akun yang sudah ada atau baris lain di file (termasuk sub akun, sehingga hierarki bisa bertingkat sampai ${MAX_ACCOUNT_DEPTH} level), harus satu kategori dan belum punya riwayat jurnal. Akun induk tidak dapat diposting transaksi, saldonya adalah total sub akunnya.`,
       ],
       ['', '', 'Saldo awal tidak diisi di sini, gunakan menu Saldo Awal.'],
+      [
+        '',
+        '',
+        'Kolom dibaca berdasarkan nama header di baris pertama, bukan urutannya. Kolom lain di luar daftar ini diabaikan.',
+      ],
       ['', '', ''],
       ['Category ID', 'Nama Kategori', 'Saldo Normal'],
       ...categories.map((c) => [c.categoryID, c.name, c.isDebit ? 'Debit' : 'Kredit']),
