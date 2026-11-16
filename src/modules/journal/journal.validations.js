@@ -6,6 +6,7 @@ const {
   isTransactionDateAllowed,
   MESSAGES: JOURNAL_RULE_MESSAGES,
 } = require('./journal.rules');
+const { TRANSACTION_TYPES, MANUAL_TRANSACTION_TYPES } = require('./journal.constant');
 
 const SORT_OPTIONS = ['transactionDate', 'transactionNumber', 'createdAt'].flatMap((f) => [f, `${f}:asc`, `${f}:desc`]);
 
@@ -28,7 +29,7 @@ module.exports.getJournals = {
       Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'),
       Joi.array().items(Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'))
     ),
-    transactionType: Joi.string().valid('DEFAULT', 'OPENING_BALANCE', 'EXPENSE', 'CLOSING'),
+    transactionType: Joi.string().valid(...TRANSACTION_TYPES),
     source: Joi.string().valid('manual', 'system'),
     account: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
     tags: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
@@ -61,7 +62,7 @@ module.exports.exportJournals = {
         Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'),
         Joi.array().items(Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'))
       ),
-      transactionType: Joi.string().valid('DEFAULT', 'OPENING_BALANCE', 'EXPENSE', 'CLOSING'),
+      transactionType: Joi.string().valid(...TRANSACTION_TYPES),
       source: Joi.string().valid('manual', 'system'),
       account: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
       tags: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
@@ -114,6 +115,8 @@ module.exports.createJournal = {
   body: Joi.object().keys({
     transactionNumber: Joi.number(),
     transactionDate: Joi.date().format('YYYY-MM-DD').required().custom(transactionDateRule),
+    // Transfer Uang / Terima Uang / Kirim Uang; omitted = DEFAULT
+    transactionType: Joi.string().valid(...MANUAL_TRANSACTION_TYPES),
     transactionDetail: Joi.array()
       .items(
         Joi.object()

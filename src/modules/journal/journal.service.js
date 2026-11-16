@@ -28,6 +28,7 @@ const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model
 const { Account } = AccountModule.model;
 const { getSourceLabel } = require('./journal.source');
 const { getLineError, hasDistinctAccounts, isTransactionDateAllowed } = require('./journal.rules');
+const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
 const {
   assertPostableAccounts,
   isHeadAccount,
@@ -323,6 +324,14 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
   //   options: { autopopulate: false },
   // });
 
+  // running balance over every posting of the account (like the general ledger), not only this page or day
+  const allPostings = await JournalTransactionDetail.find(
+    { account: accountId, site: filter.site, deleted: false },
+    { debit: 1, credit: 1, transactionDate: 1, createdAt: 1 },
+    { autopopulate: false }
+  ).lean();
+  const runningById = computeRunningBalances(allPostings, account);
+
   const detailById = detailDocs.reduce((accumulator, detailDoc) => {
     const detail = detailDoc.toJSON();
     accumulator[detail.id] = detail;
@@ -338,7 +347,8 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
 
   const paginateOptions = {
     ...options,
-    sortBy: options.sortBy || 'transactionNumber:desc',
+    // newest first by date, the order the running balance is computed in
+    sortBy: options.sortBy || 'transactionDate:desc,createdAt:desc',
     autopopulate: false,
   };
 
@@ -348,11 +358,15 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
 
     const transactionDetails = (journal.transactionDetail || [])
       .map((detailId) => detailById[detailId])
-      .filter((detailId) => Boolean(detailId));
+      .filter((detailId) => Boolean(detailId))
+      .map((detail) => ({ ...detail, balance: balanceAfterJournal([detail.id], runningById) }));
 
     const credit = _.sumBy(transactionDetails, 'credit') || 0;
     const debit = _.sumBy(transactionDetails, 'debit') || 0;
-    const balance = transactionDetails.length > 0 && transactionDetails[0].balance ? transactionDetails[0].balance : 0;
+    const balance = balanceAfterJournal(
+      transactionDetails.map((detail) => detail.id),
+      runningById
+    );
 
     return {
       ...journal,

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { TRANSACTION_TYPES } = require('./journal.constant');
 
 const journalTransactionSchema = mongoose.Schema(
   {
@@ -13,7 +14,7 @@ const journalTransactionSchema = mongoose.Schema(
     },
     transactionType: {
       type: String,
-      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE', 'CLOSING'],
+      enum: TRANSACTION_TYPES,
       trim: true,
       default: 'DEFAULT',
     },

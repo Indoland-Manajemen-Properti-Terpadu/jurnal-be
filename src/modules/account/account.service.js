@@ -40,6 +40,7 @@ const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model
 const { AccountMapping } = require('../setting/setting.model');
 const { Tax } = require('../tax/tax.model');
 const { findReferencesTo, describeReferences } = require('./account.references');
+const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
 
@@ -1296,33 +1297,34 @@ module.exports.getAccountDraftLogs = async (site) => {
  * @returns {Promise<void>}
  */
 module.exports.journalUpdateAmountAccount = async (transactionDetail, session = null) => {
+  // Lines on the same account are applied together: handling them in parallel let each line read the
+  // same starting amount, so the last save won and the other lines were lost.
+  const linesByAccount = new Map();
+  transactionDetail.forEach((trans) => {
+    const key = String(trans.account);
+    if (!linesByAccount.has(key)) linesByAccount.set(key, []);
+    linesByAccount.get(key).push(trans);
+  });
+
   await Promise.all(
-    transactionDetail.map(async (trans) => {
-      const account = await Account.findById(trans.account).session(session);
+    [...linesByAccount.entries()].map(async ([accountId, lines]) => {
+      const account = await Account.findById(accountId).session(session);
       if (!account) return;
 
-      const isDebit = account.category?.isDebit ?? true;
-      const isContra = account.isContra || false;
+      const { total } = applyLinesToAmount(lines, account, 0);
+      // $inc so a journal saved at the same time on this account is not lost either
+      const updated = await Account.findOneAndUpdate(
+        { _id: account._id },
+        { $inc: { amount: total }, $set: { isLocked: true } }, // lock account once it has a journal transaction
+        { new: true, session, autopopulate: false }
+      );
 
-      const debit = trans.debit || 0;
-      const credit = trans.credit || 0;
-
-      let impact = 0;
-      if (isDebit) {
-        impact = isContra ? credit - debit : debit - credit;
-      } else {
-        impact = isContra ? debit - credit : credit - debit;
-      }
-
-      account.amount += impact;
-
-      // Attach the new balance snapshot to the transaction detail
-      trans.balance = account.amount;
-
-      // Lock account once it has a journal transaction
-      account.isLocked = true;
-
-      await account.save({ session });
+      // Attach the balance snapshot after each line to the transaction detail
+      const { balances } = applyLinesToAmount(lines, account, (updated ? updated.amount : account.amount + total) - total);
+      lines.forEach((trans, i) => {
+        // eslint-disable-next-line no-param-reassign
+        trans.balance = balances[i];
+      });
     })
   );
 };
