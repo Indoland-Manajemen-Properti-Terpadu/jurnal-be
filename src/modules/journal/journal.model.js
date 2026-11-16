@@ -8,6 +8,12 @@ const journalTransactionSchema = mongoose.Schema(
       type: Number,
       trim: true,
     },
+    // custom transaction number typed by the user (e.g. "QA-JRNL-001"); null = only the auto number
+    referenceNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
     transactionDate: {
       type: Date,
       trim: true,
@@ -91,6 +97,16 @@ journalTransactionSchema.index({ transactionDetail: 1 });
 journalTransactionSchema.index(
   { site: 1, externalId: 1 },
   { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } }
+);
+
+// a custom number is unique per site, ignoring case; soft-deleted journals free their number
+journalTransactionSchema.index(
+  { site: 1, referenceNumber: 1 },
+  {
+    unique: true,
+    collation: { locale: 'en', strength: 2 },
+    partialFilterExpression: { referenceNumber: { $type: 'string' }, deleted: false },
+  }
 );
 
 // add plugin that converts mongoose to json

@@ -4,6 +4,8 @@ const {
   hasDistinctAccounts,
   getMaxTransactionDate,
   isTransactionDateAllowed,
+  normalizeReferenceNumber,
+  MAX_AMOUNT,
 } = require('../../../src/modules/journal/journal.rules');
 const { createJournal } = require('../../../src/modules/journal/journal.validations');
 
@@ -108,5 +110,49 @@ describe('createJournal validation (cases from the frontend team)', () => {
       )
     );
     expect(error.message).toBe(MESSAGES.futureDate);
+  });
+
+  test('rejects the same account on debit and credit (QA journal #15401)', () => {
+    const { error } = validateBody(
+      body([
+        { account: CASH, debit: 100000, credit: 0 },
+        { account: CASH, debit: 0, credit: 100000 },
+      ])
+    );
+    expect(error.message).toBe(MESSAGES.sameAccount);
+  });
+
+  test('accepts the maximum amount and rejects anything above it with a clear message', () => {
+    const lines = (amount) => [
+      { account: CASH, debit: amount, credit: 0 },
+      { account: BANK, debit: 0, credit: amount },
+    ];
+    expect(validateBody(body(lines(MAX_AMOUNT))).error).toBeUndefined();
+    expect(validateBody(body(lines(MAX_AMOUNT + 1))).error.message).toBe(MESSAGES.maxAmount);
+    // 99.999.999.999.999.999.999 from QA: too large for a JS number, same message instead of "must be a safe number"
+    expect(validateBody(body(lines('99999999999999999999'))).error.message).toBe(MESSAGES.maxAmount);
+    expect(getLineError({ debit: MAX_AMOUNT + 1 })).toBe(MESSAGES.maxAmount);
+  });
+
+  test('accepts a custom alphanumeric transaction number and trims it', () => {
+    const { error, value } = validateBody({
+      ...body([
+        { account: CASH, debit: 1000, credit: 0 },
+        { account: BANK, debit: 0, credit: 1000 },
+      ]),
+      referenceNumber: '  QA-JRNL-001 ',
+    });
+    expect(error).toBeUndefined();
+    expect(value.referenceNumber).toBe('QA-JRNL-001');
+  });
+});
+
+describe('normalizeReferenceNumber', () => {
+  test('trims and turns empty values into null', () => {
+    expect(normalizeReferenceNumber(' QA-JRNL-001 ')).toBe('QA-JRNL-001');
+    expect(normalizeReferenceNumber('   ')).toBeNull();
+    expect(normalizeReferenceNumber('')).toBeNull();
+    expect(normalizeReferenceNumber(null)).toBeNull();
+    expect(normalizeReferenceNumber(undefined)).toBeNull();
   });
 });

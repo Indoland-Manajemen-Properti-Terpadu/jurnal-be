@@ -103,7 +103,7 @@ module.exports.getGeneralLedger = async (filter) => {
             localField: '_id',
             foreignField: 'transactionDetail',
             as: 'journal',
-            pipeline: [{ $match: { deleted: false } }, { $project: { transactionNumber: 1, notes: 1, transactionDate: 1 } }],
+            pipeline: [{ $match: { deleted: false } }, { $project: { transactionNumber: 1, referenceNumber: 1, notes: 1, transactionDate: 1 } }],
           },
         },
         // a posting is never dropped: the totals above count it too
@@ -118,6 +118,7 @@ module.exports.getGeneralLedger = async (filter) => {
             debit: 1,
             credit: 1,
             transactionNumber: '$journal.transactionNumber',
+            referenceNumber: '$journal.referenceNumber',
             notes: '$journal.notes',
             journalId: '$journal._id',
           },
