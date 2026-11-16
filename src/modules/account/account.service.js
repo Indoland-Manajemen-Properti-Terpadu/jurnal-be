@@ -39,6 +39,7 @@ const { buildOpeningBalanceLines, balanceWithEquity } = require('./openingBalanc
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const { AccountMapping } = require('../setting/setting.model');
 const { Tax } = require('../tax/tax.model');
+const { TAX_ACCOUNT_TYPES, FORBIDDEN_TAX_ACCOUNT_CATEGORIES, isSuggestedTaxCategory } = require('../tax/tax.rules');
 const { findReferencesTo, describeReferences } = require('./account.references');
 const { accountNumberCategoryError, resolveImportColumns, cellOf } = require('./account.numbering');
 const { applyLinesToAmount } = require('../journal/journal.balance');
@@ -1511,7 +1512,9 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
  * by default: the first cannot be posted to, the second only moves through the petty cash module.
  * @param {ObjectId} siteId
  * @param {Object} [options]
- * @param {'debit'|'credit'} [options.type] normal balance of the account (a contra account is the opposite of its category)
+ * @param {'debit'|'credit'|'sales'|'purchase'|'tax_sales'|'tax_purchase'} [options.type] debit / credit: normal balance
+ *   (a contra account is the opposite of its category); sales / purchase: categories a product account may use;
+ *   tax_sales / tax_purchase: accounts a tax may use, the usual ones first with `isSuggested: true`
  * @param {boolean} [options.isBankAndCash]
  * @param {boolean} [options.includePettyCashAccount]
  * @param {boolean} [options.includeHeadAccount]
@@ -1532,6 +1535,18 @@ module.exports.getSimpleAccounts = async (
     query.category = { $in: categories.map((c) => c._id) };
   }
 
+  // type tax_sales / tax_purchase: every category except the ones a tax must not post to (see tax.rules.js)
+  const isTaxType = Object.prototype.hasOwnProperty.call(TAX_ACCOUNT_TYPES, type);
+  if (isTaxType) {
+    const forbidden = await CategoryAccount.find(
+      { categoryID: { $in: Object.keys(FORBIDDEN_TAX_ACCOUNT_CATEGORIES) } },
+      { _id: 1 }
+    )
+      .setOptions({ autopopulate: false })
+      .lean();
+    query.category = { $nin: forbidden.map((c) => c._id) };
+  }
+
   if (isBankAndCash !== undefined) {
     query.isBankAndCash = isBankAndCash;
   }
@@ -1548,9 +1563,26 @@ module.exports.getSimpleAccounts = async (
 
   const accounts = await Account.find(query)
     .setOptions({ autopopulate: false })
-    .populate({ path: 'category', select: 'isDebit', options: { autopopulate: false } })
+    .populate({ path: 'category', select: 'isDebit categoryID name', options: { autopopulate: false } })
     .sort({ accountNumber: 1 })
     .lean();
+
+  if (isTaxType) {
+    const rows = accounts.map((account) => ({
+      id: account._id.toString(),
+      name: account.name,
+      accountNumber: account.accountNumber,
+      type: getNormalBalance(account),
+      normalBalance: getNormalBalance(account),
+      isContra: account.isContra,
+      categoryID: account.category ? account.category.categoryID : null,
+      categoryName: account.category ? account.category.name : null,
+      isSuggested: isSuggestedTaxCategory(type, account.category && account.category.categoryID),
+      ...accountFlags(account),
+    }));
+    // stable sort: suggested accounts first, each group still by account number
+    return [...rows.filter((a) => a.isSuggested), ...rows.filter((a) => !a.isSuggested)];
+  }
 
   return (
     accounts
