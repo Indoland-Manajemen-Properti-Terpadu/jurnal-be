@@ -1,5 +1,31 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
+const { PERIOD_ACTION, getPeriodStatus } = require('./accountingPeriod.rules');
+
+const activitySchema = mongoose.Schema(
+  {
+    action: {
+      type: String,
+      enum: Object.values(PERIOD_ACTION),
+      required: true,
+    },
+    performedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    performedAt: {
+      type: Date,
+      default: Date.now,
+    },
+    // UPDATE only: [{ field, from, to }]
+    changes: {
+      type: [{ _id: false, field: String, from: mongoose.Schema.Types.Mixed, to: mongoose.Schema.Types.Mixed }],
+      default: [],
+    },
+  },
+  { _id: false, id: false }
+);
 
 const accountingPeriodSchema = mongoose.Schema(
   {
@@ -50,6 +76,27 @@ const accountingPeriodSchema = mongoose.Schema(
       type: Date,
       default: null,
     },
+    // last time the period was switched off (a LOCK through PATCH isActive=false); reopen has its own fields
+    deactivatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    deactivatedAt: {
+      type: Date,
+      default: null,
+    },
+    // set together with mongoose-delete's deleted/deletedAt
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    // audit trail: create, edit, (de)activate, delete, reopen (who and when)
+    activities: {
+      type: [activitySchema],
+      default: [],
+    },
     closingJournalId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'JournalTransaction',
@@ -62,19 +109,24 @@ const accountingPeriodSchema = mongoose.Schema(
   },
   {
     timestamps: true,
+    toJSON: { virtuals: true },
   }
 );
+
+accountingPeriodSchema.virtual('status').get(function () {
+  return getPeriodStatus(this);
+});
 
 accountingPeriodSchema.plugin(toJSON);
 accountingPeriodSchema.plugin(paginate);
 accountingPeriodSchema.plugin(mongooseDelete, { deletedAt: true });
 
-accountingPeriodSchema.pre('find', function () {
-  this.where({ deleted: false });
-});
-accountingPeriodSchema.pre('findOne', function () {
-  this.where({ deleted: false });
-});
+// Soft-deleted periods are hidden unless the query filters on `deleted` itself (the history may ask for them)
+function excludeDeleted() {
+  if (this.getFilter().deleted === undefined) this.where({ deleted: false });
+}
+accountingPeriodSchema.pre('find', excludeDeleted);
+accountingPeriodSchema.pre('findOne', excludeDeleted);
 
 /**
  * @typedef AccountingPeriod

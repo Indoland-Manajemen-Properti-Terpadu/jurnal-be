@@ -128,3 +128,50 @@ describe('assertCloseDatesAllowed', () => {
     expect(run).toThrow(/maksimal 1 tahun.*paling lambat 01\/01\/2025/);
   });
 });
+
+describe('getPeriodStatus', () => {
+  test('deleted wins over everything, a reopened CLOSE is REOPENED, else active flag', () => {
+    expect(rules.getPeriodStatus(lock({ deleted: true }))).toBe('DELETED');
+    expect(rules.getPeriodStatus(lock({ deleted: true, isActive: false }))).toBe('DELETED');
+    expect(rules.getPeriodStatus(close({ isActive: false, reopenedAt: new Date() }))).toBe('REOPENED');
+    expect(rules.getPeriodStatus(lock())).toBe('ACTIVE');
+    expect(rules.getPeriodStatus(lock({ isActive: false }))).toBe('INACTIVE');
+  });
+});
+
+describe('buildUpdateActivities', () => {
+  const at = new Date('2026-11-16T00:00:00Z');
+  const base = lock({ name: 'QA Kunci Uji', startDate: new Date('2025-01-01'), endDate: new Date('2025-01-31') });
+
+  test('a date change is one UPDATE entry with from/to', () => {
+    const entries = rules.buildUpdateActivities(base, { endDate: '2025-02-28' }, 'u1', at);
+    expect(entries).toEqual([
+      {
+        action: 'UPDATE',
+        performedBy: 'u1',
+        performedAt: at,
+        changes: [{ field: 'endDate', from: base.endDate, to: '2025-02-28' }],
+      },
+    ]);
+  });
+
+  test('unchanged values (same day in another format) leave no entry', () => {
+    expect(rules.buildUpdateActivities(base, { startDate: '2025-01-01', name: 'QA Kunci Uji' }, 'u1', at)).toEqual([]);
+    expect(rules.buildUpdateActivities(base, { isActive: true }, 'u1', at)).toEqual([]);
+  });
+
+  test('switching the lock off and on is recorded as DEACTIVATE / ACTIVATE', () => {
+    expect(rules.buildUpdateActivities(base, { isActive: false }, 'u1', at)).toEqual([
+      { action: 'DEACTIVATE', performedBy: 'u1', performedAt: at, changes: [] },
+    ]);
+    expect(rules.buildUpdateActivities({ ...base, isActive: false }, { isActive: true }, 'u2', at)).toEqual([
+      { action: 'ACTIVATE', performedBy: 'u2', performedAt: at, changes: [] },
+    ]);
+  });
+
+  test('edit and deactivate in one PATCH give two entries', () => {
+    const entries = rules.buildUpdateActivities(base, { name: 'Baru', isActive: false }, 'u1', at);
+    expect(entries.map((e) => e.action)).toEqual(['UPDATE', 'DEACTIVATE']);
+    expect(entries[0].changes).toEqual([{ field: 'name', from: 'QA Kunci Uji', to: 'Baru' }]);
+  });
+});

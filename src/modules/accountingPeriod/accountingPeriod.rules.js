@@ -128,8 +128,68 @@ const assertNoOpenPettyCashItems = (check) => {
   );
 };
 
+/** Status shown in the period history. */
+const PERIOD_STATUS = { ACTIVE: 'ACTIVE', INACTIVE: 'INACTIVE', REOPENED: 'REOPENED', DELETED: 'DELETED' };
+
+/** @param {Object} period { deleted, type, reopenedAt, isActive } */
+const getPeriodStatus = (period) => {
+  if (period.deleted) return PERIOD_STATUS.DELETED;
+  if (period.type === PERIOD_TYPE.CLOSE && period.reopenedAt) return PERIOD_STATUS.REOPENED;
+  return period.isActive ? PERIOD_STATUS.ACTIVE : PERIOD_STATUS.INACTIVE;
+};
+
+/** Actions recorded in a period's activity log. */
+const PERIOD_ACTION = {
+  CREATE: 'CREATE',
+  UPDATE: 'UPDATE',
+  DEACTIVATE: 'DEACTIVATE',
+  ACTIVATE: 'ACTIVATE',
+  DELETE: 'DELETE',
+  REOPEN: 'REOPEN',
+};
+
+const TRACKED_FIELDS = ['name', 'startDate', 'endDate', 'notes'];
+const DATE_FIELDS = ['startDate', 'endDate'];
+
+const sameValue = (field, a, b) => {
+  if (DATE_FIELDS.includes(field)) return toTime(a) === toTime(b);
+  return (a == null ? '' : String(a)) === (b == null ? '' : String(b));
+};
+
+/**
+ * Activity log entries for a PATCH, so a lock that is moved, switched off or back on leaves a trace of who did it
+ * and what it covered before. A change of the active flag is its own entry (it frees or freezes transactions).
+ * @param {Object} period existing period
+ * @param {Object} updateBody requested changes
+ * @param {string} performedBy user id
+ * @param {Date} [at]
+ * @returns {Array<Object>} entries to append (empty if nothing changes)
+ */
+const buildUpdateActivities = (period, updateBody, performedBy, at = new Date()) => {
+  const entries = [];
+  const changes = TRACKED_FIELDS.filter(
+    (field) => updateBody[field] !== undefined && !sameValue(field, period[field], updateBody[field])
+  ).map((field) => ({ field, from: period[field] == null ? null : period[field], to: updateBody[field] }));
+  if (changes.length > 0) {
+    entries.push({ action: PERIOD_ACTION.UPDATE, performedBy, performedAt: at, changes });
+  }
+  if (updateBody.isActive !== undefined && Boolean(updateBody.isActive) !== Boolean(period.isActive)) {
+    entries.push({
+      action: updateBody.isActive ? PERIOD_ACTION.ACTIVATE : PERIOD_ACTION.DEACTIVATE,
+      performedBy,
+      performedAt: at,
+      changes: [],
+    });
+  }
+  return entries;
+};
+
 module.exports = {
   PERIOD_TYPE,
+  PERIOD_STATUS,
+  PERIOD_ACTION,
+  getPeriodStatus,
+  buildUpdateActivities,
   assertNoOpenPettyCashItems,
   assertCloseDatesAllowed,
   CLOSE_EDITABLE_FIELDS,

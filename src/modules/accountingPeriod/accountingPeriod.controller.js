@@ -16,14 +16,18 @@ module.exports.createPeriod = catchAsync(async (req, res) => {
 
 module.exports.getPeriods = catchAsync(async (req, res) => {
   const filter = { site: req.site.id };
-  const { type, isActive } = req.query;
+  const { type, isActive, includeDeleted } = req.query;
   if (type) filter.type = type;
   if (isActive !== undefined) filter.isActive = isActive === 'true';
 
   const options = pick(req.query, ['sortBy', 'limit', 'page']);
   if (!options.sortBy) options.sortBy = 'startDate:desc';
 
-  const data = await accountingPeriodService.getPeriods(filter, options);
+  const data = await accountingPeriodService.getPeriods(
+    filter,
+    options,
+    includeDeleted === true || includeDeleted === 'true'
+  );
   return ApiResponse.success(res, httpStatus.OK, 'Get periods success', data);
 });
 
@@ -33,12 +37,12 @@ module.exports.getPeriod = catchAsync(async (req, res) => {
 });
 
 module.exports.updatePeriod = catchAsync(async (req, res) => {
-  const data = await accountingPeriodService.updatePeriod(req.params.id, req.body, req.site.id);
+  const data = await accountingPeriodService.updatePeriod(req.params.id, req.body, req.site.id, req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Periode berhasil diupdate', data);
 });
 
 module.exports.deletePeriod = catchAsync(async (req, res) => {
-  await accountingPeriodService.deletePeriod(req.params.id, req.site.id);
+  await accountingPeriodService.deletePeriod(req.params.id, req.site.id, req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Periode berhasil dihapus');
 });
 
