@@ -371,9 +371,10 @@ module.exports.deletePeriod = async (id, site, performedBy) => {
   } catch (error) {
     throw toApiError(error);
   }
-  period.deletedBy = performedBy;
   period.activities.push({ action: rules.PERIOD_ACTION.DELETE, performedBy, performedAt: new Date() });
-  await period.delete(); // mongoose-delete: sets deleted/deletedAt and saves the document
+  // mongoose-delete sets deleted/deletedAt and writes its argument to deletedBy (the schema has that path), then saves;
+  // without the argument it would overwrite deletedBy with null
+  await period.delete(performedBy);
   logger.info('Accounting period deleted', { id, site, performedBy });
   return period;
 };
