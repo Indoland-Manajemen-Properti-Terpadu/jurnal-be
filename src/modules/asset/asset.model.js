@@ -3,6 +3,7 @@ const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models
 
 const ASSET_STATUS = ['pending', 'active', 'fully_depreciated', 'disposed'];
 const { ASSET_CONDITION } = require('./asset.info');
+const { DISPOSAL_TYPE } = require('./asset.constant');
 
 // vendor as free text, the way proapps keeps it
 const vendorSchema = mongoose.Schema(
@@ -67,6 +68,14 @@ const assetSchema = mongoose.Schema(
     disposalDate: { type: Date, default: null },
     disposalPrice: { type: Number, default: null },
     disposalGainLoss: { type: Number, default: null },
+    // last month (YYYY-MM) whose depreciation was booked as a journal; accumulatedDepreciation follows it
+    depreciatedThrough: { type: String, default: null },
+    // a deleted asset (entered by mistake): who deleted it and why
+    deleteReason: { type: String, trim: true, default: null },
+    deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, autopopulate: false },
+    // why the asset left the books, and the approved berita acara behind a write-off (damaged / lost)
+    disposalType: { type: String, enum: [...DISPOSAL_TYPE, null], default: null },
+    disposalReport: { type: mongoose.Schema.Types.ObjectId, ref: 'AssetReport', default: null, autopopulate: false },
     notes: { type: String, trim: true, default: null },
     // descriptive data kept by proapps (or entered here for assets created here); shown on the asset's journals
     brand: { type: String, trim: true, default: null },

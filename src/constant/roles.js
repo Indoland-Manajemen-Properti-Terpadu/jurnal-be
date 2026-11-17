@@ -47,6 +47,11 @@ const MENU = {
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
   PURCHASE_REPORT: 'JP-PURCH-RPT',
   ASSET: 'JP-ASSET',
+  // submitting an asset release report (berita acara: sold, scrapped, fully depreciated, damaged, lost); the Asset right to
+  // change an asset does not give it. Approving has its own menu below
+  ASSET_WRITE_OFF: 'JP-ASSET-WO',
+  // approval of an asset write-off report (berita acara rusak berat / hilang); who approves is set in Settings > Alur Persetujuan
+  ASSET_WRITE_OFF_APPROVAL: 'JP-ASSET-APR-WO',
   // stock and warehouses; sub menus (stock card, transfer, adjustment, opname) are added with their routes
   STOCK: 'JP-STOCK',
 };

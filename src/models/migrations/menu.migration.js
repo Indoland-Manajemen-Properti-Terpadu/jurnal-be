@@ -494,10 +494,38 @@ const data = [
     actions: {
       read: 'Melihat daftar aset tetap, ringkasan nilai buku, detail aset, jadwal penyusutan, dan jurnalnya.',
       create: 'Menambah aset tetap baru dari sini (aset ikut dibuat di proapps untuk perawatan).',
+      delete:
+        'Menghapus aset yang salah input dan belum punya kegiatan (aset pending, atau aktif yang baru punya jurnal perolehan, yang dibatalkan dengan jurnal pembalik). Aset yang sudah punya jurnal penyusutan, pelepasan, atau berita acara tidak bisa dihapus.',
       update:
-        'Mengubah aset, mengaktifkan aset pending (memilih akun COA dan penyusutan, membuat jurnal perolehan), dan melepas aset (jual atau buang, membuat jurnal pelepasan).',
+        'Mengubah aset, mengaktifkan aset pending (memilih akun COA dan penyusutan, membuat jurnal perolehan), dan membukukan penyusutan bulanan (jurnal beban dan akumulasi penyusutan). Mengajukan pelepasan aset ada di menu Pengajuan Berita Acara Aset.',
     },
-    enabled: ['c', 'r', 'u'],
+    enabled: ['c', 'r', 'u', 'd'],
+  },
+  {
+    menuId: MENU.ASSET_WRITE_OFF,
+    name: 'Pengajuan Berita Acara Aset',
+    parentMenuId: MENU.ASSET,
+    description:
+      'Siapa yang boleh mengajukan pelepasan aset: dijual, dibuang, habis disusutkan, rusak berat, atau hilang. Aset tidak bisa dilepas tanpa berita acara yang disetujui (lihat menu Persetujuan Berita Acara Aset). Pengaju mengunggah tanda tangan dan bukti pendukung.',
+    actions: {
+      read: 'Melihat daftar dan detail berita acara aset dan mengunduh PDF-nya.',
+      create:
+        'Mengajukan berita acara pelepasan aset beserta tanda tangan dan bukti pendukung, dan menambah bukti selama berita acara menunggu persetujuan. Aset tetap aktif sampai berita acara disetujui.',
+    },
+    enabled: ['c', 'r'],
+  },
+  {
+    menuId: MENU.ASSET_WRITE_OFF_APPROVAL,
+    name: 'Persetujuan Berita Acara Aset',
+    parentMenuId: MENU.ASSET,
+    description:
+      'Persetujuan berita acara pelepasan aset (dijual, dibuang, habis disusutkan, rusak berat, atau hilang). Saat disetujui, aset dilepas dan jurnalnya dibukukan. Role penyetuju diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui berita acara yang diajukan sendiri.',
+    actions: {
+      read: 'Melihat berita acara aset yang menunggu persetujuan.',
+      update:
+        'Menyetujui berita acara (aset dilepas dan jurnal pelepasan atau penjualan dibukukan) atau menolaknya dengan alasan.',
+    },
+    enabled: ['r', 'u'],
   },
 ];
 

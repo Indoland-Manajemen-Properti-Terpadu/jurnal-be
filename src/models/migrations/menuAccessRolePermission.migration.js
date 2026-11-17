@@ -134,7 +134,7 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
-      { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
+      { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr, delete: tr },
     ])
   ),
   // 1 - Admin
@@ -168,6 +168,8 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_APPROVAL_PR },
       { menuId: MENU.PURCHASE_APPROVAL_PO },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
+      // the sub menus of Asset follow it (submitting a berita acara: create and read); approving is given by the approval rule
+      { menuId: MENU.ASSET_WRITE_OFF_APPROVAL },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       { menuId: MENU.PURCHASE_APPROVAL_PAY },
     ])

@@ -13,6 +13,7 @@ const moment = require('moment');
 const config = require('../src/config/config');
 require('../src/modules/tag/tag.model'); // Asset autopopulates tags, so the Tag model must be registered
 const { Asset } = require('../src/modules/asset/asset.model');
+const assetService = require('../src/modules/asset/asset.service');
 const proappsClient = require('../src/modules/asset/proapps.client');
 
 const args = process.argv.slice(2);
@@ -30,9 +31,7 @@ const proappsPayload = (asset) => ({
 });
 
 const payloadOf = (asset) =>
-  asset.status === 'disposed'
-    ? { status: 'disposed', disposalDate: moment(asset.disposalDate).format('YYYY-MM-DD') }
-    : { status: asset.status };
+  asset.status === 'disposed' ? assetService.disposedPayload(asset.site, asset) : { status: asset.status };
 
 mongoose
   .connect(config.mongoose.url, config.mongoose.options)
@@ -48,7 +47,7 @@ mongoose
     let sent = 0;
     let failed = 0;
     for (const asset of assets) {
-      const body = payloadOf(asset);
+      const body = await payloadOf(asset);
       const missing = !/^\d+$/.test(String(asset.externalId));
       const line = `${asset.site} ${asset.code} (proapps id ${asset.externalId}) -> ${body.status}`;
       if (!apply) {

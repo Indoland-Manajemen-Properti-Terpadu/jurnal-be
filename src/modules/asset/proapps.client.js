@@ -52,4 +52,12 @@ const createAsset = (siteId, body) => call(siteId, 'POST', '/assets', body);
 const updateAsset = (siteId, externalId, body) =>
   inProapps(externalId) ? call(siteId, 'PUT', `/assets/${externalId}`, body) : Promise.resolve(notInProapps);
 
-module.exports = { notifyStatus, createAsset, updateAsset };
+// before an asset is deleted here, proapps says whether it has no activity there (inspections, tickets)
+const checkDeletable = (siteId, externalId) =>
+  inProapps(externalId) ? call(siteId, 'GET', `/assets/${externalId}/deletable`) : Promise.resolve(notInProapps);
+
+// proapps archives its side of a deleted asset
+const removeAsset = (siteId, externalId, body) =>
+  inProapps(externalId) ? call(siteId, 'DELETE', `/assets/${externalId}`, body) : Promise.resolve(notInProapps);
+
+module.exports = { notifyStatus, createAsset, updateAsset, checkDeletable, removeAsset, inProapps };

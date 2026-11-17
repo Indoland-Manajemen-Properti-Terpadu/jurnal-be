@@ -50,6 +50,16 @@ const APPROVAL_STEPS = {
     highValueLimitField: 'purchaseHighValueLimit',
     defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT, ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
   },
+  ASSET_WRITE_OFF: {
+    key: 'ASSET_WRITE_OFF',
+    feature: 'ASSET',
+    label: 'Berita Acara Aset (Pelepasan / Penghapusan)',
+    menuId: MENU.ASSET_WRITE_OFF_APPROVAL,
+    parentMenuId: MENU.ASSET,
+    // the amount is the book value that is written off
+    supportsAmount: true,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
+  },
   PETTY_CASH_COUNT: {
     key: 'PETTY_CASH_COUNT',
     feature: 'PETTY_CASH',

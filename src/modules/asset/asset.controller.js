@@ -24,7 +24,15 @@ module.exports.getSummary = catchAsync(async (req, res) => {
 
 module.exports.getAssetDetail = catchAsync(async (req, res) => {
   const asset = await assetService.getAssetById(req.params.assetId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Get asset detail success', asset);
+  // `deletion` tells the screen whether the delete button applies (the reason is shown when it does not)
+  const deletion = await assetService.getDeletionStatus(asset);
+  // depreciation that is due but not booked yet (the book value falls when it is booked)
+  const depreciationDue = assetService.getDepreciationDue(asset);
+  return ApiResponse.success(res, httpStatus.OK, 'Get asset detail success', {
+    ...asset.toJSON(),
+    deletion,
+    depreciationDue,
+  });
 });
 
 module.exports.getAssetSchedule = catchAsync(async (req, res) => {
@@ -42,6 +50,14 @@ module.exports.getAssetJournals = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get asset journals success', journals);
 });
 
+// shortcut: the links use the request host, so it must be the address proapps reaches this app at; add a config value if it differs
+module.exports.uploadPhotos = catchAsync(async (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const urls = (req.files || []).map((file) => `${origin}/uploads/${file.filename}`);
+  if (urls.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih minimal satu foto');
+  return ApiResponse.success(res, httpStatus.CREATED, 'Foto berhasil diunggah', { urls });
+});
+
 module.exports.createAsset = catchAsync(async (req, res) => {
   const asset = await assetService.createAsset(req.site.id, req.body, req.user && req.user.id);
   return ApiResponse.success(res, httpStatus.CREATED, 'Aset berhasil dibuat', asset);
@@ -52,12 +68,31 @@ module.exports.updateAsset = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil diperbarui', asset);
 });
 
+module.exports.deleteAsset = catchAsync(async (req, res) => {
+  const asset = await assetService.deleteAsset(req.site.id, req.params.assetId, req.body, req.user && req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil dihapus', asset);
+});
+
+module.exports.deleteAssetByExternalId = catchAsync(async (req, res) => {
+  const asset = await assetService.getAssetByExternalId(req.params.externalId, req.site.id);
+  await assetService.deleteAsset(req.site.id, asset.id, req.body, null, { byProapps: true });
+  return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil dihapus');
+});
+
+module.exports.runDepreciation = catchAsync(async (req, res) => {
+  const result = await assetService.postDepreciation(req.site.id, req.body, req.user && req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Penyusutan dibukukan', result);
+});
+
 module.exports.getDisposalPreview = catchAsync(async (req, res) => {
   const preview = await assetService.getDisposalPreview(req.site.id, req.params.assetId, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Perkiraan pelepasan aset', preview);
 });
 
-module.exports.disposeAsset = catchAsync(async (req, res) => {
-  const asset = await assetService.disposeAsset(req.site.id, req.params.assetId, req.body, req.user && req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Aset berhasil dilepas', asset);
+// every release needs an approved berita acara: it is made with POST /v1/asset-reports and books the journal when approved
+module.exports.disposeAsset = catchAsync(async () => {
+  throw new ApiError(
+    httpStatus.BAD_REQUEST,
+    'Pelepasan aset harus lewat berita acara. Buat berita acara di menu Berita Acara Aset, lalu minta persetujuan'
+  );
 });

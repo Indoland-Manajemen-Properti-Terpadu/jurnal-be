@@ -10,6 +10,7 @@ const {
   startPendingChangeScheduler,
   stopPendingChangeScheduler,
 } = require('./modules/pendingChange/pendingChange.scheduler');
+const { startAssetDepreciationScheduler, stopAssetDepreciationScheduler } = require('./modules/asset/asset.scheduler');
 
 let server;
 mongoose.set('debug', config.mongoose.debug);
@@ -33,11 +34,13 @@ mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => 
   server = app.listen(config.port, () => {
     logger.info(`Listening to port ${config.port}`);
     startPendingChangeScheduler();
+    startAssetDepreciationScheduler();
   });
 });
 
 const exitHandler = () => {
   stopPendingChangeScheduler();
+  stopAssetDepreciationScheduler();
   if (server) {
     server.close(() => {
       logger.info('Server closed');

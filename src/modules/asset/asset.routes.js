@@ -6,6 +6,7 @@ const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const assetController = require('./asset.controller');
 const assetValidation = require('./asset.validations');
+const { uploadPhotos } = require('./asset.upload');
 
 const router = express.Router();
 
@@ -26,7 +27,24 @@ const update = (...additionalMiddlewares) => [
   ...additionalMiddlewares,
 ];
 
+const remove = (...additionalMiddlewares) => [
+  auth(),
+  menuAccess(MENU.ASSET, ACCESS_METHOD.DELETE),
+  ...additionalMiddlewares,
+];
+
+// photos are uploaded first and the asset then carries their links; auth and permission before the files hit the disk
+router.route('/photos').post(create(uploadPhotos, assetController.uploadPhotos));
+
 router.route('/summary').get(read(assetController.getSummary));
+
+// books the monthly depreciation (journals); the same right as activating an asset
+router.route('/depreciation/run').post(update(validate(assetValidation.runDepreciation), assetController.runDepreciation));
+
+// server-to-server: proapps deleted the asset on its side (before `/:assetId`, which would take `external` as an id)
+router
+  .route('/external/:externalId')
+  .delete(apiTokenAuth(), validate(assetValidation.deleteAssetByExternalId), assetController.deleteAssetByExternalId);
 
 router
   .route('/')
@@ -36,7 +54,8 @@ router
 router
   .route('/:assetId')
   .get(read(validate(assetValidation.getAsset), assetController.getAssetDetail))
-  .patch(update(validate(assetValidation.updateAsset), assetController.updateAsset));
+  .patch(update(validate(assetValidation.updateAsset), assetController.updateAsset))
+  .delete(remove(validate(assetValidation.deleteAsset), assetController.deleteAsset));
 
 router.route('/:assetId/journals').get(read(validate(assetValidation.getAsset), assetController.getAssetJournals));
 

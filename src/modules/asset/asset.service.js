@@ -13,9 +13,15 @@ const settingService = require('../setting/setting.service');
 const { roundMoney, roundAll } = require('../../utils/money');
 const proappsClient = require('./proapps.client');
 const config = require('../../config/config');
+const logger = require('../../config/logger');
 const { DETAIL_FIELDS, proappsOrigin, normalizeDetails, contactToVendor, vendorToContactPayload } = require('./asset.info');
 const { Contact } = require('../contact/contact.model');
 const { AccountMapping } = require('../setting/setting.model');
+const { AssetReport } = require('../assetReport/assetReport.model');
+const { REPORT_STATUS } = require('../assetReport/assetReport.constant');
+const { deletionBlocker } = require('./asset.deletion');
+const { summarizeAssets } = require('./asset.summary');
+const { installmentsDue, previousMonth, lastDayOf } = require('./asset.depreciation');
 const { withLiveVendor } = require('./asset.vendor');
 const contactService = require('../contact/contact.service');
 const ApiError = require('../../utils/ApiError');
@@ -254,6 +260,14 @@ const assertDistinct = (ids) => {
   }
 };
 
+const getAssetByExternalId = async (externalId, siteId) => {
+  const asset = await Asset.findOne({ externalId, site: siteId });
+  if (!asset) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
+  }
+  return asset;
+};
+
 const getAssetById = async (assetId, siteId) => {
   const asset = await Asset.findOne({ _id: assetId, site: siteId }).populate(
     ACCOUNT_REFS.map((path) => ({ path, select: 'accountNumber name' }))
@@ -285,19 +299,18 @@ const getSummary = async (siteId) => {
     settingService.getDecimalPrecision(siteId),
   ]);
 
-  const counts = { pending: 0, active: 0, fully_depreciated: 0, disposed: 0 };
-  const totals = { totalAcquisitionCost: 0, totalAccumulatedDepreciation: 0, totalNetBookValue: 0 };
-  rows.forEach((row) => {
-    counts[row._id] = row.count;
-    if (row._id !== 'disposed' && row._id !== 'pending') {
-      totals.totalAcquisitionCost += row.cost;
-      totals.totalAccumulatedDepreciation += row.accumulated;
-      totals.totalNetBookValue += row.bookValue;
-    }
-  });
+  const { totals, counts, ownedCount, pending } = summarizeAssets(rows);
 
   // totals are added up raw and rounded to the precision of the site (Settings > General) only here
-  return { ...roundAll(totals, precision), precision, counts };
+  return {
+    ...roundAll(totals, precision),
+    precision,
+    counts,
+    // units for the same group as the totals: active and fully depreciated assets
+    ownedCount,
+    // assets waiting to be activated are not in the totals; they are reported here
+    pending: { count: pending.count, ...roundAll({ totalAcquisitionCost: pending.cost }, precision) },
+  };
 };
 
 /**
@@ -663,6 +676,250 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
   return getAssetById(asset._id, siteId);
 };
 
+const todayJakarta = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
+/**
+ * The depreciation of an asset that is due (up to last month) but not booked yet, for its detail screen.
+ * @param {Object} asset
+ * @returns {{months: number, amount: number, upTo: string}}
+ */
+const getDepreciationDue = (asset) => {
+  const upTo = previousMonth(todayJakarta());
+  const due = asset.status === 'active' ? installmentsDue(asset, upTo) : [];
+  return { months: due.length, amount: round2(due.reduce((sum, row) => sum + row.amount, 0)), upTo };
+};
+
+/**
+ * Book the monthly depreciation of one asset: a journal per month (debit the expense, credit the accumulated
+ * depreciation) dated on the last day of the month, and the asset's accumulated depreciation and book value follow,
+ * all in one transaction. A month is booked once (the journal has a fixed `externalId`).
+ * @returns {Promise<{months: number, amount: number}>}
+ */
+const postAssetDepreciation = async (siteId, assetId, due, actorId) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const asset = await Asset.findOne({ _id: assetId, site: siteId }).session(session);
+    const label = `${asset.code} - ${asset.name}`;
+    const tags = asset.tags.map((tag) => String(tag._id || tag));
+    // one after the other: each journal takes its number from the one before
+    await due.reduce(
+      (previous, { month, amount }) =>
+        previous.then(() => {
+          const description = `Penyusutan Aset ${label} ${moment.utc(`${month}-01`).format('MMMM YYYY')}`;
+          return journalService.createJournalTransaction(
+            {
+              site: siteId,
+              transactionDate: lastDayOf(month),
+              notes: description,
+              transactionDetail: [
+                { account: asset.deprExpenseAccount, description, debit: amount, credit: 0 },
+                { account: asset.accumDeprAccount, description, debit: 0, credit: amount },
+              ],
+              tags,
+              sourceType: JOURNAL_SOURCE.DEPRECIATION,
+              sourceId: asset._id,
+              externalId: `asset-${asset._id}-depr-${month}`,
+            },
+            session,
+            actorId
+          );
+        }),
+      Promise.resolve()
+    );
+    const amount = round2(due.reduce((sum, row) => sum + row.amount, 0));
+    asset.accumulatedDepreciation = round2(asset.accumulatedDepreciation + amount);
+    asset.netBookValue = round2(asset.acquisitionCost - asset.accumulatedDepreciation);
+    asset.depreciatedThrough = due[due.length - 1].month;
+    await asset.save({ session });
+    await session.commitTransaction();
+    return { months: due.length, amount };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/**
+ * Book the depreciation that is due for the active assets of a site, up to and including `upTo` (default: last
+ * month, the last one that is over). Safe to run again: a booked month is never booked twice. An asset whose
+ * journal cannot be booked (a locked period, a missing account) is reported and the others still go on.
+ * @param {string} siteId
+ * @param {Object} [options]
+ * @param {string} [options.upTo] - `YYYY-MM`, not after last month
+ * @param {string} [options.assetId] - only this asset
+ * @param {number} [options.maxMonths] - leave an asset that is behind by more months than this (the monthly run
+ *   books last month only; older gaps are caught up on purpose with the backfill script)
+ * @param {boolean} [options.dryRun] - only report what would be booked
+ * @param {string|null} [actorId]
+ * @returns {Promise<{upTo: string, assets: number, months: number, amount: number, skipped: Array, failed: Array, plan: Array}>}
+ */
+const postDepreciation = async (siteId, { upTo, assetId, maxMonths, dryRun = false } = {}, actorId = null) => {
+  const lastOver = previousMonth(todayJakarta());
+  const until = upTo || lastOver;
+  if (until > lastOver) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Penyusutan hanya bisa dibukukan sampai bulan lalu, bulan berjalan belum selesai'
+    );
+  }
+  const filter = { site: siteId, status: 'active', depreciationMethod: { $ne: 'none' }, usefulLifeYears: { $gt: 0 } };
+  if (assetId) filter._id = assetId;
+  const assets = await Asset.find(filter).setOptions({ autopopulate: false }).lean();
+
+  const result = { upTo: until, assets: 0, months: 0, amount: 0, skipped: [], failed: [], plan: [] };
+  // assets one after the other, so a long run does not open a transaction for each at the same time
+  await assets.reduce(
+    (previous, asset) =>
+      previous.then(async () => {
+        const due = installmentsDue(asset, until);
+        if (due.length === 0) return;
+        const amount = round2(due.reduce((sum, row) => sum + row.amount, 0));
+        if (maxMonths && due.length > maxMonths) {
+          result.skipped.push({ code: asset.code, months: due.length, from: due[0].month, amount });
+          return;
+        }
+        result.plan.push({
+          code: asset.code,
+          months: due.length,
+          from: due[0].month,
+          to: due[due.length - 1].month,
+          amount,
+        });
+        if (dryRun) return;
+        if (!asset.deprExpenseAccount || !asset.accumDeprAccount) {
+          result.failed.push({ code: asset.code, message: 'Akun beban atau akumulasi penyusutan belum diatur' });
+          return;
+        }
+        try {
+          const posted = await postAssetDepreciation(siteId, asset._id, due, actorId);
+          result.assets += 1;
+          result.months += posted.months;
+          result.amount = round2(result.amount + posted.amount);
+        } catch (error) {
+          result.failed.push({ code: asset.code, from: due[0].month, message: error.message });
+        }
+      }),
+    Promise.resolve()
+  );
+  if (dryRun) {
+    result.assets = result.plan.length;
+    result.months = result.plan.reduce((sum, row) => sum + row.months, 0);
+    result.amount = round2(result.plan.reduce((sum, row) => sum + row.amount, 0));
+  }
+  return result;
+};
+
+/**
+ * Whether the asset can be deleted from the books side (the shown `deletion` of an asset). Proapps is asked
+ * separately, only when the asset is really deleted.
+ * @param {Object} asset
+ * @param {ClientSession} [session]
+ * @returns {Promise<{allowed: boolean, reason: string|null}>}
+ */
+const getDeletionStatus = async (asset, session = null) => {
+  const [journals, report] = await Promise.all([
+    JournalTransaction.find({ sourceId: asset._id, status: 'ACTIVE' }).select('sourceType').session(session).lean(),
+    AssetReport.exists({
+      site: asset.site,
+      asset: asset._id,
+      status: { $in: [REPORT_STATUS.PENDING_APPROVAL, REPORT_STATUS.APPROVED] },
+    }),
+  ]);
+  const reason = deletionBlocker(asset, { journalSources: journals.map((j) => j.sourceType), hasReport: !!report });
+  return { allowed: reason === null, reason };
+};
+
+// both apps must agree: an asset with activity in proapps (inspections, tickets) is not deleted here
+const assertProappsAllowsDelete = async (siteId, externalId) => {
+  if (!proappsClient.inProapps(externalId)) return;
+  const check = await proappsClient.checkDeletable(siteId, externalId);
+  if (check.ok) return;
+  if (check.status === 0) {
+    throw new ApiError(
+      httpStatus.SERVICE_UNAVAILABLE,
+      'Proapps tidak terjangkau, jadi belum bisa dipastikan aset ini belum punya kegiatan di sana. Coba lagi nanti'
+    );
+  }
+  if (check.status === 404) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Proapps belum mendukung pengecekan hapus aset. Hapus lewat Proapps');
+  }
+  throw new ApiError(httpStatus.BAD_REQUEST, `Aset ini punya kegiatan di Proapps (${check.error})`);
+};
+
+/**
+ * Delete an asset that was entered by mistake. Allowed only while nothing has happened to it (see `deletionBlocker`)
+ * and while proapps has no activity on it. An active asset's purchase journal is reversed; the reversal and the
+ * deletion commit together. The asset is kept (soft delete) with who deleted it and why.
+ * @param {string} siteId
+ * @param {string} assetId
+ * @param {{reason: string}} data
+ * @param {string|null} actorId
+ * @param {{byProapps?: boolean}} [options] - proapps asked for the delete: it already checked and archives its own side
+ * @returns {Promise<Asset>}
+ */
+const deleteAsset = async (siteId, assetId, { reason }, actorId = null, { byProapps = false } = {}) => {
+  const found = await Asset.findOne({ _id: assetId, site: siteId });
+  if (!found) throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
+  const before = await getDeletionStatus(found);
+  if (!before.allowed) throw new ApiError(httpStatus.BAD_REQUEST, before.reason);
+  if (!byProapps) await assertProappsAllowsDelete(siteId, found.externalId);
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  let asset;
+  try {
+    asset = await Asset.findOne({ _id: assetId, site: siteId }).session(session);
+    // checked again inside the transaction, so a journal made since the first check is not missed
+    const status = await getDeletionStatus(asset, session);
+    if (!status.allowed) throw new ApiError(httpStatus.BAD_REQUEST, status.reason);
+
+    const purchases = await JournalTransaction.find({
+      sourceId: asset._id,
+      sourceType: JOURNAL_SOURCE.PURCHASE,
+      status: 'ACTIVE',
+    })
+      .select('_id')
+      .session(session)
+      .lean();
+    // the journals are reversed one by one, in the same transaction (a locked period or a reconciled line stops it)
+    await purchases.reduce(
+      (previous, journal) =>
+        previous.then(() =>
+          journalService.voidJournalTransaction(journal._id, actorId, { session, bypassSourceBlock: true })
+        ),
+      Promise.resolve()
+    );
+
+    Object.assign(asset, { deleted: true, deletedAt: new Date(), deleteReason: reason, deletedBy: actorId || null });
+    await asset.save({ session });
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+
+  if (!byProapps && proappsClient.inProapps(asset.externalId)) {
+    // the books are the record: if proapps cannot archive its side now, the failure stays on the deleted asset
+    const result = await proappsClient.removeAsset(siteId, asset.externalId, { reason });
+    if (!result.ok) {
+      asset.proappsSyncError = result.error;
+      await asset.save();
+    }
+  }
+  return asset;
+};
+
+/** Type of a disposal that has no berita acara: sold (a price), fully depreciated (nothing left) or scrapped. */
+const defaultDisposalType = (price, bookValue) => {
+  if (price > 0) return 'sold';
+  return round2(bookValue) === 0 ? 'fully_depreciated' : 'scrapped';
+};
+
 /** The account the site maps for the gain or loss on disposing an asset, or null when none is set. */
 const defaultGainLossAccount = async (siteId, session = null) => {
   const mapping = await AccountMapping.findOne({ site: siteId, key: 'asset_disposal_gain_loss' })
@@ -708,15 +965,47 @@ const getDisposalPreview = async (siteId, assetId, data) => {
 };
 
 /**
+ * What proapps is told when an asset leaves the books: date, type and, when a berita acara backs it, its number and
+ * PDF (base64). Reads the report again so the PDF carries the approval signatures. A PDF that fails is left out: the
+ * status itself must still go through.
+ */
+const disposedPayload = async (siteId, asset) => {
+  const payload = {
+    status: 'disposed',
+    disposalDate: dateOnly(asset.disposalDate),
+    disposalType: asset.disposalType,
+    reportNumber: null,
+    reportPdf: null,
+  };
+  if (!asset.disposalReport) return payload;
+  try {
+    // lazy: the report service needs this one
+    // eslint-disable-next-line global-require
+    const { getAssetReportById } = require('../assetReport/assetReport.service');
+    // eslint-disable-next-line global-require
+    const { printAssetReport } = require('../assetReport/assetReport.print');
+    const report = await getAssetReportById(asset.disposalReport, siteId);
+    payload.reportNumber = report.number;
+    const { buffer } = await printAssetReport(report.toJSON(), siteId);
+    payload.reportPdf = buffer.toString('base64');
+  } catch (error) {
+    logger.warn(`BAPP of asset ${asset.code} not sent to proapps: ${error.message}`);
+  }
+  return payload;
+};
+
+/**
  * Dispose (sell or scrap) an active asset. Depreciation is first booked up to the month before the disposal
  * month, then one journal removes the asset and its accumulated depreciation and books the gain or loss.
  * @param {string} siteId
  * @param {string} assetId
  * @param {Object} data - disposalDate, disposalPrice, proceedsAccount, gainLossAccount
  * @param {string|null} actorId
+ * @param {Object} [hooks] - from an approved berita acara: `type` (damaged | lost), `report` (the report document),
+ *   `beforeCommit(session, figures)` runs inside the disposal transaction, so the report and the disposal commit together
  * @returns {Promise<Asset>}
  */
-const disposeAsset = async (siteId, assetId, data, actorId = null) => {
+const disposeAsset = async (siteId, assetId, data, actorId = null, hooks = {}) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   let asset;
@@ -777,7 +1066,9 @@ const disposeAsset = async (siteId, assetId, data, actorId = null) => {
       );
     }
 
-    const description = `Pelepasan Aset ${label}`;
+    // a release with a berita acara names it, so the journal can be traced back to the document
+    const releaseName = hooks.report && hooks.report.type === 'sold' ? 'Penjualan' : 'Penghapusan';
+    const description = hooks.report ? `${releaseName} Aset ${label} (${hooks.report.number})` : `Pelepasan Aset ${label}`;
     const lines = [
       { account: asset.accumDeprAccount, debit: accumulated, credit: 0 },
       { account: data.proceedsAccount, debit: data.disposalPrice, credit: 0 },
@@ -811,8 +1102,12 @@ const disposeAsset = async (siteId, assetId, data, actorId = null) => {
       accumulatedDepreciation: accumulated,
       netBookValue: 0,
       monthlyEstimate: 0,
+      disposalType: hooks.type || defaultDisposalType(data.disposalPrice, cost - accumulated),
+      disposalReport: hooks.report ? hooks.report._id : null,
     });
     await asset.save({ session });
+    if (hooks.beforeCommit)
+      await hooks.beforeCommit(session, { accumulated, bookValue: round2(cost - accumulated), gainLoss });
 
     await session.commitTransaction();
   } catch (error) {
@@ -822,10 +1117,7 @@ const disposeAsset = async (siteId, assetId, data, actorId = null) => {
     session.endSession();
   }
 
-  const result = await proappsClient.notifyStatus(siteId, asset.externalId, {
-    status: 'disposed',
-    disposalDate: dateOnly(asset.disposalDate),
-  });
+  const result = await proappsClient.notifyStatus(siteId, asset.externalId, await disposedPayload(siteId, asset));
   asset.proappsSyncedAt = result.ok ? new Date() : asset.proappsSyncedAt;
   asset.proappsSyncError = result.error;
   await asset.save();
@@ -848,6 +1140,7 @@ const getAssetJournals = async (siteId, assetId) => {
 };
 
 module.exports = {
+  disposedPayload,
   syncAssets,
   getAssets,
   getAssetById,
@@ -858,5 +1151,10 @@ module.exports = {
   updateAsset,
   disposeAsset,
   getDisposalPreview,
+  getDeletionStatus,
+  getDepreciationDue,
+  postDepreciation,
+  deleteAsset,
+  getAssetByExternalId,
   getAssetJournals,
 };

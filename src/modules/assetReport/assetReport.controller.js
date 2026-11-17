@@ -1,0 +1,66 @@
+const httpStatus = require('http-status');
+const catchAsync = require('../../utils/catchAsync');
+const ApiResponse = require('../../utils/ApiResponse');
+const { withApprovalView, getSegregationOfDuties } = require('../purchase/purchase.common');
+const { canDecide } = require('../approval/approval.engine');
+const service = require('./assetReport.service');
+const { buildSignatures } = require('./assetReport.signatures');
+const { printAssetReport } = require('./assetReport.print');
+const { filesOf } = require('./assetReport.upload');
+
+// the document as the screen needs it: with who can decide, and the signature blocks (the PDF shows the same ones)
+const withView = async (doc, req) => {
+  const view = await withApprovalView(doc, req.user, req.site.id);
+  return { ...view, signatures: buildSignatures(view) };
+};
+
+module.exports.createAssetReport = catchAsync(async (req, res) => {
+  const { attachments, signature } = filesOf(req);
+  const doc = await service.createAssetReport(req.body, req.site.id, req.user.id, attachments, signature);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Berita acara diajukan', await withView(doc, req));
+});
+
+module.exports.getAssetReports = catchAsync(async (req, res) => {
+  const result = await service.getAssetReports(req.site.id, req.query);
+  // the list shows the Setujui and Tolak buttons, so each row says whether this user can decide now
+  const segregation = await getSegregationOfDuties(req.site.id);
+  const data = result.data.map((doc) => ({ ...doc.toJSON(), canDecide: canDecide(doc, req.user, { segregation }) }));
+  return ApiResponse.success(res, httpStatus.OK, 'Daftar berita acara aset', { ...result, data });
+});
+
+module.exports.getAssetReport = catchAsync(async (req, res) => {
+  const doc = await service.getAssetReportById(req.params.reportId, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Detail berita acara aset', await withView(doc, req));
+});
+
+module.exports.approveAssetReport = catchAsync(async (req, res) => {
+  const doc = await service.approveAssetReport(
+    req.params.reportId,
+    req.site.id,
+    req.user,
+    req.body.note,
+    filesOf(req).signature
+  );
+  return ApiResponse.success(res, httpStatus.OK, 'Berita acara disetujui', await withView(doc, req));
+});
+
+module.exports.rejectAssetReport = catchAsync(async (req, res) => {
+  const doc = await service.rejectAssetReport(req.params.reportId, req.site.id, req.user, req.body.reason);
+  return ApiResponse.success(res, httpStatus.OK, 'Berita acara ditolak', await withView(doc, req));
+});
+
+module.exports.uploadAttachments = catchAsync(async (req, res) => {
+  const doc = await service.addAssetReportAttachments(req.params.reportId, req.site.id, filesOf(req).attachments);
+  return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', await withView(doc, req));
+});
+
+module.exports.printAssetReport = catchAsync(async (req, res) => {
+  const doc = await service.getAssetReportById(req.params.reportId, req.site.id);
+  const { buffer, filename } = await printAssetReport(doc.toJSON(), req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});

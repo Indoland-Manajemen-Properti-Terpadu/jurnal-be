@@ -150,6 +150,34 @@ module.exports.updateAsset = {
     .min(1),
 };
 
+module.exports.runDepreciation = {
+  body: Joi.object().keys({
+    // book up to this month (YYYY-MM); empty means last month
+    upTo: Joi.string().pattern(/^\d{4}-(0[1-9]|1[0-2])$/),
+    // only this asset
+    assetId: Joi.string().custom(objectId),
+  }),
+};
+
+module.exports.deleteAsset = {
+  params: Joi.object().keys({
+    assetId: Joi.string().custom(objectId).required(),
+  }),
+  body: Joi.object().keys({
+    reason: Joi.string().trim().min(3).max(500).required(),
+  }),
+};
+
+// proapps deletes an asset on its side and asks this app to follow; it already checked its own activity
+module.exports.deleteAssetByExternalId = {
+  params: Joi.object().keys({
+    externalId: Joi.string().trim().max(100).required(),
+  }),
+  body: Joi.object().keys({
+    reason: Joi.string().trim().min(3).max(500).default('Dihapus dari Proapps'),
+  }),
+};
+
 module.exports.disposalPreview = {
   params: Joi.object().keys({
     assetId: Joi.string().custom(objectId).required(),
