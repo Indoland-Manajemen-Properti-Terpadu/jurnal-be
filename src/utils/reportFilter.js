@@ -72,16 +72,44 @@ const reportFilterQuery = {
     .optional(),
 };
 
-// same limit as the general ledger
-const maxOneYear = (value, helpers) => {
-  if (!value.startDate || !value.endDate) return value;
-  const oneYearLater = new Date(value.startDate);
+const pad = (n) => String(n).padStart(2, '0');
+/** DD/MM/YYYY in server local time (the dates of the query are parsed in local time) */
+const formatDay = (date) => {
+  const d = new Date(date);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+};
+
+/**
+ * Same limit as the general ledger: the end date may be at most one year after the start date.
+ * @param {Date|string} startDate
+ * @param {Date|string} endDate
+ * @returns {string|null} message that names the latest allowed end date, or null when the range is allowed
+ */
+const getRangeError = (startDate, endDate) => {
+  if (!startDate || !endDate) return null;
+  const oneYearLater = new Date(startDate);
   oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
-  if (new Date(value.endDate) > oneYearLater) return helpers.message('Rentang waktu maksimal adalah 1 tahun');
-  return value;
+  if (new Date(endDate) <= oneYearLater) return null;
+  return `Rentang tanggal maksimal 1 tahun: ${formatDay(startDate)} - ${formatDay(
+    endDate
+  )} terlalu panjang. Untuk tanggal mulai ${formatDay(startDate)}, tanggal akhir paling lambat ${formatDay(oneYearLater)}.`;
+};
+
+const maxOneYear = (value, helpers) => {
+  const error = getRangeError(value.startDate, value.endDate);
+  return error ? helpers.message(error) : value;
 };
 
 /** @returns {string[]|undefined} `accountIds` of a query as an array */
 const accountIdsOf = (query) => (query.accountIds ? [].concat(query.accountIds) : undefined);
 
-module.exports = { PERIOD, resolvePeriod, paginateRows, reportFilterQuery, maxOneYear, accountIdsOf };
+module.exports = {
+  PERIOD,
+  resolvePeriod,
+  paginateRows,
+  reportFilterQuery,
+  maxOneYear,
+  getRangeError,
+  formatDay,
+  accountIdsOf,
+};

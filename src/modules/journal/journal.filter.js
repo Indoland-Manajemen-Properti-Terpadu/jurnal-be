@@ -53,7 +53,10 @@ const buildJournalListFilter = ({
 
   const keyword = search ? String(search).trim() : '';
   if (keyword) {
-    const or = [{ notes: { $regex: escapeRegex(keyword), $options: 'i' } }];
+    const or = [
+      { notes: { $regex: escapeRegex(keyword), $options: 'i' } },
+      { referenceNumber: { $regex: escapeRegex(keyword), $options: 'i' } },
+    ];
     if (/^\d+$/.test(keyword)) or.push({ transactionNumber: Number(keyword) });
     if (searchDetailIds && searchDetailIds.length) or.push({ transactionDetail: { $in: searchDetailIds } });
     and.push({ $or: or });

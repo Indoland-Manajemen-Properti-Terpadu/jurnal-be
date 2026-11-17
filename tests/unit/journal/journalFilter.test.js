@@ -28,10 +28,11 @@ describe('buildJournalListFilter', () => {
     expect(buildJournalListFilter({ site: 's', detailIds: [] }).$and).toEqual([{ transactionDetail: { $in: [] } }]);
   });
 
-  it('searches notes, exact number and detail descriptions, escaping regex characters', () => {
+  it('searches notes, custom number, exact number and detail descriptions, escaping regex characters', () => {
     const { $and } = buildJournalListFilter({ site: 's', search: '12', searchDetailIds: ['d1'] });
     expect($and[0].$or).toEqual([
       { notes: { $regex: '12', $options: 'i' } },
+      { referenceNumber: { $regex: '12', $options: 'i' } },
       { transactionNumber: 12 },
       { transactionDetail: { $in: ['d1'] } },
     ]);

@@ -3,6 +3,8 @@
  * LOCK only blocks the dates; CLOSE also posts a closing journal, so its dates cannot change and it can only be
  * taken back through a reopen that voids that journal.
  */
+const { getRangeError, formatDay } = require('../../utils/reportFilter');
+
 const PERIOD_TYPE = { LOCK: 'LOCK', CLOSE: 'CLOSE' };
 
 /** Fields of a CLOSE period that may still be edited (the dates and status are tied to the closing journal). */
@@ -79,6 +81,31 @@ const assertReopenAllowed = (period, activeClosePeriods) => {
   }
 };
 
+const startOfDay = (value) => {
+  const d = new Date(value);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
+
+/**
+ * Dates of a new CLOSE period. The books can only be closed for days that are over (the end date is not after
+ * today), and the range follows the trial balance limit (max 1 year), since closing is reviewed on that report.
+ * @param {Object} data { startDate, endDate }
+ * @param {Date} [now]
+ * @throws {PeriodRuleError}
+ */
+const assertCloseDatesAllowed = ({ startDate, endDate }, now = new Date()) => {
+  if (startOfDay(endDate) > startOfDay(now)) {
+    throw new PeriodRuleError(
+      `Tutup Buku hanya bisa untuk tanggal yang sudah lewat. Tanggal akhir ${formatDay(
+        endDate
+      )} melewati hari ini (${formatDay(now)}).`
+    );
+  }
+  const rangeError = getRangeError(startDate, endDate);
+  if (rangeError) throw new PeriodRuleError(rangeError);
+};
+
 /**
  * A CLOSE period must not leave petty cash items behind: vouchers not replenished by the period end have their
  * expense outside the general ledger, and advances still out are not settled. Once the dates are closed they can no
@@ -101,9 +128,70 @@ const assertNoOpenPettyCashItems = (check) => {
   );
 };
 
+/** Status shown in the period history. */
+const PERIOD_STATUS = { ACTIVE: 'ACTIVE', INACTIVE: 'INACTIVE', REOPENED: 'REOPENED', DELETED: 'DELETED' };
+
+/** @param {Object} period { deleted, type, reopenedAt, isActive } */
+const getPeriodStatus = (period) => {
+  if (period.deleted) return PERIOD_STATUS.DELETED;
+  if (period.type === PERIOD_TYPE.CLOSE && period.reopenedAt) return PERIOD_STATUS.REOPENED;
+  return period.isActive ? PERIOD_STATUS.ACTIVE : PERIOD_STATUS.INACTIVE;
+};
+
+/** Actions recorded in a period's activity log. */
+const PERIOD_ACTION = {
+  CREATE: 'CREATE',
+  UPDATE: 'UPDATE',
+  DEACTIVATE: 'DEACTIVATE',
+  ACTIVATE: 'ACTIVATE',
+  DELETE: 'DELETE',
+  REOPEN: 'REOPEN',
+};
+
+const TRACKED_FIELDS = ['name', 'startDate', 'endDate', 'notes'];
+const DATE_FIELDS = ['startDate', 'endDate'];
+
+const sameValue = (field, a, b) => {
+  if (DATE_FIELDS.includes(field)) return toTime(a) === toTime(b);
+  return (a == null ? '' : String(a)) === (b == null ? '' : String(b));
+};
+
+/**
+ * Activity log entries for a PATCH, so a lock that is moved, switched off or back on leaves a trace of who did it
+ * and what it covered before. A change of the active flag is its own entry (it frees or freezes transactions).
+ * @param {Object} period existing period
+ * @param {Object} updateBody requested changes
+ * @param {string} performedBy user id
+ * @param {Date} [at]
+ * @returns {Array<Object>} entries to append (empty if nothing changes)
+ */
+const buildUpdateActivities = (period, updateBody, performedBy, at = new Date()) => {
+  const entries = [];
+  const changes = TRACKED_FIELDS.filter(
+    (field) => updateBody[field] !== undefined && !sameValue(field, period[field], updateBody[field])
+  ).map((field) => ({ field, from: period[field] == null ? null : period[field], to: updateBody[field] }));
+  if (changes.length > 0) {
+    entries.push({ action: PERIOD_ACTION.UPDATE, performedBy, performedAt: at, changes });
+  }
+  if (updateBody.isActive !== undefined && Boolean(updateBody.isActive) !== Boolean(period.isActive)) {
+    entries.push({
+      action: updateBody.isActive ? PERIOD_ACTION.ACTIVATE : PERIOD_ACTION.DEACTIVATE,
+      performedBy,
+      performedAt: at,
+      changes: [],
+    });
+  }
+  return entries;
+};
+
 module.exports = {
   PERIOD_TYPE,
+  PERIOD_STATUS,
+  PERIOD_ACTION,
+  getPeriodStatus,
+  buildUpdateActivities,
   assertNoOpenPettyCashItems,
+  assertCloseDatesAllowed,
   CLOSE_EDITABLE_FIELDS,
   PeriodRuleError,
   assertUpdateAllowed,

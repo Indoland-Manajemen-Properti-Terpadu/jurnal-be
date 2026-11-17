@@ -52,6 +52,7 @@ module.exports.getPeriods = {
     page: Joi.number().integer(),
     type: Joi.string().valid('LOCK', 'CLOSE'),
     isActive: Joi.boolean(),
+    includeDeleted: Joi.boolean(),
   }),
 };
 

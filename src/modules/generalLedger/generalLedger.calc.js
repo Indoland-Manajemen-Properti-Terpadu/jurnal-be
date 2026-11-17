@@ -101,6 +101,7 @@ const buildTransactions = (entry, rows, infoById) => {
     return {
       transactionDate: row.transactionDate,
       transactionNumber: row.transactionNumber,
+      referenceNumber: row.referenceNumber || null,
       description: row.description,
       notes: row.notes,
       debit: row.debit || 0,

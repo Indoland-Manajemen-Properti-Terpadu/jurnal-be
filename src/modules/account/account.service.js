@@ -1151,20 +1151,27 @@ module.exports.getDraftCashAccount = async (filter) => {
   }
 
   const savedAccounts = draftAccount.accounts || [];
-  const allAccounts = await Account.find({ site: filter.site }, 'name accountNumber credit debit level subAccount')
+  const allAccounts = await Account.find(
+    { site: filter.site },
+    'name accountNumber credit debit level subAccount isContra category'
+  )
     .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'isDebit categoryID name', options: { autopopulate: false } })
     .lean();
 
-  const joinedAccounts = allAccounts.map(({ subAccount, ...account }) => {
+  const joinedAccounts = allAccounts.map(({ subAccount, category, ...account }) => {
     const savedAccount = savedAccounts.find((saved) => saved.account._id.toString() === account._id.toString());
     // After publish the draft rows are cleared; the published balances live on the account (debit/credit snapshot)
     const publishedFallback = draftAccount.publishedDate ? account : null;
     return {
       ...account,
+      isContra: !!account.isContra,
+      categoryID: category ? category.categoryID : null,
+      categoryName: category ? category.name : null,
       debit: savedAccount?.debit ?? publishedFallback?.debit ?? 0,
       credit: savedAccount?.credit ?? publishedFallback?.credit ?? 0,
-      isHead: isHeadAccount({ level: account.level, subAccount }),
-      isPostable: !isHeadAccount({ level: account.level, subAccount }),
+      // normal balance side: the category side, flipped for a contra account (e.g. allowance for doubtful accounts)
+      ...accountFlags({ level: account.level, subAccount, category, isContra: account.isContra }),
     };
   });
 

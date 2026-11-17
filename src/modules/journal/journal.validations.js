@@ -4,6 +4,8 @@ const {
   getLineError,
   hasDistinctAccounts,
   isTransactionDateAllowed,
+  MAX_AMOUNT,
+  REFERENCE_NUMBER_MAX_LENGTH,
   MESSAGES: JOURNAL_RULE_MESSAGES,
 } = require('./journal.rules');
 const { TRANSACTION_TYPES, MANUAL_TRANSACTION_TYPES } = require('./journal.constant');
@@ -100,6 +102,13 @@ module.exports.getJournalByAccountReconcile = {
   }),
 };
 
+// over-limit amounts (including ones too large for a JS number) get the same Indonesian message
+const amount = () =>
+  Joi.number()
+    .min(0)
+    .max(MAX_AMOUNT)
+    .messages({ 'number.max': JOURNAL_RULE_MESSAGES.maxAmount, 'number.unsafe': JOURNAL_RULE_MESSAGES.maxAmount });
+
 const lineRule = (value, helpers) => {
   const error = getLineError(value);
   return error ? helpers.message(error) : value;
@@ -114,6 +123,8 @@ const transactionDateRule = (value, helpers) =>
 module.exports.createJournal = {
   body: Joi.object().keys({
     transactionNumber: Joi.number(),
+    // custom transaction number typed by the user (letters allowed, e.g. "QA-JRNL-001"), unique per site
+    referenceNumber: Joi.string().trim().max(REFERENCE_NUMBER_MAX_LENGTH).allow('', null),
     transactionDate: Joi.date().format('YYYY-MM-DD').required().custom(transactionDateRule),
     // Transfer Uang / Terima Uang / Kirim Uang; omitted = DEFAULT
     transactionType: Joi.string().valid(...MANUAL_TRANSACTION_TYPES),
@@ -125,13 +136,13 @@ module.exports.createJournal = {
             description: Joi.string().allow('', null),
             debit: Joi.alternatives().conditional('credit', {
               is: Joi.exist(),
-              then: Joi.number().min(0),
-              otherwise: Joi.number().min(0).required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
+              then: amount(),
+              otherwise: amount().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
             }),
             credit: Joi.alternatives().conditional('debit', {
               is: Joi.exist(),
-              then: Joi.number().min(0),
-              otherwise: Joi.number().min(0).required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
+              then: amount(),
+              otherwise: amount().required().messages({ 'any.required': 'Transaksi tidak boleh kosong' }),
             }),
           })
           .custom(lineRule)

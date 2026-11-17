@@ -31,7 +31,14 @@ const { Asset } = require('../asset/asset.model');
 const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constant');
 const { buildAssetInfo } = require('../asset/asset.info');
 const { withLiveVendor } = require('../asset/asset.vendor');
-const { getLineError, hasDistinctAccounts, isTransactionDateAllowed } = require('./journal.rules');
+const {
+  getLineError,
+  hasDistinctAccounts,
+  isTransactionDateAllowed,
+  normalizeReferenceNumber,
+  MESSAGES: JOURNAL_RULE_MESSAGES,
+} = require('./journal.rules');
+const { buildReversalDetails } = require('./journal.reversal');
 const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
 const {
   assertPostableAccounts,
@@ -409,6 +416,26 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
   return paginatedJournal;
 };
 
+// same collation as the unique index, so "qa-jrnl-001" and "QA-JRNL-001" count as one number
+const REFERENCE_NUMBER_COLLATION = { locale: 'en', strength: 2 };
+
+/**
+ * Throw when the custom transaction number is already used by another journal of the site
+ * @param {String|null} referenceNumber normalized number
+ * @param {String} site
+ * @param {ClientSession} [session]
+ */
+const assertReferenceNumberAvailable = async (referenceNumber, site, session = null) => {
+  if (!referenceNumber) return;
+  const existing = await JournalTransaction.findOne({ site, referenceNumber, deleted: false }, { _id: 1 }, { autopopulate: false })
+    .collation(REFERENCE_NUMBER_COLLATION)
+    .session(session)
+    .lean();
+  if (existing) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `${JOURNAL_RULE_MESSAGES.referenceNumberTaken}: ${referenceNumber}`);
+  }
+};
+
 module.exports.generateTransactionNumber = async (site, session = null) => {
   try {
     const lastTransaction = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 }).session(session);
@@ -464,6 +491,8 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   }
 
   const tags = await resolveTags(data.tags, data.site);
+  const referenceNumber = normalizeReferenceNumber(data.referenceNumber);
+  await assertReferenceNumberAvailable(referenceNumber, data.site, session);
 
   if (data.transactionNumber) {
     const journalTransaction = await JournalTransaction.findOne({
@@ -511,6 +540,7 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   const transactionData = {
     ...data,
     transactionNumber,
+    referenceNumber,
     transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
     transactionDetail: transactionDetails.map((e) => e._id),
     attachments: attachments.map((e) => e._id),
@@ -524,7 +554,11 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     journal: created._id,
     site: data.site,
     performedBy,
-    snapshot: { transactionNumber: created.transactionNumber, transactionDate: created.transactionDate },
+    snapshot: {
+      transactionNumber: created.transactionNumber,
+      referenceNumber: created.referenceNumber,
+      transactionDate: created.transactionDate,
+    },
   });
 
   return created;
@@ -576,12 +610,8 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
 
     // Buat data untuk jurnal pembalik
-    const reversalDetails = jouralDetails.map((jd) => ({
-      account: jd.account._id || jd.account,
-      description: `Reversal of Journal #${journal.transactionNumber} - ${jd.description}`,
-      debit: jd.credit || 0, // Tukar posisi
-      credit: jd.debit || 0, // Tukar posisi
-    }));
+    // debit/kredit ditukar; tipe baris ikut (mis. CLOSING) supaya laporan menghitung atau mengecualikan keduanya bersama
+    const reversalDetails = buildReversalDetails(jouralDetails, journal.transactionNumber);
 
     const reversalData = {
       transactionDate: journal.transactionDate,
@@ -854,6 +884,9 @@ module.exports.createExternalJournalTransaction = async (data) => {
   }
   await assertPostableAccounts(accountIds);
 
+  const referenceNumber = normalizeReferenceNumber(data.referenceNumber);
+  await assertReferenceNumberAvailable(referenceNumber, data.site);
+
   // Check transactionNumber uniqueness if provided
   if (data.transactionNumber) {
     const existing = await JournalTransaction.findOne({
@@ -896,6 +929,7 @@ module.exports.createExternalJournalTransaction = async (data) => {
 
   const payload = {
     transactionNumber: data.transactionNumber,
+    referenceNumber,
     transactionDate: moment(data.transactionDate).format('YYYY-MM-DD'),
     transactionDetail: data.transactionDetail,
     notes: data.notes,

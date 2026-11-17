@@ -194,7 +194,7 @@ module.exports.exportSalesByCustomer = catchAsync(async (req, res) => {
 
 module.exports.sendSale = catchAsync(async (req, res) => {
   const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
-  const sale = await saleService.sendSale(req.params.saleId, req.site.id, performedBy);
+  const sale = await saleService.sendSale(req.params.saleId, req.site.id, performedBy, { emails: req.body.emails });
   const emailResult = req.body.sendEmail ? await saleService.trySendInvoiceEmail(sale.id, req.site.id) : {};
   return ApiResponse.success(res, httpStatus.OK, 'Sale sent successfully', { ...sale.toJSON(), ...emailResult });
 });

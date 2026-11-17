@@ -11,6 +11,16 @@ const rules = require('./accountingPeriod.rules');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 
+const USER_FIELDS = 'name email accessRole';
+const PERIOD_POPULATE = [
+  ...['createdBy', 'closedBy', 'reopenedBy', 'deactivatedBy', 'deletedBy'].map((path) => ({
+    path,
+    select: USER_FIELDS,
+    options: { autopopulate: false },
+  })),
+  { path: 'activities.performedBy', select: USER_FIELDS, options: { autopopulate: false } },
+];
+
 const toApiError = (error) => (error instanceof rules.PeriodRuleError ? new ApiError(httpStatus.BAD_REQUEST, error.message) : error);
 
 /**
@@ -53,6 +63,10 @@ module.exports.createPeriod = async (data) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'End date tidak boleh sebelum start date');
     }
 
+    if (data.type === 'CLOSE') {
+      rules.assertCloseDatesAllowed({ startDate, endDate });
+    }
+
     // Check for overlap with existing active periods
     const overlapping = await AccountingPeriod.findOne({
       site,
@@ -66,7 +80,11 @@ module.exports.createPeriod = async (data) => {
     if (overlapping) {
       throw new ApiError(
         httpStatus.CONFLICT,
-        `There is already an active ${data.type === 'LOCK' ? 'locked' : 'closed'} period that overlaps with the given date range`
+        `Rentang tanggal bertabrakan dengan ${data.type === 'LOCK' ? 'Lock Period' : 'Tutup Buku'} aktif "${overlapping.name}" (${moment(
+          overlapping.startDate
+        ).format('DD/MM/YYYY')} - ${moment(overlapping.endDate).format('DD/MM/YYYY')}).${
+          data.type === 'CLOSE' ? ' Buka kembali periode tersebut terlebih dahulu.' : ''
+        }`
       );
     }
 
@@ -79,9 +97,16 @@ module.exports.createPeriod = async (data) => {
       rules.assertNoOpenPettyCashItems(check);
     }
 
-    const [period] = await AccountingPeriod.create([{ ...data, closedBy: data.type === 'CLOSE' ? data.createdBy : null }], {
-      session,
-    });
+    const [period] = await AccountingPeriod.create(
+      [
+        {
+          ...data,
+          closedBy: data.type === 'CLOSE' ? data.createdBy : null,
+          activities: [{ action: rules.PERIOD_ACTION.CREATE, performedBy: data.createdBy, performedAt: new Date() }],
+        },
+      ],
+      { session }
+    );
 
     logger.info('Accounting period created', {
       type: data.type,
@@ -249,21 +274,16 @@ module.exports.processCloseBook = async (period, data, session) => {
 };
 
 /**
- * Get paginated accounting periods
+ * Get paginated accounting periods (the period history). Each row carries `status` and its `activities` log.
  * @param {Object} filter
  * @param {Object} options
+ * @param {boolean} [includeDeleted] also return deleted LOCK periods (status DELETED, with deletedBy/deletedAt)
  * @returns {Promise<QueryResult>}
  */
-module.exports.getPeriods = async (filter, options) => {
-  // countDocuments bypasses the model's find hooks, so soft-deleted rows must be excluded here or totalResults is inflated
-  return AccountingPeriod.paginate({ ...filter, deleted: false }, {
-    ...options,
-    populate: ['createdBy', 'closedBy', 'reopenedBy'].map((path) => ({
-      path,
-      select: 'name email accessRole',
-      options: { autopopulate: false },
-    })),
-  });
+module.exports.getPeriods = async (filter, options, includeDeleted = false) => {
+  // countDocuments bypasses the model's find hooks, so the deleted filter must be explicit or totalResults is off
+  const deleted = includeDeleted ? { $in: [true, false] } : false;
+  return AccountingPeriod.paginate({ ...filter, deleted }, { ...options, populate: PERIOD_POPULATE });
 };
 
 /**
@@ -273,9 +293,8 @@ module.exports.getPeriods = async (filter, options) => {
  * @returns {Promise<AccountingPeriod>}
  */
 module.exports.getPeriod = async (id, site) => {
-  const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false }).populate(
-    ['createdBy', 'closedBy', 'reopenedBy'].map((path) => ({ path, select: 'name email', options: { autopopulate: false } }))
-  );
+  // a deleted period can still be opened from the history (read only)
+  const period = await AccountingPeriod.findOne({ _id: id, site, deleted: { $in: [true, false] } }).populate(PERIOD_POPULATE);
   if (!period) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
   }
@@ -288,9 +307,10 @@ module.exports.getPeriod = async (id, site) => {
  * @param {string} id
  * @param {Object} updateBody
  * @param {string} site
+ * @param {string} performedBy user id, recorded in the activity log
  * @returns {Promise<AccountingPeriod>}
  */
-module.exports.updatePeriod = async (id, updateBody, site) => {
+module.exports.updatePeriod = async (id, updateBody, site, performedBy) => {
   const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false });
   if (!period) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
@@ -320,19 +340,28 @@ module.exports.updatePeriod = async (id, updateBody, site) => {
     }
   }
 
+  const now = new Date();
+  const activities = rules.buildUpdateActivities(period.toObject(), updateBody, performedBy, now);
   Object.assign(period, updateBody);
+  if (activities.some((entry) => entry.action === rules.PERIOD_ACTION.DEACTIVATE)) {
+    period.deactivatedBy = performedBy;
+    period.deactivatedAt = now;
+  }
+  period.activities.push(...activities);
   await period.save();
-  logger.info('Accounting period updated', { id, site });
-  return period;
+  logger.info('Accounting period updated', { id, site, performedBy, actions: activities.map((entry) => entry.action) });
+  return module.exports.getPeriod(id, site);
 };
 
 /**
- * Soft-delete a LOCK period by ID. A CLOSE period has a closing journal, so it goes through reopenPeriod.
+ * Soft-delete a LOCK period by ID: it stops locking dates but stays in the history (status DELETED, deletedBy,
+ * deletedAt). A CLOSE period has a closing journal, so it goes through reopenPeriod.
  * @param {string} id
  * @param {string} site
+ * @param {string} performedBy user id
  * @returns {Promise<AccountingPeriod>}
  */
-module.exports.deletePeriod = async (id, site) => {
+module.exports.deletePeriod = async (id, site, performedBy) => {
   const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false });
   if (!period) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
@@ -342,8 +371,11 @@ module.exports.deletePeriod = async (id, site) => {
   } catch (error) {
     throw toApiError(error);
   }
-  await period.delete();
-  logger.info('Accounting period deleted', { id, site });
+  period.activities.push({ action: rules.PERIOD_ACTION.DELETE, performedBy, performedAt: new Date() });
+  // mongoose-delete sets deleted/deletedAt and writes its argument to deletedBy (the schema has that path), then saves;
+  // without the argument it would overwrite deletedBy with null
+  await period.delete(performedBy);
+  logger.info('Accounting period deleted', { id, site, performedBy });
   return period;
 };
 
@@ -382,6 +414,7 @@ module.exports.reopenPeriod = async (id, site, performedBy) => {
     period.isActive = false;
     period.reopenedBy = performedBy;
     period.reopenedAt = new Date();
+    period.activities.push({ action: rules.PERIOD_ACTION.REOPEN, performedBy, performedAt: period.reopenedAt });
     await period.save({ session });
 
     await session.commitTransaction();
