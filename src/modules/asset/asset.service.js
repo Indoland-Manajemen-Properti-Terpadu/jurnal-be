@@ -194,31 +194,6 @@ const syncAssets = async (siteId, assets, full = false) => {
   return { upserted, updated, removed };
 };
 
-const getAssets = async (
-  siteId,
-  { page = 1, limit = 10, search, category, status, sortBy = 'createdAt', sortOrder = 'desc' }
-) => {
-  const filter = { site: new mongoose.Types.ObjectId(siteId) };
-
-  if (status) filter.status = status;
-  if (category) filter.categoryCode = category;
-  if (search) {
-    const regex = { $regex: escapeRegex(String(search)), $options: 'i' };
-    filter.$or = [{ name: regex }, { code: regex }];
-  }
-
-  const [data, total] = await Promise.all([
-    Asset.find(filter)
-      .sort({ [sortBy]: sortOrder === 'asc' ? 1 : -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .select('-schedule'),
-    Asset.countDocuments({ ...filter, deleted: false }),
-  ]);
-
-  return { data, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
-};
-
 const ACCOUNT_REFS = [
   'assetAccount',
   'creditAccount',
@@ -687,6 +662,34 @@ const getDepreciationDue = (asset) => {
   const upTo = previousMonth(todayJakarta());
   const due = asset.status === 'active' ? installmentsDue(asset, upTo) : [];
   return { months: due.length, amount: round2(due.reduce((sum, row) => sum + row.amount, 0)), upTo };
+};
+
+const getAssets = async (
+  siteId,
+  { page = 1, limit = 10, search, category, status, sortBy = 'createdAt', sortOrder = 'desc' }
+) => {
+  const filter = { site: new mongoose.Types.ObjectId(siteId) };
+
+  if (status) filter.status = status;
+  if (category) filter.categoryCode = category;
+  if (search) {
+    const regex = { $regex: escapeRegex(String(search)), $options: 'i' };
+    filter.$or = [{ name: regex }, { code: regex }];
+  }
+
+  const [data, total] = await Promise.all([
+    Asset.find(filter)
+      .sort({ [sortBy]: sortOrder === 'asc' ? 1 : -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select('-schedule'),
+    Asset.countDocuments({ ...filter, deleted: false }),
+  ]);
+
+  // the list shows depreciation that is due but not booked, like the detail (zero for an asset that is not active)
+  const rows = data.map((asset) => ({ ...asset.toJSON(), depreciationDue: getDepreciationDue(asset) }));
+
+  return { data: rows, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
 };
 
 /**
