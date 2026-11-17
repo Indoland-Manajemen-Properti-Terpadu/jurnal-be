@@ -18,6 +18,7 @@ const BalanceSheetModule = require('../../modules/balanceSheet');
 const ProfitLossModule = require('../../modules/profitLoss');
 const TrialBalanceModule = require('../../modules/trialBalance');
 const EquityChangeModule = require('../../modules/equityChange');
+const CashFlowModule = require('../../modules/cashFlow');
 const BankReconciliationModule = require('../../modules/bankReconciliation');
 const ContactModule = require('../../modules/contact');
 const UnitModule = require('../../modules/unit');
@@ -138,6 +139,10 @@ const defaultRoutes = [
   {
     path: '/reports',
     route: EquityChangeModule.routes,
+  },
+  {
+    path: '/reports',
+    route: CashFlowModule.routes,
   },
   {
     path: '/tags',

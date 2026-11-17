@@ -10,8 +10,8 @@ const { headPathResolver, accumulateHeadTotals } = require('./balanceSheet.calc'
 
 const ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL', 'AT', 'DA', 'ALN'];
 const CURRENT_ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL'];
-const NON_CURRENT_ASSET_CATEGORY_IDS = ['AT'];
-const DEPRECIATION_CATEGORY_IDS = ['DA', 'ALN'];
+const NON_CURRENT_ASSET_CATEGORY_IDS = ['AT', 'ALN'];
+const DEPRECIATION_CATEGORY_IDS = ['DA'];
 const LIABILITY_CATEGORY_IDS = ['AP', 'KLL', 'KJP'];
 const EQUITY_CATEGORY_IDS = ['EKU'];
 const REVENUE_CATEGORY_IDS = ['PDP', 'PLN'];

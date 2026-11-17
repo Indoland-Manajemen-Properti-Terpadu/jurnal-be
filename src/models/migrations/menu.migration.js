@@ -64,6 +64,15 @@ const data = [
     enabled: ['r'],
   },
   {
+    menuId: MENU.GENLEDGER_CF,
+    name: 'Arus Kas',
+    parentMenuId: MENU.GENLEDGER,
+    description:
+      'Laporan Arus Kas (aktivitas operasi, investasi, pendanaan, kas awal dan akhir) per periode. Hanya untuk dilihat, tidak ada aksi ubah data.',
+    actions: { read: 'Melihat laporan Arus Kas, termasuk export PDF/Excel/CSV dan print.' },
+    enabled: ['r'],
+  },
+  {
     menuId: MENU.PERIOD_CLOSING,
     name: 'Tutup Buku & Lock Period',
     parentMenuId: MENU.GENLEDGER,
