@@ -134,8 +134,9 @@ const data = [
       create: 'Menambah tag, termin pembayaran, metode pembayaran, dan format nomor, serta mengisi data awal pemetaan akun.',
       read: 'Melihat semua pengaturan tersebut.',
       update:
-        'Mengubah semua pengaturan tersebut, termasuk pengaturan umum apakah aplikasi dipakai untuk property management (menentukan persetujuan opname dan reimbursement kas kecil), dan pemisahan tugas pembelian (pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri).',
-      delete: 'Menghapus tag, termin pembayaran, metode pembayaran, dan format nomor.',
+        'Mengubah semua pengaturan tersebut (termasuk mekanisme termin pembayaran serta mengaktifkan atau menonaktifkan termin; termin nonaktif tidak muncul lagi di pilihan dokumen), termasuk pengaturan umum apakah aplikasi dipakai untuk property management (menentukan persetujuan opname dan reimbursement kas kecil), dan pemisahan tugas pembelian (pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri).',
+      delete:
+        'Menghapus tag, termin pembayaran, metode pembayaran, dan format nomor. Termin pembayaran yang sudah dipakai dokumen pembelian atau penjualan tidak bisa dihapus, hanya dinonaktifkan.',
     },
     enabled: allEnabled,
   },

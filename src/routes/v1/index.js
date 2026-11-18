@@ -165,6 +165,11 @@ const defaultRoutes = [
     route: PaymentMethodModule.routes,
   },
   {
+    // Settings > Payment Term; /payment-terms above stays for older clients
+    path: '/settings/payment-terms',
+    route: PaymentTermModule.routes,
+  },
+  {
     path: '/settings',
     route: SettingModule.routes,
   },

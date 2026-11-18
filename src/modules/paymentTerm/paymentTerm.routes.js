@@ -20,6 +20,13 @@ router
   .post(accessMiddleware(validate(paymentTermValidation.createPaymentTerm), paymentTermController.createPaymentTerm).create)
   .get(accessMiddleware(validate(paymentTermValidation.getPaymentTerms), paymentTermController.getPaymentTerms).read);
 
+// before /:paymentTermId: dropdown of active terms for a document type
+router
+  .route('/options')
+  .get(
+    accessMiddleware(validate(paymentTermValidation.getPaymentTermOptions), paymentTermController.getPaymentTermOptions).read
+  );
+
 router
   .route('/:paymentTermId')
   .get(
@@ -28,6 +35,13 @@ router
   .put(accessMiddleware(validate(paymentTermValidation.updatePaymentTerm), paymentTermController.updatePaymentTerm).update)
   .delete(
     accessMiddleware(validate(paymentTermValidation.deletePaymentTerm), paymentTermController.deletePaymentTerm).delete
+  );
+
+router
+  .route('/:paymentTermId/status')
+  .patch(
+    accessMiddleware(validate(paymentTermValidation.updatePaymentTermStatus), paymentTermController.updatePaymentTermStatus)
+      .update
   );
 
 module.exports = router;
