@@ -1,12 +1,12 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { PURCHASE_NUMBER_TYPES } = require('../purchase/purchase.constant');
+const { PURCHASE_NUMBER_TYPES, SALE_NUMBER_TYPES } = require('../purchase/purchase.constant');
 
 // Number Format
 module.exports.createNumberFormat = {
   body: Joi.object().keys({
     type: Joi.string()
-      .valid('invoice', 'transaction', ...PURCHASE_NUMBER_TYPES)
+      .valid('invoice', 'transaction', ...PURCHASE_NUMBER_TYPES, ...SALE_NUMBER_TYPES)
       .required(),
     prefix: Joi.string().trim().allow('').default(''),
     suffix: Joi.string().trim().allow('').default(''),
@@ -29,7 +29,7 @@ module.exports.updateNumberFormat = {
 
 module.exports.getNumberFormats = {
   query: Joi.object().keys({
-    type: Joi.string().valid('invoice', 'transaction', ...PURCHASE_NUMBER_TYPES),
+    type: Joi.string().valid('invoice', 'transaction', ...PURCHASE_NUMBER_TYPES, ...SALE_NUMBER_TYPES),
   }),
 };
 

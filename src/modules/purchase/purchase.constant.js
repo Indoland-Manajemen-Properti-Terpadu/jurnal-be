@@ -8,8 +8,14 @@ const PURCHASE_NUMBER_TYPES = [
   'purchaseReturn',
 ];
 
+/** `NumberFormat.type` of sale documents numbered by the same atomic generator as purchase documents. */
+const SALE_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
+
 /** Used when the site has no active number format for the type, e.g. `PO-2026-00001`. */
 const DEFAULT_NUMBER_PREFIX = {
+  saleQuote: 'PNW',
+  saleOrder: 'SO',
+  saleReturn: 'RTR',
   purchaseRequest: 'PR',
   purchaseOrder: 'PO',
   goodsReceipt: 'GR',
@@ -30,6 +36,7 @@ const JOURNAL_SOURCE = {
 
 module.exports = {
   PURCHASE_NUMBER_TYPES,
+  SALE_NUMBER_TYPES,
   DEFAULT_NUMBER_PREFIX,
   JOURNAL_SOURCE,
 };

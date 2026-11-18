@@ -70,6 +70,12 @@ const saleItemSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // quantity already returned by posted sale returns (a return may not exceed `quantity - returnedQty`)
+    returnedQty: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     adjustedAmount: {
       type: Number,
       required: true,
@@ -88,6 +94,12 @@ const saleSchema = mongoose.Schema(
       trim: true,
       default: null,
       index: true,
+    },
+    // The sale order this invoice was made from (the order is COMPLETED while this invoice is not void)
+    saleOrder: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'SaleOrder',
+      default: null,
     },
     // Created through the external-app API token (proapps); only that channel may delete or void it
     createdByApi: {
@@ -219,6 +231,13 @@ const saleSchema = mongoose.Schema(
     lateFeePaidAmount: {
       type: Number,
       default: 0,
+    },
+    // part of `finalAmount` taken off by posted sale returns that cut this invoice (informational: finalAmount is
+    // already reduced by it)
+    returnedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     adjustedAmount: {
       type: Number,

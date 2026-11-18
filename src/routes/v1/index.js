@@ -34,6 +34,9 @@ const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
 const SaleModule = require('../../modules/sale');
 const SalePaymentModule = require('../../modules/salePayment');
+const SaleQuoteModule = require('../../modules/saleQuote');
+const SaleOrderModule = require('../../modules/saleOrder');
+const SaleReturnModule = require('../../modules/saleReturn');
 const PurchaseRequestModule = require('../../modules/purchaseRequest');
 const PurchaseOrderModule = require('../../modules/purchaseOrder');
 const GoodsReceiptModule = require('../../modules/goodsReceipt');
@@ -175,6 +178,18 @@ const defaultRoutes = [
   {
     path: '/sale-payments',
     route: SalePaymentModule.routes,
+  },
+  {
+    path: '/sale-quotes',
+    route: SaleQuoteModule.routes,
+  },
+  {
+    path: '/sale-orders',
+    route: SaleOrderModule.routes,
+  },
+  {
+    path: '/sale-returns',
+    route: SaleReturnModule.routes,
   },
   {
     path: '/purchase-requests',

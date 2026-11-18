@@ -51,6 +51,8 @@ const {
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
 
+const { isSaleReturnSource } = require('./journal.source');
+
 const PURCHASE_SOURCE_PREFIX = 'PURCHASE';
 const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWith(PURCHASE_SOURCE_PREFIX);
 
@@ -60,6 +62,8 @@ const VOID_BLOCK_REASON = {
     'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.',
   PURCHASE:
     'Jurnal ini dibuat oleh modul Pembelian dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) tagihan atau payment voucher yang bersangkutan di menu Pembelian.',
+  SALE_RETURN:
+    'Jurnal ini dibuat oleh retur penjualan dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) returnya di menu Retur Penjualan.',
   API_CREATED:
     'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.',
   RECONCILED:
@@ -115,6 +119,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       if (journal.status === 'VOID') reason = VOID_BLOCK_REASON.ALREADY_VOID;
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
+      else if (isSaleReturnSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_RETURN;
       else if (apiJournalIds.has(id)) reason = VOID_BLOCK_REASON.API_CREATED;
       else if ((journal.transactionDetail || []).some((d) => reconciledIds.has(String(d.id || d._id || d))))
         reason = VOID_BLOCK_REASON.RECONCILED;
@@ -588,6 +593,9 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
     if (isPurchaseJournal(journal) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PURCHASE);
+    }
+    if (isSaleReturnSource(journal.sourceType) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.SALE_RETURN);
     }
 
     // Validasi pencegahan void untuk jurnal yang dibuat otomatis oleh API

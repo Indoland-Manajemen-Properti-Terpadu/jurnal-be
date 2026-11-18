@@ -966,8 +966,13 @@ module.exports.getContacts = async (siteId, options = {}) => {
   }
 
   // Contact type filter
-  if (contactType.trim()) {
-    query.contactType = contactType.trim();
+  // one type, or several separated by commas (any of them)
+  const types = contactType
+    .split(',')
+    .map((type) => type.trim())
+    .filter(Boolean);
+  if (types.length > 0) {
+    query.contactType = { $in: types };
   }
 
   const sortObject = {};

@@ -1,0 +1,31 @@
+const express = require('express');
+const validate = require('../../middlewares/validate');
+const auth = require('../../middlewares/auth');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const controller = require('./saleReturn.controller');
+const validation = require('./saleReturn.validations');
+
+const router = express.Router();
+
+const read = [auth(), menuAccess(MENU.SALES_RETURN, ACCESS_METHOD.READ)];
+const create = [auth(), menuAccess(MENU.SALES_RETURN, ACCESS_METHOD.CREATE)];
+const update = [auth(), menuAccess(MENU.SALES_RETURN, ACCESS_METHOD.UPDATE)];
+const remove = [auth(), menuAccess(MENU.SALES_RETURN, ACCESS_METHOD.DELETE)];
+
+router
+  .route('/')
+  .post(...create, validate(validation.createSaleReturn), controller.createSaleReturn)
+  .get(...read, validate(validation.getSaleReturns), controller.getSaleReturns);
+
+router
+  .route('/:returnId')
+  .get(...read, validate(validation.getSaleReturn), controller.getSaleReturn)
+  .put(...update, validate(validation.updateSaleReturn), controller.updateSaleReturn);
+
+// posting makes the journal and changes the invoice: the accounting period is checked in the service
+router.post('/:returnId/post', ...update, validate(validation.postSaleReturn), controller.postSaleReturn);
+// voiding reverses the journal of a posted return: delete-level, like voiding a quote or an invoice
+router.post('/:returnId/void', ...remove, validate(validation.voidSaleReturn), controller.voidSaleReturn);
+
+module.exports = router;

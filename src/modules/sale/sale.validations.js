@@ -27,6 +27,8 @@ module.exports.createSale = {
   body: Joi.object()
     .keys({
       externalId: Joi.string().trim().allow('', null),
+      // the confirmed sale order this invoice is made from (it becomes "Selesai")
+      saleOrder: Joi.string().custom(objectId).allow('', null),
       customer: Joi.string().required(),
       emails: Joi.array().items(Joi.string().email()).default([]),
       billingAddress: Joi.string().trim().allow('', null),

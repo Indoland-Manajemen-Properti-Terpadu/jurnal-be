@@ -1,0 +1,81 @@
+const mongoose = require('mongoose');
+const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { RETURN_STATUS, SETTLEMENT, RETURN_REASONS } = require('./saleReturn.constant');
+
+const returnItemSchema = mongoose.Schema({
+  // the invoice line that is returned
+  saleItem: { type: mongoose.Schema.Types.ObjectId, required: true },
+  product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
+  description: { type: String, trim: true, default: '' },
+  quantity: { type: Number, required: true, min: 0.01 },
+  // the returned part of the invoice line: amount before discount, its discount, tax and withholding (PPh)
+  amount: { type: Number, default: 0 },
+  discountAmount: { type: Number, default: 0 },
+  taxAmount: { type: Number, default: 0 },
+  withholdingAmount: { type: Number, default: 0 },
+});
+
+const saleReturnSchema = mongoose.Schema(
+  {
+    site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    transactionNumber: { type: String, required: true, trim: true },
+    transactionDate: { type: Date, required: true },
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
+    // the invoice this return corrects, and its number as it was when the return was made (for lists)
+    sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', required: true, autopopulate: false },
+    saleNumber: { type: String, trim: true, default: '' },
+    reason: { type: String, enum: RETURN_REASONS, required: true },
+    settlement: { type: String, enum: Object.values(SETTLEMENT), default: SETTLEMENT.REDUCE_INVOICE },
+    memo: { type: String, trim: true, default: '' },
+    items: { type: [returnItemSchema], default: [] },
+    // worked out from the invoice when the return is made and again when it is posted
+    amount: { type: Number, default: 0 },
+    discountAmount: { type: Number, default: 0 },
+    net: { type: Number, default: 0 },
+    taxAmount: { type: Number, default: 0 },
+    withholdingAmount: { type: Number, default: 0 },
+    // the receivable the return reverses (credit note amount)
+    finalAmount: { type: Number, default: 0 },
+    // part taken off the invoice itself; the rest is credit with the customer
+    appliedToInvoice: { type: Number, default: 0, min: 0 },
+    creditUsed: { type: Number, default: 0, min: 0 },
+    creditRemaining: { type: Number, default: 0, min: 0 },
+    status: { type: String, enum: Object.values(RETURN_STATUS), default: RETURN_STATUS.DRAFT },
+    journalTransaction: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      autopopulate: false,
+      default: null,
+    },
+    postedAt: { type: Date },
+    postedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    voidReason: { type: String, trim: true },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+  },
+  { timestamps: true }
+);
+
+saleReturnSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
+saleReturnSchema.index({ site: 1, sale: 1, status: 1 });
+saleReturnSchema.index({ site: 1, customer: 1, status: 1 });
+saleReturnSchema.index({ site: 1, status: 1, transactionDate: -1 });
+
+saleReturnSchema.plugin(toJSON);
+saleReturnSchema.plugin(paginate);
+saleReturnSchema.plugin(autoPopulate);
+saleReturnSchema.plugin(mongooseDelete, { deletedAt: true });
+
+saleReturnSchema.pre('find', function () {
+  this.where({ deleted: false });
+});
+saleReturnSchema.pre('findOne', function () {
+  this.where({ deleted: false });
+});
+saleReturnSchema.pre('countDocuments', function () {
+  this.where({ deleted: false });
+});
+
+const SaleReturn = mongoose.model('SaleReturn', saleReturnSchema);
+
+module.exports = { SaleReturn, saleReturnSchema };
