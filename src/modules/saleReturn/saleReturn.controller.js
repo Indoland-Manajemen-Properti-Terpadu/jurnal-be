@@ -32,3 +32,28 @@ module.exports.voidSaleReturn = catchAsync(async (req, res) => {
   const doc = await service.voidSaleReturn(req.params.returnId, req.body.reason, req.site.id, req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Retur penjualan berhasil dibatalkan', doc);
 });
+
+module.exports.refundSaleReturn = catchAsync(async (req, res) => {
+  const doc = await service.refundSaleReturn(req.params.returnId, req.body, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Dana retur berhasil dikembalikan', doc);
+});
+
+module.exports.unrefundSaleReturn = catchAsync(async (req, res) => {
+  const doc = await service.unrefundSaleReturn(req.params.returnId, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pengembalian dana berhasil dibatalkan', doc);
+});
+
+module.exports.deleteSaleReturn = catchAsync(async (req, res) => {
+  await service.deleteSaleReturn(req.params.returnId, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Draf retur penjualan berhasil dihapus');
+});
+
+module.exports.applyReturnCredit = catchAsync(async (req, res) => {
+  const doc = await service.applyReturnCredit(req.params.returnId, req.body, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Kredit retur berhasil dipakai pada faktur', doc);
+});
+
+module.exports.unapplyReturnCredit = catchAsync(async (req, res) => {
+  const doc = await service.unapplyReturnCredit(req.params.returnId, req.params.applicationId, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pemakaian kredit berhasil dibatalkan', doc);
+});

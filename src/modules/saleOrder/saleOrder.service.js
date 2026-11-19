@@ -123,7 +123,9 @@ const createSaleOrderFromQuote = async (quoteId, data, site, userId) => {
   }
   if (quote.order) throw new ApiError(httpStatus.CONFLICT, 'Penawaran ini sudah dibuat pesanan');
 
-  const orderData = { ...copyOf(quote), transactionDate: jakartaToday(), targetDate: data.targetDate || null };
+  // no target given (the quote has none): the same default as the order form, the order date
+  const today = jakartaToday();
+  const orderData = { ...copyOf(quote), transactionDate: today, targetDate: data.targetDate || today };
   const { priced, precision } = await prepare(orderData, site);
 
   try {

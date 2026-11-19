@@ -46,6 +46,16 @@ router
   )
   .get(auth(), menuAccess(MENU.SALES, ACCESS_METHOD.READ), validate(saleValidation.getSales), saleController.getSales);
 
+// one draft invoice per customer for the same charge and period (create-level, like creating an invoice)
+router.post(
+  '/bulk-recurring',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+  validate(saleValidation.createRecurringInvoices),
+  checkPeriodLock,
+  saleController.createRecurringInvoices
+);
+
 // Public invoice link (no auth)
 router.route('/public/:linkToken').get(validate(saleValidation.getPublicInvoice), saleController.getPublicInvoice);
 

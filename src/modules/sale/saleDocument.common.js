@@ -4,6 +4,7 @@ const ApiError = require('../../utils/ApiError');
 const common = require('../purchase/purchase.common');
 const { Contact } = require('../contact/contact.model');
 const { Tag } = require('../tag/tag.model');
+const { Product } = require('../product/product.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { priceQuote, isCustomerContact, resolveDiscount, startOfJakartaDay } = require('../saleQuote/saleQuote.logic');
 
@@ -27,7 +28,7 @@ const assertReferences = async (data, site) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Syarat pembayaran tidak ditemukan');
   }
   const tags = [...new Set((data.tags || []).map(String))];
-  if (tags.length > 0 && (await Tag.countDocuments({ _id: { $in: tags }, site })) !== tags.length) {
+  if (tags.length > 0 && (await Tag.countDocuments({ _id: { $in: tags }, site, deleted: { $ne: true } })) !== tags.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Ada tag yang tidak ditemukan');
   }
 };
@@ -36,7 +37,16 @@ const assertReferences = async (data, site) => {
  * Items with amount, tax and discount share, plus the document totals. `common.withTaxRates` gives percent,
  * the calculation wants a fraction.
  */
+/** Products of a sales document must exist and not be deleted (the shared check also accepts deleted ones). */
+const assertLiveProducts = async (items, site) => {
+  const ids = [...new Set(items.map((i) => String(i.product)).filter(Boolean))];
+  if (ids.length > 0 && (await Product.countDocuments({ _id: { $in: ids }, site, deleted: { $ne: true } })) !== ids.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Ada produk yang tidak ditemukan');
+  }
+};
+
 const priceDocument = async (data, site, precision) => {
+  await assertLiveProducts(data.items, site);
   await common.assertItemReferences(data.items, site);
   const rated = (await common.withTaxRates(data.items, site)).map((i) => ({ ...i, taxRate: (i.taxRate || 0) / 100 }));
   const { items, ...totals } = priceQuote({ ...data, items: rated }, precision);

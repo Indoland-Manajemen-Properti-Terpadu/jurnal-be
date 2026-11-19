@@ -19,7 +19,13 @@ const common = require('../purchase/purchase.common');
 const settingService = require('../setting/setting.service');
 const config = require('../../config/config');
 const { describeEmailError } = require('../sale/sale.email');
-const { resolveRecipients, buildQuoteEmail } = require('./saleQuote.email');
+const {
+  resolveRecipients,
+  buildQuoteEmail,
+  resendWaitSeconds,
+  emailFailureStatus,
+  RESEND_MIN_SECONDS,
+} = require('./saleQuote.email');
 const { renderDocument, toPdfBuffer } = require('../purchase/purchase.print');
 const { buildQuoteDocument } = require('./saleQuote.print');
 const {
@@ -231,6 +237,7 @@ const sendSaleQuote = async (quoteId, { emails, message } = {}, site, userId) =>
   if (recipients.length === 0) return quote;
   try {
     await emailQuote(quoteId, recipients, message, site);
+    await SaleQuote.updateOne({ _id: quoteId, site }, { $set: { lastEmailedAt: new Date() } });
     return { ...quote, emailSent: true, emailRecipients: recipients };
   } catch (error) {
     logger.warn('Email penawaran tidak terkirim', { id: quoteId, error: error.message, code: error.code });
@@ -252,13 +259,35 @@ const resendSaleQuote = async (quoteId, { emails, message } = {}, site) => {
       'Tidak ada alamat email penerima. Isi alamat email atau tambahkan email pada data kontak pelanggan.'
     );
   }
+  const wait = resendWaitSeconds(doc.lastEmailedAt);
+  if (wait > 0) {
+    throw new ApiError(httpStatus.TOO_MANY_REQUESTS, `Email penawaran baru saja dikirim. Coba lagi dalam ${wait} detik.`);
+  }
   assertEmailConfigured();
+  // the pause is claimed in one step before sending, so two clicks at once cannot both send
+  const now = new Date();
+  const claimed = await SaleQuote.findOneAndUpdate(
+    {
+      _id: quoteId,
+      site,
+      $or: [{ lastEmailedAt: null }, { lastEmailedAt: { $lte: new Date(now.getTime() - RESEND_MIN_SECONDS * 1000) } }],
+    },
+    { $set: { lastEmailedAt: now } }
+  );
+  if (!claimed) {
+    throw new ApiError(httpStatus.TOO_MANY_REQUESTS, 'Email penawaran baru saja dikirim. Coba lagi sebentar lagi.');
+  }
   try {
     await emailQuote(quoteId, recipients, message ?? doc.message, site);
   } catch (error) {
+    // nothing went out: give the pause back so the user can retry at once
+    await SaleQuote.updateOne({ _id: quoteId, site }, { $set: { lastEmailedAt: doc.lastEmailedAt || null } });
     logger.warn('Email penawaran tidak terkirim', { id: quoteId, error: error.message, code: error.code });
-    throw new ApiError(httpStatus.BAD_GATEWAY, describeEmailError(error));
+    throw new ApiError(emailFailureStatus(error), describeEmailError(error));
   }
+  // the next dialog starts from the address used last
+  await SaleQuote.updateOne({ _id: quoteId, site }, { $set: { emails: recipients } });
+  doc.emails = recipients;
   logger.info('Email penawaran dikirim ulang', { id: quoteId, recipients: recipients.length });
   return { ...present(doc, await settingService.getDecimalPrecision(site)), emailSent: true, emailRecipients: recipients };
 };
@@ -303,6 +332,13 @@ const deleteSaleQuote = async (quoteId, site, userId) => {
 /** A new draft with the same customer and items, dated today and valid as long as the original was. */
 const duplicateSaleQuote = async (quoteId, site, userId) => {
   const doc = await getSaleQuoteById(quoteId, site);
+  // a customer deleted since leaves nothing to copy the quote to
+  if (!doc.customer) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Pelanggan penawaran ini sudah dihapus, jadi penawaran tidak bisa diduplikasi'
+    );
+  }
   const today = jakartaToday();
   const validDays = Math.max(
     0,
@@ -315,7 +351,8 @@ const duplicateSaleQuote = async (quoteId, site, userId) => {
     {
       customer: idOf(doc.customer),
       paymentTerm: idOf(doc.paymentTerm),
-      tags: doc.tags.map(idOf),
+      // tags deleted since are left out
+      tags: doc.tags.filter(Boolean).map(idOf),
       unitTower: doc.unitTower,
       customerRefNumber: doc.customerRefNumber,
       isPriceIncludeTax: doc.isPriceIncludeTax,

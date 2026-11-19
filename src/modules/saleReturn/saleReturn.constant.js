@@ -1,4 +1,4 @@
-/** A return is posted (journal made) from a draft; a draft or posted one can be voided. */
+/** A return is posted (journal made) from a draft; a draft is deleted, a posted one is voided. */
 const RETURN_STATUS = {
   DRAFT: 'DRAFT',
   POSTED: 'POSTED',
@@ -27,6 +27,9 @@ const RETURN_ACTION = {
   UPDATE: 'update',
   POST: 'post',
   VOID: 'void',
+  DELETE: 'delete',
+  REFUND: 'refund',
+  UNREFUND: 'unrefund',
 };
 
 module.exports = { RETURN_STATUS, SETTLEMENT, RETURN_REASONS, RETURN_ACTION };

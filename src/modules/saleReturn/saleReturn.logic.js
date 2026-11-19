@@ -101,18 +101,31 @@ const getDisplayStatus = (ret) => {
 const ALLOWED_FROM = {
   [RETURN_ACTION.UPDATE]: [RETURN_STATUS.DRAFT],
   [RETURN_ACTION.POST]: [RETURN_STATUS.DRAFT],
-  [RETURN_ACTION.VOID]: [RETURN_STATUS.DRAFT, RETURN_STATUS.POSTED],
+  [RETURN_ACTION.VOID]: [RETURN_STATUS.POSTED],
+  [RETURN_ACTION.DELETE]: [RETURN_STATUS.DRAFT],
+  [RETURN_ACTION.REFUND]: [RETURN_STATUS.POSTED],
+  [RETURN_ACTION.UNREFUND]: [RETURN_STATUS.POSTED],
 };
 
 /**
- * @throws {Error} with `code` `INVALID_STATUS`, or `CREDIT_USED` when a posted return's credit was already used
+ * @throws {Error} with `code` `INVALID_STATUS`, `CREDIT_USED` (credit already paid back, so no void), `NO_CREDIT` or
+ * `NOT_REFUNDED`
  */
 const assertTransition = (ret, action) => {
   if (!ALLOWED_FROM[action].includes(ret.status)) {
     throw fail('INVALID_STATUS', `Retur berstatus ${ret.status} dan tidak bisa diproses`);
   }
   if (action === RETURN_ACTION.VOID && ret.status === RETURN_STATUS.POSTED && ret.creditUsed > 0) {
-    throw fail('CREDIT_USED', 'Kredit retur sudah dipakai. Batalkan pemakaian kredit itu terlebih dahulu');
+    throw fail(
+      'CREDIT_USED',
+      'Kredit retur sudah dipakai atau dikembalikan. Batalkan pemakaian kredit atau pengembalian dananya terlebih dahulu'
+    );
+  }
+  if (action === RETURN_ACTION.REFUND && !(ret.creditRemaining > 0)) {
+    throw fail('NO_CREDIT', 'Retur ini tidak punya sisa kredit untuk dikembalikan');
+  }
+  if (action === RETURN_ACTION.UNREFUND && !ret.refundJournal) {
+    throw fail('NOT_REFUNDED', 'Retur ini belum pernah dikembalikan dananya');
   }
 };
 
@@ -192,6 +205,19 @@ const invoiceAfterReturn = (sale, applied, direction, precision = 2) => {
   return { finalAmount, remainingAmount, returnedAmount, status };
 };
 
+/**
+ * Ids of the returned lines whose invoice line made no journal (the invoice was issued without the accounts). A
+ * return reverses the invoice journal, so it has nothing to reverse for them.
+ * @param {{items: Array<{_id, journalTransaction?}>}} sale
+ * @param {Array<{saleItem}>} lines
+ */
+const linesWithoutJournal = (sale, lines) =>
+  lines
+    .map((line) => sale.items.find((item) => String(item._id) === String(line.saleItem)))
+    // a line worth nothing makes no invoice journal, so it has none to reverse
+    .filter((item) => item && !item.journalTransaction && (item.amount || 0) + (item.taxAmount || 0) > 0)
+    .map((item) => item._id);
+
 /** Why an invoice that a return was posted against cannot have its lines or amounts changed. */
 const RETURN_BLOCKED_MESSAGE =
   'Faktur ini punya retur yang sudah terbit, jadi baris, diskon, PPh, dan harganya tidak bisa diubah. Batalkan returnya terlebih dahulu.';
@@ -228,6 +254,7 @@ const remainingWithoutLateFee = (sale, precision = 2) =>
   );
 
 module.exports = {
+  linesWithoutJournal,
   RETURN_BLOCKED_MESSAGE,
   hasPostedReturn,
   changesAmounts,

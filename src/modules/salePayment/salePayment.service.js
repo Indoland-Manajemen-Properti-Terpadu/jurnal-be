@@ -24,7 +24,13 @@ const { Tag } = require('../tag/tag.model');
 const { jakartaMonthRange } = require('./salePayment.summary');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { API_ACTOR } = require('../../constant/actor');
-const { splitPayment, findSaleItemIndex, validateItemAllocation, appliedAmount } = require('./salePayment.overpayment');
+const {
+  getItemPriority,
+  splitPayment,
+  findSaleItemIndex,
+  validateItemAllocation,
+  appliedAmount,
+} = require('./salePayment.overpayment');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -34,15 +40,6 @@ const toObjectId = (value, fieldName = 'id') => {
 };
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// Payment priority of sale items for auto-allocated partial payments (late fee is paid last)
-const PARTIAL_PAYMENT_ITEM_PRIORITY = ['electric_utility', 'water_utility', 'ipl_sc', 'ipl_sf'];
-
-const getItemPriority = (item) => {
-  const code = item.product && item.product.external_code;
-  const index = PARTIAL_PAYMENT_ITEM_PRIORITY.indexOf(code);
-  return index === -1 ? PARTIAL_PAYMENT_ITEM_PRIORITY.length : index;
-};
 
 /**
  * Split a partial payment across a sale's item balances by priority:

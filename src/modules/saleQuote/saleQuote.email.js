@@ -44,4 +44,23 @@ Terima kasih.`,
   };
 };
 
-module.exports = { resolveRecipients, buildQuoteEmail };
+/** Least pause between two emails of the same quote, so a click cannot be repeated into a mail flood. */
+const RESEND_MIN_SECONDS = 30;
+
+/** Seconds still to wait before the quote may be emailed again (0: now). */
+const resendWaitSeconds = (lastEmailedAt, now = new Date()) => {
+  if (!lastEmailedAt) return 0;
+  const passed = (now.getTime() - new Date(lastEmailedAt).getTime()) / 1000;
+  return Math.max(0, Math.ceil(RESEND_MIN_SECONDS - passed));
+};
+
+/**
+ * HTTP status for an email that could not be sent: a rejected recipient is something the caller can fix (400); the mail
+ * server being unreachable or refusing is a bad gateway (502).
+ */
+const emailFailureStatus = (error) => {
+  const rejected = error && ((error.rejected && error.rejected.length > 0) || error.code === 'EENVELOPE');
+  return rejected ? 400 : 502;
+};
+
+module.exports = { resolveRecipients, buildQuoteEmail, RESEND_MIN_SECONDS, resendWaitSeconds, emailFailureStatus };

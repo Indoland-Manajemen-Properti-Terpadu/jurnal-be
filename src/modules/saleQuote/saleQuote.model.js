@@ -46,6 +46,8 @@ const saleQuoteSchema = mongoose.Schema(
     emails: [{ type: String, trim: true }],
     message: { type: String, trim: true, default: '' },
     sentAt: { type: Date },
+    // last time the quote was emailed (send or resend), for the pause between resends
+    lastEmailedAt: { type: Date },
     acceptedAt: { type: Date },
     rejectedAt: { type: Date },
     rejectReason: { type: String, trim: true },

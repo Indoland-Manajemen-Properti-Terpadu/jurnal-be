@@ -6,6 +6,7 @@ const {
   assertTransition,
   tabFilter,
   summarize,
+  linesWithoutJournal,
 } = require('../../../src/modules/saleReturn/saleReturn.logic');
 
 const codeOf = (fn) => {
@@ -158,14 +159,33 @@ describe('assertTransition', () => {
     expect(codeOf(() => assertTransition({ status: S.POSTED }, A.POST))).toBe('INVALID_STATUS');
   });
 
-  test('void from DRAFT and POSTED but not from VOID', () => {
-    expect(codeOf(() => assertTransition({ status: S.DRAFT }, A.VOID))).toBeNull();
+  test('void only from POSTED: a draft is deleted instead', () => {
+    expect(codeOf(() => assertTransition({ status: S.DRAFT }, A.VOID))).toBe('INVALID_STATUS');
     expect(codeOf(() => assertTransition({ status: S.POSTED, creditUsed: 0 }, A.VOID))).toBeNull();
     expect(codeOf(() => assertTransition({ status: S.VOID }, A.VOID))).toBe('INVALID_STATUS');
   });
 
+  test('delete only a DRAFT', () => {
+    expect(codeOf(() => assertTransition({ status: S.DRAFT }, A.DELETE))).toBeNull();
+    expect(codeOf(() => assertTransition({ status: S.POSTED }, A.DELETE))).toBe('INVALID_STATUS');
+    expect(codeOf(() => assertTransition({ status: S.VOID }, A.DELETE))).toBe('INVALID_STATUS');
+  });
+
   test('a posted return whose credit was used cannot be voided', () => {
     expect(codeOf(() => assertTransition({ status: S.POSTED, creditUsed: 50 }, A.VOID))).toBe('CREDIT_USED');
+  });
+
+  test('refund only a posted return with credit left', () => {
+    expect(codeOf(() => assertTransition({ status: S.POSTED, creditRemaining: 50 }, A.REFUND))).toBeNull();
+    expect(codeOf(() => assertTransition({ status: S.POSTED, creditRemaining: 0 }, A.REFUND))).toBe('NO_CREDIT');
+    expect(codeOf(() => assertTransition({ status: S.DRAFT, creditRemaining: 50 }, A.REFUND))).toBe('INVALID_STATUS');
+    expect(codeOf(() => assertTransition({ status: S.VOID, creditRemaining: 50 }, A.REFUND))).toBe('INVALID_STATUS');
+  });
+
+  test('undo a refund only when one was made', () => {
+    expect(codeOf(() => assertTransition({ status: S.POSTED, refundJournal: 'j1' }, A.UNREFUND))).toBeNull();
+    expect(codeOf(() => assertTransition({ status: S.POSTED, refundJournal: null }, A.UNREFUND))).toBe('NOT_REFUNDED');
+    expect(codeOf(() => assertTransition({ status: S.VOID, refundJournal: 'j1' }, A.UNREFUND))).toBe('INVALID_STATUS');
   });
 });
 
@@ -216,5 +236,32 @@ describe('summarize', () => {
       waiting: { amount: 0, count: 0 },
       counts: { draft: 0, issued: 0, completed: 0, cancelled: 0 },
     });
+  });
+});
+
+describe('linesWithoutJournal', () => {
+  const sale = {
+    items: [
+      { _id: 'a', amount: 10, journalTransaction: 'j1' },
+      { _id: 'b', amount: 10, journalTransaction: null },
+      { _id: 'c', amount: 10 },
+    ],
+  };
+
+  test('returned lines whose invoice line has no journal', () => {
+    expect(linesWithoutJournal(sale, [{ saleItem: 'a' }, { saleItem: 'b' }, { saleItem: 'c' }])).toEqual(['b', 'c']);
+  });
+
+  test('none when every returned line has its journal', () => {
+    expect(linesWithoutJournal(sale, [{ saleItem: 'a' }])).toEqual([]);
+  });
+
+  test('a line worth nothing made no journal and is not reported', () => {
+    const free = { items: [{ _id: 'f', amount: 0, taxAmount: 0, journalTransaction: null }] };
+    expect(linesWithoutJournal(free, [{ saleItem: 'f' }])).toEqual([]);
+  });
+
+  test('a line that is not on the invoice is not reported here', () => {
+    expect(linesWithoutJournal(sale, [{ saleItem: 'zzz' }])).toEqual([]);
   });
 });

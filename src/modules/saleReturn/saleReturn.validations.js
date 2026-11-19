@@ -62,3 +62,33 @@ module.exports.voidSaleReturn = {
   ...idParam,
   body: Joi.object().keys({ reason: Joi.string().trim().min(3).required() }),
 };
+
+module.exports.refundSaleReturn = {
+  ...idParam,
+  body: Joi.object().keys({
+    // cash or bank account the money is paid from
+    depositAccount: Joi.string().custom(objectId).required(),
+    refundDate: Joi.date().required(),
+    memo: Joi.string().trim().allow('', null),
+  }),
+};
+
+module.exports.unrefundSaleReturn = idParam;
+
+module.exports.deleteSaleReturn = idParam;
+
+module.exports.applyReturnCredit = {
+  ...idParam,
+  body: Joi.object().keys({
+    sale: Joi.string().custom(objectId).required(),
+    amount: Joi.number().min(0.01).required(),
+    appliedAt: Joi.date().required(),
+  }),
+};
+
+module.exports.unapplyReturnCredit = {
+  params: Joi.object().keys({
+    returnId: Joi.string().custom(objectId).required(),
+    applicationId: Joi.string().custom(objectId).required(),
+  }),
+};

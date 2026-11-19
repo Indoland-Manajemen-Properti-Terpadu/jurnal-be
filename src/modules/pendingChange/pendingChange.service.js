@@ -480,6 +480,10 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot adjust a voided sale');
   }
 
+  if (hasPostedReturn(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
+  }
+
   const { type, amount, items } = pendingChange.payload;
   const generalSetting = await settingService.getGeneralSetting(siteId);
   const precision = generalSetting.decimalPrecision ?? 2;

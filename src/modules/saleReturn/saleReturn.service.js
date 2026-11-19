@@ -14,13 +14,23 @@ const {
   summarize,
   invoiceAfterReturn,
   remainingWithoutLateFee,
+  linesWithoutJournal,
 } = require('./saleReturn.logic');
 const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
 const { buildSaleItemJournalLines } = require('../sale/sale.calc');
 const saleService = require('../sale/sale.service');
-const { idOf, runInTransaction } = require('../sale/saleDocument.common');
+const { idOf, runInTransaction, assertNotBefore } = require('../sale/saleDocument.common');
 const { Contact } = require('../contact/contact.model');
+const { Account } = require('../account/account.model');
+const {
+  assertCanApply,
+  allocateCreditToItems,
+  invoiceAfterCredit,
+  splitCreditByAccount,
+  receivableCredits,
+} = require('./saleReturn.credit');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const journalService = require('../journal/journal.service');
 const settingService = require('../setting/setting.service');
@@ -80,12 +90,27 @@ const getReturnableSale = async (saleId, site, session) => {
   return sale;
 };
 
+/**
+ * Rules of the invoice and date that hold from the draft on: the return cannot be dated before the invoice, and each
+ * returned line must have the journal the return reverses.
+ */
+const assertReturnableLines = (sale, lines, transactionDate) => {
+  assertNotBefore(sale.transactionDate, transactionDate, 'Tanggal retur tidak boleh sebelum tanggal faktur');
+  if (linesWithoutJournal(sale, lines).length > 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Faktur ini tidak punya jurnal untuk baris yang diretur (diterbitkan saat pemetaan akun belum diatur), jadi tidak ada yang bisa dibalik'
+    );
+  }
+};
+
 /** Make a return as a draft against an issued invoice. */
 const createSaleReturn = async (data, site, userId) => {
   const precision = await settingService.getDecimalPrecision(site);
   try {
     const doc = await runInTransaction(async (session) => {
       const sale = await getReturnableSale(data.sale, site, session);
+      assertReturnableLines(sale, data.items, data.transactionDate);
       const fields = returnFields(sale, data.items, precision);
       const transactionNumber = data.transactionNumber || (await generatePurchaseNumber(site, 'saleReturn', { session }));
       const [created] = await SaleReturn.create(
@@ -179,6 +204,10 @@ const getSaleReturns = async (site, query = {}) => {
 
 const getSaleReturnDetail = async (returnId, site) => {
   const [doc, precision] = await Promise.all([getSaleReturnById(returnId, site), settingService.getDecimalPrecision(site)]);
+  await doc.populate([
+    { path: 'postedBy', select: 'name', options: { autopopulate: false } },
+    { path: 'createdBy', select: 'name', options: { autopopulate: false } },
+  ]);
   return present(doc, precision);
 };
 
@@ -190,6 +219,7 @@ const updateSaleReturn = async (returnId, data, site, userId) => {
     guardTransition(current, RETURN_ACTION.UPDATE);
     const sale = await getReturnableSale(current.sale, site, session);
     const lines = data.items || current.items.map((i) => ({ saleItem: i.saleItem, quantity: i.quantity }));
+    assertReturnableLines(sale, lines, data.transactionDate ?? current.transactionDate);
     Object.assign(current, {
       transactionDate: data.transactionDate ?? current.transactionDate,
       reason: data.reason ?? current.reason,
@@ -211,7 +241,7 @@ const updateSaleReturn = async (returnId, data, site, userId) => {
  *   Dr accounts receivable; Cr customer credit (`sales_overpayment`).
  * The accounts are the ones the invoice used: the invoice line's own, else the default mappings.
  */
-const buildReturnJournal = async ({ doc, sale, fields, credit, site }) => {
+const buildReturnJournal = async ({ doc, sale, fields, credit, site, precision }) => {
   const [arMapping, revenueMapping] = await Promise.all([
     settingService.getAccountMappingByKey(site, 'accounts_receivable'),
     settingService.getAccountMappingByKey(site, 'sales_revenue'),
@@ -234,7 +264,7 @@ const buildReturnJournal = async ({ doc, sale, fields, credit, site }) => {
 
   const description = `Retur penjualan ${doc.transactionNumber} (faktur ${sale.transactionNumber})`;
   const lines = [];
-  let firstReceivable = null;
+  const creditWeights = [];
   fields.items.forEach((line) => {
     const saleItem = sale.items.id(line.saleItem);
     const receivable = idOf(saleItem.accountReceivable) || defaultReceivable;
@@ -243,7 +273,10 @@ const buildReturnJournal = async ({ doc, sale, fields, credit, site }) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Akun pemetaan "Piutang Usaha" (accounts_receivable) belum diatur');
     if (!revenue)
       throw new ApiError(httpStatus.BAD_REQUEST, 'Akun pemetaan "Pendapatan Penjualan" (sales_revenue) belum diatur');
-    firstReceivable = firstReceivable || receivable;
+    creditWeights.push({
+      account: receivable,
+      weight: line.amount - line.discountAmount + line.taxAmount - line.withholdingAmount,
+    });
     const taxId = idOf(saleItem.tax) ? String(idOf(saleItem.tax)) : '';
     let itemLines;
     try {
@@ -274,7 +307,15 @@ const buildReturnJournal = async ({ doc, sale, fields, credit, site }) => {
         'Akun pemetaan "Kelebihan Pembayaran Pelanggan" (sales_overpayment) belum diatur; akun ini dipakai untuk saldo kredit pelanggan'
       );
     }
-    lines.push({ account: firstReceivable, debit: credit, credit: 0, description: `Saldo kredit pelanggan ${description}` });
+    // the credit goes back to the receivable accounts the lines used, in proportion to the lines
+    splitCreditByAccount(creditWeights, credit, precision).forEach((part) =>
+      lines.push({
+        account: part.account,
+        debit: part.amount,
+        credit: 0,
+        description: `Saldo kredit pelanggan ${description}`,
+      })
+    );
     lines.push({ account: creditAccount, debit: 0, credit, description: `Saldo kredit pelanggan ${description}` });
   }
   return { description, lines };
@@ -293,17 +334,26 @@ const postSaleReturn = async (returnId, site, userId) => {
     await common.assertPeriodOpen(current.transactionDate, site);
 
     const sale = await getReturnableSale(current.sale, site, session);
+    assertReturnableLines(
+      sale,
+      current.items.map((i) => ({ saleItem: i.saleItem })),
+      current.transactionDate
+    );
     const fields = returnFields(
       sale,
       current.items.map((i) => ({ saleItem: i.saleItem, quantity: i.quantity })),
       precision
     );
     const { applied, credit } = splitSettlement(
-      { finalAmount: fields.finalAmount, remaining: remainingWithoutLateFee(sale, precision), settlement: current.settlement },
+      {
+        finalAmount: fields.finalAmount,
+        remaining: remainingWithoutLateFee(sale, precision),
+        settlement: current.settlement,
+      },
       precision
     );
 
-    const { description, lines } = await buildReturnJournal({ doc: current, sale, fields, credit, site });
+    const { description, lines } = await buildReturnJournal({ doc: current, sale, fields, credit, site, precision });
     const journal = await journalService.createJournalTransaction(
       {
         site,
@@ -348,8 +398,8 @@ const postSaleReturn = async (returnId, site, userId) => {
 };
 
 /**
- * Void a return. A draft just becomes void; a posted one reverses its journal and gives its quantities and amounts
- * back to the invoice (not possible once its credit has been used).
+ * Void a posted return: its journal is reversed and its quantities and amounts go back to the invoice (not possible
+ * once its credit has been paid back).
  */
 const voidSaleReturn = async (returnId, reason, site, userId) => {
   const precision = await settingService.getDecimalPrecision(site);
@@ -357,25 +407,25 @@ const voidSaleReturn = async (returnId, reason, site, userId) => {
     const current = await getSaleReturnById(returnId, site, { session });
     guardTransition(current, RETURN_ACTION.VOID);
 
-    if (current.status === RETURN_STATUS.POSTED) {
-      await common.assertPeriodOpen(current.transactionDate, site);
-      await journalService.voidJournalTransaction(current.journalTransaction, userId, { session, bypassSourceBlock: true });
+    await common.assertPeriodOpen(current.transactionDate, site);
+    await journalService.voidJournalTransaction(current.journalTransaction, userId, { session, bypassSourceBlock: true });
 
-      const sale = await Sale.findOne({ _id: current.sale, site }).session(session);
-      if (sale) {
-        current.items.forEach((line) => {
-          const saleItem = sale.items.id(line.saleItem);
-          if (saleItem) saleItem.returnedQty = Math.max(0, round((saleItem.returnedQty || 0) - line.quantity, 4));
-        });
-        if (current.appliedToInvoice > 0) {
-          Object.assign(sale, invoiceAfterReturn(sale, current.appliedToInvoice, 'void', precision));
-        }
-        await sale.save({ session });
+    const sale = await Sale.findOne({ _id: current.sale, site }).session(session);
+    if (sale) {
+      current.items.forEach((line) => {
+        const saleItem = sale.items.id(line.saleItem);
+        if (saleItem) saleItem.returnedQty = Math.max(0, round((saleItem.returnedQty || 0) - line.quantity, 4));
+      });
+      if (current.appliedToInvoice > 0) {
+        Object.assign(sale, invoiceAfterReturn(sale, current.appliedToInvoice, 'void', precision));
       }
+      await sale.save({ session });
     }
 
     current.status = RETURN_STATUS.VOID;
     current.voidReason = reason;
+    current.voidedAt = new Date();
+    current.voidedBy = userId;
     current.creditRemaining = 0;
     current.updatedBy = userId;
     await current.save({ session });
@@ -385,7 +435,227 @@ const voidSaleReturn = async (returnId, reason, site, userId) => {
   return present(doc, precision);
 };
 
+/**
+ * Pay the credit left on a posted return back to the customer in cash: Dr customer credit (sales_overpayment) /
+ * Cr the cash or bank account. The return is then Selesai. Undone by `unrefundSaleReturn`.
+ */
+const refundSaleReturn = async (returnId, data, site, userId) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  const doc = await runInTransaction(async (session) => {
+    const current = await getSaleReturnById(returnId, site, { session });
+    guardTransition(current, RETURN_ACTION.REFUND);
+    await common.assertPeriodOpen(data.refundDate, site);
+
+    const account = await Account.findOne({ _id: data.depositAccount, site })
+      .setOptions({ autopopulate: false })
+      .session(session);
+    if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Akun kas/bank pengembalian dana tidak ditemukan');
+    await assertPostableAccounts([account._id], { session });
+
+    const creditMapping = await settingService.getAccountMappingByKey(site, 'sales_overpayment');
+    const creditAccount = idOf(creditMapping && creditMapping.account);
+    if (!creditAccount) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Akun pemetaan "Kelebihan Pembayaran Pelanggan" (sales_overpayment) belum diatur'
+      );
+    }
+
+    const amount = current.creditRemaining;
+    const description = `Pengembalian dana retur ${current.transactionNumber} (faktur ${current.saleNumber})`;
+    const journal = await journalService.createJournalTransaction(
+      {
+        site,
+        transactionDate: data.refundDate,
+        notes: data.memo || description,
+        transactionDetail: [
+          { account: creditAccount, debit: amount, credit: 0, description },
+          { account: account._id, debit: 0, credit: amount, description },
+        ],
+        sourceType: SOURCE.SALE_RETURN,
+        sourceId: current._id,
+      },
+      session,
+      userId
+    );
+
+    Object.assign(current, {
+      creditUsed: round(current.creditUsed + amount, precision),
+      creditRemaining: 0,
+      refundAmount: amount,
+      refundJournal: journal._id,
+      refundAccount: account._id,
+      refundDate: data.refundDate,
+      refundMemo: data.memo || undefined,
+      refundedAt: new Date(),
+      refundedBy: userId,
+      updatedBy: userId,
+    });
+    await current.save({ session });
+    return current;
+  });
+  logger.info('Dana retur penjualan dikembalikan', { id: doc.id, amount: doc.creditUsed, by: userId });
+  return present(doc, precision);
+};
+
+/** Undo a refund: its journal is reversed and the credit is back on the return (Terbit again). */
+const unrefundSaleReturn = async (returnId, site, userId) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  const doc = await runInTransaction(async (session) => {
+    const current = await getSaleReturnById(returnId, site, { session });
+    guardTransition(current, RETURN_ACTION.UNREFUND);
+    await common.assertPeriodOpen(current.refundDate, site);
+    await journalService.voidJournalTransaction(current.refundJournal, userId, { session, bypassSourceBlock: true });
+
+    current.creditRemaining = round(current.creditRemaining + current.refundAmount, precision);
+    current.creditUsed = Math.max(0, round(current.creditUsed - current.refundAmount, precision));
+    current.refundAmount = 0;
+    ['refundJournal', 'refundAccount', 'refundDate', 'refundMemo', 'refundedAt', 'refundedBy'].forEach((key) => {
+      current[key] = undefined;
+    });
+    current.updatedBy = userId;
+    await current.save({ session });
+    return current;
+  });
+  logger.info('Pengembalian dana retur penjualan dibatalkan', { id: doc.id, by: userId });
+  return present(doc, precision);
+};
+
+/** Delete a draft return (it never made a journal or touched the invoice). */
+const deleteSaleReturn = async (returnId, site, userId) => {
+  const current = await getSaleReturnById(returnId, site);
+  guardTransition(current, RETURN_ACTION.DELETE);
+  await current.delete();
+  logger.info('Draf retur penjualan dihapus', { id: current.id, by: userId });
+};
+
+/**
+ * Use credit of a posted return on another open invoice of the same customer: Dr customer credit
+ * (`sales_overpayment`) / Cr accounts receivable of the invoice. The invoice counts it as paid.
+ */
+const applyReturnCredit = async (returnId, data, site, userId) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  const doc = await runInTransaction(async (session) => {
+    const current = await getSaleReturnById(returnId, site, { session });
+    // the products come with it: their codes decide which line a payment (and so credit) fills first
+    const sale = await Sale.findOne({ _id: data.sale, site })
+      .populate({ path: 'items.product', select: 'external_code' })
+      .session(session);
+    if (!sale) throw new ApiError(httpStatus.NOT_FOUND, 'Faktur tidak ditemukan');
+    const amount = round(data.amount, precision);
+    try {
+      assertCanApply(current, sale, amount);
+    } catch (error) {
+      if (error.code) throw new ApiError(httpStatus.BAD_REQUEST, error.message);
+      throw error;
+    }
+    if (data.appliedAt < sale.transactionDate || data.appliedAt < current.transactionDate) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal pemakaian tidak boleh sebelum tanggal faktur atau retur');
+    }
+    await common.assertPeriodOpen(data.appliedAt, site);
+
+    const [creditMapping, arMapping] = await Promise.all([
+      settingService.getAccountMappingByKey(site, 'sales_overpayment'),
+      settingService.getAccountMappingByKey(site, 'accounts_receivable'),
+    ]);
+    const creditAccount = idOf(creditMapping && creditMapping.account);
+    const defaultReceivable = idOf(arMapping && arMapping.account);
+    // the credit lands on the lines like a payment, and is booked on the receivable account of each of them
+    const lines = allocateCreditToItems(sale.items, amount, precision);
+    const credits = receivableCredits(sale.items, lines, defaultReceivable, precision);
+    if (!creditAccount) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Akun pemetaan "Kelebihan Pembayaran Pelanggan" (sales_overpayment) belum diatur'
+      );
+    }
+    if (credits.some((c) => !c.account)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun pemetaan "Piutang Usaha" (accounts_receivable) belum diatur');
+    }
+
+    const description = `Pemakaian kredit retur ${current.transactionNumber} pada faktur ${sale.transactionNumber}`;
+    const journal = await journalService.createJournalTransaction(
+      {
+        site,
+        transactionDate: data.appliedAt,
+        notes: description,
+        transactionDetail: [
+          { account: creditAccount, debit: amount, credit: 0, description },
+          ...credits.map((c) => ({ account: c.account, debit: 0, credit: c.amount, description })),
+        ],
+        sourceType: SOURCE.SALE_RETURN,
+        sourceId: current._id,
+      },
+      session,
+      userId
+    );
+
+    lines.forEach((line) => {
+      const item = sale.items.id(line.saleItem);
+      item.paidAmount = round((item.paidAmount || 0) + line.amount, precision);
+    });
+    Object.assign(sale, invoiceAfterCredit(sale, amount, 'apply', { precision }));
+    await sale.save({ session });
+
+    current.applications.push({
+      sale: sale._id,
+      saleNumber: sale.transactionNumber,
+      amount,
+      appliedAt: data.appliedAt,
+      appliedBy: userId,
+      journalTransaction: journal._id,
+      items: lines,
+    });
+    current.creditUsed = round(current.creditUsed + amount, precision);
+    current.creditRemaining = round(current.creditRemaining - amount, precision);
+    current.updatedBy = userId;
+    await current.save({ session });
+    return current;
+  });
+  logger.info('Kredit retur penjualan dipakai pada faktur', { id: doc.id, sale: String(data.sale), amount: data.amount });
+  return present(doc, precision);
+};
+
+/** Undo a use of credit: its journal is reversed, the invoice owes again and the credit is back on the return. */
+const unapplyReturnCredit = async (returnId, applicationId, site, userId) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  const doc = await runInTransaction(async (session) => {
+    const current = await getSaleReturnById(returnId, site, { session });
+    const application = current.applications.id(applicationId);
+    if (!application || application.voided) throw new ApiError(httpStatus.NOT_FOUND, 'Pemakaian kredit tidak ditemukan');
+    await common.assertPeriodOpen(application.appliedAt, site);
+    await journalService.voidJournalTransaction(application.journalTransaction, userId, {
+      session,
+      bypassSourceBlock: true,
+    });
+
+    const sale = await Sale.findOne({ _id: application.sale, site }).session(session);
+    if (sale) {
+      application.items.forEach((line) => {
+        const item = sale.items.id(line.saleItem);
+        if (item) item.paidAmount = Math.max(0, round((item.paidAmount || 0) - line.amount, precision));
+      });
+      Object.assign(sale, invoiceAfterCredit(sale, application.amount, 'undo', { precision }));
+      await sale.save({ session });
+    }
+
+    application.voided = true;
+    current.creditUsed = Math.max(0, round(current.creditUsed - application.amount, precision));
+    current.creditRemaining = round(current.creditRemaining + application.amount, precision);
+    current.updatedBy = userId;
+    await current.save({ session });
+    return current;
+  });
+  logger.info('Pemakaian kredit retur penjualan dibatalkan', { id: doc.id, application: String(applicationId), by: userId });
+  return present(doc, precision);
+};
+
 module.exports = {
+  applyReturnCredit,
+  unapplyReturnCredit,
+  deleteSaleReturn,
+  refundSaleReturn,
+  unrefundSaleReturn,
   getSaleReturnById,
   createSaleReturn,
   getSaleReturns,

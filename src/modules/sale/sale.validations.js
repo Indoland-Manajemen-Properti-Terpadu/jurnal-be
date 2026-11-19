@@ -15,6 +15,8 @@ const paymentStatusSchema = Joi.alternatives().try(
   Joi.array().items(Joi.string().valid(...DISPLAY_STATUSES))
 );
 
+const { MAX_CUSTOMERS } = require('./sale.recurring');
+
 const saleItemSchema = Joi.object().keys({
   product: Joi.string().custom(objectId).required(),
   description: Joi.string().trim().allow('', null),
@@ -290,5 +292,17 @@ module.exports.getStatusCounts = {
     tags: Joi.string().allow(''),
     startDate: Joi.date(),
     endDate: Joi.date(),
+  }),
+};
+
+module.exports.createRecurringInvoices = {
+  body: Joi.object().keys({
+    product: Joi.string().custom(objectId).required(),
+    // shown in the line description; customers already billed for it are skipped
+    period: Joi.string().trim().max(40).allow('', null),
+    transactionDate: Joi.date().required(),
+    dueDate: Joi.date().min(Joi.ref('transactionDate')).required(),
+    unitPrice: Joi.number().min(0).required(),
+    customers: Joi.array().items(Joi.string().custom(objectId)).min(1).max(MAX_CUSTOMERS).unique().required(),
   }),
 };

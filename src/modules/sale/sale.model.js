@@ -234,6 +234,14 @@ const saleSchema = mongoose.Schema(
     },
     // part of `finalAmount` taken off by posted sale returns that cut this invoice (informational: finalAmount is
     // already reduced by it)
+    // "this charge for this period" of a Tagihan Rutin Massal invoice (see sale.recurring.js): one per customer
+    recurringKey: { type: String, default: null },
+    // part of `paidAmount` that is customer credit of a return, not cash (see saleReturn.credit.js)
+    creditAppliedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     returnedAmount: {
       type: Number,
       default: 0,
@@ -349,6 +357,12 @@ saleSchema.pre('findById', function () {
 saleSchema.index(
   { site: 1, externalId: 1 },
   { unique: true, partialFilterExpression: { deleted: false, externalId: { $type: 'string' } } }
+);
+
+// finds the customers already billed for a recurring charge and period
+saleSchema.index(
+  { site: 1, customer: 1, recurringKey: 1 },
+  { partialFilterExpression: { recurringKey: { $type: 'string' } } }
 );
 
 const Sale = mongoose.model('Sale', saleSchema);

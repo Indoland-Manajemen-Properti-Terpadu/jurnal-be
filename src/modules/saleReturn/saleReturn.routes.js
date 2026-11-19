@@ -21,11 +21,23 @@ router
 router
   .route('/:returnId')
   .get(...read, validate(validation.getSaleReturn), controller.getSaleReturn)
-  .put(...update, validate(validation.updateSaleReturn), controller.updateSaleReturn);
+  .put(...update, validate(validation.updateSaleReturn), controller.updateSaleReturn)
+  .delete(...remove, validate(validation.deleteSaleReturn), controller.deleteSaleReturn);
 
 // posting makes the journal and changes the invoice: the accounting period is checked in the service
 router.post('/:returnId/post', ...update, validate(validation.postSaleReturn), controller.postSaleReturn);
 // voiding reverses the journal of a posted return: delete-level, like voiding a quote or an invoice
 router.post('/:returnId/void', ...remove, validate(validation.voidSaleReturn), controller.voidSaleReturn);
+// paying the credit back in cash makes a journal (update-level, like posting); undoing it reverses that journal
+router.post('/:returnId/refund', ...update, validate(validation.refundSaleReturn), controller.refundSaleReturn);
+router.post('/:returnId/refund/void', ...remove, validate(validation.unrefundSaleReturn), controller.unrefundSaleReturn);
+// using credit on another invoice makes a journal (update-level); undoing it reverses that journal (delete-level)
+router.post('/:returnId/apply', ...update, validate(validation.applyReturnCredit), controller.applyReturnCredit);
+router.post(
+  '/:returnId/applications/:applicationId/void',
+  ...remove,
+  validate(validation.unapplyReturnCredit),
+  controller.unapplyReturnCredit
+);
 
 module.exports = router;
