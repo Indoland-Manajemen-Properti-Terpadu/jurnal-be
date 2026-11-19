@@ -29,8 +29,23 @@ module.exports.updateSaleOrder = catchAsync(async (req, res) => {
 });
 
 module.exports.sendSaleOrder = catchAsync(async (req, res) => {
-  const doc = await service.sendSaleOrder(req.params.orderId, req.site.id, req.user.id);
+  const doc = await service.sendSaleOrder(req.params.orderId, req.body, req.site.id, req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Pesanan berhasil dikirim', doc);
+});
+
+module.exports.resendSaleOrder = catchAsync(async (req, res) => {
+  const doc = await service.resendSaleOrder(req.params.orderId, req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Email pesanan berhasil dikirim ulang', doc);
+});
+
+module.exports.printSaleOrder = catchAsync(async (req, res) => {
+  const { buffer, filename } = await service.printSaleOrder(req.params.orderId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
 });
 
 module.exports.confirmSaleOrder = catchAsync(async (req, res) => {

@@ -14,6 +14,7 @@ const ORDER_ACTION = {
   CANCEL: 'cancel',
   DELETE: 'delete',
   INVOICE: 'invoice',
+  RESEND: 'resend',
 };
 
 module.exports = { ORDER_STATUS, ORDER_ACTION };

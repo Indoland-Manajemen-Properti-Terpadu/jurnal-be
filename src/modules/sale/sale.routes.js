@@ -132,6 +132,33 @@ router
   );
 
 router
+  .route('/receivables/aging')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivablesAging),
+    saleController.getReceivablesAging
+  );
+
+router
+  .route('/receivables/aging/invoices')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivableInvoices),
+    saleController.getReceivableInvoices
+  );
+
+router
+  .route('/receivables/aging/export')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivablesAging),
+    saleController.exportReceivablesAging
+  );
+
+router
   .route('/receivables/summary')
   .get(
     auth(),

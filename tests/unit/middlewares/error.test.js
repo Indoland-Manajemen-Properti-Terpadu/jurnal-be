@@ -130,6 +130,21 @@ describe('Error middlewares', () => {
       config.env = process.env.NODE_ENV;
     });
 
+    test('should never put the stack or file paths in a production response', () => {
+      config.env = 'production';
+      const res = httpMocks.createResponse();
+      const sendSpy = jest.spyOn(res, 'send');
+
+      errorHandler(new ApiError(httpStatus.BAD_REQUEST, 'Any error'), httpMocks.createRequest(), res);
+      errorHandler(new ApiError(httpStatus.BAD_REQUEST, 'Any error', false), httpMocks.createRequest(), res);
+
+      sendSpy.mock.calls.forEach(([body]) => {
+        expect(body).not.toHaveProperty('stack');
+        expect(JSON.stringify(body)).not.toMatch(/\.js/);
+      });
+      config.env = process.env.NODE_ENV;
+    });
+
     test('should send internal server error status and message if in production mode and error is not operational', () => {
       config.env = 'production';
       const error = new ApiError(httpStatus.BAD_REQUEST, 'Any error', false);

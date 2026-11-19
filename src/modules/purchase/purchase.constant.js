@@ -11,7 +11,7 @@ const PURCHASE_NUMBER_TYPES = [
 /** `NumberFormat.type` of sale documents numbered by the same atomic generator as purchase documents. */
 const SALE_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
 
-/** Used when the site has no active number format for the type, e.g. `PO-2026-00001`. */
+/** Used when the site has no active number format for the type, e.g. `PO/2026/00001`. */
 const DEFAULT_NUMBER_PREFIX = {
   saleQuote: 'PNW',
   saleOrder: 'SO',

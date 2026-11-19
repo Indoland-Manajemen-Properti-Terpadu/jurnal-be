@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const saleService = require('./sale.service');
 const recurringService = require('./saleRecurring.service');
+const report = require('./sale.report');
 const { API_ACTOR } = require('../../constant/actor');
 const { SALE_STATUS } = require('./sale.constant');
 
@@ -31,8 +32,9 @@ module.exports.createRecurringInvoices = catchAsync(async (req, res) => {
 
 module.exports.getSales = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, excludeDraft, customer, startDate, endDate, tags } =
+  const { page, limit, search, sortBy, sortOrder, status, paymentStatus, excludeDraft, startDate, endDate, tags } =
     req.query;
+  const customer = req.query.customer || req.query.customerId;
   const result = await saleService.getSales(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
@@ -165,6 +167,26 @@ module.exports.getReceivablesByCustomer = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get receivables by customer success', result);
 });
 
+module.exports.getReceivablesAging = catchAsync(async (req, res) => {
+  const result = await report.getReceivablesAging(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Laporan piutang per customer berhasil diambil', result);
+});
+
+module.exports.exportReceivablesAging = catchAsync(async (req, res) => {
+  const buffer = await report.exportReceivablesAging(req.site.id, req.query);
+  res.set({
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': 'attachment; filename=piutang-per-customer.xlsx',
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});
+
+module.exports.getReceivableInvoices = catchAsync(async (req, res) => {
+  const result = await report.getReceivableInvoices(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Rincian piutang customer berhasil diambil', result);
+});
+
 module.exports.getSalesByCustomer = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
   const { page, limit, search, sortBy, sortOrder, status, paymentStatus, excludeDraft, startDate, endDate, tags } =
@@ -214,7 +236,8 @@ module.exports.getReceivableSummary = catchAsync(async (req, res) => {
 
 module.exports.getStatusCounts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { search, customer, tags, startDate, endDate } = req.query;
+  const { search, tags, startDate, endDate } = req.query;
+  const customer = req.query.customer || req.query.customerId;
   const counts = await saleService.getStatusCounts(siteId, { search, customer, tags, startDate, endDate });
   return ApiResponse.success(res, httpStatus.OK, 'Get sale status counts success', counts);
 });

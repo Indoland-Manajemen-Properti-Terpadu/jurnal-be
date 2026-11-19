@@ -5,6 +5,9 @@ const { round } = require('../../utils/math');
 const { roundMoney } = require('../../utils/money');
 const { SaleReturn } = require('./saleReturn.model');
 const { RETURN_STATUS, RETURN_ACTION } = require('./saleReturn.constant');
+const { buildActivities } = require('./saleReturn.activity');
+const { buildReturnDocument } = require('./saleReturn.print');
+const { renderDocument, toPdfBuffer } = require('../purchase/purchase.print');
 const {
   calculateReturn,
   splitSettlement,
@@ -204,11 +207,27 @@ const getSaleReturns = async (site, query = {}) => {
 
 const getSaleReturnDetail = async (returnId, site) => {
   const [doc, precision] = await Promise.all([getSaleReturnById(returnId, site), settingService.getDecimalPrecision(site)]);
+  const noAutopopulate = { autopopulate: false };
   await doc.populate([
-    { path: 'postedBy', select: 'name', options: { autopopulate: false } },
-    { path: 'createdBy', select: 'name', options: { autopopulate: false } },
+    { path: 'postedBy', select: 'name', options: noAutopopulate },
+    { path: 'createdBy', select: 'name', options: noAutopopulate },
+    { path: 'voidedBy', select: 'name', options: noAutopopulate },
+    { path: 'refundedBy', select: 'name', options: noAutopopulate },
+    { path: 'applications.appliedBy', select: 'name', options: noAutopopulate },
+    { path: 'applications.voidedBy', select: 'name', options: noAutopopulate },
   ]);
-  return present(doc, precision);
+  const presented = present(doc, precision);
+  // who did what and when, for the activity history of the page
+  return { ...presented, activities: buildActivities(doc.toObject()) };
+};
+
+/** @returns {Promise<{buffer: Buffer, filename: string}>} */
+const printSaleReturn = async (returnId, site) => {
+  const [doc, precision] = await Promise.all([getSaleReturnById(returnId, site), settingService.getDecimalPrecision(site)]);
+  const html = renderDocument(buildReturnDocument(doc, getDisplayStatus(doc), precision));
+  // numbers hold `/` (PRO/RTR/202611/00001), which does not belong in a file name
+  const filename = `retur-${doc.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`;
+  return { buffer: await toPdfBuffer(html), filename };
 };
 
 /** Update a draft return; its amounts are worked out again from the invoice. */
@@ -640,6 +659,8 @@ const unapplyReturnCredit = async (returnId, applicationId, site, userId) => {
     }
 
     application.voided = true;
+    application.voidedAt = new Date();
+    application.voidedBy = userId;
     current.creditUsed = Math.max(0, round(current.creditUsed - application.amount, precision));
     current.creditRemaining = round(current.creditRemaining + application.amount, precision);
     current.updatedBy = userId;
@@ -660,6 +681,7 @@ module.exports = {
   createSaleReturn,
   getSaleReturns,
   getSaleReturnDetail,
+  printSaleReturn,
   updateSaleReturn,
   postSaleReturn,
   voidSaleReturn,

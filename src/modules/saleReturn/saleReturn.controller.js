@@ -57,3 +57,13 @@ module.exports.unapplyReturnCredit = catchAsync(async (req, res) => {
   const doc = await service.unapplyReturnCredit(req.params.returnId, req.params.applicationId, req.site.id, req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Pemakaian kredit berhasil dibatalkan', doc);
 });
+
+module.exports.printSaleReturn = catchAsync(async (req, res) => {
+  const { buffer, filename } = await service.printSaleReturn(req.params.returnId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});

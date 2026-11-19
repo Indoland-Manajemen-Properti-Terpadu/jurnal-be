@@ -94,7 +94,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui PO dan pembayaran vendor (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang
+• Default menyetujui PO dan pembayaran vendor (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
 • Bisa mengajukan kasbon`,
   },
 ];
@@ -235,6 +235,7 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, read: tr },
       { menuId: MENU.PURCHASE, read: tr },
       { menuId: MENU.PURCHASE_REPORT, read: tr },
+      { menuId: MENU.SALES_REPORT, read: tr },
       advanceRequester,
     ])
   ),

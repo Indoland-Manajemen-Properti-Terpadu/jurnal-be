@@ -48,7 +48,7 @@ Index: `{site, transactionNumber}` unik; `{site, status, transactionDate}`; `{si
 
 **Hitungan:** `computeSaleTotals` dengan presisi dari `settingService.getDecimalPrecision(site)` (sekali per request). Total dijumlahkan dari nilai mentah. Respons menyertakan `precision`.
 
-**Nomor:** generalisasi `generatePurchaseNumber` agar bisa dipakai tipe `saleQuote` (tipe baru di enum `NumberFormat.type`, default `PNW-<tahun>-<5 digit>`, atau format aktif dari Settings > Penomoran Dokumen). Generator tetap atomik. Cara generalisasi (parameter prefix vs file baru) diserahkan ke pembangun, asal tidak menggandakan logika atomiknya.
+**Nomor:** generalisasi `generatePurchaseNumber` agar bisa dipakai tipe `saleQuote` (tipe baru di enum `NumberFormat.type`, default `PNW/<tahun>/<bulan>/<4 digit>` (reset tiap bulan, diputuskan 19 Nov 2026), atau format aktif dari Settings > Penomoran Dokumen). Generator tetap atomik. Cara generalisasi (parameter prefix vs file baru) diserahkan ke pembangun, asal tidak menggandakan logika atomiknya.
 
 **Ringkasan daftar (KPI):** endpoint daftar mengembalikan juga `summary`: total menunggu jawaban (SENT belum EXPIRED), total diterima, tingkat konversi = ACCEPTED ÷ (ACCEPTED + REJECTED + EXPIRED). Definisi "selesai" ini keputusan saya; referensi tidak menjelaskannya.
 

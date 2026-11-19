@@ -1,4 +1,5 @@
 const moment = require('moment-timezone');
+const { attachRefs } = require('../sale/saleDocument.refs');
 const { QUOTE_STATUS, QUOTE_ACTION, NON_CUSTOMER_CONTACT_TYPES } = require('./saleQuote.constant');
 const { computeSaleTotals } = require('../sale/sale.calc');
 
@@ -177,7 +178,11 @@ const jakartaToday = (now = new Date()) => new Date(`${moment.tz(now, APP_TIMEZO
 /** `date` (a date-only value) plus `days` calendar days. */
 const addDays = (date, days) => new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
 
+/** Replace the bare order id of each quote with `{ id, transactionNumber }` (see `attachRefs`). */
+const attachOrders = (quotes, orders) => attachRefs(quotes, 'order', orders);
+
 module.exports = {
+  attachOrders,
   jakartaToday,
   addDays,
   startOfJakartaDay,

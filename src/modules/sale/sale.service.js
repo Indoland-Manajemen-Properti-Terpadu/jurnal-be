@@ -48,6 +48,7 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { forbiddenTaxAccountMessage } = require('../tax/tax.rules');
 const {
   SALE_DISPLAY_STATUS,
+  SALE_FILTER_ONLY_STATUS,
   buildDisplayStatusFilter,
   buildPaymentStatusFilter,
   buildTransactionDateFilter,
@@ -788,7 +789,8 @@ const getSales = async (
  */
 const getStatusCounts = async (siteId, options = {}) => {
   const base = await buildSaleListFilter(siteId, options);
-  const codes = Object.values(SALE_DISPLAY_STATUS);
+  // the filter-only codes (PARTIAL_PAID, RETURNED) overlap the display statuses: counted for their own badge, not in `sent`
+  const codes = [...Object.values(SALE_DISPLAY_STATUS), ...Object.values(SALE_FILTER_ONLY_STATUS)];
   const counts = await Promise.all(
     codes.map((code) => Sale.countDocuments({ $and: [base, buildDisplayStatusFilter(code)] }))
   );

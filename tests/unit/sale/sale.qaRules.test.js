@@ -144,6 +144,8 @@ describe('getStatusCounts', () => {
     Sale.countDocuments.mockImplementation(async ({ $and: [, filter] }) => {
       if (filter.status === 'DRAFT') return byStatus.DRAFT;
       if (filter.status === 'VOID') return byStatus.VOID;
+      // the filter-only badges (Dibayar Sebagian, Diretur) are not part of `sent`
+      if (filter.paidAmount || filter['items.returnedQty'] || (filter.$or && filter.$or[0].returnedAmount)) return 7;
       if (filter.$or) return byStatus.PAID;
       return filter.dueDate.$lt ? byStatus.OVERDUE : byStatus.UNPAID;
     });
@@ -152,6 +154,8 @@ describe('getStatusCounts', () => {
 
     expect(counts.sent).toBe(2764);
     expect(counts.all).toBe(2769);
+    expect(counts.PARTIAL_PAID).toBe(7);
+    expect(counts.RETURNED).toBe(7);
   });
 });
 

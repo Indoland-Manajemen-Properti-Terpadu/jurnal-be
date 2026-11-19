@@ -124,8 +124,9 @@ const data = [
       'Pesanan yang sudah disepakati pelanggan, dibuat langsung atau dari penawaran yang diterima. Setelah dikonfirmasi, pesanan siap diterbitkan menjadi faktur.',
     actions: {
       create: 'Membuat pesanan baru, membuat pesanan dari penawaran yang diterima, dan menduplikat pesanan.',
-      read: 'Melihat daftar dan detail pesanan serta ringkasan pesanan.',
-      update: 'Mengubah pesanan, mengirim pesanan, dan menandai pesanan dikonfirmasi.',
+      read: 'Melihat daftar dan detail pesanan, ringkasan pesanan, serta mengunduh PDF pesanan.',
+      update:
+        'Mengubah pesanan, mengirim pesanan ke pelanggan (termasuk email dan kirim ulang email), dan menandai pesanan dikonfirmasi.',
       delete: 'Membatalkan pesanan yang sedang berjalan dan menghapus pesanan draf.',
     },
     enabled: allEnabled,
@@ -138,12 +139,21 @@ const data = [
       'Koreksi tagihan atas faktur yang sudah terbit. Penyelesaiannya memotong tagihan faktur itu atau menjadi saldo kredit pelanggan, dan membuat jurnal pembalik.',
     actions: {
       create: 'Membuat retur (draf) atas faktur yang sudah terbit.',
-      read: 'Melihat daftar dan detail retur serta ringkasan retur dan saldo kredit pelanggan.',
+      read:
+        'Melihat daftar dan detail retur (termasuk riwayat aktivitas), ringkasan retur dan saldo kredit pelanggan, serta mengunduh PDF retur.',
       update:
         'Mengubah retur draf dan menerbitkan retur (membuat jurnal pembalik dan mengurangi tagihan faktur atau menambah saldo kredit pelanggan).',
       delete: 'Membatalkan retur, termasuk membalik jurnal retur yang sudah terbit.',
     },
     enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SALES_REPORT,
+    name: 'Laporan Penjualan',
+    parentMenuId: MENU.SALES,
+    description: 'Laporan piutang usaha per customer beserta umur piutang (aging). Hanya untuk dilihat.',
+    actions: { read: 'Melihat dan mengekspor laporan piutang per customer dan umur piutang.' },
+    enabled: ['r'],
   },
   {
     menuId: MENU.PRODUCT,

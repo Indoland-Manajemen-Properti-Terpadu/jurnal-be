@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const mongoose = require('mongoose');
 const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
@@ -13,11 +14,12 @@ const {
   buildUpdateSet,
   jakartaToday,
   addDays,
+  attachOrders,
 } = require('./saleQuote.logic');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
 const settingService = require('../setting/setting.service');
-const config = require('../../config/config');
+const { assertEmailConfigured } = require('../sale/saleDocument.email');
 const { describeEmailError } = require('../sale/sale.email');
 const {
   resolveRecipients,
@@ -52,6 +54,25 @@ const getSaleQuoteById = async (quoteId, site, { session } = {}) => {
 
 /** Quote as the API returns it: the document plus the status shown to users (EXPIRED is computed). */
 const present = (doc, precision) => ({ ...doc.toJSON(), displayStatus: getDisplayStatus(doc), precision });
+
+/**
+ * Give the presented quotes `order: { id, transactionNumber }` instead of the bare id, so the page can show the order
+ * number without another request. One query for all the quotes; the model is read lazily because the order module
+ * requires this one.
+ * @param {Array<Object>} quotes - presented quotes
+ * @returns {Promise<Array<Object>>}
+ */
+const withOrderNumbers = async (quotes) => {
+  const ids = [...new Set(quotes.filter((quote) => quote.order).map((quote) => String(quote.order)))];
+  if (ids.length === 0) return quotes;
+  const orders = await mongoose.models.SaleOrder.find({ _id: { $in: ids } }, { transactionNumber: 1 })
+    .setOptions({ autopopulate: false })
+    .lean();
+  return attachOrders(quotes, orders);
+};
+
+/** One quote for the API, with its order as `{ id, transactionNumber }` like in the list, so a page can swap it in. */
+const presentOne = async (doc, precision) => (await withOrderNumbers([present(doc, precision)]))[0];
 
 /** Turn a logic error (`INVALID_STATUS`, `EXPIRED`) into a 400. */
 const guardTransition = (doc, action) => {
@@ -98,7 +119,7 @@ const createSaleQuote = async (data, site, userId) => {
       return created;
     });
     logger.info('Penawaran dibuat', { id: doc.id, transactionNumber: doc.transactionNumber });
-    return present(doc, precision);
+    return presentOne(doc, precision);
   } catch (error) {
     if (error.code === DUPLICATE_KEY) throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor penawaran sudah dipakai');
     throw error;
@@ -126,7 +147,7 @@ const getSaleQuotes = async (site, query = {}) => {
   ]);
   return {
     ...page,
-    results: page.results.map((doc) => present(doc, precision)),
+    results: await withOrderNumbers(page.results.map((doc) => present(doc, precision))),
     summary: summarize(allMatching),
     precision,
   };
@@ -134,7 +155,7 @@ const getSaleQuotes = async (site, query = {}) => {
 
 const getSaleQuoteDetail = async (quoteId, site) => {
   const [doc, precision] = await Promise.all([getSaleQuoteById(quoteId, site), settingService.getDecimalPrecision(site)]);
-  return present(doc, precision);
+  return presentOne(doc, precision);
 };
 
 /** Update a draft; the totals are calculated again. Only a draft can change, also under concurrent requests. */
@@ -163,7 +184,7 @@ const updateSaleQuote = async (quoteId, data, site, userId) => {
     { new: true }
   );
   if (!updated) throw new ApiError(httpStatus.CONFLICT, 'Status penawaran sudah berubah, muat ulang halaman');
-  return present(updated, precision);
+  return presentOne(updated, precision);
 };
 
 /**
@@ -180,7 +201,7 @@ const transition = async (quoteId, action, to, fields, site, userId, extraFilter
   );
   if (!updated) throw new ApiError(httpStatus.CONFLICT, 'Status penawaran sudah berubah, muat ulang halaman');
   logger.info('Status penawaran berubah', { id: updated.id, action, by: userId });
-  return present(updated, await settingService.getDecimalPrecision(site));
+  return presentOne(updated, await settingService.getDecimalPrecision(site));
 };
 
 /** @returns {Promise<{buffer: Buffer, filename: string}>} */
@@ -207,15 +228,6 @@ const emailQuote = async (quoteId, recipients, message, site) => {
   await emailService.sendEmail(recipients, subject, text, {
     attachments: [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }],
   });
-};
-
-const assertEmailConfigured = () => {
-  if (!(config.email && config.email.smtp && config.email.smtp.host)) {
-    throw new ApiError(
-      httpStatus.SERVICE_UNAVAILABLE,
-      'Server email (SMTP) belum dikonfigurasi, email tidak dapat dikirim.'
-    );
-  }
 };
 
 /**
@@ -289,7 +301,11 @@ const resendSaleQuote = async (quoteId, { emails, message } = {}, site) => {
   await SaleQuote.updateOne({ _id: quoteId, site }, { $set: { emails: recipients } });
   doc.emails = recipients;
   logger.info('Email penawaran dikirim ulang', { id: quoteId, recipients: recipients.length });
-  return { ...present(doc, await settingService.getDecimalPrecision(site)), emailSent: true, emailRecipients: recipients };
+  return {
+    ...(await presentOne(doc, await settingService.getDecimalPrecision(site))),
+    emailSent: true,
+    emailRecipients: recipients,
+  };
 };
 
 const acceptSaleQuote = (quoteId, site, userId) =>
@@ -373,7 +389,7 @@ const duplicateSaleQuote = async (quoteId, site, userId) => {
 const addSaleQuoteAttachments = async (quoteId, files, site) => {
   const doc = await getSaleQuoteById(quoteId, site);
   const saved = await common.addAttachments(doc, files, site);
-  return present(saved, await settingService.getDecimalPrecision(site));
+  return presentOne(saved, await settingService.getDecimalPrecision(site));
 };
 
 module.exports = {

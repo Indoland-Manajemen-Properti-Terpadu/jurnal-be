@@ -1,14 +1,27 @@
 const httpStatus = require('http-status');
+const mongoose = require('mongoose');
 const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { SaleOrder } = require('./saleOrder.model');
 const { ORDER_STATUS, ORDER_ACTION } = require('./saleOrder.constant');
-const { assertTransition, tabFilter, summarize } = require('./saleOrder.logic');
+const { assertTransition, tabFilter, summarize, getDisplayStatus } = require('./saleOrder.logic');
 const { buildUpdateSet, jakartaToday, addDays } = require('../saleQuote/saleQuote.logic');
 const { SaleQuote } = require('../saleQuote/saleQuote.model');
 const { QUOTE_STATUS } = require('../saleQuote/saleQuote.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
+const { renderDocument, toPdfBuffer } = require('../purchase/purchase.print');
+const {
+  resolveRecipients,
+  RESEND_MIN_SECONDS,
+  resendWaitSeconds,
+  emailFailureStatus,
+} = require('../saleQuote/saleQuote.email');
+const { describeEmailError } = require('../sale/sale.email');
+const { assertEmailConfigured } = require('../sale/saleDocument.email');
+const { attachRefs } = require('../sale/saleDocument.refs');
+const { buildOrderDocument } = require('./saleOrder.print');
+const { buildOrderEmail } = require('./saleOrder.email');
 const settingService = require('../setting/setting.service');
 const {
   idOf,
@@ -34,8 +47,32 @@ const getSaleOrderById = async (orderId, site, { session } = {}) => {
   return doc;
 };
 
-/** Order as the API returns it: the document plus the decimal places of amounts. */
-const present = (doc, precision) => ({ ...doc.toJSON(), precision });
+/** Order as the API returns it: the document plus the status shown to users and the decimal places of amounts. */
+const present = (doc, precision) => ({ ...doc.toJSON(), displayStatus: getDisplayStatus(doc), precision });
+
+/**
+ * Give the presented orders `quote` and `sale` as `{ id, transactionNumber }` instead of bare ids, so the page can show
+ * the numbers without another request. One query per kind for all the orders; the invoice model is read lazily.
+ * @param {Array<Object>} orders - presented orders
+ * @returns {Promise<Array<Object>>}
+ */
+const withLinkedNumbers = async (orders) => {
+  const idsOf = (field) => [...new Set(orders.filter((order) => order[field]).map((order) => String(order[field])))];
+  const numbers = (Model, ids) =>
+    ids.length === 0
+      ? []
+      : Model.find({ _id: { $in: ids } }, { transactionNumber: 1 })
+          .setOptions({ autopopulate: false })
+          .lean();
+  const [quotes, sales] = await Promise.all([
+    numbers(SaleQuote, idsOf('quote')),
+    numbers(mongoose.models.Sale, idsOf('sale')),
+  ]);
+  return attachRefs(attachRefs(orders, 'quote', quotes), 'sale', sales);
+};
+
+/** One order for the API, with its links as `{ id, transactionNumber }` like in the list, so a page can swap it in. */
+const presentOne = async (doc, precision) => (await withLinkedNumbers([present(doc, precision)]))[0];
 
 /** Turn a logic error (`INVALID_STATUS`) into a 400. */
 const guardTransition = (doc, action) => {
@@ -87,7 +124,7 @@ const createSaleOrder = async (data, site, userId) => {
   try {
     const doc = await runInTransaction((session) => insertOrder(data, priced, site, userId, session));
     logger.info('Pesanan dibuat', { id: doc.id, transactionNumber: doc.transactionNumber });
-    return present(doc, precision);
+    return presentOne(doc, precision);
   } catch (error) {
     if (error.code === DUPLICATE_KEY) throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor pesanan sudah dipakai');
     throw error;
@@ -140,7 +177,7 @@ const createSaleOrderFromQuote = async (quoteId, data, site, userId) => {
       return created;
     });
     logger.info('Pesanan dibuat dari penawaran', { id: doc.id, quote: quote.id, by: userId });
-    return present(doc, precision);
+    return presentOne(doc, precision);
   } catch (error) {
     if (error.code === DUPLICATE_KEY) throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor pesanan sudah dipakai');
     throw error;
@@ -164,7 +201,7 @@ const getSaleOrders = async (site, query = {}) => {
   ]);
   return {
     ...page,
-    results: page.results.map((doc) => present(doc, precision)),
+    results: await withLinkedNumbers(page.results.map((doc) => present(doc, precision))),
     summary: summarize(allMatching),
     precision,
   };
@@ -172,7 +209,7 @@ const getSaleOrders = async (site, query = {}) => {
 
 const getSaleOrderDetail = async (orderId, site) => {
   const [doc, precision] = await Promise.all([getSaleOrderById(orderId, site), settingService.getDecimalPrecision(site)]);
-  return present(doc, precision);
+  return presentOne(doc, precision);
 };
 
 /** Update an open order (draft, waiting or confirmed); the totals are calculated again. */
@@ -201,7 +238,7 @@ const updateSaleOrder = async (orderId, data, site, userId) => {
     { new: true }
   );
   if (!updated) throw new ApiError(httpStatus.CONFLICT, CHANGED_MESSAGE);
-  return present(updated, precision);
+  return presentOne(updated, precision);
 };
 
 /**
@@ -218,11 +255,114 @@ const transition = async (orderId, action, to, fields, site, userId) => {
   );
   if (!updated) throw new ApiError(httpStatus.CONFLICT, CHANGED_MESSAGE);
   logger.info('Status pesanan berubah', { id: updated.id, action, by: userId });
-  return present(updated, await settingService.getDecimalPrecision(site));
+  return presentOne(updated, await settingService.getDecimalPrecision(site));
 };
 
-const sendSaleOrder = (orderId, site, userId) =>
-  transition(orderId, ORDER_ACTION.SEND, ORDER_STATUS.WAITING_CONFIRMATION, { sentAt: new Date() }, site, userId);
+/** @returns {Promise<{buffer: Buffer, filename: string}>} */
+const printSaleOrder = async (orderId, site) => {
+  const [doc, precision] = await Promise.all([getSaleOrderById(orderId, site), settingService.getDecimalPrecision(site)]);
+  const html = renderDocument(buildOrderDocument(doc, precision));
+  // numbers can hold `/` (SO/2026/11/0001), which does not belong in a file name
+  const filename = `pesanan-${doc.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`;
+  return { buffer: await toPdfBuffer(html), filename };
+};
+
+/** Email the order PDF to `recipients`. Throws on any failure; the callers decide whether that is fatal. */
+const emailOrder = async (orderId, recipients, message, site) => {
+  const [doc, precision, pdf] = await Promise.all([
+    getSaleOrderById(orderId, site),
+    settingService.getDecimalPrecision(site),
+    printSaleOrder(orderId, site),
+  ]);
+  const customerName = (doc.customer && (doc.customer.displayName || doc.customer.companyName)) || '';
+  const { subject, text } = buildOrderEmail({ order: doc, customerName, precision, message });
+  // loaded on first use: it opens an SMTP connection check when imported
+  // eslint-disable-next-line global-require
+  const emailService = require('../../services/email.service');
+  await emailService.sendEmail(recipients, subject, text, {
+    attachments: [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }],
+  });
+};
+
+/**
+ * Mark a draft as sent (waiting for the customer's confirmation) and, when recipients are given, email the order PDF
+ * to them. The email is best effort: the order is already sent, so a mail problem is reported in `emailSent` /
+ * `emailError`, not raised. Without a working mail server the request is refused before the status changes.
+ */
+const sendSaleOrder = async (orderId, { emails, message } = {}, site, userId) => {
+  const recipients = resolveRecipients(emails);
+  if (recipients.length > 0) assertEmailConfigured();
+  const note = (message || '').trim();
+  const order = await transition(
+    orderId,
+    ORDER_ACTION.SEND,
+    ORDER_STATUS.WAITING_CONFIRMATION,
+    // the message printed on the order is only replaced when a new one is given
+    { sentAt: new Date(), emails: recipients, ...(note ? { message: note } : {}) },
+    site,
+    userId
+  );
+  if (recipients.length === 0) return order;
+  try {
+    await emailOrder(orderId, recipients, note, site);
+    await SaleOrder.updateOne({ _id: orderId, site }, { $set: { lastEmailedAt: new Date() } });
+    return { ...order, emailSent: true, emailRecipients: recipients };
+  } catch (error) {
+    logger.warn('Email pesanan tidak terkirim', { id: orderId, error: error.message, code: error.code });
+    return { ...order, emailSent: false, emailError: describeEmailError(error) };
+  }
+};
+
+/**
+ * Email an order that was already sent again, to the given addresses, else the ones saved on the order, else the
+ * customer's. Unlike `sendSaleOrder` the email is the whole point, so a failure is an error.
+ */
+const resendSaleOrder = async (orderId, { emails, message } = {}, site) => {
+  const doc = await getSaleOrderById(orderId, site);
+  guardTransition(doc, ORDER_ACTION.RESEND);
+  const recipients = resolveRecipients(emails, doc.emails, doc.customer && doc.customer.emails);
+  if (recipients.length === 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Tidak ada alamat email penerima. Isi alamat email atau tambahkan email pada data kontak pelanggan.'
+    );
+  }
+  const wait = resendWaitSeconds(doc.lastEmailedAt);
+  if (wait > 0) {
+    throw new ApiError(httpStatus.TOO_MANY_REQUESTS, `Email pesanan baru saja dikirim. Coba lagi dalam ${wait} detik.`);
+  }
+  assertEmailConfigured();
+  // the pause is claimed in one step before sending, so two clicks at once cannot both send
+  const now = new Date();
+  const claimed = await SaleOrder.findOneAndUpdate(
+    {
+      _id: orderId,
+      site,
+      $or: [{ lastEmailedAt: null }, { lastEmailedAt: { $lte: new Date(now.getTime() - RESEND_MIN_SECONDS * 1000) } }],
+    },
+    { $set: { lastEmailedAt: now } }
+  );
+  if (!claimed) {
+    throw new ApiError(httpStatus.TOO_MANY_REQUESTS, 'Email pesanan baru saja dikirim. Coba lagi sebentar lagi.');
+  }
+  try {
+    await emailOrder(orderId, recipients, message, site);
+  } catch (error) {
+    // nothing went out: give the pause back so the user can retry at once
+    await SaleOrder.updateOne({ _id: orderId, site }, { $set: { lastEmailedAt: doc.lastEmailedAt || null } });
+    logger.warn('Email pesanan tidak terkirim', { id: orderId, error: error.message, code: error.code });
+    throw new ApiError(emailFailureStatus(error), describeEmailError(error));
+  }
+  // the next dialog starts from the address used last
+  await SaleOrder.updateOne({ _id: orderId, site }, { $set: { emails: recipients } });
+  doc.emails = recipients;
+  logger.info('Email pesanan dikirim ulang', { id: orderId, recipients: recipients.length });
+  return {
+    ...(await presentOne(doc, await settingService.getDecimalPrecision(site))),
+    emailSent: true,
+    emailRecipients: recipients,
+  };
+};
 
 const confirmSaleOrder = (orderId, site, userId) =>
   transition(orderId, ORDER_ACTION.CONFIRM, ORDER_STATUS.CONFIRMED, { confirmedAt: new Date() }, site, userId);
@@ -255,7 +395,7 @@ const cancelSaleOrder = async (orderId, reason, site, userId) => {
     userId
   );
   logger.info('Pesanan dibatalkan', { id: updated.id, by: userId });
-  return present(updated, await settingService.getDecimalPrecision(site));
+  return presentOne(updated, await settingService.getDecimalPrecision(site));
 };
 
 /** Delete a draft (soft delete). */
@@ -325,7 +465,9 @@ module.exports = {
   getSaleOrders,
   getSaleOrderDetail,
   updateSaleOrder,
+  printSaleOrder,
   sendSaleOrder,
+  resendSaleOrder,
   confirmSaleOrder,
   cancelSaleOrder,
   deleteSaleOrder,

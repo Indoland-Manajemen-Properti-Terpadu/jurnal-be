@@ -1,5 +1,6 @@
 const moment = require('moment');
 const { SALE_STATUS } = require('./sale.constant');
+const { hasPostedReturn } = require('../saleReturn/saleReturn.logic');
 
 /**
  * The four statuses shown to users. They are derived from the stored status, the remaining amount and the due date,
@@ -11,6 +12,20 @@ const SALE_DISPLAY_STATUS = {
   PAID: 'PAID',
   OVERDUE: 'OVERDUE',
   VOID: 'VOID',
+};
+
+/**
+ * Extra codes of the list filter that are not display statuses: a sale keeps one display status, but it can also be
+ * partly paid (PARTIAL_PAID: some of it received, some still owed) or have a posted return (RETURNED).
+ */
+const SALE_FILTER_ONLY_STATUS = {
+  PARTIAL_PAID: 'PARTIAL_PAID',
+  RETURNED: 'RETURNED',
+};
+
+const SALE_FILTER_ONLY_STATUS_LABEL = {
+  PARTIAL_PAID: 'Dibayar Sebagian',
+  RETURNED: 'Diretur',
 };
 
 const SALE_DISPLAY_STATUS_LABEL = {
@@ -70,6 +85,13 @@ const buildDisplayStatusFilter = (code, now = new Date()) => {
       return { ...open, dueDate: { $lt: today } };
     case SALE_DISPLAY_STATUS.UNPAID:
       return { ...open, dueDate: { $gte: today } };
+    case SALE_FILTER_ONLY_STATUS.PARTIAL_PAID:
+      return { ...open, paidAmount: { $gt: 0 } };
+    case SALE_FILTER_ONLY_STATUS.RETURNED:
+      return {
+        status: { $nin: [SALE_STATUS.DRAFT, SALE_STATUS.VOID] },
+        $or: [{ returnedAmount: { $gt: 0 } }, { 'items.returnedQty': { $gt: 0 } }],
+      };
     default:
       return {};
   }
@@ -125,24 +147,47 @@ const buildTransactionDateFilter = (startDate, endDate) => {
 /**
  * What the current user may do with a sale from the UI, so the frontend does not copy the business rules.
  * A sale pushed through the API token (proapps) can only be changed through that channel, never from the UI.
- * @param {{status: string, paidAmount?: number, createdByApi?: boolean}} sale
- * @returns {{canEdit: boolean, canDelete: boolean}}
+ * `voidBlockedReason` says why void is not possible (null when it is), so the UI can show it next to the disabled action.
+ * @param {{status: string, paidAmount?: number, createdByApi?: boolean, returnedAmount?: number, items?: Array}} sale
+ * @returns {{canEdit: boolean, canDelete: boolean, canVoid: boolean, voidBlockedReason: string|null}}
  */
 const getSaleActions = (sale) => {
   const manageable = !sale.createdByApi;
+  let voidBlockedReason = null;
+  if (sale.status === SALE_STATUS.VOID) voidBlockedReason = 'Faktur sudah di-void';
+  else if (sale.status === SALE_STATUS.DRAFT) voidBlockedReason = 'Faktur draft dihapus, bukan di-void';
+  else if (sale.paidAmount > 0) voidBlockedReason = 'Faktur sudah punya pembayaran. Hapus pembayarannya terlebih dahulu';
+  else if (hasPostedReturn(sale))
+    voidBlockedReason = 'Faktur punya retur yang sudah terbit. Batalkan returnnya terlebih dahulu';
   return {
     canEdit: manageable && sale.status !== SALE_STATUS.PAID && sale.status !== SALE_STATUS.VOID,
     canDelete: manageable && sale.status === SALE_STATUS.DRAFT && !(sale.paidAmount > 0),
+    canVoid: manageable && !voidBlockedReason,
+    voidBlockedReason,
   };
 };
+
+/** Flags next to the display status: the sale is partly paid / has a posted return. */
+const getSaleFlags = (sale) => ({
+  isPartiallyPaid:
+    sale.status !== SALE_STATUS.DRAFT &&
+    sale.status !== SALE_STATUS.VOID &&
+    sale.status !== SALE_STATUS.PAID &&
+    sale.remainingAmount > 0 &&
+    sale.paidAmount > 0,
+  hasReturn: sale.status !== SALE_STATUS.DRAFT && sale.status !== SALE_STATUS.VOID && hasPostedReturn(sale),
+});
 
 module.exports = {
   SALE_DISPLAY_STATUS,
   SALE_DISPLAY_STATUS_LABEL,
+  SALE_FILTER_ONLY_STATUS,
+  SALE_FILTER_ONLY_STATUS_LABEL,
   getDisplayStatus,
   buildDisplayStatusFilter,
   parseDisplayStatuses,
   buildPaymentStatusFilter,
   buildTransactionDateFilter,
   getSaleActions,
+  getSaleFlags,
 };

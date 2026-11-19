@@ -67,6 +67,9 @@ const saleReturnSchema = mongoose.Schema(
         journalTransaction: { type: mongoose.Schema.Types.ObjectId, ref: 'JournalTransaction', default: null },
         items: [{ saleItem: { type: mongoose.Schema.Types.ObjectId }, amount: { type: Number } }],
         voided: { type: Boolean, default: false },
+        // who undid the use of credit, and when (older uses have neither)
+        voidedAt: { type: Date },
+        voidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       },
     ],
     refundAmount: { type: Number, default: 0, min: 0 },

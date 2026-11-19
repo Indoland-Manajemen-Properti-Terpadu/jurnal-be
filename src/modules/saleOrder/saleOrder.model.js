@@ -48,7 +48,11 @@ const saleOrderSchema = mongoose.Schema(
     memo: { type: String, trim: true, default: '' },
     // the invoice made from this order (the order is COMPLETED while it exists; a void invoice frees the order)
     sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', autopopulate: false, default: null },
+    // who the order was emailed to (kept so "Kirim Ulang Email" starts from them)
+    emails: [{ type: String, trim: true }],
     sentAt: { type: Date },
+    // last time the order was emailed (send or resend), for the pause between resends
+    lastEmailedAt: { type: Date },
     confirmedAt: { type: Date },
     cancelledAt: { type: Date },
     cancelReason: { type: String, trim: true },

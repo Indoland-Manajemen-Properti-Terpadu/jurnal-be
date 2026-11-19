@@ -26,7 +26,9 @@ router
   .put(...update, validate(validation.updateSaleOrder), controller.updateSaleOrder)
   .delete(...remove, validate(validation.deleteSaleOrder), controller.deleteSaleOrder);
 
+router.get('/:orderId/print', ...read, validate(validation.getSaleOrder), controller.printSaleOrder);
 router.post('/:orderId/send', ...update, validate(validation.sendSaleOrder), controller.sendSaleOrder);
+router.post('/:orderId/resend', ...update, validate(validation.resendSaleOrder), controller.resendSaleOrder);
 router.post('/:orderId/confirm', ...update, validate(validation.confirmSaleOrder), controller.confirmSaleOrder);
 router.post('/:orderId/duplicate', ...create, validate(validation.duplicateSaleOrder), controller.duplicateSaleOrder);
 // cancelling an order is a delete-level action (like voiding a quote)

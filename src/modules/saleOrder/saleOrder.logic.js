@@ -9,6 +9,7 @@ const ALLOWED_FROM = {
   [ORDER_ACTION.CANCEL]: [ORDER_STATUS.WAITING_CONFIRMATION, ORDER_STATUS.CONFIRMED],
   [ORDER_ACTION.DELETE]: [ORDER_STATUS.DRAFT],
   [ORDER_ACTION.INVOICE]: [ORDER_STATUS.CONFIRMED],
+  [ORDER_ACTION.RESEND]: [ORDER_STATUS.WAITING_CONFIRMATION, ORDER_STATUS.CONFIRMED, ORDER_STATUS.COMPLETED],
 };
 
 /**
@@ -23,6 +24,14 @@ const assertTransition = (order, action) => {
     });
   }
 };
+
+/**
+ * Status users see. An order has no computed state (unlike a quote that expires), so it is the stored status; it is
+ * still sent as `displayStatus` so every sale document reads its status from the same field.
+ * @param {{status: string}} order
+ * @returns {string}
+ */
+const getDisplayStatus = (order) => order.status;
 
 /** Mongo filter of a list tab. @param {'running'|'finished'|'cancelled'} tab */
 const tabFilter = (tab) => {
@@ -65,4 +74,4 @@ const summarize = (rows) => {
   return { awaiting, ready, invoiced, counts };
 };
 
-module.exports = { assertTransition, tabFilter, summarize };
+module.exports = { assertTransition, tabFilter, summarize, getDisplayStatus };

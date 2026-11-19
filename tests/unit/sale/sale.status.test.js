@@ -5,6 +5,7 @@ const {
   buildPaymentStatusFilter,
   buildTransactionDateFilter,
   getSaleActions,
+  getSaleFlags,
 } = require('../../../src/modules/sale/sale.status');
 
 const now = new Date('2026-11-04T10:00:00');
@@ -93,11 +94,11 @@ describe('buildTransactionDateFilter', () => {
 
 describe('getSaleActions', () => {
   test('draft made in the app can be edited and deleted', () => {
-    expect(getSaleActions({ status: 'DRAFT', paidAmount: 0 })).toEqual({ canEdit: true, canDelete: true });
+    expect(getSaleActions({ status: 'DRAFT', paidAmount: 0 })).toMatchObject({ canEdit: true, canDelete: true });
   });
 
   test('a sent sale can be edited but not deleted', () => {
-    expect(getSaleActions({ status: 'SENT', paidAmount: 0 })).toEqual({ canEdit: true, canDelete: false });
+    expect(getSaleActions({ status: 'SENT', paidAmount: 0 })).toMatchObject({ canEdit: true, canDelete: false });
   });
 
   test('paid and void sales cannot be edited', () => {
@@ -106,6 +107,47 @@ describe('getSaleActions', () => {
   });
 
   test('a sale created from ProApps can be neither edited nor deleted from the UI', () => {
-    expect(getSaleActions({ status: 'DRAFT', createdByApi: true })).toEqual({ canEdit: false, canDelete: false });
+    expect(getSaleActions({ status: 'DRAFT', createdByApi: true })).toMatchObject({ canEdit: false, canDelete: false });
+  });
+});
+
+describe('filter-only statuses: Dibayar Sebagian and Diretur', () => {
+  test('PARTIAL_PAID selects open sales that already received something', () => {
+    expect(buildDisplayStatusFilter('PARTIAL_PAID', now)).toEqual({
+      status: { $nin: ['DRAFT', 'VOID', 'PAID'] },
+      remainingAmount: { $gt: 0 },
+      paidAmount: { $gt: 0 },
+    });
+  });
+
+  test('RETURNED selects issued sales with a posted return, also a credit-only one', () => {
+    const filter = buildDisplayStatusFilter('RETURNED', now);
+    expect(filter.status).toEqual({ $nin: ['DRAFT', 'VOID'] });
+    expect(filter.$or).toEqual([{ returnedAmount: { $gt: 0 } }, { 'items.returnedQty': { $gt: 0 } }]);
+  });
+
+  test('getSaleFlags marks partly paid and returned sales', () => {
+    expect(getSaleFlags({ status: 'PARTIAL_PAID', remainingAmount: 40, paidAmount: 60 })).toEqual({
+      isPartiallyPaid: true,
+      hasReturn: false,
+    });
+    expect(getSaleFlags({ status: 'PAID', remainingAmount: 0, paidAmount: 100, returnedAmount: 10 })).toEqual({
+      isPartiallyPaid: false,
+      hasReturn: true,
+    });
+  });
+});
+
+describe('void action', () => {
+  test('an unpaid issued invoice can be voided', () => {
+    expect(getSaleActions({ status: 'SENT', paidAmount: 0 })).toMatchObject({ canVoid: true, voidBlockedReason: null });
+  });
+
+  test('a paid invoice or one with a posted return cannot, and says why', () => {
+    expect(getSaleActions({ status: 'PARTIAL_PAID', paidAmount: 10 }).canVoid).toBe(false);
+    const withReturn = getSaleActions({ status: 'SENT', paidAmount: 0, returnedAmount: 5 });
+    expect(withReturn.canVoid).toBe(false);
+    expect(withReturn.voidBlockedReason).toMatch(/retur/);
+    expect(getSaleActions({ status: 'SENT', paidAmount: 0, items: [{ returnedQty: 1 }] }).canVoid).toBe(false);
   });
 });

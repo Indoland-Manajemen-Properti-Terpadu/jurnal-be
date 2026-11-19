@@ -24,6 +24,8 @@ router
   .put(...update, validate(validation.updateSaleReturn), controller.updateSaleReturn)
   .delete(...remove, validate(validation.deleteSaleReturn), controller.deleteSaleReturn);
 
+router.get('/:returnId/print', ...read, validate(validation.getSaleReturn), controller.printSaleReturn);
+
 // posting makes the journal and changes the invoice: the accounting period is checked in the service
 router.post('/:returnId/post', ...update, validate(validation.postSaleReturn), controller.postSaleReturn);
 // voiding reverses the journal of a posted return: delete-level, like voiding a quote or an invoice

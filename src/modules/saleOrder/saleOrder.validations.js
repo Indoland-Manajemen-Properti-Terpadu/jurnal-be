@@ -83,7 +83,17 @@ module.exports.getSaleOrders = {
 };
 
 module.exports.getSaleOrder = idParam;
-module.exports.sendSaleOrder = idParam;
+// Recipients and a note for the customer. Without `emails` an order is marked as sent without an email (send), or
+// the saved / customer addresses are used (resend).
+const sendBody = {
+  body: Joi.object().keys({
+    emails: Joi.array().items(Joi.string().trim().email()).max(10),
+    message: Joi.string().trim().allow('').max(2000),
+  }),
+};
+
+module.exports.sendSaleOrder = { ...idParam, ...sendBody };
+module.exports.resendSaleOrder = { ...idParam, ...sendBody };
 module.exports.confirmSaleOrder = idParam;
 module.exports.duplicateSaleOrder = idParam;
 module.exports.deleteSaleOrder = idParam;

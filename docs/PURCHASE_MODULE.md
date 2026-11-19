@@ -56,12 +56,12 @@ Prinsip yang dipegang seluruh modul:
 
 | Dokumen | Modul (`src/modules/`) | Status | Nomor default |
 |---|---|---|---|
-| Purchase Request (PR / FPPBJ) | `purchaseRequest` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `VENDOR_SELECTED`, `CONVERTED`, `CANCELLED` | `PR-2026-00001` |
-| Purchase Order (PO) | `purchaseOrder` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `PARTIAL_RECEIVED`, `RECEIVED`, `CLOSED`, `VOID` | `PO-2026-00001` |
-| Penerimaan barang/jasa | `goodsReceipt` | `POSTED`, `VOID` | `GR-2026-00001` |
-| Tagihan vendor | `purchaseBill` | `DRAFT`, `VERIFIED`, `PARTIAL_PAID`, `PAID`, `VOID` | `BILL-2026-00001` |
-| Payment voucher (bayar tagihan atau uang muka) | `purchasePayment` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PAID`, `REJECTED`, `VOID` | `PV-2026-00001` |
-| Retur pembelian (debit note) | `purchaseReturn` | `DRAFT`, `POSTED`, `VOID` | `RET-2026-00001` |
+| Purchase Request (PR / FPPBJ) | `purchaseRequest` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `VENDOR_SELECTED`, `CONVERTED`, `CANCELLED` | `PR/2026/00001` |
+| Purchase Order (PO) | `purchaseOrder` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `REJECTED`, `PARTIAL_RECEIVED`, `RECEIVED`, `CLOSED`, `VOID` | `PO/2026/00001` |
+| Penerimaan barang/jasa | `goodsReceipt` | `POSTED`, `VOID` | `GR/2026/00001` |
+| Tagihan vendor | `purchaseBill` | `DRAFT`, `VERIFIED`, `PARTIAL_PAID`, `PAID`, `VOID` | `BILL/2026/00001` |
+| Payment voucher (bayar tagihan atau uang muka) | `purchasePayment` | `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `PAID`, `REJECTED`, `VOID` | `PV/2026/00001` |
+| Retur pembelian (debit note) | `purchaseReturn` | `DRAFT`, `POSTED`, `VOID` | `RET/2026/00001` |
 
 Catatan:
 

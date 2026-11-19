@@ -2,7 +2,8 @@ const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { SALE_ADJUSTMENT_TYPE } = require('./sale.constant');
 
-const DISPLAY_STATUSES = ['DRAFT', 'UNPAID', 'PAID', 'OVERDUE', 'VOID'];
+// display statuses plus the filter-only codes PARTIAL_PAID (Dibayar Sebagian) and RETURNED (Diretur)
+const DISPLAY_STATUSES = ['DRAFT', 'UNPAID', 'PAID', 'OVERDUE', 'VOID', 'PARTIAL_PAID', 'RETURNED'];
 
 // One display status or several ("UNPAID,PAID,OVERDUE" or repeated query params)
 const paymentStatusSchema = Joi.alternatives().try(
@@ -111,6 +112,8 @@ module.exports.getSales = {
     paymentStatus: paymentStatusSchema,
     excludeDraft: Joi.boolean(),
     customer: Joi.string().custom(objectId),
+    // alias of `customer`
+    customerId: Joi.string().custom(objectId),
     tags: Joi.string().allow(''),
     startDate: Joi.date(),
     endDate: Joi.date(),
@@ -238,6 +241,20 @@ module.exports.getReceivablesByCustomer = {
   }),
 };
 
+module.exports.getReceivablesAging = {
+  query: Joi.object().keys({
+    asOf: Joi.date(),
+    customer: Joi.string().custom(objectId),
+  }),
+};
+
+module.exports.getReceivableInvoices = {
+  query: Joi.object().keys({
+    asOf: Joi.date(),
+    customer: Joi.string().custom(objectId).required(),
+  }),
+};
+
 module.exports.getSalesByCustomer = {
   params: Joi.object().keys({
     customerId: Joi.string().custom(objectId).required(),
@@ -289,6 +306,8 @@ module.exports.getStatusCounts = {
     siteId: Joi.string().custom(objectId),
     search: Joi.string().trim().allow(''),
     customer: Joi.string().custom(objectId),
+    // alias of `customer`
+    customerId: Joi.string().custom(objectId),
     tags: Joi.string().allow(''),
     startDate: Joi.date(),
     endDate: Joi.date(),

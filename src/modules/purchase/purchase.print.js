@@ -114,7 +114,7 @@ const printPurchaseOrder = async (orderId, site) => {
     ],
     memo: po.memo,
   });
-  return { buffer: await toPdfBuffer(html), filename: `po-${po.transactionNumber}.pdf` };
+  return { buffer: await toPdfBuffer(html), filename: `po-${po.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf` };
 };
 
 /**
@@ -161,7 +161,10 @@ const printPurchasePayment = async (paymentId, site) => {
     ],
     memo: payment.memo,
   });
-  return { buffer: await toPdfBuffer(html), filename: `payment-voucher-${payment.transactionNumber}.pdf` };
+  return {
+    buffer: await toPdfBuffer(html),
+    filename: `payment-voucher-${payment.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`,
+  };
 };
 
 module.exports = { escapeHtml, renderDocument, toPdfBuffer, printPurchaseOrder, printPurchasePayment };
