@@ -14,6 +14,11 @@ const mockServices = {
   menuAccessRolePermissionService: { createMenuAccessRolePermission: jest.fn(), deleteManyIds: jest.fn() },
 };
 jest.mock('../../../src/services', () => mockServices);
+// the controller asks the approval module whether a role is still used; it would query the database
+jest.mock('../../../src/modules/approval/approval.service', () => ({
+  getGrantsOfRole: jest.fn().mockResolvedValue([]),
+  isRoleUsed: jest.fn().mockResolvedValue(false),
+}));
 
 const accessRoleController = require('../../../src/controllers/accessRole.controller');
 

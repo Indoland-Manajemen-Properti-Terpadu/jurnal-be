@@ -1,4 +1,5 @@
 const faker = require('faker');
+const mongoose = require('mongoose');
 const { User } = require('../../../src/models');
 
 describe('User model', () => {
@@ -10,6 +11,7 @@ describe('User model', () => {
         email: faker.internet.email().toLowerCase(),
         password: 'password1',
         role: 'user',
+        site: new mongoose.Types.ObjectId(),
       };
     });
 
