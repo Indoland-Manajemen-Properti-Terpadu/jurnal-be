@@ -1083,6 +1083,21 @@
   {
     "type": "Kewajiban Lancar Lainnya",
     "isLocked": false,
+    "accountNumber": "2-40008",
+    "name": "Deposit Monthly Unit",
+    "categoryId": "KLL",
+    "isAllUser": true,
+    "tax": 0,
+    "level": "sub",
+    "debit": 0,
+    "credit": 0,
+    "desc": "Kewajiban Lancar Lainnya",
+    "isBankAndCash": false,
+    "parentAccountNumber": "2-40000"
+  },
+  {
+    "type": "Kewajiban Lancar Lainnya",
+    "isLocked": false,
     "accountNumber": "2-40099",
     "name": "Ayat Silang Hutang Deposit Fit Out",
     "categoryId": "KLL",

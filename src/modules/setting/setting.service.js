@@ -348,6 +348,14 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     isDebit: false,
     accountNumber: '2-40005',
   },
+  {
+    // Saldo Deposit Monthly unit (proapps). Liabilitas: dikredit saat top up dibayar, didebit saat membayar tagihan.
+    key: 'customer_deposit',
+    label: 'Deposit Monthly Unit',
+    group: 'sales',
+    isDebit: false,
+    accountNumber: '2-40008',
+  },
   // Fit Out
   {
     key: 'fitout_deposit',

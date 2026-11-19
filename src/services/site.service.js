@@ -102,6 +102,15 @@ const defaultPaymentMethods = [
     feeAccountCode: null,
   },
   {
+    // Pembayaran tagihan dari saldo Deposit Monthly proapps: mendebit liabilitas deposit, bukan kas.
+    name: 'Deposit Unit',
+    external_id: 'proapps-deposit',
+    adminFee: 0,
+    isDefault: false,
+    defaultAccountCode: '2-40008',
+    feeAccountCode: null,
+  },
+  {
     name: 'Installment',
     external_id: '999',
     adminFee: 0,

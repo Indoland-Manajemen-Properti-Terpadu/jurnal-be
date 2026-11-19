@@ -712,6 +712,16 @@ const dataAccount = [
     isBankAndCash: false,
   },
   {
+    // Saldo Deposit Monthly unit dari proapps: bertambah saat invoice top up dibayar, berkurang saat membayar tagihan.
+    accountNumber: '2-40008',
+    name: 'Deposit Monthly Unit',
+    desc: 'Kewajiban Lancar Lainnya',
+    categoryID: 'KLL',
+    level: 'sub',
+    parentAccountNumber: '2-40000',
+    isBankAndCash: false,
+  },
+  {
     accountNumber: '2-40099',
     name: 'Ayat Silang Hutang Deposit Fit Out',
     desc: 'Kewajiban Lancar Lainnya',
