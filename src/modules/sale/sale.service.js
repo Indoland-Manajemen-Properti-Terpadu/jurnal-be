@@ -547,28 +547,37 @@ const createSale = async (data, performedBy = null) => {
   // Sales with an externalId come from an external system and must not exist without their journals,
   // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
   const isAtomic = Boolean(saleData.externalId);
-  const session = isAtomic ? await mongoose.startSession() : null;
-  if (session) session.startTransaction();
 
   let saleSaved = false;
+  const persist = async (session = null) => {
+    const [sale] = await Sale.create([finalSaleData], { session });
+    // without a transaction the sale is saved now; inside one it is saved only when the transaction commits
+    saleSaved = !session;
+    // A draft is only saved: its journals are posted when it is sent
+    if (sale.status !== SALE_STATUS.DRAFT) {
+      await postSaleJournals(sale, { productCache, performedBy, session, isAtomic });
+    }
+    return sale;
+  };
+
+  let sale;
   try {
-  const [sale] = await Sale.create([finalSaleData], { session });
-  // without a transaction the sale is saved now; inside one it is saved only when the transaction commits
-  saleSaved = !session;
-  logger.info(`Sale created: ${sale.transactionNumber}`, {
-    id: sale._id
-  });
-
-  // A draft is only saved: its journals are posted when it is sent
-  if (sale.status !== SALE_STATUS.DRAFT) {
-    await postSaleJournals(sale, { productCache, performedBy, session, isAtomic });
-  }
-
-  if (session) await session.commitTransaction();
-  saleSaved = true;
-  return sale;
+    if (!isAtomic) {
+      sale = await persist();
+    } else {
+      // withTransaction retries the whole write on transient errors: concurrent sales $inc the same
+      // accounts (AR, revenue, tax), which makes MongoDB abort one transaction with a WriteConflict.
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          sale = await persist(session);
+        });
+        saleSaved = true;
+      } finally {
+        await session.endSession();
+      }
+    }
   } catch (error) {
-    if (session && session.inTransaction()) await session.abortTransaction();
     // the invoice was not saved: the order it claimed can be invoiced again
     if (saleData.saleOrder && !saleSaved) {
       try {
@@ -587,9 +596,12 @@ const createSale = async (data, performedBy = null) => {
       if (existing) return existing;
     }
     throw error;
-  } finally {
-    if (session) session.endSession();
   }
+
+  logger.info(`Sale created: ${sale.transactionNumber}`, {
+    id: sale._id
+  });
+  return sale;
 };
 
 /**
