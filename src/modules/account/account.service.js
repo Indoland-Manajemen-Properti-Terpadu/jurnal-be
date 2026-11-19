@@ -1375,7 +1375,8 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
   // same starting amount, so the last save won and the other lines were lost.
   const linesByAccount = new Map();
   transactionDetail.forEach((trans) => {
-    const key = String(trans.account);
+    // callers may pass a populated account (e.g. AccountMapping.account); String() of a document is not its id
+    const key = String((trans.account && trans.account._id) || trans.account);
     if (!linesByAccount.has(key)) linesByAccount.set(key, []);
     linesByAccount.get(key).push(trans);
   });
