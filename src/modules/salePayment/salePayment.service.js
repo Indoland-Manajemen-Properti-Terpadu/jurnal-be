@@ -18,9 +18,19 @@ const MediasModule = require('../medias');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const { roundMoney } = require('../../utils/money');
+const { Contact } = require('../contact/contact.model');
+const { Tag } = require('../tag/tag.model');
+const { jakartaMonthRange } = require('./salePayment.summary');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { API_ACTOR } = require('../../constant/actor');
-const { splitPayment, findSaleItemIndex, validateItemAllocation, appliedAmount } = require('./salePayment.overpayment');
+const {
+  getItemPriority,
+  splitPayment,
+  findSaleItemIndex,
+  validateItemAllocation,
+  appliedAmount,
+} = require('./salePayment.overpayment');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -30,15 +40,6 @@ const toObjectId = (value, fieldName = 'id') => {
 };
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// Payment priority of sale items for auto-allocated partial payments (late fee is paid last)
-const PARTIAL_PAYMENT_ITEM_PRIORITY = ['electric_utility', 'water_utility', 'ipl_sc', 'ipl_sf'];
-
-const getItemPriority = (item) => {
-  const code = item.product && item.product.external_code;
-  const index = PARTIAL_PAYMENT_ITEM_PRIORITY.indexOf(code);
-  return index === -1 ? PARTIAL_PAYMENT_ITEM_PRIORITY.length : index;
-};
 
 /**
  * Split a partial payment across a sale's item balances by priority:
@@ -1055,11 +1056,23 @@ const getSalePayments = async (
 
   if (search) {
     const escapedSearch = escapeRegex(String(search));
+    // an invoice number, the customer's name, a payment number, a memo or a tag name
+    const [customers, tags] = await Promise.all([
+      Contact.find({
+        site: filter.site,
+        $or: [
+          { displayName: { $regex: escapedSearch, $options: 'i' } },
+          { companyName: { $regex: escapedSearch, $options: 'i' } },
+        ],
+      }).select('_id'),
+      Tag.find({ site: filter.site, name: { $regex: escapedSearch, $options: 'i' } }).select('_id'),
+    ]);
     const matchedSales = await Sale.find({
       site: filter.site,
       $or: [
         { transactionNumber: { $regex: escapedSearch, $options: 'i' } },
         { externalId: { $regex: escapedSearch, $options: 'i' } },
+        ...(customers.length > 0 ? [{ customer: { $in: customers.map((c) => c._id) } }] : []),
       ],
     }).select('_id');
     const matchedSaleIds = matchedSales.map((s) => s._id);
@@ -1071,6 +1084,9 @@ const getSalePayments = async (
 
     if (matchedSaleIds.length > 0) {
       searchConditions.push({ sale: { $in: matchedSaleIds } });
+    }
+    if (tags.length > 0) {
+      searchConditions.push({ tags: { $in: tags.map((t) => t._id) } });
     }
 
     filter.$or = searchConditions;
@@ -1106,6 +1122,47 @@ const getSalePayments = async (
 };
 
 /**
+ * Figures of the incoming payments page: received this month (Jakarta calendar month), received in total, and the PPh
+ * customers withheld, which needs a withholding slip (bukti potong). The PPh is counted once per invoice that has a
+ * payment, from the invoice's `withholdingAmount` (a payment does not carry its own).
+ * @param {string} siteId
+ * @returns {Promise<{thisMonth: {amount: number, count: number, monthStart: Date}, total: {amount: number, count: number},
+ *   withholding: number, precision: number}>}
+ */
+const getSalePaymentSummary = async (siteId) => {
+  const site = toObjectId(siteId, 'siteId');
+  const base = { site, deleted: false };
+  const { start, end } = jakartaMonthRange();
+  const totals = async (match) => {
+    const [row] = await SalePayment.aggregate([
+      { $match: match },
+      { $group: { _id: null, amount: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]);
+    return { amount: row ? row.amount : 0, count: row ? row.count : 0 };
+  };
+  const [all, month, paidSaleIds, precision] = await Promise.all([
+    totals(base),
+    totals({ ...base, paymentDate: { $gte: start, $lte: end } }),
+    SalePayment.distinct('sale', base),
+    settingService.getDecimalPrecision(siteId),
+  ]);
+  let withholding = 0;
+  if (paidSaleIds.length > 0) {
+    const [row] = await Sale.aggregate([
+      { $match: { _id: { $in: paidSaleIds }, status: { $ne: SALE_STATUS.VOID }, deleted: { $ne: true } } },
+      { $group: { _id: null, amount: { $sum: '$withholdingAmount' } } },
+    ]);
+    withholding = row ? row.amount : 0;
+  }
+  return {
+    thisMonth: { amount: roundMoney(month.amount, precision), count: month.count, monthStart: start },
+    total: { amount: roundMoney(all.amount, precision), count: all.count },
+    withholding: roundMoney(withholding, precision),
+    precision,
+  };
+};
+
+/**
  * Get journal transaction for a sale payment
  * @param {string} paymentId
  * @param {string} siteId
@@ -1126,6 +1183,7 @@ module.exports = {
   createExternalSaleAllocationPayment,
   getSalePayments,
   getPaymentsBySale,
+  getSalePaymentSummary,
   getSalePaymentById,
   getSalePaymentJournal,
   deleteSalePayment,

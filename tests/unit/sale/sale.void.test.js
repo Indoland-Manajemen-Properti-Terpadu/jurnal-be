@@ -27,6 +27,7 @@ const mockChain = (result) => {
 };
 
 jest.mock('../../../src/modules/sale/sale.model', () => ({ Sale: { findOne: jest.fn() } }));
+jest.mock('../../../src/modules/saleReturn/saleReturn.model', () => ({ SaleReturn: { exists: jest.fn() } }));
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: {} }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: {} }));
 jest.mock('../../../src/modules/product/product.model', () => ({ Product: {} }));
@@ -47,6 +48,7 @@ jest.mock('../../../src/config/config', () => ({}));
 jest.mock('../../../src/config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 
 const { Sale } = require('../../../src/modules/sale/sale.model');
+const { SaleReturn } = require('../../../src/modules/saleReturn/saleReturn.model');
 const settingService = require('../../../src/modules/setting/setting.service');
 const journalService = require('../../../src/modules/journal/journal.service');
 const logger = require('../../../src/config/logger');
@@ -67,12 +69,44 @@ const makeSale = (overrides = {}) => ({
 
 const givenSale = (sale) => Sale.findOne.mockReturnValue(mockChain(sale));
 
+// `exists` is awaited directly outside the transaction and with `.session(...)` inside it
+const existsReturning = (value) => {
+  const query = Promise.resolve(value);
+  query.session = () => Promise.resolve(value);
+  return query;
+};
+
 describe('voidSaleById', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSession.inTransaction.mockReturnValue(true);
     journalService.voidJournalTransaction.mockResolvedValue({});
     journalService.createJournalTransaction.mockResolvedValue({});
+    SaleReturn.exists.mockImplementation(() => existsReturning(null));
+  });
+
+  test('refuses to void an invoice that has a posted return, and touches nothing', async () => {
+    givenSale(makeSale());
+    SaleReturn.exists.mockImplementation(() => existsReturning({ _id: 'ret1' }));
+
+    await expect(voidSaleById('sale1', 'site1', 'user1')).rejects.toThrow(/retur/i);
+
+    expect(SaleReturn.exists).toHaveBeenCalledWith({ site: 'site1', sale: 'sale1', status: 'POSTED' });
+    expect(journalService.voidJournalTransaction).not.toHaveBeenCalled();
+    expect(mockSession.commitTransaction).not.toHaveBeenCalled();
+  });
+
+  test('a return posted after the first check is refused inside the transaction', async () => {
+    givenSale(makeSale());
+    // not there at the first check, there once the transaction runs
+    SaleReturn.exists.mockImplementationOnce(() => existsReturning(null));
+    SaleReturn.exists.mockImplementationOnce(() => existsReturning({ _id: 'ret1' }));
+
+    await expect(voidSaleById('sale1', 'site1', 'user1')).rejects.toThrow(/retur/i);
+
+    expect(journalService.voidJournalTransaction).not.toHaveBeenCalled();
+    expect(mockSession.commitTransaction).not.toHaveBeenCalled();
+    expect(mockSession.abortTransaction).toHaveBeenCalled();
   });
 
   test('voids every item journal in one session, then saves the status and commits', async () => {

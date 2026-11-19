@@ -78,7 +78,17 @@ const validateItemAllocation = (sale, items) => {
   return messages.find(Boolean) || null;
 };
 
+// Payment priority of sale items for auto-allocated partial payments (late fee is paid last)
+const PARTIAL_PAYMENT_ITEM_PRIORITY = ['electric_utility', 'water_utility', 'ipl_sc', 'ipl_sf'];
+
+/** Position of an item in the payment priority; items outside the list come last. */
+const getItemPriority = (item) => {
+  const code = item.product && item.product.external_code;
+  const index = PARTIAL_PAYMENT_ITEM_PRIORITY.indexOf(code);
+  return index === -1 ? PARTIAL_PAYMENT_ITEM_PRIORITY.length : index;
+};
+
 /** Amount of a payment that was applied to the invoice (what the sale's paidAmount moved by). */
 const appliedAmount = (payment) => (Number(payment.amount) || 0) - (Number(payment.overpaymentAmount) || 0);
 
-module.exports = { EPSILON, splitPayment, findSaleItemIndex, validateItemAllocation, appliedAmount };
+module.exports = { getItemPriority, EPSILON, splitPayment, findSaleItemIndex, validateItemAllocation, appliedAmount };

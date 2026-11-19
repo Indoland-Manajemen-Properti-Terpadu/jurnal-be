@@ -14,6 +14,7 @@ const ACCOUNT_REFERENCES = [
   { model: 'Product', path: 'sellingInfo.salesAccount' },
   { model: 'Product', path: 'sellingInfo.accountReceivable' },
   { model: 'Product', path: 'inventoryInfo.inventoryAccount' },
+  { model: 'SaleReturn', path: 'refundAccount' },
   { model: 'PaymentMethod', path: 'defaultAccount' },
   { model: 'PaymentMethod', path: 'feeAccount' },
   { model: 'Contact', path: 'mappingAccount.arAccount' },

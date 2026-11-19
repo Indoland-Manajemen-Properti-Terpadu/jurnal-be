@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const saleService = require('./sale.service');
+const recurringService = require('./saleRecurring.service');
 const { API_ACTOR } = require('../../constant/actor');
 const { SALE_STATUS } = require('./sale.constant');
 
@@ -21,6 +22,11 @@ module.exports.createSale = catchAsync(async (req, res) => {
     return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', { ...sale.toJSON(), ...emailResult });
   }
   return ApiResponse.success(res, httpStatus.CREATED, 'Sale created successfully', sale);
+});
+
+module.exports.createRecurringInvoices = catchAsync(async (req, res) => {
+  const result = await recurringService.createRecurringInvoices(req.body, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Tagihan rutin massal diproses', result);
 });
 
 module.exports.getSales = catchAsync(async (req, res) => {

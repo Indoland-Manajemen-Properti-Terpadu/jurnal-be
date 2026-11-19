@@ -102,6 +102,50 @@ const data = [
     enabled: allEnabled,
   },
   {
+    menuId: MENU.SALES_QUOTE,
+    name: 'Penawaran Penjualan',
+    parentMenuId: MENU.SALES,
+    description:
+      'Penawaran harga ke pelanggan sebelum ada kesepakatan. Penawaran yang diterima nantinya dilanjutkan menjadi pesanan.',
+    actions: {
+      create: 'Membuat penawaran baru (draf) dan menduplikat penawaran.',
+      read: 'Melihat daftar dan detail penawaran, ringkasan penawaran, serta mencetak penawaran.',
+      update:
+        'Mengubah penawaran draf, mengirim penawaran ke pelanggan (termasuk email dan kirim ulang email), menandai penawaran diterima atau ditolak pelanggan, serta merevisi penawaran yang sudah dikirim (kembali ke draf).',
+      delete: 'Membatalkan (void) penawaran dan menghapus penawaran draf.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SALES_ORDER,
+    name: 'Pesanan Penjualan',
+    parentMenuId: MENU.SALES,
+    description:
+      'Pesanan yang sudah disepakati pelanggan, dibuat langsung atau dari penawaran yang diterima. Setelah dikonfirmasi, pesanan siap diterbitkan menjadi faktur.',
+    actions: {
+      create: 'Membuat pesanan baru, membuat pesanan dari penawaran yang diterima, dan menduplikat pesanan.',
+      read: 'Melihat daftar dan detail pesanan serta ringkasan pesanan.',
+      update: 'Mengubah pesanan, mengirim pesanan, dan menandai pesanan dikonfirmasi.',
+      delete: 'Membatalkan pesanan yang sedang berjalan dan menghapus pesanan draf.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SALES_RETURN,
+    name: 'Retur Penjualan',
+    parentMenuId: MENU.SALES,
+    description:
+      'Koreksi tagihan atas faktur yang sudah terbit. Penyelesaiannya memotong tagihan faktur itu atau menjadi saldo kredit pelanggan, dan membuat jurnal pembalik.',
+    actions: {
+      create: 'Membuat retur (draf) atas faktur yang sudah terbit.',
+      read: 'Melihat daftar dan detail retur serta ringkasan retur dan saldo kredit pelanggan.',
+      update:
+        'Mengubah retur draf dan menerbitkan retur (membuat jurnal pembalik dan mengurangi tagihan faktur atau menambah saldo kredit pelanggan).',
+      delete: 'Membatalkan retur, termasuk membalik jurnal retur yang sudah terbit.',
+    },
+    enabled: allEnabled,
+  },
+  {
     menuId: MENU.PRODUCT,
     name: 'Products',
     description: 'Master produk beserta kategori produk, satuan (unit), dan pajak (tax).',

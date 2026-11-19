@@ -43,6 +43,11 @@ module.exports.getSalePayments = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payments success', result);
 });
 
+module.exports.getSalePaymentSummary = catchAsync(async (req, res) => {
+  const summary = await salePaymentService.getSalePaymentSummary(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale payment summary success', summary);
+});
+
 module.exports.getPaymentsBySale = catchAsync(async (req, res) => {
   const payments = await salePaymentService.getPaymentsBySale(req.params.saleId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payments success', payments);

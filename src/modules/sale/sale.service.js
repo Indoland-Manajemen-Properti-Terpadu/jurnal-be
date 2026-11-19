@@ -40,8 +40,10 @@ const {
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
 const { generateInvoiceHtml } = require('./sale.invoice');
+const { hasPostedReturn, changesAmounts, RETURN_BLOCKED_MESSAGE } = require('../saleReturn/saleReturn.logic');
 const { describeEmailError } = require('./sale.email');
 const { computeSaleTotals, buildSaleItemJournalLines } = require('./sale.calc');
+const { itemsMissingAccounts, missingAccountsMessage } = require('./sale.accounts');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { forbiddenTaxAccountMessage } = require('../tax/tax.rules');
 const {
@@ -314,12 +316,26 @@ const resolveSaleTaxAccounts = async (items, siteId) => {
  * @param {Object} options
  * @returns {Promise<void>}
  */
+/** Refuse an invoice whose lines cannot all post a journal: it would be issued without one. */
+const assertItemAccounts = async (items, siteId) => {
+  const [arMapping, revenueMapping] = await Promise.all([
+    settingService.getAccountMappingByKey(siteId, 'accounts_receivable'),
+    settingService.getAccountMappingByKey(siteId, 'sales_revenue'),
+  ]);
+  const missing = itemsMissingAccounts(items, {
+    receivable: arMapping && arMapping.account,
+    revenue: revenueMapping && revenueMapping.account,
+  });
+  if (missing.length > 0) throw new ApiError(httpStatus.BAD_REQUEST, missingAccountsMessage(missing));
+};
+
 const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false } = {}) => {
   const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
   // Throws before any journal is posted when the sale has a discount / withholding / tax but no valid account for it
   const extraAccounts = await resolveDiscountWithholdingAccounts(sale, sale.site);
   const taxAccounts = await resolveSaleTaxAccounts(sale.items, sale.site);
+  await assertItemAccounts(sale.items, sale.site);
 
   let isSaleUpdated = false;
 
@@ -489,6 +505,7 @@ const createSale = async (data, performedBy = null) => {
       saleData.site
     );
     await resolveSaleTaxAccounts(calculated.items, saleData.site);
+    await assertItemAccounts(calculated.items, saleData.site);
   }
 
   // Invoice number: unique per site. Generated last, so a rejected sale does not use up a number of the sequence.
@@ -504,9 +521,13 @@ const createSale = async (data, performedBy = null) => {
     attachments = await MediasModule.service.uploadFiles(saleData.attachments, saleData.site);
   }
 
+  // known before saving so a sale order can point to this invoice
+  const saleId = new mongoose.Types.ObjectId();
   const finalSaleData = {
     ...saleData,
     ...calculated,
+    _id: saleId,
+    saleOrder: saleData.saleOrder || null,
     adjustedAmount: typeof calculated.adjustedAmount === 'number' ? calculated.adjustedAmount : 0,
     paidAmount: 0,
     attachments: attachments.map((a) => a._id),
@@ -514,14 +535,26 @@ const createSale = async (data, performedBy = null) => {
     createdByApi: performedBy === API_ACTOR,
   };
 
+  // An invoice made from a sale order claims the order first (conditional, so one order gets one invoice) and gives it
+  // back below when the invoice cannot be saved.
+  if (saleData.saleOrder) {
+    // loaded here: the order module reaches the sale models, so a top-level require would be circular
+    // eslint-disable-next-line global-require
+    const saleOrderService = require('../saleOrder/saleOrder.service');
+    await saleOrderService.claimForInvoice(saleData.saleOrder, saleId, customer._id, saleData.site);
+  }
+
   // Sales with an externalId come from an external system and must not exist without their journals,
   // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
   const isAtomic = Boolean(saleData.externalId);
   const session = isAtomic ? await mongoose.startSession() : null;
   if (session) session.startTransaction();
 
+  let saleSaved = false;
   try {
   const [sale] = await Sale.create([finalSaleData], { session });
+  // without a transaction the sale is saved now; inside one it is saved only when the transaction commits
+  saleSaved = !session;
   logger.info(`Sale created: ${sale.transactionNumber}`, {
     id: sale._id
   });
@@ -532,9 +565,22 @@ const createSale = async (data, performedBy = null) => {
   }
 
   if (session) await session.commitTransaction();
+  saleSaved = true;
   return sale;
   } catch (error) {
     if (session && session.inTransaction()) await session.abortTransaction();
+    // the invoice was not saved: the order it claimed can be invoiced again
+    if (saleData.saleOrder && !saleSaved) {
+      try {
+        // eslint-disable-next-line global-require
+        await require('../saleOrder/saleOrder.service').releaseFromInvoice(saleData.saleOrder, saleId, saleData.site);
+      } catch (releaseError) {
+        logger.error('Sale order could not be released after a failed invoice', {
+          order: String(saleData.saleOrder),
+          error: releaseError.message,
+        });
+      }
+    }
     // A concurrent request with the same externalId won the race on the unique index
     if (isAtomic && error.code === 11000) {
       const existing = await Sale.findOne({ externalId: saleData.externalId, site: saleData.site });
@@ -665,7 +711,7 @@ const getSales = async (
     })
     .populate({
       path: 'customer',
-      select: 'displayName',
+      select: 'displayName emails',
       options: {
         autopopulate: false
       }
@@ -980,6 +1026,10 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
     );
   }
   delete updateData.status;
+  // a posted return cut this invoice: working it out again from its lines would undo the return
+  if (hasPostedReturn(sale) && changesAmounts(updateData)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
+  }
 
   // Recalculate if items changed
   if (updateData.items) {
@@ -1052,6 +1102,11 @@ const deleteSaleById = async (saleId, siteId, performedBy = null) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot delete a sale that has payments');
   }
   await sale.delete();
+  // a draft invoice made from a sale order gives the order back: it is CONFIRMED again and can be invoiced again
+  if (sale.saleOrder) {
+    // eslint-disable-next-line global-require
+    await require('../saleOrder/saleOrder.service').releaseFromInvoice(sale.saleOrder, sale._id, sale.site);
+  }
   logger.info(`Sale deleted: ${sale.transactionNumber}`, {
     id: sale._id
   });
@@ -1076,6 +1131,13 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot void a sale that has payments. Please delete payments first.');
   }
 
+  // a return that was posted against this invoice reversed part of its journals: void the return first
+  // eslint-disable-next-line global-require
+  const { SaleReturn } = require('../saleReturn/saleReturn.model');
+  if (await SaleReturn.exists({ site: siteId, sale: sale._id, status: 'POSTED' })) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur ini punya retur yang sudah terbit. Batalkan returnya terlebih dahulu.');
+  }
+
   const previousStatus = sale.status;
   const previousRemaining = sale.remainingAmount;
 
@@ -1095,6 +1157,12 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
+    // checked again inside the transaction: a return posted after the check above must not slip through
+    // eslint-disable-next-line global-require
+    const { SaleReturn: PostedReturns } = require('../saleReturn/saleReturn.model');
+    if (await PostedReturns.exists({ site: siteId, sale: sale._id, status: 'POSTED' }).session(session)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur ini punya retur yang sudah terbit. Batalkan returnya terlebih dahulu.');
+    }
     // Voiding original journals (reversals are generated by voidJournalTransaction)
     for (const item of sale.items) {
       if (item.journalTransaction) {
@@ -1135,6 +1203,11 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
     // nothing is owed on a void invoice (it has no payments, see above)
     sale.remainingAmount = 0;
     await sale.save({ session });
+    // an invoice made from a sale order gives the order back: it is CONFIRMED again and can be invoiced again
+    if (sale.saleOrder) {
+      // eslint-disable-next-line global-require
+      await require('../saleOrder/saleOrder.service').releaseFromInvoice(sale.saleOrder, sale._id, sale.site, { session });
+    }
     await session.commitTransaction();
   } catch (error) {
     if (session.inTransaction()) await session.abortTransaction();
@@ -1255,6 +1328,10 @@ const syncSaleAdjustment = async (externalId, body, siteId) => {
 
   if (sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot adjust a voided sale');
+  }
+
+  if (hasPostedReturn(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
   }
 
   const generalSetting = await settingService.getGeneralSetting(siteId);
@@ -1598,6 +1675,10 @@ const syncSaleAddItem = async (externalId, body, siteId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot add item to a fully paid sale');
   }
 
+  if (hasPostedReturn(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
+  }
+
   const productIdentifier = body.productExternalCode || body.product;
   let product = null;
 
@@ -1710,6 +1791,10 @@ const syncSaleRemoveItem = async (externalId, body, siteId) => {
 
   if (sale.status === SALE_STATUS.PAID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot remove item from a fully paid sale');
+  }
+
+  if (hasPostedReturn(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
   }
 
   if (sale.items.length <= 1) {
@@ -1923,7 +2008,8 @@ const sendSale = async (saleId, siteId, performedBy = null, { emails } = {}) => 
  * Receivable figures of the site, optionally limited to a transaction date range.
  * - overdue / notDue / total: what is still owed, split on the due date (drafts, void and fully paid are not counted);
  *   `overdue.oldestDueDate` is the earliest due date among the overdue sales.
- * - billed: total of all issued invoices (not draft, not void), paid or not.
+ * - billed: total of all issued invoices (not draft, not void), paid or not, at the amount before returns
+ *   (`finalAmount` plus `returnedAmount`, the part of returns that cut the invoice), so no return lowers it.
  * - received: total already received on those invoices.
  * @param {string} siteId
  * @param {Object} [options]
@@ -1950,8 +2036,10 @@ const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
     {
       $group: {
         _id: null,
-        billed: { $sum: '$finalAmount' },
-        received: { $sum: '$paidAmount' },
+        // gross: what was invoiced, before the returns that cut the invoice (those are shown on the returns page)
+        billed: { $sum: { $add: ['$finalAmount', { $ifNull: ['$returnedAmount', 0] }] } },
+        // cash only: credit of returns used on an invoice is not money received
+        received: { $sum: { $subtract: ['$paidAmount', { $ifNull: ['$creditAppliedAmount', 0] }] } },
         overdueAmount: { $sum: { $cond: [overdueOpen, '$remainingAmount', 0] } },
         overdueCount: { $sum: { $cond: [overdueOpen, 1, 0] } },
         oldestDueDate: { $min: { $cond: [overdueOpen, '$dueDate', null] } },
@@ -1973,10 +2061,14 @@ const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
     total: { amount: round(overdue.amount + notDue.amount, precision), count: overdue.count + notDue.count },
     billed: round(row ? row.billed : 0, precision),
     received: round(row ? row.received : 0, precision),
+    // decimal places of the amounts above (Settings > General), so the page shows them the same way
+    precision,
   };
 };
 
 module.exports = {
+  resolveDiscountWithholdingAccounts,
+  resolveSaleTaxAccounts,
   exportSalesByCustomer,
   getReceivableSummary,
   getStatusCounts,

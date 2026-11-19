@@ -10,6 +10,7 @@ const { PENDING_CHANGE_STATUS, PENDING_CHANGE_TYPE, EXECUTION_TYPE } = require('
 const { Sale } = require('../sale/sale.model');
 const { Tax } = require('../tax/tax.model');
 const { SALE_STATUS, SALE_ADJUSTMENT_TYPE } = require('../sale/sale.constant');
+const { hasPostedReturn, RETURN_BLOCKED_MESSAGE } = require('../saleReturn/saleReturn.logic');
 const journalService = require('../journal/journal.service');
 const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const settingService = require('../setting/setting.service');
@@ -479,6 +480,10 @@ const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot adjust a voided sale');
   }
 
+  if (hasPostedReturn(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
+  }
+
   const { type, amount, items } = pendingChange.payload;
   const generalSetting = await settingService.getGeneralSetting(siteId);
   const precision = generalSetting.decimalPrecision ?? 2;
@@ -694,6 +699,11 @@ const _approveSaleAddItemChange = async (pendingChange, siteId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot add item to a fully paid sale');
   }
 
+  // the return was posted after this change was asked for: adding the line would work the invoice out again
+  if (hasPostedReturn(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
+  }
+
   const { payload } = pendingChange;
   const generalSetting = await settingService.getGeneralSetting(siteId);
   const precision = generalSetting.decimalPrecision ?? 2;
@@ -849,6 +859,10 @@ const _approveSaleRemoveItemChange = async (pendingChange, siteId) => {
 
   if (sale.status === SALE_STATUS.PAID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot remove item from a fully paid sale');
+  }
+
+  if (hasPostedReturn(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, RETURN_BLOCKED_MESSAGE);
   }
 
   if (sale.items.length <= 1) {

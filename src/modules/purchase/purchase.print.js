@@ -164,4 +164,4 @@ const printPurchasePayment = async (paymentId, site) => {
   return { buffer: await toPdfBuffer(html), filename: `payment-voucher-${payment.transactionNumber}.pdf` };
 };
 
-module.exports = { escapeHtml, renderDocument, printPurchaseOrder, printPurchasePayment };
+module.exports = { escapeHtml, renderDocument, toPdfBuffer, printPurchaseOrder, printPurchasePayment };

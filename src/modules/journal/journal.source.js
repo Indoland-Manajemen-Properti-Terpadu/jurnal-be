@@ -8,6 +8,7 @@ const JOURNAL_SOURCE = {
   SALE: 'SALE',
   SALE_PAYMENT: 'SALE_PAYMENT',
   SALE_ADJUSTMENT: 'SALE_ADJUSTMENT',
+  SALE_RETURN: 'SALE_RETURN',
   BANK_RECONCILIATION: 'BANK_RECONCILIATION',
   OPENING_BALANCE: 'OPENING_BALANCE',
   PERIOD_CLOSING: 'PERIOD_CLOSING',
@@ -20,6 +21,7 @@ const MODULE_LABEL = {
   SALE: 'Penjualan',
   SALE_PAYMENT: 'Pembayaran Penjualan',
   SALE_ADJUSTMENT: 'Penjualan',
+  SALE_RETURN: 'Retur Penjualan',
   BANK_RECONCILIATION: 'Rekonsiliasi Bank',
   OPENING_BALANCE: 'Saldo Awal',
   PERIOD_CLOSING: 'Tutup Periode',
@@ -40,4 +42,11 @@ const getSourceLabel = (sourceType) => {
   return key ? MODULE_LABEL[key] : value;
 };
 
-module.exports = { JOURNAL_SOURCE, MODULE_LABEL, getSourceLabel };
+/**
+ * The journal of a sale return: it is voided together with its return (menu Retur Penjualan), never on its own.
+ * @param {String|null} sourceType
+ * @returns {Boolean}
+ */
+const isSaleReturnSource = (sourceType) => sourceType === JOURNAL_SOURCE.SALE_RETURN;
+
+module.exports = { JOURNAL_SOURCE, MODULE_LABEL, getSourceLabel, isSaleReturnSource };

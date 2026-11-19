@@ -70,6 +70,12 @@ const saleItemSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // quantity already returned by posted sale returns (a return may not exceed `quantity - returnedQty`)
+    returnedQty: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     adjustedAmount: {
       type: Number,
       required: true,
@@ -88,6 +94,12 @@ const saleSchema = mongoose.Schema(
       trim: true,
       default: null,
       index: true,
+    },
+    // The sale order this invoice was made from (the order is COMPLETED while this invoice is not void)
+    saleOrder: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'SaleOrder',
+      default: null,
     },
     // Created through the external-app API token (proapps); only that channel may delete or void it
     createdByApi: {
@@ -220,6 +232,21 @@ const saleSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // part of `finalAmount` taken off by posted sale returns that cut this invoice (informational: finalAmount is
+    // already reduced by it)
+    // "this charge for this period" of a Tagihan Rutin Massal invoice (see sale.recurring.js): one per customer
+    recurringKey: { type: String, default: null },
+    // part of `paidAmount` that is customer credit of a return, not cash (see saleReturn.credit.js)
+    creditAppliedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    returnedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     adjustedAmount: {
       type: Number,
       required: true,
@@ -330,6 +357,12 @@ saleSchema.pre('findById', function () {
 saleSchema.index(
   { site: 1, externalId: 1 },
   { unique: true, partialFilterExpression: { deleted: false, externalId: { $type: 'string' } } }
+);
+
+// finds the customers already billed for a recurring charge and period
+saleSchema.index(
+  { site: 1, customer: 1, recurringKey: 1 },
+  { partialFilterExpression: { recurringKey: { $type: 'string' } } }
 );
 
 const Sale = mongoose.model('Sale', saleSchema);

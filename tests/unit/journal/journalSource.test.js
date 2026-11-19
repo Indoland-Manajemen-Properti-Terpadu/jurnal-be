@@ -24,3 +24,15 @@ describe('getSourceLabel', () => {
     expect(getSourceLabel('FOO_BAR')).toBe('FOO_BAR');
   });
 });
+
+describe('isSaleReturnSource', () => {
+  const { isSaleReturnSource } = require('../../../src/modules/journal/journal.source');
+
+  test('only the journal of a sale return', () => {
+    expect(isSaleReturnSource('SALE_RETURN')).toBe(true);
+    expect(isSaleReturnSource('SALE')).toBe(false);
+    expect(isSaleReturnSource('SALE_PAYMENT')).toBe(false);
+    expect(isSaleReturnSource(null)).toBe(false);
+    expect(isSaleReturnSource(undefined)).toBe(false);
+  });
+});

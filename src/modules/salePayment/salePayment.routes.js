@@ -99,6 +99,9 @@ router
     ).delete
   );
 
+// before `/:paymentId`, or "summary" would be read as a payment id
+router.route('/summary').get(accessMiddleware(salePaymentController.getSalePaymentSummary).read);
+
 router
   .route('/by-sale/:saleId')
   .get(accessMiddleware(validate(salePaymentValidation.getPaymentsBySale), salePaymentController.getPaymentsBySale).read)
