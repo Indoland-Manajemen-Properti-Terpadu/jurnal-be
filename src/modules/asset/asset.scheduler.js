@@ -10,8 +10,8 @@ let lastRunDay = null;
 
 /**
  * Once a day (after RUN_AT, Jakarta time) book the depreciation of last month for every site. It is safe to run
- * more than once: a booked month is never booked twice. An asset that is behind by more than one month is left
- * for the backfill script (`scripts/post-asset-depreciation.js`), so a deploy never posts old months by itself.
+ * more than once: a booked month is never booked twice. An asset that is behind by many months (acquired long ago,
+ * depreciation started in the past) is caught up in full, one journal per month dated on that month's last day.
  */
 const runDepreciationTick = async () => {
   try {
@@ -25,11 +25,10 @@ const runDepreciationTick = async () => {
     await sites.reduce(
       (previous, site) =>
         previous.then(async () => {
-          const result = await assetService.postDepreciation(site, { maxMonths: 1 }, null);
-          if (result.months > 0 || result.skipped.length > 0 || result.failed.length > 0) {
+          const result = await assetService.postDepreciation(site, {}, null);
+          if (result.months > 0 || result.failed.length > 0) {
             logger.info(
-              `Penyusutan aset site ${site}: ${result.months} bulan dibukukan (${result.assets} aset), ` +
-                `${result.skipped.length} tertinggal lebih dari 1 bulan, ${result.failed.length} gagal`
+              `Penyusutan aset site ${site}: ${result.months} bulan dibukukan (${result.assets} aset), ${result.failed.length} gagal`
             );
           }
           result.failed.forEach((f) => logger.warn(`Penyusutan ${f.code} gagal: ${f.message}`));

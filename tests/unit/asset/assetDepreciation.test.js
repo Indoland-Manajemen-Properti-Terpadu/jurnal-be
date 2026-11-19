@@ -79,4 +79,18 @@ describe('installmentsDue', () => {
     expect(installmentsDue({ ...laptop, depreciationMethod: 'none' }, '2026-10')).toEqual([]);
     expect(installmentsDue({ ...laptop, usefulLifeYears: 0 }, '2026-10')).toEqual([]);
   });
+
+  test('acquired in 2000, depreciation started in 2005 for 5 years: all 60 months are due in 2026', () => {
+    const old = {
+      ...laptop,
+      acquisitionDate: '2000-01-15',
+      depreciationStartDate: '2005-01-01',
+      accumulatedDepreciation: 0,
+    };
+    const due = installmentsDue(old, '2026-10');
+
+    expect(due).toHaveLength(60);
+    expect(due[0].month).toBe('2005-01');
+    expect(due[59].month).toBe('2009-12');
+  });
 });

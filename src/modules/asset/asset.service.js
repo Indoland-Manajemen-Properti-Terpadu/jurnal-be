@@ -753,13 +753,11 @@ const postAssetDepreciation = async (siteId, assetId, due, actorId) => {
  * @param {Object} [options]
  * @param {string} [options.upTo] - `YYYY-MM`, not after last month
  * @param {string} [options.assetId] - only this asset
- * @param {number} [options.maxMonths] - leave an asset that is behind by more months than this (the monthly run
- *   books last month only; older gaps are caught up on purpose with the backfill script)
  * @param {boolean} [options.dryRun] - only report what would be booked
  * @param {string|null} [actorId]
- * @returns {Promise<{upTo: string, assets: number, months: number, amount: number, skipped: Array, failed: Array, plan: Array}>}
+ * @returns {Promise<{upTo: string, assets: number, months: number, amount: number, failed: Array, plan: Array}>}
  */
-const postDepreciation = async (siteId, { upTo, assetId, maxMonths, dryRun = false } = {}, actorId = null) => {
+const postDepreciation = async (siteId, { upTo, assetId, dryRun = false } = {}, actorId = null) => {
   const lastOver = previousMonth(todayJakarta());
   const until = upTo || lastOver;
   if (until > lastOver) {
@@ -772,7 +770,7 @@ const postDepreciation = async (siteId, { upTo, assetId, maxMonths, dryRun = fal
   if (assetId) filter._id = assetId;
   const assets = await Asset.find(filter).setOptions({ autopopulate: false }).lean();
 
-  const result = { upTo: until, assets: 0, months: 0, amount: 0, skipped: [], failed: [], plan: [] };
+  const result = { upTo: until, assets: 0, months: 0, amount: 0, failed: [], plan: [] };
   // assets one after the other, so a long run does not open a transaction for each at the same time
   await assets.reduce(
     (previous, asset) =>
@@ -780,10 +778,6 @@ const postDepreciation = async (siteId, { upTo, assetId, maxMonths, dryRun = fal
         const due = installmentsDue(asset, until);
         if (due.length === 0) return;
         const amount = round2(due.reduce((sum, row) => sum + row.amount, 0));
-        if (maxMonths && due.length > maxMonths) {
-          result.skipped.push({ code: asset.code, months: due.length, from: due[0].month, amount });
-          return;
-        }
         result.plan.push({
           code: asset.code,
           months: due.length,

@@ -1,8 +1,7 @@
 /* eslint-disable no-console, no-restricted-syntax, no-await-in-loop */
 /**
  * Bukukan penyusutan bulanan aset aktif yang belum dibukukan (jurnal per bulan, nilai buku ikut turun).
- * Aset yang sudah lama aktif (mis. sejak 2024) tertinggal banyak bulan; penjadwal bulanan sengaja tidak
- * membukukan yang tertinggal lebih dari 1 bulan, jadi dikejar lewat skrip ini.
+ * Penjadwal harian sudah mengejar bulan yang tertinggal otomatis; skrip ini untuk dry-run atau menjalankan manual.
  *
  *   node scripts/post-asset-depreciation.js                      # dry-run semua site: tampilkan rencananya
  *   node scripts/post-asset-depreciation.js --apply              # bukukan
