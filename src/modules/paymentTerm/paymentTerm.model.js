@@ -60,6 +60,11 @@ paymentTermSchema.pre('findById', function () {
   this.where({ deleted: false });
 });
 
+// countDocuments does not run the find hooks: without this, deleted terms are counted in the list total
+paymentTermSchema.pre('countDocuments', function () {
+  this.where({ deleted: false });
+});
+
 paymentTermSchema.index({ site: 1, isActive: 1, appliesTo: 1 });
 
 const PaymentTerm = mongoose.model('PaymentTerm', paymentTermSchema);
