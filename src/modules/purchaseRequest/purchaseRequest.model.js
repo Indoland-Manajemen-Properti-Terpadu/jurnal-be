@@ -1,55 +1,119 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
-const { PR_STATUS, PROCUREMENT_MODE } = require('./purchaseRequest.constant');
+const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
+const { PR_STATUS, ITEM_KIND, PROCUREMENT_ROUTE, PROCUREMENT_STATUS } = require('./purchaseRequest.constant');
+
+const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
 const requestItemSchema = mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
+  kind: { type: String, enum: Object.values(ITEM_KIND), default: ITEM_KIND.GOODS },
   description: { type: String, trim: true, default: '' },
+  specification: { type: String, trim: true, default: '' },
   quantity: { type: Number, required: true, min: 0.01 },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
 });
 
-const quotationItemSchema = mongoose.Schema(
+const quoteLineSchema = mongoose.Schema(
   {
-    // the PR item this price is for
+    // the request item this price is for
     requestItem: { type: mongoose.Schema.Types.ObjectId, required: true },
-    quantity: { type: Number, required: true, min: 0.01 },
     unitPrice: { type: Number, required: true, min: 0 },
+    // negotiated price of the winner (null: the quoted price)
+    finalPrice: { type: Number, min: 0, default: null },
+    specification: { type: String, trim: true, default: '' },
+    tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
   },
   { _id: false }
 );
 
-const quotationSchema = mongoose.Schema({
+const quoteSchema = mongoose.Schema({
   vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
   quotationNumber: { type: String, trim: true, default: '' },
-  quotationDate: { type: Date },
   validUntil: { type: Date },
-  items: { type: [quotationItemSchema], default: [] },
-  total: { type: Number, default: 0, min: 0 },
-  notes: { type: String, trim: true, default: '' },
+  description: { type: String, trim: true, default: '' },
+  attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+  paymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: false, default: null },
+  termSnapshot: { type: termSnapshotSchema, default: null },
+  // days from the order to delivery
+  leadDays: { type: Number, min: 0, default: 0 },
+  warranty: { type: String, trim: true, default: '' },
+  // false: the order is not received with a FPB/BAPP, its bill is recorded straight from the PO/SPK
+  withReceipt: { type: Boolean, default: true },
+  isPriceIncludeTax: { type: Boolean, default: false },
+  discountAmount: { type: Number, min: 0, default: 0 },
+  shippingAmount: { type: Number, min: 0, default: 0 },
+  lines: { type: [quoteLineSchema], default: [] },
+  // 1 (worst) to 5 (best) per criterion, see `SCORE_CRITERIA`
+  scores: {
+    price: { type: Number, min: 1, max: 5 },
+    spec: { type: Number, min: 1, max: 5 },
+    delivery: { type: Number, min: 1, max: 5 },
+    term: { type: Number, min: 1, max: 5 },
+  },
 });
 
+const procurementSchema = mongoose.Schema(
+  {
+    route: { type: String, enum: [...Object.values(PROCUREMENT_ROUTE), null], default: null },
+    singleReason: { type: String, trim: true, default: '' },
+    // a bidding with fewer quotations than needed
+    belowMinQuotesReason: { type: String, trim: true, default: '' },
+    quotes: { type: [quoteSchema], default: [] },
+    // the winning vendor (one vendor for the whole request)
+    winner: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', autopopulate: false, default: null },
+    // why the winner was chosen (required when it is not the cheapest)
+    reason: { type: String, trim: true, default: '' },
+    negotiationNote: { type: String, trim: true, default: '' },
+    status: { type: String, enum: Object.values(PROCUREMENT_STATUS), default: PROCUREMENT_STATUS.DRAFT },
+    // total of the winning quotation when it was submitted (the amount of the approval)
+    amount: { type: Number, default: 0 },
+    routedAt: { type: Date },
+    routedBy: userRef,
+    submittedBy: userRef,
+    approvedAt: { type: Date },
+  },
+  { _id: false }
+);
+
+/**
+ * Purchase request (FPPBJ). The procurement is filled by accounting after verification; the approval fields are
+ * the approval of the procurement (step `PURCHASE_PROCUREMENT`).
+ */
 const purchaseRequestSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     transactionNumber: { type: String, required: true, trim: true },
     transactionDate: { type: Date, required: true },
+    // date the goods or services are needed
     requiredDate: { type: Date },
-    department: { type: String, trim: true, default: '' },
+    department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', autopopulate: true, default: null },
     purpose: { type: String, trim: true, default: '' },
-    procurementMode: { type: String, enum: Object.values(PROCUREMENT_MODE), required: true },
+    // internal memo (IOM) that backs the request
+    iom: {
+      number: { type: String, trim: true, default: '' },
+      date: { type: Date },
+      attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+    },
+    // the staff member the request is for (the maker unless given)
+    requester: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
     items: { type: [requestItemSchema], default: [] },
-    quotations: { type: [quotationSchema], default: [] },
-    selectedQuotation: { type: mongoose.Schema.Types.ObjectId, default: null },
     status: { type: String, enum: Object.values(PR_STATUS), default: PR_STATUS.DRAFT },
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
-    // set when the PR became a PO
-    purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+    submittedOn: { type: Date },
+    verifiedAt: { type: Date },
+    verifiedBy: userRef,
+    returnedAt: { type: Date },
+    returnedBy: userRef,
+    returnNote: { type: String, trim: true, default: '' },
+    procurement: { type: procurementSchema, default: () => ({}) },
+    // orders made from the approved procurement
+    purchaseOrders: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false }],
     cancelReason: { type: String, trim: true },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    createdBy: userRef,
+    updatedBy: userRef,
     ...approvalFields,
   },
   { timestamps: true }
@@ -57,6 +121,7 @@ const purchaseRequestSchema = mongoose.Schema(
 
 purchaseRequestSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseRequestSchema.index({ site: 1, status: 1, transactionDate: -1 });
+purchaseRequestSchema.index({ site: 1, requester: 1 });
 
 purchaseRequestSchema.plugin(toJSON);
 purchaseRequestSchema.plugin(paginate);

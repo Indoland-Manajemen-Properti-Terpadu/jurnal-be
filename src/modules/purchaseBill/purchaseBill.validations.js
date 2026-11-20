@@ -1,46 +1,82 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
-const { BILL_STATUS, CREDIT_SOURCE } = require('./purchaseBill.constant');
+const { BILL_STATUS, BILL_SOURCE, BILL_DISPLAY_STATUS, CREDIT_SOURCE } = require('./purchaseBill.constant');
 
 const idParam = { params: Joi.object().keys({ billId: Joi.string().custom(objectId).required() }) };
 const amountType = Joi.string().valid(...Object.values(AMOUNT_TYPE));
 
-const billItem = Joi.object().keys({
-  purchaseOrderItem: Joi.string().custom(objectId).required(),
-  quantity: Joi.number().min(0.01).required(),
-  // default: the PO price and tax
-  unitPrice: Joi.number().min(0),
-  tax: Joi.string().custom(objectId).allow('', null),
-});
+const id = Joi.string().custom(objectId);
+
+/**
+ * A line is a receipt line (`goodsReceipt` + `goodsReceiptItem`), an order line (`purchaseOrder` +
+ * `purchaseOrderItem`) or a typed line (`product` or `account`, with description, quantity and price). Quantity,
+ * price and tax default to what is open on the receipt or order line.
+ */
+const billItem = Joi.object()
+  .keys({
+    goodsReceipt: id,
+    goodsReceiptItem: id,
+    purchaseOrder: id,
+    purchaseOrderItem: id,
+    product: id.allow(null),
+    account: id.allow(null),
+    description: Joi.string().trim().max(500).allow(''),
+    unit: id.allow(null),
+    quantity: Joi.number().min(0.01),
+    unitPrice: Joi.number().min(0),
+    tax: id.allow('', null),
+  })
+  .and('goodsReceipt', 'goodsReceiptItem')
+  .and('purchaseOrder', 'purchaseOrderItem');
 
 const headerFields = {
   transactionDate: Joi.date(),
   vendorInvoiceNumber: Joi.string().trim().allow('', null),
+  taxInvoiceNumber: Joi.string().trim().max(100).allow('', null),
   // total on the vendor's invoice (with tax); a difference from the worked out total has to be confirmed
   vendorInvoiceTotal: Joi.number().min(0).allow(null),
   paymentTerm: Joi.string().custom(objectId).allow('', null),
   dueDate: Joi.date(),
   isPriceIncludeTax: Joi.boolean(),
-  // default: the discount and withholding of the PO (a nominal amount is shared by the billed part)
+  // default: the share of the orders' discount; no withholding
   discountType: amountType.allow(null),
   discountValue: Joi.number().min(0),
   withholdingType: amountType.allow(null),
   withholdingValue: Joi.number().min(0),
-  // default: the account and code of the PO
+  // default: the `purchase_withholding_payable` mapping
   withholdingAccount: Joi.string().custom(objectId).allow('', null),
   withholdingTaxCode: Joi.string().trim().allow('', null),
   tags: Joi.array().items(Joi.string().custom(objectId)),
   memo: Joi.string().trim().allow('', null),
 };
 
-/** A bill is made from a PO; without `items` it bills everything received and not yet billed. */
+/**
+ * A bill from receipts (`goodsReceipts` bills every open line of them), from orders without receipts
+ * (`purchaseOrders`), or without order (`MANUAL`, typed `items` and `vendor`). `post` verifies it at once.
+ */
 module.exports.createPurchaseBill = {
-  body: Joi.object().keys({
-    ...headerFields,
-    purchaseOrder: Joi.string().custom(objectId).required(),
-    transactionDate: Joi.date().required(),
-    items: Joi.array().items(billItem).min(1),
+  body: Joi.object()
+    .keys({
+      ...headerFields,
+      source: Joi.string()
+        .valid(...Object.values(BILL_SOURCE))
+        .required(),
+      transactionDate: Joi.date().required(),
+      vendor: id,
+      goodsReceipts: Joi.array().items(id),
+      purchaseOrders: Joi.array().items(id),
+      items: Joi.array().items(billItem),
+      post: Joi.boolean(),
+      acknowledgeVariance: Joi.boolean(),
+    })
+    .or('goodsReceipts', 'purchaseOrders', 'items'),
+};
+
+module.exports.getBillableSources = {
+  query: Joi.object().keys({
+    source: Joi.string().valid(BILL_SOURCE.RECEIPT, BILL_SOURCE.ORDER).required(),
+    vendor: id,
   }),
 };
 
@@ -56,10 +92,17 @@ module.exports.getPurchaseBills = {
     page: Joi.number().integer().min(1),
     limit: Joi.number().integer().min(1).max(100),
     search: Joi.string().trim().allow(''),
-    status: Joi.string().valid(...Object.values(BILL_STATUS)),
-    vendor: Joi.string().custom(objectId),
-    purchaseOrder: Joi.string().custom(objectId),
+    status: Joi.alternatives().try(
+      Joi.string().valid(...Object.values(BILL_STATUS)),
+      Joi.array().items(Joi.string().valid(...Object.values(BILL_STATUS)))
+    ),
+    displayStatus: Joi.string().valid(...Object.values(BILL_DISPLAY_STATUS)),
+    source: Joi.string().valid(...Object.values(BILL_SOURCE)),
+    vendor: id,
+    purchaseOrder: id,
+    goodsReceipt: id,
     overdue: Joi.boolean(),
+    payable: Joi.boolean(),
     startDate: Joi.date(),
     endDate: Joi.date(),
     sortBy: Joi.string().valid('transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'),
@@ -73,7 +116,7 @@ module.exports.uploadAttachments = idParam;
 module.exports.verifyPurchaseBill = {
   ...idParam,
   body: Joi.object().keys({
-    // AP confirms that the bill differs from the PO (price) and verifies it anyway
+    // AP confirms that the bill differs from the order (price) and verifies it anyway
     acknowledgeVariance: Joi.boolean().default(false),
   }),
 };
@@ -100,7 +143,7 @@ module.exports.applyCredit = {
     source: Joi.string()
       .valid(...Object.values(CREDIT_SOURCE))
       .required(),
-    // the advance voucher or the purchase return the credit comes from
+    // the paid down payment request or the purchase return the credit comes from
     sourceId: Joi.string().custom(objectId).required(),
     amount: Joi.number().min(0.01).required(),
     transactionDate: Joi.date().required(),

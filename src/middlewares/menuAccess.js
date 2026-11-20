@@ -34,4 +34,15 @@ const menuAccess = (menuId, method = '') => createMiddleware([menuId], method);
  */
 menuAccess.any = (menuIds, method = '') => createMiddleware(menuIds, method);
 
+/**
+ * Whether the user holds `method` on one of the menus (same rule as the middleware), for services that show
+ * more to users with a wider right (e.g. every purchase request instead of only their own).
+ * @param {Object} user - `req.user`
+ * @param {string|string[]} menuIds
+ * @param {string} method
+ */
+menuAccess.can = (user, menuIds, method) =>
+  !!user &&
+  (user.isApiToken || user.role === 'superadmin' || [].concat(menuIds).some((menuId) => hasRight(user, menuId, method)));
+
 module.exports = menuAccess;

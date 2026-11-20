@@ -1,80 +1,77 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
-const { withApprovalView } = require('../purchase/purchase.common');
 const service = require('./purchaseRequest.service');
 
+const view = (doc, req) => service.toView(doc, req.user, req.site.id);
+const id = (req) => req.params.requestId;
+
 module.exports.createPurchaseRequest = catchAsync(async (req, res) => {
-  const doc = await service.createPurchaseRequest(req.body, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.CREATED, 'Purchase request berhasil dibuat', doc);
+  const doc = await service.createPurchaseRequest(req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Permintaan pembelian berhasil dibuat', await view(doc, req));
 });
 
 module.exports.getPurchaseRequests = catchAsync(async (req, res) => {
-  const result = await service.getPurchaseRequests(req.site.id, req.query);
-  return ApiResponse.success(res, httpStatus.OK, 'Daftar purchase request berhasil diambil', result);
+  const result = await service.getPurchaseRequests(req.site.id, req.query, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Daftar permintaan pembelian berhasil diambil', result);
 });
 
 module.exports.getPurchaseRequest = catchAsync(async (req, res) => {
-  const doc = await service.getPurchaseRequestById(req.params.requestId, req.site.id);
-  return ApiResponse.success(
-    res,
-    httpStatus.OK,
-    'Detail purchase request berhasil diambil',
-    await withApprovalView(doc, req.user, req.site.id)
-  );
+  const doc = await service.getVisibleRequest(id(req), req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Detail permintaan pembelian berhasil diambil', await view(doc, req));
 });
 
 module.exports.updatePurchaseRequest = catchAsync(async (req, res) => {
-  const doc = await service.updatePurchaseRequest(req.params.requestId, req.body, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Purchase request berhasil diubah', doc);
+  const doc = await service.updatePurchaseRequest(id(req), req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Permintaan pembelian berhasil diubah', await view(doc, req));
 });
 
 module.exports.submitPurchaseRequest = catchAsync(async (req, res) => {
-  const doc = await service.submitPurchaseRequest(req.params.requestId, req.site.id, req.user.id);
-  return ApiResponse.success(
-    res,
-    httpStatus.OK,
-    'Purchase request berhasil diajukan',
-    await withApprovalView(doc, req.user, req.site.id)
-  );
+  const doc = await service.submitPurchaseRequest(id(req), req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Permintaan pembelian berhasil diajukan', await view(doc, req));
 });
 
-module.exports.approvePurchaseRequest = catchAsync(async (req, res) => {
-  const doc = await service.approvePurchaseRequest(req.params.requestId, req.site.id, req.user, req.body.note);
-  return ApiResponse.success(
-    res,
-    httpStatus.OK,
-    'Purchase request berhasil disetujui',
-    await withApprovalView(doc, req.user, req.site.id)
-  );
+module.exports.verifyPurchaseRequest = catchAsync(async (req, res) => {
+  const doc = await service.verifyPurchaseRequest(id(req), req.body.note, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Permintaan pembelian diverifikasi', await view(doc, req));
 });
 
-module.exports.rejectPurchaseRequest = catchAsync(async (req, res) => {
-  const doc = await service.rejectPurchaseRequest(req.params.requestId, req.site.id, req.user, req.body.reason);
-  return ApiResponse.success(
-    res,
-    httpStatus.OK,
-    'Purchase request berhasil ditolak',
-    await withApprovalView(doc, req.user, req.site.id)
-  );
-});
-
-module.exports.setQuotations = catchAsync(async (req, res) => {
-  const doc = await service.setQuotations(req.params.requestId, req.body.quotations, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Penawaran vendor berhasil disimpan', doc);
-});
-
-module.exports.selectQuotation = catchAsync(async (req, res) => {
-  const doc = await service.selectQuotation(req.params.requestId, req.body.quotationId, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Vendor berhasil dipilih', doc);
+module.exports.returnPurchaseRequest = catchAsync(async (req, res) => {
+  const doc = await service.returnPurchaseRequest(id(req), req.body.note, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Permintaan pembelian dikembalikan ke pemohon', await view(doc, req));
 });
 
 module.exports.cancelPurchaseRequest = catchAsync(async (req, res) => {
-  const doc = await service.cancelPurchaseRequest(req.params.requestId, req.body.reason, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Purchase request berhasil dibatalkan', doc);
+  const doc = await service.cancelPurchaseRequest(id(req), req.body.reason, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Permintaan pembelian dibatalkan', await view(doc, req));
+});
+
+module.exports.updateProcurement = catchAsync(async (req, res) => {
+  const doc = await service.updateProcurement(id(req), req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Pengadaan berhasil disimpan', await view(doc, req));
+});
+
+module.exports.submitProcurement = catchAsync(async (req, res) => {
+  const doc = await service.submitProcurement(id(req), req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Pengadaan berhasil diajukan', await view(doc, req));
+});
+
+module.exports.approveProcurement = catchAsync(async (req, res) => {
+  const doc = await service.approveProcurement(id(req), req.site.id, req.user, req.body.note);
+  return ApiResponse.success(res, httpStatus.OK, 'Pengadaan disetujui', await view(doc, req));
+});
+
+module.exports.rejectProcurement = catchAsync(async (req, res) => {
+  const doc = await service.rejectProcurement(id(req), req.site.id, req.user, req.body.reason);
+  return ApiResponse.success(res, httpStatus.OK, 'Pengadaan ditolak', await view(doc, req));
 });
 
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
-  const doc = await service.addPurchaseRequestAttachments(req.params.requestId, req.files, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', doc);
+  const doc = await service.addAttachments(id(req), req.body, req.files, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil ditambahkan', await view(doc, req));
+});
+
+module.exports.createOrders = catchAsync(async (req, res) => {
+  const doc = await service.createOrders(id(req), req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Pesanan berhasil dibuat', await view(doc, req));
 });

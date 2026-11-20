@@ -6,12 +6,13 @@ const idOf = (value) => (value && value._id ? value._id : value) || null;
 
 /**
  * Accounts of the lines of a receipt or a bill. For each item:
+ *   - a line with its own `account` (shipping, or a bill line typed without a product) goes to that account;
  *   - a stocked product (`inventoryInfo.isTracked`) goes to its inventory account, else `inventory`;
  *   - any other item goes to the purchase account of its product, else `purchase_cogs`;
  *   - the tax goes to the purchase account of its tax, else `purchase_tax` (only when the item has tax).
  * The same rule serves the receipt (accrual) and the bill, so the bill clears what the receipt accrued on the
  * same account.
- * @param {Array<{product, tax, taxAmount: number}>} items
+ * @param {Array<{product, account, tax, taxAmount: number}>} items
  * @param {string} site
  * @param {ClientSession} [session]
  * @returns {Promise<Array<{expenseAccount, taxAccount, isInventory: boolean}>>} in the order of `items`
@@ -45,7 +46,9 @@ const resolveItemAccounts = async (items, site, session) => {
     const isInventory = !!(product && product.inventoryInfo && product.inventoryInfo.isTracked);
 
     let expenseAccount;
-    if (isInventory) {
+    if (idOf(item.account)) {
+      expenseAccount = idOf(item.account);
+    } else if (isInventory) {
       // eslint-disable-next-line no-await-in-loop
       expenseAccount = idOf(product.inventoryInfo.inventoryAccount) || (await mapped('inventory'));
     } else {
@@ -56,7 +59,7 @@ const resolveItemAccounts = async (items, site, session) => {
     const needsTaxAccount = item.taxAmount > 0;
     // eslint-disable-next-line no-await-in-loop
     const taxAccount = needsTaxAccount ? idOf(tax && tax.purchaseAccount) || (await mapped('purchase_tax')) : null;
-    result.push({ expenseAccount, taxAccount, isInventory });
+    result.push({ expenseAccount, taxAccount, isInventory: isInventory && !idOf(item.account) });
   }
   return result;
 };

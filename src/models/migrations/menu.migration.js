@@ -246,6 +246,20 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.SETTING_DEPARTMENT,
+    name: 'Departemen',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Master data departemen yang dipilih pemohon pada permintaan pembelian (FPPBJ). Pemohon tetap bisa melihat daftarnya tanpa hak ini.',
+    actions: {
+      create: 'Menambah departemen.',
+      read: 'Melihat daftar departemen.',
+      update: 'Mengubah nama, kode, dan keterangan departemen, serta mengaktifkan atau menonaktifkannya.',
+      delete: 'Menghapus departemen yang belum dipakai permintaan pembelian (yang sudah dipakai hanya bisa dinonaktifkan).',
+    },
+    enabled: allEnabled,
+  },
+  {
     menuId: MENU.SETTING_SITE,
     name: 'Manage Sites',
     parentMenuId: MENU.SETTING,
@@ -460,70 +474,143 @@ const data = [
   },
   {
     menuId: MENU.PURCHASE,
-    name: 'Purchase',
+    name: 'Pembelian',
     description:
-      'Pembelian dari permintaan sampai tagihan: purchase request (PR/FPPBJ) dengan penawaran vendor, purchase order (PO), penerimaan barang/jasa (dicatat sebagai hutang belum ditagih), dan tagihan vendor (hutang usaha), serta retur pembelian (debit note). Pembayaran, uang muka, persetujuan, dan laporan diatur di sub menu masing-masing.',
+      'Pengadaan dan pembelian setelah permintaan (FPPBJ) diverifikasi: mengisi penawaran vendor (bidding atau vendor tunggal), menilai dan memilih pemenang, purchase order / SPK yang dibuat otomatis setelah pengadaan disetujui, dan faktur (tagihan) vendor. Permintaan, penerimaan, retur, payment request, pembayaran, persetujuan, dan laporan diatur di sub menu masing-masing.',
     actions: {
       create:
-        'Membuat dan mengajukan PR, PO, dan tagihan vendor; memilih vendor dari penawaran; mengubah PR menjadi PO; mencatat penerimaan barang/jasa (otomatis dijurnal: beban atau persediaan didebit, hutang belum ditagih dikredit); membuat retur pembelian atas tagihan yang sudah diverifikasi.',
-      read: 'Melihat daftar dan detail PR, PO, penerimaan, tagihan vendor, dan retur pembelian, serta mencetak PO.',
+        'Mencatat faktur vendor dari penerimaan (FPB/BAPP), dari PO/SPK tanpa penerimaan, atau tanpa PO (tagihan rutin seperti listrik atau sewa).',
+      read: 'Melihat pengadaan, daftar dan detail PO/SPK beserta cetaknya, dan faktur vendor.',
       update:
-        'Mengubah dokumen yang masih draft atau ditolak, mengajukan ulang, dan memverifikasi tagihan vendor (verifikasi AP: tagihan dijurnal ke hutang usaha dan hutang belum ditagih dari penerimaan dilunasi; bila pemisahan tugas aktif, verifikator harus orang lain dari pembuat tagihan), serta memposting retur pembelian (dijurnal sebagai debit note).',
+        'Mengisi jalur pengadaan, penawaran, nilai, pemenang, dan harga final lalu mengajukannya untuk disetujui; mengubah PO/SPK draf, mengirimnya ke vendor, dan menutup PO (sisa barang tidak ditunggu lagi); memverifikasi faktur (dijurnal ke hutang usaha, PPN masukan, dan PPh; uang muka yang sudah dibayar dipotong otomatis).',
       delete:
-        'Membatalkan PR, membatalkan (void) PO, penerimaan, dan tagihan vendor. Void penerimaan, tagihan, dan retur membalik jurnalnya; void tagihan tidak bisa dilakukan jika sudah ada pembayaran, retur, atau alokasi kredit.',
+        'Membatalkan (void) PO/SPK yang belum diterima, ditagih, atau dibayar uang mukanya, dan membatalkan faktur yang belum dibayar, diretur, atau dialokasi kredit (jurnalnya dibalik).',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PURCHASE_FPPBJ,
+    name: 'Permintaan Pembelian (FPPBJ)',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan diverifikasi Accounting sebelum masuk pengadaan.',
+    actions: {
+      create: 'Membuat permintaan pembelian (draf) beserta IOM dan lampirannya.',
+      read: 'Melihat permintaan milik sendiri beserta status pengadaannya.',
+      update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke Accounting.',
+      delete: 'Membatalkan permintaan milik sendiri yang belum menjadi PO.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PURCHASE_FPPBJ_VERIFY,
+    name: 'Verifikasi Permintaan',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Pemeriksaan permintaan pembelian oleh Accounting sebelum masuk pengadaan. Pemegang hak ini melihat semua permintaan, bukan hanya miliknya.',
+    actions: {
+      read: 'Melihat semua permintaan pembelian dari semua pemohon.',
+      update: 'Memverifikasi permintaan (masuk pengadaan) atau mengembalikannya ke pemohon dengan catatan untuk diperbaiki.',
+      delete: 'Membatalkan permintaan siapa pun yang belum menjadi PO.',
+    },
+    enabled: ['r', 'u', 'd'],
+  },
+  {
+    menuId: MENU.PURCHASE_RECEIPT,
+    name: 'Penerimaan Barang/Jasa',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Penerimaan barang (FPB) oleh gudang dan berita acara pekerjaan jasa (BAPP) oleh PIC jasa, atas PO/SPK yang sudah dikirim ke vendor. Penerimaan dijurnal sebagai hutang belum ditagih; BAPP dijurnal setelah disetujui.',
+    actions: {
+      create:
+        'Mencatat FPB (qty diterima dan ditolak, surat jalan) atau mengajukan BAPP atas PO/SPK yang memang membutuhkan penerimaan.',
+      read: 'Melihat daftar dan detail FPB/BAPP.',
+      update: 'Mengajukan ulang BAPP yang ditolak dan menambah lampiran (foto, surat jalan, berita acara).',
+      delete: 'Membatalkan (void) FPB/BAPP yang belum difaktur; jurnal hutang belum ditagihnya dibalik.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PURCHASE_RETURN,
+    name: 'Retur Pembelian',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Pengembalian barang/jasa atas faktur vendor. Penyelesaiannya memotong hutang faktur, menjadi kredit vendor untuk faktur berikutnya, atau refund (vendor mengembalikan uang).',
+    actions: {
+      create: 'Membuat retur (draf) atas faktur yang sudah diverifikasi.',
+      read: 'Melihat daftar dan detail retur pembelian.',
+      update:
+        'Mengubah retur draf, memposting retur (dijurnal sebagai debit note), dan mencatat refund dari vendor (kas/bank bertambah).',
+      delete: 'Membatalkan (void) retur beserta refund-nya; jurnalnya dibalik.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PURCHASE_PAYMENT_REQUEST,
+    name: 'Payment Request',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Pengajuan pembayaran ke vendor oleh Accounting: uang muka (DP/CBD) atas PO, atau pelunasan satu atau beberapa faktur. Harus disetujui (menu Persetujuan Payment Request) sebelum kasir menerbitkan payment voucher.',
+    actions: {
+      create: 'Membuat payment request uang muka atau pelunasan faktur.',
+      read: 'Melihat daftar dan detail payment request beserta status persetujuan dan pembayarannya.',
+      update: 'Mengubah payment request draf atau ditolak dan mengajukannya untuk disetujui.',
+      delete: 'Membatalkan payment request yang belum diterbitkan payment voucher-nya.',
     },
     enabled: allEnabled,
   },
   {
     menuId: MENU.PURCHASE_PAYMENT,
-    name: 'Pembayaran Pembelian',
+    name: 'Payment Voucher',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Payment voucher untuk membayar tagihan vendor atau memberi uang muka pembelian, serta mengalokasikan uang muka dan kredit retur ke tagihan. Pengajuan harus disetujui lebih dulu (menu Persetujuan Pembayaran) sebelum uang keluar dan dijurnal.',
+      'Pembayaran ke vendor oleh kasir/Finance atas payment request yang sudah disetujui; satu voucher boleh menggabungkan beberapa payment request vendor yang sama. Juga alokasi uang muka dan kredit retur ke faktur.',
     actions: {
       create:
-        'Membuat dan mengajukan payment voucher untuk tagihan vendor yang sudah diverifikasi atau uang muka ke vendor; mengalokasikan uang muka dan kredit retur ke tagihan vendor.',
-      read: 'Melihat daftar dan detail payment voucher, serta mencetaknya.',
+        'Menerbitkan payment voucher dari payment request yang disetujui; mengalokasikan uang muka dan kredit vendor ke faktur.',
+      read: 'Melihat daftar dan detail payment voucher, mencetaknya, dan melihat saldo kredit vendor.',
       update:
-        'Mengubah voucher yang masih draft atau ditolak, dan menerbitkan voucher yang sudah disetujui sehingga kas/bank keluar dan hutang usaha (atau uang muka) berubah (dijurnal otomatis). Bila pemisahan tugas aktif, penerbit harus orang lain dari pembuat voucher.',
+        'Mencatat pembayaran voucher (kas/bank keluar, hutang usaha atau uang muka didebit, dijurnal otomatis) dan mengunggah bukti bayar. Bila pemisahan tugas aktif, pembayar harus orang lain dari penerbit voucher.',
       delete:
-        'Membatalkan (void) payment voucher dan uang muka (jurnalnya dibalik, tagihan kembali terhutang), serta membatalkan alokasi kredit ke tagihan.',
+        'Membatalkan (void) payment voucher (jurnalnya dibalik, payment request kembali siap dibayar) dan membatalkan alokasi kredit ke faktur.',
     },
     enabled: allEnabled,
   },
   {
-    menuId: MENU.PURCHASE_APPROVAL_PR,
-    name: 'Persetujuan PR',
+    menuId: MENU.PURCHASE_APPROVAL_PROC,
+    name: 'Persetujuan Pengadaan',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Persetujuan purchase request (PR/FPPBJ). Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui PR yang dibuat sendiri.',
+      'Persetujuan hasil pengadaan (pemenang bidding atau vendor tunggal) sebelum PO/SPK dibuat. Siapa yang menyetujui diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif, pemohon tidak bisa menyetujui permintaannya sendiri.',
     actions: {
-      read: 'Melihat PR yang menunggu persetujuan.',
-      update: 'Menyetujui atau menolak PR. PR yang ditolak kembali ke pembuat untuk direvisi.',
+      read: 'Melihat pengadaan yang menunggu persetujuan beserta perbandingan penawarannya.',
+      update:
+        'Menyetujui atau menolak pengadaan. Setelah persetujuan terakhir PO/SPK dibuat otomatis; yang ditolak kembali ke Accounting untuk direvisi.',
     },
     enabled: ['r', 'u'],
   },
   {
-    menuId: MENU.PURCHASE_APPROVAL_PO,
-    name: 'Persetujuan PO',
+    menuId: MENU.PURCHASE_APPROVAL_BAPP,
+    name: 'Persetujuan BAPP',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Persetujuan purchase order (PO) sebelum dikirim ke vendor dan sebelum barang/jasa bisa diterima. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui PO yang dibuat sendiri.',
+      'Persetujuan berita acara pekerjaan jasa (BAPP) sebelum pekerjaan diakui dan bisa difaktur. Siapa yang menyetujui diatur di Pengaturan > Alur Persetujuan.',
     actions: {
-      read: 'Melihat PO yang menunggu persetujuan.',
-      update: 'Menyetujui atau menolak PO. PO yang ditolak kembali ke pembuat untuk direvisi.',
+      read: 'Melihat BAPP yang menunggu persetujuan.',
+      update:
+        'Menyetujui atau menolak BAPP. BAPP yang disetujui dijurnal sebagai hutang belum ditagih; yang ditolak kembali ke PIC jasa.',
     },
     enabled: ['r', 'u'],
   },
   {
     menuId: MENU.PURCHASE_APPROVAL_PAY,
-    name: 'Persetujuan Pembayaran',
+    name: 'Persetujuan Payment Request',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Persetujuan pembayaran ke vendor (payment voucher) sebelum uang keluar. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui voucher yang dibuat sendiri.',
+      'Persetujuan payment request (uang muka atau pelunasan faktur) sebelum kasir membayar. Siapa yang menyetujui diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif, tidak bisa menyetujui payment request yang dibuat sendiri.',
     actions: {
-      read: 'Melihat payment voucher yang menunggu persetujuan.',
-      update: 'Menyetujui atau menolak pembayaran ke vendor. Voucher yang ditolak kembali ke pembuat untuk direvisi.',
+      read: 'Melihat payment request yang menunggu persetujuan.',
+      update: 'Menyetujui atau menolak payment request. Yang ditolak kembali ke Accounting untuk direvisi.',
     },
     enabled: ['r', 'u'],
   },
@@ -531,8 +618,9 @@ const data = [
     menuId: MENU.PURCHASE_REPORT,
     name: 'Laporan Pembelian',
     parentMenuId: MENU.PURCHASE,
-    description: 'Laporan hutang usaha per vendor beserta umur hutang (aging). Hanya untuk dilihat.',
-    actions: { read: 'Melihat dan mengekspor laporan hutang per vendor dan umur hutang.' },
+    description:
+      'Laporan hutang usaha per vendor beserta umur hutang (aging) dan saldo kredit vendor, serta ringkasan hutang di halaman ringkasan pembelian. Hanya untuk dilihat.',
+    actions: { read: 'Melihat dan mengekspor laporan hutang per vendor, umur hutang, dan ringkasan hutang.' },
     enabled: ['r'],
   },
   {

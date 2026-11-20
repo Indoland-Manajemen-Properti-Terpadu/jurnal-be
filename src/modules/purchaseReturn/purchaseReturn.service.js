@@ -4,7 +4,12 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { PurchaseReturn } = require('./purchaseReturn.model');
-const { RETURN_STATUS } = require('./purchaseReturn.constant');
+const {
+  RETURN_STATUS,
+  RETURN_STATUS_LABEL,
+  RETURN_SETTLEMENT,
+  RETURN_SETTLEMENT_LABEL,
+} = require('./purchaseReturn.constant');
 const { calculateReturn } = require('./purchaseReturn.calc');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { BILL_STATUS, BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
@@ -15,14 +20,27 @@ const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
 const { assertDifferentUser } = require('../approval/approval.engine');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
+const { refsOf, pick } = require('../purchase/purchase.refs');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'];
 // a bill can be returned against once it is verified and until it is void
 const RETURNABLE_BILL_STATUSES = [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID];
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
+
+const baseView = (doc) => ({
+  ...doc.toJSON(),
+  statusLabel: RETURN_STATUS_LABEL[doc.status],
+  settlementLabel: RETURN_SETTLEMENT_LABEL[doc.settlement],
+});
+
+const toView = async (doc, site) => ({
+  ...baseView(doc),
+  billRef: pick(await refsOf('PurchaseBill', [doc.bill], site), doc.bill),
+});
 
 const getPurchaseReturnById = async (returnId, site, { session } = {}) => {
   const doc = await PurchaseReturn.findOne({ _id: returnId, site }).session(session || null);
@@ -58,8 +76,8 @@ const returnFields = (bill, lines) => {
 
 const getReturnableBill = async (billId, site, session) => {
   const bill = await PurchaseBill.findOne({ _id: billId, site }).session(session || null);
-  if (!bill) throw new ApiError(httpStatus.NOT_FOUND, 'Tagihan vendor tidak ditemukan');
-  common.assertStatus(bill, RETURNABLE_BILL_STATUSES, 'Retur hanya bisa dibuat untuk tagihan yang sudah diverifikasi');
+  if (!bill) throw new ApiError(httpStatus.NOT_FOUND, 'Faktur vendor tidak ditemukan');
+  common.assertStatus(bill, RETURNABLE_BILL_STATUSES, 'Retur hanya bisa dibuat untuk faktur yang sudah diverifikasi');
   return bill;
 };
 
@@ -86,6 +104,8 @@ const createPurchaseReturn = async (data, site, userId) => {
           vendor: idOf(bill.vendor),
           bill: bill._id,
           reason: data.reason,
+          settlement: data.settlement || RETURN_SETTLEMENT.DEDUCT,
+          warehouse: data.warehouse || null,
           memo: data.memo,
           ...fields,
           status: RETURN_STATUS.DRAFT,
@@ -111,17 +131,36 @@ const createPurchaseReturn = async (data, site, userId) => {
  */
 const getPurchaseReturns = async (site, query = {}) => {
   const filter = { site };
-  if (query.status) filter.status = query.status;
+  if (query.status) filter.status = { $in: [].concat(query.status) };
+  if (query.settlement) filter.settlement = query.settlement;
   if (query.vendor) filter.vendor = query.vendor;
   if (query.bill) filter.bill = query.bill;
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  if (query.startDate || query.endDate) {
+    filter.transactionDate = {};
+    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+  }
   if (query.withCredit) {
     filter.status = RETURN_STATUS.POSTED;
     filter.creditRemaining = { $gt: 0 };
   }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  return PurchaseReturn.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true });
+  const result = await PurchaseReturn.paginate(filter, {
+    sortBy,
+    page: query.page,
+    limit: query.limit,
+    // vendor, department, products and units as objects, like the detail
+    autopopulate: true,
+  });
+  const bills = await refsOf(
+    'PurchaseBill',
+    result.results.map((r) => r.bill),
+    site
+  );
+  result.results = result.results.map((doc) => ({ ...baseView(doc), billRef: pick(bills, doc.bill) }));
+  return result;
 };
 
 /** Update a draft return; its amounts are worked out again. */
@@ -137,6 +176,8 @@ const updatePurchaseReturn = async (returnId, data, site, userId) => {
     Object.assign(doc, {
       transactionDate: data.transactionDate ?? doc.transactionDate,
       reason: data.reason ?? doc.reason,
+      settlement: data.settlement ?? doc.settlement,
+      warehouse: data.warehouse !== undefined ? data.warehouse : doc.warehouse,
       memo: data.memo ?? doc.memo,
       ...returnFields(bill, lines),
       updatedBy: userId,
@@ -190,6 +231,7 @@ const postPurchaseReturn = async (returnId, site, actor) => {
       const billItem = bill.items.id(line.billItem);
       return {
         product: idOf(billItem.product),
+        account: idOf(billItem.account),
         tax: idOf(billItem.tax),
         taxAmount: line.taxAmount,
       };
@@ -211,7 +253,7 @@ const postPurchaseReturn = async (returnId, site, actor) => {
           : null,
       accrual: null,
     };
-    const description = `Retur pembelian ${doc.transactionNumber} (tagihan ${bill.transactionNumber})`;
+    const description = `Retur pembelian ${doc.transactionNumber} (faktur ${bill.transactionNumber})`;
     let transactionDetail;
     try {
       transactionDetail = buildBillJournalLines({
@@ -245,8 +287,12 @@ const postPurchaseReturn = async (returnId, site, actor) => {
       actor.id
     );
 
-    // the bill owes less, as far as it still owes anything
-    const applied = BILL_PAYABLE_STATUSES.includes(bill.status) ? Math.min(fields.finalAmount, billRemaining(bill)) : 0;
+    // DEDUCT: the bill owes less, as far as it still owes anything; the rest (and all of CREDIT and REFUND) stays
+    // as credit with the vendor
+    const applied =
+      doc.settlement === RETURN_SETTLEMENT.DEDUCT && BILL_PAYABLE_STATUSES.includes(bill.status)
+        ? Math.min(fields.finalAmount, billRemaining(bill))
+        : 0;
     fields.items.forEach((line) => {
       const billItem = bill.items.id(line.billItem);
       billItem.returnedQty = round(billItem.returnedQty + line.quantity, 4);
@@ -303,10 +349,16 @@ const voidPurchaseReturn = async (returnId, reason, site, userId) => {
       if (doc.creditUsed > 0) {
         throw new ApiError(
           httpStatus.BAD_REQUEST,
-          'Kredit retur sudah dipakai pada tagihan lain. Batalkan alokasi kredit itu terlebih dahulu'
+          'Kredit retur sudah dipakai pada faktur lain. Batalkan alokasi kredit itu terlebih dahulu'
         );
       }
       await common.assertPeriodOpen(doc.transactionDate, site);
+      if (doc.refundJournal) {
+        await common.assertPeriodOpen(doc.refundDate, site);
+        await journalService.voidJournalTransaction(doc.refundJournal, userId, { session, bypassSourceBlock: true });
+        doc.refundJournal = null;
+        doc.refundAmount = 0;
+      }
       await journalService.voidJournalTransaction(doc.journalTransaction, userId, { session, bypassSourceBlock: true });
 
       const bill = await PurchaseBill.findOne({ _id: doc.bill, site }).session(session);
@@ -340,6 +392,73 @@ const voidPurchaseReturn = async (returnId, reason, site, userId) => {
   }
 };
 
+/**
+ * The vendor paid back (part of) the credit of a posted return: Dr cash/bank, Cr accounts payable (the payable
+ * the return debited). The credit left goes down by the amount.
+ * @param {Object} data - `{ transactionDate, depositAccount, amount? }` (amount: default all the credit left)
+ */
+const refundPurchaseReturn = async (returnId, data, site, actor) => {
+  await common.assertAccountInSite(data.depositAccount, site);
+  await assertPostableAccounts([data.depositAccount]);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPurchaseReturnById(returnId, site, { session });
+    common.assertStatus(doc, [RETURN_STATUS.POSTED], 'Refund hanya bisa dicatat untuk retur yang sudah diposting');
+    if (doc.refundJournal) throw new ApiError(httpStatus.BAD_REQUEST, 'Refund retur ini sudah dicatat');
+    const amount = round(data.amount ?? doc.creditRemaining, 2);
+    if (!(amount > 0) || amount > doc.creditRemaining) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Jumlah refund harus lebih dari 0 dan tidak melebihi sisa kredit retur (${doc.creditRemaining})`
+      );
+    }
+    if (new Date(data.transactionDate) < new Date(doc.transactionDate)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal refund tidak boleh sebelum tanggal retur');
+    }
+    await common.assertPeriodOpen(data.transactionDate, site);
+    const bill = await PurchaseBill.findOne({ _id: doc.bill, site }).session(session);
+    const vendor = await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
+    const payable =
+      idOf(bill && bill.payableAccount) ||
+      idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
+      (await common.getMappedAccount(site, 'accounts_payable'));
+    const description = `Refund retur pembelian ${doc.transactionNumber}`;
+    const journal = await journalService.createJournalTransaction(
+      {
+        site,
+        transactionDate: data.transactionDate,
+        notes: description,
+        transactionDetail: [
+          { account: data.depositAccount, description, debit: amount, credit: 0 },
+          { account: payable, description, debit: 0, credit: amount },
+        ],
+        sourceType: JOURNAL_SOURCE.RETURN_REFUND,
+        sourceId: doc._id,
+      },
+      session,
+      actor.id
+    );
+    Object.assign(doc, {
+      refundAmount: amount,
+      refundDate: data.transactionDate,
+      refundAccount: data.depositAccount,
+      refundJournal: journal._id,
+      creditRemaining: round(doc.creditRemaining - amount, 2),
+      updatedBy: actor.id,
+    });
+    await doc.save({ session });
+    await session.commitTransaction();
+    logger.info('Refund retur pembelian dicatat', { id: doc.id, amount, journal: journal.id });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
 /** Add uploaded files to a return that is not void. */
 const addPurchaseReturnAttachments = async (returnId, files, site) => {
   const doc = await getPurchaseReturnById(returnId, site);
@@ -350,6 +469,8 @@ const addPurchaseReturnAttachments = async (returnId, files, site) => {
 };
 
 module.exports = {
+  toView,
+  refundPurchaseReturn,
   getPurchaseReturnById,
   createPurchaseReturn,
   getPurchaseReturns,

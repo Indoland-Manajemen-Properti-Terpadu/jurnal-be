@@ -7,197 +7,449 @@ const { round } = require('../../utils/math');
 const { PurchaseBill } = require('./purchaseBill.model');
 const {
   BILL_STATUS,
+  BILL_STATUS_LABEL,
+  BILL_SOURCE,
   BILL_EDITABLE_STATUSES,
   BILL_PAYABLE_STATUSES,
+  BILL_DISPLAY_STATUS,
+  BILL_DISPLAY_STATUS_LABEL,
   PRICE_TOLERANCE_PERCENT,
   VARIANCE_TYPE,
 } = require('./purchaseBill.constant');
 const { buildBillJournalLines } = require('./purchaseBill.journal');
-const { findTotalVariance } = require('./purchaseBill.calc');
+const { findTotalVariance, displayStatusOf } = require('./purchaseBill.calc');
+const { checkBillLines } = require('./purchaseBill.sources');
+const credit = require('./purchaseBill.credit');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_BILLABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
+const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
+const orderService = require('../purchaseOrder/purchaseOrder.service');
+const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
+const { GR_STATUS } = require('../goodsReceipt/goodsReceipt.constant');
 const { Contact } = require('../contact/contact.model');
-const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
+const paymentTermService = require('../paymentTerm/paymentTerm.service');
+const { snapshotOf, termKey, dueDateFor, advanceToApply, SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { AMOUNT_TYPE, proportionalAmount } = require('../purchase/purchase.calc');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const journalService = require('../journal/journal.service');
 const { assertDifferentUser } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
+const { refsOf, pick } = require('../purchase/purchase.refs');
+const { Tax } = require('../tax/tax.model');
 
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'];
-// quantities may have decimals; compare them with a tolerance
 const QTY_PRECISION = 4;
-// payments that still hold a bill (a bill with one of them cannot be voided)
-const OPEN_PAYMENT_STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'];
+const qty = (value) => round(value || 0, QTY_PRECISION);
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
+const key = (value) => String(idOf(value));
 
 const getPurchaseBillById = async (billId, site, { session } = {}) => {
   const doc = await PurchaseBill.findOne({ _id: billId, site }).session(session || null);
-  if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Tagihan vendor tidak ditemukan');
+  if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Faktur vendor tidak ditemukan');
   return doc;
 };
 
+const baseView = (doc) => {
+  const display = displayStatusOf(doc);
+  return {
+    ...(doc.toJSON ? doc.toJSON() : doc),
+    statusLabel: BILL_STATUS_LABEL[doc.status],
+    displayStatus: display,
+    displayStatusLabel: BILL_DISPLAY_STATUS_LABEL[display],
+    // a bill without order is not matched against anything
+    noMatch: doc.source === BILL_SOURCE.MANUAL,
+  };
+};
+
 /**
- * Lines of a bill from the PO. Without `requested` every item received and not yet billed is billed.
- * A line takes the PO price and tax unless the request gives its own.
+ * Links of several bills, by bill id: numbers of their orders, receipts, payment requests and returns, and how much
+ * of what each still owes is already held by open payment requests (`heldAmount`) or can still be requested
+ * (`requestableAmount`).
  */
-const buildLines = (po, requested) => {
-  const toLine = (poItem, extra) => ({
-    purchaseOrderItem: poItem._id,
-    product: idOf(poItem.product),
-    description: poItem.description,
-    unit: idOf(poItem.unit),
-    ...extra,
-  });
-
-  if (!requested) {
-    const lines = po.items
-      .map((poItem) => ({ poItem, qty: round(poItem.receivedQty - poItem.billedQty, QTY_PRECISION) }))
-      .filter(({ qty }) => qty > 0)
-      .map(({ poItem, qty }) =>
-        toLine(poItem, {
-          quantity: qty,
-          unitPrice: poItem.unitPrice,
-          tax: idOf(poItem.tax),
-        })
-      );
-    if (lines.length === 0)
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada barang yang sudah diterima dan belum ditagih');
-    return lines;
-  }
-
-  const seen = new Set();
-  return requested.map((line) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
-    if (!poItem) throw new ApiError(httpStatus.BAD_REQUEST, 'Item tidak ada di PO');
-    if (seen.has(String(poItem._id))) throw new ApiError(httpStatus.BAD_REQUEST, 'Item PO tidak boleh dobel');
-    seen.add(String(poItem._id));
-    return toLine(poItem, {
-      quantity: line.quantity,
-      unitPrice: line.unitPrice ?? poItem.unitPrice,
-      tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
-    });
-  });
-};
-
-/** Hold the billed quantities on the PO: a line cannot bill more than was received and not yet billed. */
-const reserveBilling = (po, lines) => {
-  lines.forEach((line) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
-    const available = round(poItem.receivedQty - poItem.billedQty, QTY_PRECISION);
-    if (round(line.quantity, QTY_PRECISION) > available) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        `Jumlah tagihan melebihi barang yang sudah diterima dan belum ditagih (tersedia ${available}) untuk item ${
-          poItem.description || poItem._id
-        }`
-      );
-    }
-    poItem.billedQty = round(poItem.billedQty + line.quantity, QTY_PRECISION);
-  });
-};
-
-/** Give the billed quantities of a bill back to the PO. */
-const releaseBilling = (po, billItems) => {
-  billItems.forEach((line) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
-    if (poItem) poItem.billedQty = Math.max(0, round(poItem.billedQty - line.quantity, QTY_PRECISION));
-  });
-};
-
-/** Lines whose price differs from the PO price by more than the tolerance. */
-const findVariances = (po, items) =>
-  items
-    .filter((line) => {
-      const expected = po.items.id(line.purchaseOrderItem).unitPrice;
-      const diff = Math.abs(line.unitPrice - expected);
-      return expected === 0 ? diff > 0 : (diff / expected) * 100 > PRICE_TOLERANCE_PERCENT;
+const linksOf = async (bills, site) => {
+  // eslint-disable-next-line global-require
+  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  // eslint-disable-next-line global-require
+  const { PAYMENT_REQUEST_OPEN_STATUSES } = require('../purchasePayment/paymentRequest.constant');
+  const ids = bills.map((b) => b._id);
+  const [orders, receipts, requests, returns] = await Promise.all([
+    refsOf(
+      'PurchaseOrder',
+      bills.flatMap((b) => b.purchaseOrders || []),
+      site
+    ),
+    refsOf(
+      'GoodsReceipt',
+      bills.flatMap((b) => b.goodsReceipts || []),
+      site
+    ),
+    PurchasePaymentRequest.find({ site, 'items.bill': { $in: ids }, status: { $ne: 'CANCELLED' } })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber status items paymentVoucher')
+      .lean(),
+    mongoose.models.PurchaseReturn
+      ? mongoose.models.PurchaseReturn.find({ site, bill: { $in: ids }, status: { $ne: 'VOID' } })
+          .setOptions({ autopopulate: false })
+          .select('transactionNumber status settlement finalAmount bill')
+          .lean()
+      : [],
+  ]);
+  return new Map(
+    bills.map((bill) => {
+      const billKey = String(bill._id);
+      const own = requests.filter((r) => r.items.some((i) => String(i.bill) === billKey));
+      const held = own
+        .filter((r) => PAYMENT_REQUEST_OPEN_STATUSES.includes(r.status))
+        .reduce((sum, r) => sum + r.items.filter((i) => String(i.bill) === billKey).reduce((t, i) => t + i.amount, 0), 0);
+      return [
+        billKey,
+        {
+          purchaseOrderRefs: (bill.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
+          goodsReceiptRefs: (bill.goodsReceipts || []).map((id) => pick(receipts, id)).filter(Boolean),
+          paymentRequestRefs: own.map((r) => ({
+            id: String(r._id),
+            transactionNumber: r.transactionNumber,
+            status: r.status,
+            amount: r.items.filter((i) => String(i.bill) === billKey).reduce((t, i) => t + i.amount, 0),
+          })),
+          returnRefs: returns
+            .filter((r) => String(r.bill) === billKey)
+            .map(({ _id, bill: ignored, ...rest }) => ({ id: String(_id), ...rest })),
+          heldAmount: round(held, 2),
+          requestableAmount: BILL_PAYABLE_STATUSES.includes(bill.status)
+            ? Math.max(round((bill.remainingAmount || 0) - held, 2), 0)
+            : 0,
+        },
+      ];
     })
-    .map((line) => ({
+  );
+};
+
+/** One bill as the screens need it (see `linksOf`). */
+const toView = async (doc, site) => ({ ...baseView(doc), ...(await linksOf([doc], site)).get(String(doc._id)) });
+
+/** Orders and receipts a bill (or its request) refers to, loaded once and kept by id. */
+const loadDocuments = async (lines, site, session) => {
+  const receiptIds = [
+    ...new Set(
+      lines
+        .map((l) => l.goodsReceipt)
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const receipts = receiptIds.length
+    ? await GoodsReceipt.find({ _id: { $in: receiptIds }, site }).session(session || null)
+    : [];
+  if (receipts.length !== receiptIds.length) throw new ApiError(httpStatus.NOT_FOUND, 'Penerimaan tidak ditemukan');
+  const orderIds = [
+    ...new Set([...lines.map((l) => l.purchaseOrder), ...receipts.map((r) => r.purchaseOrder)].filter(Boolean).map(String)),
+  ];
+  const orders = orderIds.length ? await PurchaseOrder.find({ _id: { $in: orderIds }, site }).session(session || null) : [];
+  if (orders.length !== orderIds.length) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK tidak ditemukan');
+  return {
+    receipts: new Map(receipts.map((r) => [String(r._id), r])),
+    orders: new Map(orders.map((o) => [String(o._id), o])),
+  };
+};
+
+/**
+ * Lines of a bill from the request body, with what is checked by `checkBillLines`.
+ * A request line is `{ goodsReceipt, goodsReceiptItem }` (a FPB/BAPP line), `{ purchaseOrder, purchaseOrderItem }`
+ * (an order line) or a typed line `{ product | account, description, ... }`; quantity, price and tax default to
+ * what is open on the receipt or order line. `goodsReceipts` / `purchaseOrders` bill everything still open.
+ */
+const expandRequest = (data, docs) => {
+  const lines = [...(data.items || [])];
+  (data.goodsReceipts || []).forEach((id) => {
+    const receipt = docs.receipts.get(String(id));
+    receipt.items
+      .filter((i) => qty(i.receivedQty - i.billedQty) > 0)
+      .forEach((i) => lines.push({ goodsReceipt: receipt._id, goodsReceiptItem: i._id }));
+  });
+  (data.purchaseOrders || []).forEach((id) => {
+    const order = docs.orders.get(String(id));
+    order.items
+      .filter((i) => (order.withReceipt === false || isBillOnly(i)) && qty(i.quantity - i.billedQty) > 0)
+      .forEach((i) => lines.push({ purchaseOrder: order._id, purchaseOrderItem: i._id }));
+  });
+  return lines;
+};
+
+/** Build the bill lines and check them. @throws {ApiError} 400 with what is wrong */
+const buildLines = (source, request, docs) => {
+  const checks = [];
+  const seen = new Set();
+  const lines = request.map((line, index) => {
+    const label = `Baris ${index + 1}`;
+    if (line.goodsReceipt || line.goodsReceiptItem) {
+      const receipt = docs.receipts.get(String(line.goodsReceipt));
+      const rItem = receipt && receipt.items.id(line.goodsReceiptItem);
+      if (!rItem) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: baris penerimaan tidak ditemukan`);
+      if (receipt.status !== GR_STATUS.POSTED) {
+        throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${receipt.transactionNumber} belum dikonfirmasi`);
+      }
+      const order = docs.orders.get(String(receipt.purchaseOrder));
+      const poItem = order.items.id(rItem.purchaseOrderItem);
+      const dup = `r:${rItem._id}`;
+      if (seen.has(dup)) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: baris penerimaan dobel`);
+      seen.add(dup);
+      const open = qty(rItem.receivedQty - rItem.billedQty);
+      const quantity = line.quantity ?? open;
+      checks.push({
+        label: `${label} (${receipt.transactionNumber})`,
+        vendor: idOf(receipt.vendor),
+        termKey: termKey(order.termSnapshot),
+        fromReceipt: true,
+        open,
+        quantity,
+      });
+      return {
+        purchaseOrder: order._id,
+        purchaseOrderItem: poItem._id,
+        goodsReceipt: receipt._id,
+        goodsReceiptItem: rItem._id,
+        product: idOf(poItem.product),
+        account: idOf(poItem.account),
+        description: poItem.description,
+        unit: idOf(poItem.unit),
+        quantity,
+        unitPrice: line.unitPrice ?? poItem.unitPrice,
+        tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
+      };
+    }
+    if (line.purchaseOrder || line.purchaseOrderItem) {
+      const order = docs.orders.get(String(line.purchaseOrder));
+      const poItem = order && order.items.id(line.purchaseOrderItem);
+      if (!poItem) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: baris PO/SPK tidak ditemukan`);
+      if (!PO_BILLABLE_STATUSES.includes(order.status)) {
+        throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${order.transactionNumber} belum dikirim atau dibatalkan`);
+      }
+      const dup = `o:${poItem._id}`;
+      if (seen.has(dup)) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: baris PO/SPK dobel`);
+      seen.add(dup);
+      const open = qty(poItem.quantity - poItem.billedQty);
+      const quantity = line.quantity ?? open;
+      checks.push({
+        label: `${label} (${order.transactionNumber})`,
+        vendor: idOf(order.vendor),
+        termKey: termKey(order.termSnapshot),
+        fromOrder: true,
+        billOnly: isBillOnly(poItem),
+        withReceipt: order.withReceipt,
+        open,
+        quantity,
+      });
+      return {
+        purchaseOrder: order._id,
+        purchaseOrderItem: poItem._id,
+        product: idOf(poItem.product),
+        account: idOf(poItem.account),
+        description: poItem.description,
+        unit: idOf(poItem.unit),
+        quantity,
+        unitPrice: line.unitPrice ?? poItem.unitPrice,
+        tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
+      };
+    }
+    checks.push({ label, quantity: line.quantity, product: line.product, account: line.account });
+    return {
+      product: line.product || null,
+      account: line.account || null,
+      description: line.description || '',
+      unit: line.unit || null,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice ?? 0,
+      tax: line.tax || null,
+    };
+  });
+  const errors = checkBillLines(source, checks);
+  if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('. '));
+  return lines;
+};
+
+/** Hold (sign 1) or release (sign -1) the billed quantities on the receipt and order lines. */
+const holdBilled = (lines, docs, sign) => {
+  lines.forEach((line) => {
+    if (line.goodsReceiptItem) {
+      const rItem = docs.receipts.get(key(line.goodsReceipt)).items.id(line.goodsReceiptItem);
+      rItem.billedQty = Math.max(0, qty(rItem.billedQty + sign * line.quantity));
+    }
+    if (line.purchaseOrderItem) {
+      const order = docs.orders.get(key(line.purchaseOrder));
+      const poItem = order && order.items.id(line.purchaseOrderItem);
+      if (poItem) poItem.billedQty = Math.max(0, qty(poItem.billedQty + sign * line.quantity));
+    }
+  });
+};
+
+const saveDocuments = async (docs, session) => {
+  // eslint-disable-next-line no-restricted-syntax
+  for (const doc of [...docs.receipts.values(), ...docs.orders.values()]) {
+    // eslint-disable-next-line no-await-in-loop
+    if (doc.isModified()) await doc.save({ session });
+  }
+};
+
+/** Lines whose price differs from the order price by more than the tolerance. */
+const findVariances = (lines, docs) =>
+  lines
+    .filter((line) => line.purchaseOrderItem)
+    .map((line) => ({ line, poItem: docs.orders.get(key(line.purchaseOrder)).items.id(line.purchaseOrderItem) }))
+    .filter(({ line, poItem }) => {
+      const diff = Math.abs(line.unitPrice - poItem.unitPrice);
+      return poItem.unitPrice === 0 ? diff > 0 : (diff / poItem.unitPrice) * 100 > PRICE_TOLERANCE_PERCENT;
+    })
+    .map(({ line, poItem }) => ({
       type: VARIANCE_TYPE.PRICE,
+      purchaseOrder: line.purchaseOrder,
       purchaseOrderItem: line.purchaseOrderItem,
-      expected: po.items.id(line.purchaseOrderItem).unitPrice,
+      expected: poItem.unitPrice,
       actual: line.unitPrice,
     }));
 
 /**
- * Discount or withholding of a bill: the requested one, else the PO's. A percentage of the PO applies as it is;
- * a nominal amount of the PO is shared by the part of the PO subtotal that this bill covers.
+ * The discount of the bill: the one given, else the share of the orders' discount that the billed quantities
+ * carry (as a nominal amount).
  */
-const adjustmentOf = (explicit, type, value, po, billSubtotal) => {
-  if (explicit.type !== undefined || explicit.value !== undefined) {
-    return { type: explicit.type ?? null, value: explicit.value ?? 0 };
+const discountOf = (data, lines, docs, precision) => {
+  if (data.discountType !== undefined || data.discountValue !== undefined) {
+    return { type: data.discountType ?? null, value: data.discountValue ?? 0 };
   }
-  if (!po[type]) return { type: null, value: 0 };
-  if (po[type] === AMOUNT_TYPE.NOMINAL && po.subtotal > 0) {
-    return { type: AMOUNT_TYPE.NOMINAL, value: round((po[value] * billSubtotal) / po.subtotal, 2) };
-  }
-  return { type: po[type], value: po[value] };
+  const share = lines
+    .filter((l) => l.purchaseOrderItem)
+    .reduce((sum, l) => {
+      const poItem = docs.orders.get(key(l.purchaseOrder)).items.id(l.purchaseOrderItem);
+      return sum + (poItem.quantity > 0 ? (poItem.discountAmount * l.quantity) / poItem.quantity : 0);
+    }, 0);
+  const value = round(share, precision);
+  return value > 0 ? { type: AMOUNT_TYPE.NOMINAL, value } : { type: null, value: 0 };
 };
 
-/**
- * Price a bill: items with `amount` and `taxAmount`, the totals and the discount and withholding that were used.
- * @param {Object} params - `{ po, lines, isPriceIncludeTax, discount: {type, value}, withholding: {type, value} }`;
- *   discount and withholding left out follow the PO
- */
-const priceBill = async ({ po, lines, isPriceIncludeTax, discount = {}, withholding = {} }, site) => {
-  const base = { items: lines, isPriceIncludeTax };
-  // the subtotal is needed first to share a nominal discount of the PO
-  const { subtotal } = await common.priceDocument(base, site);
-  const d = adjustmentOf(discount, 'discountType', 'discountValue', po, subtotal);
-  const w = adjustmentOf(withholding, 'withholdingType', 'withholdingValue', po, subtotal);
+/** The term of the bill: the orders' (all the same), or the one chosen for a bill without order. */
+const resolveTerm = async (data, lines, docs, site) => {
+  const order = lines.find((l) => l.purchaseOrder) && docs.orders.get(key(lines.find((l) => l.purchaseOrder).purchaseOrder));
+  if (order) return { paymentTerm: idOf(order.paymentTerm), termSnapshot: order.termSnapshot || null };
+  if (!data.paymentTerm) return { paymentTerm: null, termSnapshot: null };
+  const term = await paymentTermService.getPaymentTermById(data.paymentTerm, site);
+  const { value, errors } = snapshotOf(term, {});
+  if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('; '));
+  return { paymentTerm: idOf(term._id || term.id), termSnapshot: value };
+};
+
+/** Due date: the one given, else from the term (receipt or invoice date), else the vendor's days. */
+const resolveDueDate = (data, termSnapshot, lines, docs, vendor) => {
+  if (data.dueDate) return data.dueDate;
+  const receiptDates = lines
+    .filter((l) => l.goodsReceipt)
+    .map((l) => docs.receipts.get(key(l.goodsReceipt)).transactionDate);
+  const receiptDate = receiptDates.length ? new Date(Math.max(...receiptDates.map((d) => new Date(d).getTime()))) : null;
+  const fromTerm = dueDateFor(termSnapshot, { invoiceDate: data.transactionDate, receiptDate });
+  if (fromTerm) return fromTerm;
+  const days = (vendor.mappingAccount && vendor.mappingAccount.defaultPaymentTerm) || 0;
+  return moment(data.transactionDate).add(days, 'days').toDate();
+};
+
+/** Vendor of the bill: the one of its documents, or the one given for a bill without order. */
+const resolveVendor = async (data, lines, docs, site, session) => {
+  const first = lines.find((l) => l.purchaseOrder);
+  const vendorId = first ? idOf(docs.orders.get(key(first.purchaseOrder)).vendor) : data.vendor;
+  if (!vendorId) throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih vendor');
+  if (data.vendor && first && key(data.vendor) !== key(vendorId)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor faktur berbeda dari vendor PO/penerimaan');
+  }
+  await common.getSupplier(vendorId, site);
+  return Contact.findOne({ _id: vendorId, site }).session(session || null);
+};
+
+/** Price, due date, term and variances of a bill: everything `create` and `update` set from the lines. */
+const priceBill = async (data, lines, docs, vendor, site) => {
+  const precision = await common.getPrecision(site);
+  const firstOrder = lines.find((l) => l.purchaseOrder);
+  const isPriceIncludeTax =
+    data.isPriceIncludeTax ?? (firstOrder ? docs.orders.get(key(firstOrder.purchaseOrder)).isPriceIncludeTax : false);
+  const discount = discountOf(data, lines, docs, precision);
   const priced = await common.priceDocument(
-    { ...base, discountType: d.type, discountValue: d.value, withholdingType: w.type, withholdingValue: w.value },
+    {
+      items: lines,
+      isPriceIncludeTax,
+      discountType: discount.type,
+      discountValue: discount.value,
+      withholdingType: data.withholdingType ?? null,
+      withholdingValue: data.withholdingValue ?? 0,
+    },
     site
   );
+  const term = await resolveTerm(data, lines, docs, site);
   return {
     ...priced,
     isPriceIncludeTax,
-    discountType: d.type,
-    discountValue: d.value,
-    withholdingType: w.type,
-    withholdingValue: w.value,
+    discountType: discount.type,
+    discountValue: discount.value,
+    withholdingType: data.withholdingType ?? null,
+    withholdingValue: data.withholdingValue ?? 0,
     remainingAmount: priced.finalAmount,
+    ...term,
+    dueDate: resolveDueDate(data, term.termSnapshot, lines, docs, vendor),
+    purchaseOrders: [
+      ...new Set(
+        lines
+          .map((l) => l.purchaseOrder)
+          .filter(Boolean)
+          .map(String)
+      ),
+    ],
+    goodsReceipts: [
+      ...new Set(
+        lines
+          .map((l) => l.goodsReceipt)
+          .filter(Boolean)
+          .map(String)
+      ),
+    ],
+    variances: [...findVariances(priced.items, docs), ...findTotalVariance(priced.total, data.vendorInvoiceTotal)],
   };
 };
 
-/** Due date: the one given, else from the payment term, else the PO's term, else the vendor's days. */
-const resolveDueDate = async ({ dueDate, paymentTerm, transactionDate }, po, vendor) => {
-  if (dueDate) return { dueDate, paymentTerm: paymentTerm || null };
-  const termId = paymentTerm || idOf(po.paymentTerm);
-  if (termId) {
-    const term = await PaymentTerm.findById(termId);
-    if (term && term.name !== 'Custom') {
-      return { dueDate: moment(transactionDate).add(term.days, 'days').toDate(), paymentTerm: term._id };
-    }
+/** Accounts typed on lines must be postable accounts of the site. */
+const assertLineAccounts = async (lines, site) => {
+  const accounts = [...new Set(lines.filter((l) => !l.purchaseOrderItem && l.account).map((l) => String(l.account)))];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const account of accounts) {
+    // eslint-disable-next-line no-await-in-loop
+    await common.assertAccountInSite(account, site);
   }
-  const days = (vendor.mappingAccount && vendor.mappingAccount.defaultPaymentTerm) || 0;
-  return { dueDate: moment(transactionDate).add(days, 'days').toDate(), paymentTerm: termId || null };
+  if (accounts.length) await assertPostableAccounts(accounts);
 };
 
-/**
- * Withholding account and code of a bill: the requested one, else the one of `fallback` (the PO when the bill is
- * made, the bill itself when it is updated). Checks that the account belongs to the site.
- */
 const resolveWithholdingAccount = async (data, fallback, site) => {
   const account =
-    data.withholdingAccount !== undefined ? data.withholdingAccount || null : idOf(fallback.withholdingAccount);
-  if (account) await common.assertAccountInSite(account, site);
-  return { account, taxCode: data.withholdingTaxCode ?? fallback.withholdingTaxCode ?? '' };
+    data.withholdingAccount !== undefined ? data.withholdingAccount || null : idOf(fallback && fallback.withholdingAccount);
+  if (account) {
+    await common.assertAccountInSite(account, site);
+    await assertPostableAccounts([account]);
+  }
+  return {
+    withholdingAccount: account,
+    withholdingTaxCode: data.withholdingTaxCode ?? (fallback && fallback.withholdingTaxCode) ?? '',
+  };
 };
 
 /**
- * Clear the unbilled payable of the PO items that a verified bill covers, in proportion to the quantity and on
- * the running total (so bills in parts clear exactly what the receipts accrued). Updates the PO items.
- * @returns {Array<number>} amount cleared per bill item
+ * Clear the unbilled payable of the order lines that a verified bill covers, in proportion to the quantity and
+ * on the running total (so bills in parts clear exactly what the receipts accrued). Lines without order clear
+ * nothing.
+ * @returns {Array<number>} amount cleared per bill line
  */
-const clearAccrual = (po, billItems) =>
+const clearAccrual = (billItems, docs) =>
   billItems.map((line) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
-    const clearedQty = round(poItem.clearedQty + line.quantity, QTY_PRECISION);
+    if (!line.purchaseOrderItem) return 0;
+    const poItem = docs.orders.get(key(line.purchaseOrder)).items.id(line.purchaseOrderItem);
+    const clearedQty = qty(poItem.clearedQty + line.quantity);
     const share = proportionalAmount(poItem.amount, poItem.quantity, clearedQty);
     const cleared = Math.max(0, round(Math.min(poItem.accruedAmount, share) - poItem.accrualClearedAmount, 2));
     poItem.clearedQty = clearedQty;
@@ -206,201 +458,17 @@ const clearAccrual = (po, billItems) =>
   });
 
 /** Take back the accrual that a verified bill cleared (when the bill is voided). */
-const restoreAccrual = (po, billItems) => {
+const restoreAccrual = (billItems, docs) => {
   billItems.forEach((line) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
+    if (!line.purchaseOrderItem) return;
+    const order = docs.orders.get(key(line.purchaseOrder));
+    const poItem = order && order.items.id(line.purchaseOrderItem);
     if (!poItem) return;
-    poItem.clearedQty = Math.max(0, round(poItem.clearedQty - line.quantity, QTY_PRECISION));
+    poItem.clearedQty = Math.max(0, qty(poItem.clearedQty - line.quantity));
     poItem.accrualClearedAmount = Math.max(0, round(poItem.accrualClearedAmount - (line.accrualCleared || 0), 2));
   });
 };
 
-const getPoForBilling = async (purchaseOrder, site, session) => {
-  const po = await PurchaseOrder.findOne({ _id: purchaseOrder, site }).session(session);
-  if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
-  common.assertStatus(
-    po,
-    PO_BILLABLE_STATUSES,
-    'Tagihan hanya bisa dibuat untuk PO yang sudah disetujui dan belum dibatalkan'
-  );
-  return po;
-};
-
-/**
- * Create a bill (DRAFT) from a PO. The billed quantities are held on the PO in the same transaction.
- * @param {Object} data - validated body
- * @param {string} site
- * @param {string} userId
- * @returns {Promise<PurchaseBill>}
- */
-const createPurchaseBill = async (data, site, userId) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  try {
-    const po = await getPoForBilling(data.purchaseOrder, site, session);
-    const vendor = await Contact.findOne({ _id: idOf(po.vendor), site }).session(session);
-    const lines = buildLines(po, data.items);
-    reserveBilling(po, lines);
-
-    const priced = await priceBill(
-      {
-        po,
-        lines,
-        isPriceIncludeTax: data.isPriceIncludeTax ?? po.isPriceIncludeTax,
-        discount: { type: data.discountType, value: data.discountValue },
-        withholding: { type: data.withholdingType, value: data.withholdingValue },
-      },
-      site
-    );
-    const due = await resolveDueDate(data, po, vendor);
-    const withholdingAccount = await resolveWithholdingAccount(data, po, site);
-    await po.save({ session });
-
-    const transactionNumber = await generatePurchaseNumber(site, 'bill', { session });
-    const [bill] = await PurchaseBill.create(
-      [
-        {
-          site,
-          transactionNumber,
-          transactionDate: data.transactionDate,
-          vendorInvoiceNumber: data.vendorInvoiceNumber,
-          vendor: vendor._id,
-          purchaseOrder: po._id,
-          ...due,
-          ...priced,
-          withholdingAccount: withholdingAccount.account,
-          withholdingTaxCode: withholdingAccount.taxCode,
-          vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
-          variances: [...findVariances(po, priced.items), ...findTotalVariance(priced.total, data.vendorInvoiceTotal)],
-          tags: data.tags,
-          memo: data.memo,
-          status: BILL_STATUS.DRAFT,
-          createdBy: userId,
-          updatedBy: userId,
-        },
-      ],
-      { session }
-    );
-
-    await session.commitTransaction();
-    logger.info('Tagihan vendor dibuat', { id: bill.id, transactionNumber, purchaseOrder: po.id });
-    return bill;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
-};
-
-/**
- * List bills with filters and pagination. `overdue` lists the unpaid bills that are past their due date.
- */
-const getPurchaseBills = async (site, query = {}) => {
-  const filter = { site };
-  if (query.status) filter.status = query.status;
-  if (query.vendor) filter.vendor = query.vendor;
-  if (query.purchaseOrder) filter.purchaseOrder = query.purchaseOrder;
-  if (query.search) {
-    filter.$or = [common.numberSearch(query.search), common.numberSearch(query.search, 'vendorInvoiceNumber')];
-  }
-  if (query.overdue) {
-    filter.status = { $in: BILL_PAYABLE_STATUSES };
-    filter.dueDate = { $lt: new Date() };
-  }
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
-  }
-  const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
-  const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  return PurchaseBill.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true });
-};
-
-/**
- * Update a draft bill. The quantities held on the PO are released and held again with the new lines.
- */
-const updatePurchaseBill = async (billId, data, site, userId) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  try {
-    const bill = await getPurchaseBillById(billId, site, { session });
-    common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya tagihan berstatus draft yang bisa diubah');
-    const po = await getPoForBilling(bill.purchaseOrder, site, session);
-    const vendor = await Contact.findOne({ _id: idOf(bill.vendor), site }).session(session);
-
-    releaseBilling(po, bill.items);
-    const lines = data.items
-      ? buildLines(po, data.items)
-      : bill.items.map((i) => ({
-          purchaseOrderItem: i.purchaseOrderItem,
-          product: idOf(i.product),
-          description: i.description,
-          unit: idOf(i.unit),
-          quantity: i.quantity,
-          unitPrice: i.unitPrice,
-          tax: idOf(i.tax),
-        }));
-    reserveBilling(po, lines);
-
-    const keep = (type, value) => ({ type: bill[type], value: bill[value] });
-    const priced = await priceBill(
-      {
-        po,
-        lines,
-        isPriceIncludeTax: data.isPriceIncludeTax ?? bill.isPriceIncludeTax,
-        discount:
-          data.discountType !== undefined || data.discountValue !== undefined
-            ? { type: data.discountType ?? bill.discountType, value: data.discountValue ?? bill.discountValue }
-            : keep('discountType', 'discountValue'),
-        withholding:
-          data.withholdingType !== undefined || data.withholdingValue !== undefined
-            ? { type: data.withholdingType ?? bill.withholdingType, value: data.withholdingValue ?? bill.withholdingValue }
-            : keep('withholdingType', 'withholdingValue'),
-      },
-      site
-    );
-
-    const transactionDate = data.transactionDate || bill.transactionDate;
-    const dueChanged = data.dueDate || data.paymentTerm !== undefined || data.transactionDate;
-    const due = dueChanged
-      ? await resolveDueDate({ ...data, transactionDate }, po, vendor)
-      : { dueDate: bill.dueDate, paymentTerm: idOf(bill.paymentTerm) };
-
-    const withholdingAccount = await resolveWithholdingAccount(data, bill, site);
-    const vendorInvoiceTotal = data.vendorInvoiceTotal !== undefined ? data.vendorInvoiceTotal : bill.vendorInvoiceTotal;
-    await po.save({ session });
-    Object.assign(bill, {
-      withholdingAccount: withholdingAccount.account,
-      withholdingTaxCode: withholdingAccount.taxCode,
-      transactionDate,
-      vendorInvoiceNumber: data.vendorInvoiceNumber ?? bill.vendorInvoiceNumber,
-      tags: data.tags ?? bill.tags,
-      memo: data.memo ?? bill.memo,
-      ...due,
-      ...priced,
-      vendorInvoiceTotal,
-      variances: [...findVariances(po, priced.items), ...findTotalVariance(priced.total, vendorInvoiceTotal)],
-      updatedBy: userId,
-    });
-    await bill.save({ session });
-
-    await session.commitTransaction();
-    return bill;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
-};
-
-/**
- * Accounts of the journal of a bill. Items follow the same rule as the receipt (`resolveItemAccounts`).
- * Payable: the vendor's AP account, else `accounts_payable`. Withholding: the account chosen on the bill, else
- * `purchase_withholding_payable`. The discount account and the unbilled payable are only looked up when used.
- */
 const resolveBillAccounts = async (bill, vendor, { itemAccounts, expensedDiscount, accrued }, site) => ({
   items: itemAccounts,
   payable:
@@ -415,111 +483,466 @@ const resolveBillAccounts = async (bill, vendor, { itemAccounts, expensedDiscoun
 });
 
 /**
- * AP verifies a draft bill: the journal is posted (expense and input VAT debited, accounts payable credited)
- * and the bill becomes VERIFIED, ready to be paid. A bill whose price differs from the PO needs
- * `acknowledgeVariance`.
- * @param {string} billId
- * @param {Object} options - `{ acknowledgeVariance }`
- * @param {string} site
- * @param {Object} actor - `req.user`
- * @returns {Promise<PurchaseBill>}
+ * Use the paid down payments of the bill's orders: each order gives its share (bill / order) of what was paid, or,
+ * when the down payment is billed apart from the instalments, only what its down payment lines hold. Posted as
+ * credit applications (Dr accounts payable, Cr advance) dated with the bill.
  */
-const verifyPurchaseBill = async (billId, { acknowledgeVariance = false } = {}, site, actor) => {
+const applyAdvances = async (bill, docs, site, actorId, session) => {
+  // eslint-disable-next-line global-require
+  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  // eslint-disable-next-line global-require
+  const { PAYMENT_REQUEST_KIND, PAYMENT_REQUEST_STATUS } = require('../purchasePayment/paymentRequest.constant');
+  const precision = await common.getPrecision(site);
+  // eslint-disable-next-line no-restricted-syntax
+  for (const orderId of bill.purchaseOrders.map(String)) {
+    const order = docs.orders.get(orderId);
+    // eslint-disable-next-line no-await-in-loop
+    const requests = await PurchasePaymentRequest.find({
+      site,
+      purchaseOrder: order._id,
+      kind: PAYMENT_REQUEST_KIND.DP,
+      status: PAYMENT_REQUEST_STATUS.PAID,
+    })
+      .sort({ transactionDate: 1 })
+      .session(session);
+    const paid = requests.reduce((sum, r) => sum + r.amount, 0);
+    if (paid > 0) {
+      const lines = bill.items.filter((l) => key(l.purchaseOrder) === orderId);
+      const gross = (l) => l.amount - l.discountAmount + l.taxAmount;
+      const billAmount = round(
+        lines.reduce((sum, l) => sum + gross(l), 0),
+        precision
+      );
+      const advanceBillAmount = round(
+        lines
+          .filter((l) => {
+            const poItem = order.items.id(l.purchaseOrderItem);
+            return poItem && poItem.schedule && poItem.schedule.kind === SCHEDULE_KIND.ADVANCE;
+          })
+          .reduce((sum, l) => sum + gross(l), 0),
+        precision
+      );
+      let toApply = Math.min(
+        advanceToApply(
+          {
+            billAmount,
+            orderAmount: order.total,
+            advanceBillAmount,
+            paid,
+            used: requests.reduce((sum, r) => sum + r.advanceAppliedAmount, 0),
+            outside: !!(order.termSnapshot && order.termSnapshot.advanceOutsideInstallments),
+          },
+          precision
+        ),
+        bill.remainingAmount
+      );
+      // eslint-disable-next-line no-restricted-syntax
+      for (const request of requests) {
+        const free = round(request.amount - request.advanceAppliedAmount, 2);
+        const amount = Math.min(free, toApply);
+        if (amount > 0) {
+          // eslint-disable-next-line no-await-in-loop
+          await credit.applyAdvance(bill, request, amount, bill.transactionDate, actorId, session);
+          toApply = round(toApply - amount, 2);
+        }
+      }
+    }
+  }
+};
+
+/**
+ * Verify a draft bill inside the caller's transaction: the journal is posted (expense or inventory, unbilled
+ * payable cleared, input VAT; accounts payable, discount and PPh credited), paid down payments of its orders are
+ * used and the orders' status follows.
+ */
+const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site, actor, session) => {
+  common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya faktur draf yang bisa diverifikasi');
+  assertDifferentUser(
+    bill.createdBy,
+    actor,
+    'Faktur harus diverifikasi oleh orang yang berbeda dari pembuatnya',
+    await common.getSegregationOfDuties(site)
+  );
+  if (bill.variances.length > 0 && !acknowledgeVariance) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Harga faktur berbeda dari PO/SPK pada ${bill.variances.length} baris. Konfirmasi selisih (acknowledgeVariance) untuk melanjutkan`,
+      bill.variances
+    );
+  }
+  await common.assertPeriodOpen(bill.transactionDate, site);
+
+  const vendor = await Contact.findOne({ _id: idOf(bill.vendor), site }).session(session);
+  const docs = await loadDocuments(bill.items, site, session);
+  const cleared = clearAccrual(bill.items, docs);
+  cleared.forEach((amount, index) => {
+    // eslint-disable-next-line no-param-reassign
+    bill.items[index].accrualCleared = amount;
+  });
+
+  const itemAccounts = await resolveItemAccounts(bill.items, site, session);
+  const expensedDiscount = round(
+    bill.items.reduce((sum, item, index) => sum + (itemAccounts[index].isInventory ? 0 : item.discountAmount), 0),
+    2
+  );
+  const accounts = await resolveBillAccounts(
+    bill,
+    vendor,
+    { itemAccounts, expensedDiscount, accrued: cleared.some((amount) => amount > 0) },
+    site
+  );
+  const description = `Faktur pembelian ${bill.transactionNumber}${
+    bill.vendorInvoiceNumber ? ` (${bill.vendorInvoiceNumber})` : ''
+  }`;
+  let transactionDetail;
+  try {
+    transactionDetail = buildBillJournalLines({
+      items: bill.items.map((item, index) => ({
+        expenseAccount: accounts.items[index].expenseAccount,
+        taxAccount: accounts.items[index].taxAccount,
+        amount: item.amount,
+        discountAmount: item.discountAmount,
+        taxAmount: item.taxAmount,
+        capitalizeDiscount: accounts.items[index].isInventory,
+        accrualCleared: item.accrualCleared,
+      })),
+      accounts,
+      amounts: bill,
+      description,
+    });
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, error.message);
+  }
+  const journal = await journalService.createJournalTransaction(
+    {
+      site,
+      transactionDate: bill.transactionDate,
+      notes: description,
+      transactionDetail,
+      sourceType: JOURNAL_SOURCE.BILL,
+      sourceId: bill._id,
+      tags: bill.tags,
+    },
+    session,
+    actor.id
+  );
+
+  await saveDocuments(docs, session);
+  Object.assign(bill, {
+    journalTransaction: journal._id,
+    payableAccount: accounts.payable,
+    status: BILL_STATUS.VERIFIED,
+    paidAmount: 0,
+    remainingAmount: bill.finalAmount,
+    verifiedAt: new Date(),
+    verifiedBy: actor.id,
+    updatedBy: actor.id,
+  });
+  if (bill.variances.length > 0) Object.assign(bill, { varianceAcknowledgedBy: actor.id });
+  await bill.save({ session });
+
+  await applyAdvances(bill, docs, site, actor.id, session);
+  await bill.save({ session });
+  await orderService.refreshOrderStatus(bill.purchaseOrders, site, session);
+  logger.info('Faktur vendor diverifikasi dan dijurnal', {
+    id: bill.id,
+    transactionNumber: bill.transactionNumber,
+    journal: journal.id,
+    finalAmount: bill.finalAmount,
+    advanceApplied: bill.creditAppliedAmount,
+  });
+  return bill;
+};
+
+/**
+ * Record a vendor bill (DRAFT) from receipts, from orders without receipts, or without order. The billed
+ * quantities are held on the receipt and order lines in the same transaction. With `post` the bill is verified
+ * at once.
+ */
+const createPurchaseBill = async (data, site, actor) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const raw = [
+      ...(data.items || []),
+      ...(data.goodsReceipts || []).map((id) => ({ goodsReceipt: id })),
+      ...(data.purchaseOrders || []).map((id) => ({ purchaseOrder: id })),
+    ];
+    const docs = await loadDocuments(raw, site, session);
+    const lines = buildLines(data.source, expandRequest(data, docs), docs);
+    await assertLineAccounts(lines, site);
+    await common.assertItemReferences(lines, site);
+    const vendor = await resolveVendor(data, lines, docs, site, session);
+    holdBilled(lines, docs, 1);
+    const priced = await priceBill(data, lines, docs, vendor, site);
+    const withholding = await resolveWithholdingAccount(data, null, site);
+    await saveDocuments(docs, session);
+
+    const transactionNumber = await generatePurchaseNumber(site, 'bill', { session });
+    const [bill] = await PurchaseBill.create(
+      [
+        {
+          site,
+          transactionNumber,
+          transactionDate: data.transactionDate,
+          vendorInvoiceNumber: data.vendorInvoiceNumber,
+          vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
+          taxInvoiceNumber: data.taxInvoiceNumber,
+          vendor: vendor._id,
+          source: data.source,
+          ...priced,
+          ...withholding,
+          tags: data.tags,
+          memo: data.memo,
+          status: BILL_STATUS.DRAFT,
+          createdBy: actor.id,
+          updatedBy: actor.id,
+        },
+      ],
+      { session }
+    );
+    if (data.post) await verifyInSession(bill, { acknowledgeVariance: data.acknowledgeVariance }, site, actor, session);
+
+    await session.commitTransaction();
+    logger.info('Faktur vendor dicatat', { id: bill.id, transactionNumber, source: data.source, status: bill.status });
+    return bill;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** Rate (percent) of each tax id, for the prices of the billing sources. */
+const taxRatesOf = async (taxIds, site) => {
+  const ids = [...new Set(taxIds.filter(Boolean).map((t) => String(idOf(t))))];
+  const taxes = ids.length
+    ? await Tax.find({ _id: { $in: ids }, site })
+        .setOptions({ autopopulate: false })
+        .lean()
+    : [];
+  const rates = new Map(taxes.map((t) => [String(t._id), t.rate]));
+  return (tax) => (tax ? rates.get(String(idOf(tax))) || 0 : 0);
+};
+
+/** Price fields of an order line for a billing source: unit price, tax and its rate, discount per unit. */
+const priceOf = (poItem, rateOf) =>
+  poItem
+    ? {
+        purchaseOrderItem: poItem._id,
+        unitPrice: poItem.unitPrice,
+        tax: idOf(poItem.tax),
+        taxRate: rateOf(poItem.tax),
+        discountPerUnit: poItem.quantity > 0 ? (poItem.discountAmount || 0) / poItem.quantity : 0,
+        schedule: poItem.schedule,
+      }
+    : {};
+
+/** Open lines of an order that match `which`, with their prices. */
+const openOrderLines = (order, rateOf, which) =>
+  order.items
+    .filter(which)
+    .map((i) => ({
+      ...(i.toJSON ? i.toJSON() : i),
+      ...priceOf(i, rateOf),
+      purchaseOrder: order._id,
+      open: qty(i.quantity - i.billedQty),
+    }))
+    .filter((i) => i.open > 0);
+
+/**
+ * What can still be billed for a vendor: posted receipts with open lines (`RECEIPT`), or sent orders without
+ * receipts and the bill-only lines of other orders (`ORDER`), each with its term so the frontend can keep one term.
+ */
+const getBillableSources = async (site, { vendor, source }) => {
+  const filter = { site };
+  if (vendor) filter.vendor = vendor;
+  if (source === BILL_SOURCE.RECEIPT) {
+    const receipts = await GoodsReceipt.find({ ...filter, status: GR_STATUS.POSTED }).sort({ transactionDate: 1 });
+    const orderIds = [...new Set(receipts.map((r) => String(r.purchaseOrder)))];
+    const orders = await PurchaseOrder.find({ _id: { $in: orderIds }, site }).setOptions({ autopopulate: false });
+    const orderOf = new Map(orders.map((o) => [String(o._id), o]));
+    const rateOf = await taxRatesOf(
+      orders.flatMap((o) => o.items.map((i) => i.tax)),
+      site
+    );
+    return receipts
+      .map((r) => {
+        const order = orderOf.get(String(r.purchaseOrder));
+        const lines = r.items
+          .map((i) => ({
+            ...i.toJSON(),
+            ...priceOf(order && order.items.id(i.purchaseOrderItem), rateOf),
+            open: qty(i.receivedQty - i.billedQty),
+          }))
+          .filter((i) => i.open > 0);
+        return {
+          id: r.id,
+          transactionNumber: r.transactionNumber,
+          transactionDate: r.transactionDate,
+          kind: r.kind,
+          vendor: r.vendor,
+          purchaseOrder: order && { id: order.id, transactionNumber: order.transactionNumber },
+          termKey: termKey(order && order.termSnapshot),
+          termName: (order && order.termSnapshot && order.termSnapshot.name) || '',
+          isPriceIncludeTax: !!(order && order.isPriceIncludeTax),
+          lines,
+          // bill-only lines of the order (shipping, down payment line) that can be added to this bill
+          orderLines: order ? openOrderLines(order, rateOf, (i) => isBillOnly(i)) : [],
+        };
+      })
+      .filter((r) => r.lines.length > 0);
+  }
+  const orders = await PurchaseOrder.find({ ...filter, status: { $in: PO_BILLABLE_STATUSES } }).sort({
+    transactionDate: 1,
+  });
+  const rateOf = await taxRatesOf(
+    orders.flatMap((o) => o.items.map((i) => i.tax)),
+    site
+  );
+  return orders
+    .map((o) => ({
+      id: o.id,
+      transactionNumber: o.transactionNumber,
+      transactionDate: o.transactionDate,
+      isService: o.isService,
+      withReceipt: o.withReceipt,
+      vendor: o.vendor,
+      termKey: termKey(o.termSnapshot),
+      termName: (o.termSnapshot && o.termSnapshot.name) || '',
+      isPriceIncludeTax: !!o.isPriceIncludeTax,
+      lines: openOrderLines(o, rateOf, (i) => o.withReceipt === false || isBillOnly(i)),
+    }))
+    .filter((o) => o.lines.length > 0);
+};
+
+/** List bills. `overdue` lists unpaid bills past their due date; `payable` the ones that can still be paid. */
+const getPurchaseBills = async (site, query = {}) => {
+  const filter = { site };
+  if (query.status) filter.status = { $in: [].concat(query.status) };
+  if (query.vendor) filter.vendor = query.vendor;
+  if (query.source) filter.source = query.source;
+  if (query.purchaseOrder) filter.purchaseOrders = query.purchaseOrder;
+  if (query.goodsReceipt) filter.goodsReceipts = query.goodsReceipt;
+  if (query.search) {
+    filter.$or = [common.numberSearch(query.search), common.numberSearch(query.search, 'vendorInvoiceNumber')];
+  }
+  if (query.payable) {
+    filter.status = { $in: BILL_PAYABLE_STATUSES };
+    filter.remainingAmount = { $gt: 0 };
+  }
+  const today = moment().startOf('day').toDate();
+  if (query.overdue || query.displayStatus === BILL_DISPLAY_STATUS.OVERDUE) {
+    filter.status = { $in: BILL_PAYABLE_STATUSES };
+    filter.remainingAmount = { $gt: 0 };
+    filter.dueDate = { $lt: today };
+  } else if (query.displayStatus === BILL_DISPLAY_STATUS.UNPAID) {
+    filter.status = { $in: BILL_PAYABLE_STATUSES };
+    filter.remainingAmount = { $gt: 0 };
+    filter.dueDate = { $gte: today };
+  } else if (query.displayStatus === BILL_DISPLAY_STATUS.PAID) {
+    filter.status = { $in: [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID] };
+    filter.remainingAmount = { $lte: 0 };
+  } else if (query.displayStatus === BILL_DISPLAY_STATUS.DRAFT || query.displayStatus === BILL_DISPLAY_STATUS.VOID) {
+    filter.status = query.displayStatus;
+  }
+  if (query.startDate || query.endDate) {
+    filter.transactionDate = {};
+    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+  }
+  const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
+  const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
+  const result = await PurchaseBill.paginate(filter, {
+    sortBy,
+    page: query.page,
+    limit: query.limit,
+    // vendor, department, products and units as objects, like the detail
+    autopopulate: true,
+  });
+  const links = await linksOf(result.results, site);
+  result.results = result.results.map((doc) => ({ ...baseView(doc), ...links.get(String(doc._id)) }));
+  return result;
+};
+
+/** Update a draft bill: the held quantities are released and held again with the new lines. */
+const updatePurchaseBill = async (billId, data, site, userId) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
     const bill = await getPurchaseBillById(billId, site, { session });
-    common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya tagihan berstatus draft yang bisa diverifikasi');
-    assertDifferentUser(
-      bill.createdBy,
-      actor,
-      'Tagihan harus diverifikasi oleh orang yang berbeda dari pembuatnya',
-      await common.getSegregationOfDuties(site)
-    );
-    if (bill.variances.length > 0 && !acknowledgeVariance) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        `Harga tagihan berbeda dari PO pada ${bill.variances.length} item. Konfirmasi selisih (acknowledgeVariance) untuk melanjutkan`,
-        bill.variances
-      );
-    }
-    await common.assertPeriodOpen(bill.transactionDate, site);
-
+    common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya faktur draf yang bisa diubah');
+    const current = bill.items.map((i) => i.toObject());
+    const request = data.items
+      ? data.items
+      : current.map((i) => ({
+          goodsReceipt: i.goodsReceipt,
+          goodsReceiptItem: i.goodsReceiptItem,
+          purchaseOrder: i.goodsReceipt ? undefined : i.purchaseOrder,
+          purchaseOrderItem: i.goodsReceipt ? undefined : i.purchaseOrderItem,
+          product: idOf(i.product),
+          account: i.account,
+          description: i.description,
+          unit: idOf(i.unit),
+          quantity: i.quantity,
+          unitPrice: i.unitPrice,
+          tax: idOf(i.tax),
+        }));
+    const docs = await loadDocuments([...current, ...request], site, session);
+    holdBilled(current, docs, -1);
+    const lines = buildLines(bill.source, request, docs);
+    await assertLineAccounts(lines, site);
+    await common.assertItemReferences(lines, site);
     const vendor = await Contact.findOne({ _id: idOf(bill.vendor), site }).session(session);
-    const po = await getPoForBilling(bill.purchaseOrder, site, session);
-    const cleared = clearAccrual(po, bill.items);
-    cleared.forEach((amount, index) => {
-      bill.items[index].accrualCleared = amount;
-    });
-
-    // a stocked item takes its share of the discount into its cost; the others show it on the discount account
-    const itemAccounts = await resolveItemAccounts(bill.items, site, session);
-    const expensedDiscount = round(
-      bill.items.reduce((sum, item, index) => sum + (itemAccounts[index].isInventory ? 0 : item.discountAmount), 0),
-      2
-    );
-    const accounts = await resolveBillAccounts(
-      bill,
-      vendor,
-      { itemAccounts, expensedDiscount, accrued: cleared.some((amount) => amount > 0) },
-      site
-    );
-    const description = `Tagihan pembelian ${bill.transactionNumber}${
-      bill.vendorInvoiceNumber ? ` (${bill.vendorInvoiceNumber})` : ''
-    }`;
-    let transactionDetail;
-    try {
-      transactionDetail = buildBillJournalLines({
-        items: bill.items.map((item, index) => ({
-          expenseAccount: accounts.items[index].expenseAccount,
-          taxAccount: accounts.items[index].taxAccount,
-          amount: item.amount,
-          discountAmount: item.discountAmount,
-          taxAmount: item.taxAmount,
-          capitalizeDiscount: accounts.items[index].isInventory,
-          accrualCleared: item.accrualCleared,
-        })),
-        accounts,
-        amounts: bill,
-        description,
-      });
-    } catch (error) {
-      throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, error.message);
+    if (lines.some((l) => l.purchaseOrder && key(docs.orders.get(key(l.purchaseOrder)).vendor) !== key(vendor._id))) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor faktur tidak bisa diganti');
     }
-
-    const journal = await journalService.createJournalTransaction(
-      {
-        site,
-        transactionDate: bill.transactionDate,
-        notes: description,
-        transactionDetail,
-        sourceType: JOURNAL_SOURCE.BILL,
-        sourceId: bill._id,
-        tags: bill.tags,
-      },
-      session,
-      actor.id
-    );
-
-    await po.save({ session });
-    bill.journalTransaction = journal._id;
-    bill.payableAccount = accounts.payable;
-    bill.status = BILL_STATUS.VERIFIED;
-    bill.paidAmount = 0;
-    bill.remainingAmount = bill.finalAmount;
-    bill.verifiedAt = new Date();
-    bill.verifiedBy = actor.id;
-    if (bill.variances.length > 0) bill.varianceAcknowledgedBy = actor.id;
-    bill.updatedBy = actor.id;
-    await bill.save({ session });
-
-    await session.commitTransaction();
-    logger.info('Tagihan vendor diverifikasi dan dijurnal', {
-      id: bill.id,
-      transactionNumber: bill.transactionNumber,
-      journal: journal.id,
-      finalAmount: bill.finalAmount,
+    holdBilled(lines, docs, 1);
+    const merged = {
+      transactionDate: data.transactionDate || bill.transactionDate,
+      vendorInvoiceTotal: data.vendorInvoiceTotal !== undefined ? data.vendorInvoiceTotal : bill.vendorInvoiceTotal,
+      dueDate: data.dueDate || (data.transactionDate || data.items ? undefined : bill.dueDate),
+      paymentTerm: data.paymentTerm !== undefined ? data.paymentTerm : idOf(bill.paymentTerm),
+      isPriceIncludeTax: data.isPriceIncludeTax ?? bill.isPriceIncludeTax,
+      discountType: data.discountType !== undefined ? data.discountType : bill.discountType,
+      discountValue: data.discountValue !== undefined ? data.discountValue : bill.discountValue,
+      withholdingType: data.withholdingType !== undefined ? data.withholdingType : bill.withholdingType,
+      withholdingValue: data.withholdingValue !== undefined ? data.withholdingValue : bill.withholdingValue,
+    };
+    const priced = await priceBill(merged, lines, docs, vendor, site);
+    const withholding = await resolveWithholdingAccount(data, bill, site);
+    await saveDocuments(docs, session);
+    Object.assign(bill, {
+      transactionDate: merged.transactionDate,
+      vendorInvoiceNumber: data.vendorInvoiceNumber ?? bill.vendorInvoiceNumber,
+      vendorInvoiceTotal: merged.vendorInvoiceTotal,
+      taxInvoiceNumber: data.taxInvoiceNumber ?? bill.taxInvoiceNumber,
+      tags: data.tags ?? bill.tags,
+      memo: data.memo ?? bill.memo,
+      ...priced,
+      ...withholding,
+      updatedBy: userId,
     });
+    await bill.save({ session });
+    await session.commitTransaction();
+    return bill;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** Verify a draft bill (see `verifyInSession`). */
+const verifyPurchaseBill = async (billId, options, site, actor) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const bill = await getPurchaseBillById(billId, site, { session });
+    await verifyInSession(bill, options, site, actor, session);
+    await session.commitTransaction();
     return bill;
   } catch (error) {
     await session.abortTransaction();
@@ -530,65 +953,75 @@ const verifyPurchaseBill = async (billId, { acknowledgeVariance = false } = {}, 
 };
 
 /**
- * Void a bill that has no payment: the journal is reversed and the billed quantities go back to the PO.
- * @returns {Promise<PurchaseBill>}
+ * Void a bill that nothing has paid, returned or credited (the down payments it used are given back): the journal
+ * is reversed and the billed quantities go back to the receipts and orders.
  */
 const voidPurchaseBill = async (billId, reason, site, userId) => {
+  // eslint-disable-next-line global-require
+  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  // eslint-disable-next-line global-require
+  const { PAYMENT_REQUEST_OPEN_STATUSES } = require('../purchasePayment/paymentRequest.constant');
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
     const bill = await getPurchaseBillById(billId, site, { session });
     common.assertStatus(
       bill,
-      [BILL_STATUS.DRAFT, BILL_STATUS.VERIFIED],
-      'Tagihan yang sudah dibayar atau dibatalkan tidak bisa dibatalkan'
+      [BILL_STATUS.DRAFT, BILL_STATUS.VERIFIED, BILL_STATUS.PARTIAL_PAID, BILL_STATUS.PAID],
+      'Faktur sudah dibatalkan'
     );
-    if (bill.returnedAmount > 0 || bill.creditAppliedAmount > 0) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Tagihan sudah dikurangi retur atau kredit. Batalkan retur atau alokasi kredit itu terlebih dahulu'
-      );
-    }
     if (bill.paidAmount > 0) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Tagihan sudah dibayar. Batalkan payment voucher terlebih dahulu');
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur sudah dibayar. Batalkan payment voucher terlebih dahulu');
+    }
+    if (bill.returnedAmount > 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur sudah diretur. Batalkan retur terlebih dahulu');
     }
     const { PurchaseReturn } = mongoose.models;
-    if (PurchaseReturn && (await PurchaseReturn.exists({ site, bill: bill._id, status: 'POSTED' }))) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Tagihan sudah punya retur. Batalkan retur itu terlebih dahulu');
+    if (PurchaseReturn && (await PurchaseReturn.exists({ site, bill: bill._id, status: { $ne: 'VOID' } }))) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur sudah punya retur. Batalkan retur itu terlebih dahulu');
     }
-    // the payment module is loaded lazily: it needs this module's model, not the other way round
-    const { PurchasePayment } = mongoose.models;
-    if (
-      PurchasePayment &&
-      (await PurchasePayment.exists({ site, 'items.bill': bill._id, status: { $in: OPEN_PAYMENT_STATUSES } }))
-    ) {
+    const open = await PurchasePaymentRequest.findOne({
+      site,
+      'items.bill': bill._id,
+      status: { $in: PAYMENT_REQUEST_OPEN_STATUSES },
+    }).session(session);
+    if (open) {
       throw new ApiError(
         httpStatus.BAD_REQUEST,
-        'Tagihan masih dipakai payment voucher. Batalkan atau tolak voucher itu terlebih dahulu'
+        `Faktur masih dipakai payment request ${open.transactionNumber}. Batalkan payment request itu terlebih dahulu`
+      );
+    }
+    if (bill.creditApplications.some((a) => !a.voided && a.source !== 'ADVANCE')) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Faktur sudah dialokasi kredit retur. Batalkan alokasi itu terlebih dahulu'
       );
     }
 
-    const wasVerified = bill.status === BILL_STATUS.VERIFIED;
+    const wasVerified = bill.status !== BILL_STATUS.DRAFT;
     if (wasVerified) {
       await common.assertPeriodOpen(bill.transactionDate, site);
+      // eslint-disable-next-line no-restricted-syntax
+      for (const application of bill.creditApplications.filter((a) => !a.voided)) {
+        // eslint-disable-next-line no-await-in-loop
+        await credit.unapplyInSession(bill, application, site, userId, session);
+      }
       await journalService.voidJournalTransaction(bill.journalTransaction, userId, { session, bypassSourceBlock: true });
     }
-
-    const po = await PurchaseOrder.findOne({ _id: bill.purchaseOrder, site }).session(session);
-    if (po) {
-      releaseBilling(po, bill.items);
-      if (wasVerified) restoreAccrual(po, bill.items);
-      await po.save({ session });
-    }
+    const docs = await loadDocuments(bill.items, site, session);
+    holdBilled(bill.items, docs, -1);
+    if (wasVerified) restoreAccrual(bill.items, docs);
+    await saveDocuments(docs, session);
 
     bill.status = BILL_STATUS.VOID;
     bill.voidReason = reason;
     bill.remainingAmount = 0;
     bill.updatedBy = userId;
     await bill.save({ session });
+    await orderService.refreshOrderStatus(bill.purchaseOrders, site, session);
 
     await session.commitTransaction();
-    logger.info('Tagihan vendor dibatalkan', { id: bill.id, by: userId });
+    logger.info('Faktur vendor dibatalkan', { id: bill.id, by: userId });
     return bill;
   } catch (error) {
     await session.abortTransaction();
@@ -598,21 +1031,24 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
   }
 };
 
-/** Add uploaded files to a bill that is not void. */
+/** Add uploaded files (invoice, tax invoice) to a bill that is not void. */
 const addPurchaseBillAttachments = async (billId, files, site) => {
   const doc = await getPurchaseBillById(billId, site);
   if (doc.status === BILL_STATUS.VOID) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada tagihan yang dibatalkan');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada faktur yang dibatalkan');
   }
   return common.addAttachments(doc, files, site);
 };
 
 module.exports = {
+  toView,
   getPurchaseBillById,
   createPurchaseBill,
+  getBillableSources,
   getPurchaseBills,
   updatePurchaseBill,
   verifyPurchaseBill,
+  verifyInSession,
   voidPurchaseBill,
   addPurchaseBillAttachments,
 };

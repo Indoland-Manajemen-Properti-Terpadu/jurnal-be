@@ -5,32 +5,29 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { PurchasePayment } = require('./purchasePayment.model');
-const {
-  PAYMENT_STATUS,
-  PAYMENT_TYPE,
-  PAYMENT_EDITABLE_STATUSES,
-  PAYMENT_RESERVING_STATUSES,
-  PAYMENT_VOIDABLE_STATUSES,
-} = require('./purchasePayment.constant');
+const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL, PAYMENT_VOIDABLE_STATUSES } = require('./purchasePayment.constant');
+const { PurchasePaymentRequest } = require('./paymentRequest.model');
+const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
 const { buildPaymentJournalLines } = require('./purchasePayment.journal');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
-const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
-const { PO_RECEIVABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
 const { billRemaining, billStatusAfterSettlement } = require('../purchaseBill/purchaseBill.calc');
+const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { Contact } = require('../contact/contact.model');
 const { Account } = require('../account/account.model');
 const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
-const approvalService = require('../approval/approval.service');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
+const { refsOf, pick } = require('../purchase/purchase.refs');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'];
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
+const sameId = (a, b) => String(idOf(a)) === String(idOf(b));
 
 const getPurchasePaymentById = async (paymentId, site, { session } = {}) => {
   const doc = await PurchasePayment.findOne({ _id: paymentId, site }).session(session || null);
@@ -38,142 +35,115 @@ const getPurchasePaymentById = async (paymentId, site, { session } = {}) => {
   return doc;
 };
 
-/** Amount that other open vouchers (draft, waiting or approved) already hold of each bill. */
-const reservedByBill = async (site, billIds, excludeId, session) => {
-  const ids = billIds.map((id) => new mongoose.Types.ObjectId(String(id)));
-  const match = {
-    site: new mongoose.Types.ObjectId(String(site)),
-    deleted: false,
-    status: { $in: PAYMENT_RESERVING_STATUSES },
-    'items.bill': { $in: ids },
-  };
-  if (excludeId) match._id = { $ne: new mongoose.Types.ObjectId(String(excludeId)) };
-  const rows = await PurchasePayment.aggregate([
-    { $match: match },
-    { $unwind: '$items' },
-    { $match: { 'items.bill': { $in: ids } } },
-    { $group: { _id: '$items.bill', amount: { $sum: '$items.amount' } } },
-  ]).session(session || null);
-  return new Map(rows.map((r) => [String(r._id), r.amount]));
-};
-
-/**
- * Check the bills of a voucher: they belong to the vendor, are verified, and each amount fits in what is left
- * of the bill after other open vouchers.
- * @returns {Promise<{items: Array<{bill, amount}>, totalAmount: number}>}
- */
-const prepareItems = async ({ items, vendorId, site, excludeId, session, paymentDate }) => {
-  const billIds = items.map((i) => String(i.bill));
-  if (new Set(billIds).size !== billIds.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Tagihan tidak boleh dobel');
-
-  const bills = await PurchaseBill.find({ _id: { $in: billIds }, site }).session(session || null);
-  const billOf = new Map(bills.map((b) => [String(b._id), b]));
-  const reserved = await reservedByBill(site, billIds, excludeId, session);
-
-  const prepared = items.map((item) => {
-    const bill = billOf.get(String(item.bill));
-    if (!bill) throw new ApiError(httpStatus.NOT_FOUND, 'Tagihan vendor tidak ditemukan');
-    if (String(idOf(bill.vendor)) !== String(vendorId)) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Tagihan ${bill.transactionNumber} bukan milik vendor yang dipilih`);
-    }
-    if (paymentDate && moment(paymentDate).isBefore(bill.transactionDate, 'day')) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        `Tanggal bayar tidak boleh sebelum tanggal tagihan ${bill.transactionNumber}`
-      );
-    }
-    if (!BILL_PAYABLE_STATUSES.includes(bill.status)) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        `Tagihan ${bill.transactionNumber} belum diverifikasi atau sudah lunas/dibatalkan`
-      );
-    }
-    const available = round(bill.remainingAmount - (reserved.get(String(bill._id)) || 0), 2);
-    if (round(item.amount, 2) > available) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        `Jumlah bayar melebihi sisa hutang tagihan ${bill.transactionNumber} (tersedia ${available})`
-      );
-    }
-    return { bill: bill._id, amount: round(item.amount, 2) };
-  });
-  return {
-    items: prepared,
-    totalAmount: round(
-      prepared.reduce((sum, i) => sum + i.amount, 0),
-      2
+/** Numbers of what several vouchers pay (requests, bills, orders), on their lines, by voucher id. */
+const linesOf = async (vouchers, site) => {
+  const items = vouchers.flatMap((v) => v.items || []);
+  const [requests, bills, orders] = await Promise.all([
+    refsOf(
+      'PurchasePaymentRequest',
+      items.map((i) => i.paymentRequest),
+      site
     ),
-  };
-};
-
-/**
- * Items and total of a voucher: the bills of a payment (checked by `prepareItems`), nothing for an advance, whose
- * amount is the total.
- */
-const prepareVoucher = async ({ type, amount, ...rest }) => {
-  if (type === PAYMENT_TYPE.ADVANCE) return { items: [], totalAmount: round(amount, 2) };
-  return prepareItems(rest);
-};
-
-/** The PO of an advance must be an approved PO of the same vendor. */
-const assertAdvanceOrder = async (purchaseOrder, vendorId, site) => {
-  if (!purchaseOrder) return;
-  const po = await PurchaseOrder.findOne({ _id: purchaseOrder, site });
-  if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
-  if (String(idOf(po.vendor)) !== String(vendorId)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'PO bukan milik vendor yang dipilih');
-  }
-  common.assertStatus(
-    po,
-    PO_RECEIVABLE_STATUSES,
-    'Uang muka hanya bisa untuk PO yang sudah disetujui dan belum selesai diterima'
+    refsOf(
+      'PurchaseBill',
+      items.map((i) => i.bill),
+      site
+    ),
+    refsOf(
+      'PurchaseOrder',
+      items.map((i) => i.purchaseOrder),
+      site
+    ),
+  ]);
+  return new Map(
+    vouchers.map((v) => [
+      String(v._id),
+      {
+        itemRefs: (v.items || []).map((i) => ({
+          paymentRequest: pick(requests, i.paymentRequest),
+          bill: pick(bills, i.bill),
+          purchaseOrder: pick(orders, i.purchaseOrder),
+          kind: i.kind,
+          amount: i.amount,
+        })),
+      },
+    ])
   );
 };
 
+const baseView = (doc) => ({ ...doc.toJSON(), statusLabel: PAYMENT_STATUS_LABEL[doc.status] });
+
+const toView = async (doc, site) => ({ ...baseView(doc), ...(await linesOf([doc], site)).get(String(doc._id)) });
+
 const assertAccountsExist = async ({ depositAccount, paymentMethod }, site) => {
-  if (depositAccount && !(await Account.exists({ _id: depositAccount, site }))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun kas/bank tidak ditemukan');
+  if (depositAccount) {
+    if (!(await Account.exists({ _id: depositAccount, site }))) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun kas/bank tidak ditemukan');
+    }
+    await assertPostableAccounts([depositAccount]);
   }
   if (paymentMethod && !(await PaymentMethod.exists({ _id: paymentMethod, site }))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Metode pembayaran tidak ditemukan');
   }
 };
 
+/** Voucher lines of the requests: one per down payment, one per bill of a settlement. */
+const itemsOf = (requests) =>
+  requests.flatMap((request) =>
+    request.kind === PAYMENT_REQUEST_KIND.DP
+      ? [
+          {
+            paymentRequest: request._id,
+            kind: request.kind,
+            purchaseOrder: idOf(request.purchaseOrder),
+            amount: request.amount,
+          },
+        ]
+      : request.items.map((i) => ({ paymentRequest: request._id, kind: request.kind, bill: idOf(i.bill), amount: i.amount }))
+  );
+
 /**
- * Create a payment voucher (DRAFT) for verified bills of one vendor.
- * @param {Object} data - validated body
- * @param {string} site
- * @param {string} userId
- * @returns {Promise<PurchasePayment>}
+ * The cashier issues a voucher for approved payment requests of one vendor; they become PROCESSED (held by it).
  */
 const createPurchasePayment = async (data, site, userId) => {
-  await common.getSupplier(data.vendor, site);
   await assertAccountsExist(data, site);
-
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
-    await assertAdvanceOrder(data.purchaseOrder, data.vendor, site);
-    const prepared = await prepareVoucher({
-      type: data.type,
-      amount: data.amount,
-      items: data.items,
-      vendorId: data.vendor,
-      site,
-      session,
-      paymentDate: data.transactionDate,
+    const ids = [...new Set(data.paymentRequests.map(String))];
+    const requests = await PurchasePaymentRequest.find({ _id: { $in: ids }, site }).session(session);
+    if (requests.length !== ids.length) throw new ApiError(httpStatus.NOT_FOUND, 'Payment request tidak ditemukan');
+    requests.forEach((r) => {
+      if (r.status !== PAYMENT_REQUEST_STATUS.APPROVED) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Payment request ${r.transactionNumber} belum disetujui atau sudah diproses`
+        );
+      }
+      if (!sameId(r.vendor, requests[0].vendor)) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Satu payment voucher hanya untuk payment request vendor yang sama');
+      }
     });
+    const items = itemsOf(requests);
     const transactionNumber = await generatePurchaseNumber(site, 'paymentVoucher', { session });
     const [doc] = await PurchasePayment.create(
       [
         {
-          ...data,
-          ...prepared,
-          paymentMethod: data.paymentMethod || null,
-          purchaseOrder: data.purchaseOrder || null,
-          depositAccount: data.depositAccount || null,
           site,
           transactionNumber,
+          transactionDate: data.transactionDate,
+          vendor: idOf(requests[0].vendor),
+          paymentRequests: requests.map((r) => r._id),
+          items,
+          totalAmount: round(
+            items.reduce((sum, i) => sum + i.amount, 0),
+            2
+          ),
+          paymentMethod: data.paymentMethod || null,
+          depositAccount: data.depositAccount || null,
+          referenceNumber: data.referenceNumber,
+          tags: data.tags,
+          memo: data.memo,
           status: PAYMENT_STATUS.DRAFT,
           createdBy: userId,
           updatedBy: userId,
@@ -181,8 +151,13 @@ const createPurchasePayment = async (data, site, userId) => {
       ],
       { session }
     );
+    await PurchasePaymentRequest.updateMany(
+      { _id: { $in: requests.map((r) => r._id) } },
+      { $set: { status: PAYMENT_REQUEST_STATUS.PROCESSED, paymentVoucher: doc._id, updatedBy: userId } },
+      { session }
+    );
     await session.commitTransaction();
-    logger.info('Payment voucher dibuat', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
+    logger.info('Payment voucher diterbitkan', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
     return doc;
   } catch (error) {
     await session.abortTransaction();
@@ -192,15 +167,12 @@ const createPurchasePayment = async (data, site, userId) => {
   }
 };
 
-/**
- * List vouchers with filters and pagination.
- */
 const getPurchasePayments = async (site, query = {}) => {
   const filter = { site };
-  if (query.status) filter.status = query.status;
+  if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.vendor) filter.vendor = query.vendor;
   if (query.bill) filter['items.bill'] = query.bill;
-  if (query.type) filter.type = query.type;
+  if (query.paymentRequest) filter.paymentRequests = query.paymentRequest;
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
@@ -209,139 +181,76 @@ const getPurchasePayments = async (site, query = {}) => {
   }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  return PurchasePayment.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true });
+  const result = await PurchasePayment.paginate(filter, {
+    sortBy,
+    page: query.page,
+    limit: query.limit,
+    // vendor, department, products and units as objects, like the detail
+    autopopulate: true,
+  });
+  const lines = await linesOf(result.results, site);
+  result.results = result.results.map((doc) => ({ ...baseView(doc), ...lines.get(String(doc._id)) }));
+  return result;
 };
 
-/** Update a voucher that is still a draft or was rejected. */
+/** Change the payment details of a voucher that is not paid yet. */
 const updatePurchasePayment = async (paymentId, data, site, userId) => {
+  await assertAccountsExist(data, site);
+  const doc = await getPurchasePaymentById(paymentId, site);
+  common.assertStatus(doc, [PAYMENT_STATUS.DRAFT], 'Hanya payment voucher yang belum dibayar yang bisa diubah');
+  Object.assign(doc, data);
+  if (data.paymentMethod === '') doc.paymentMethod = null;
+  if (data.depositAccount === '') doc.depositAccount = null;
+  doc.updatedBy = userId;
+  return doc.save();
+};
+
+/**
+ * Pay a voucher: the money leaves cash or bank (journal: Dr accounts payable of each bill, or Dr the advance
+ * account of a down payment; Cr cash/bank), the bills and requests are settled, all in one transaction.
+ * @param {Object} data - `{ paidAt?, referenceNumber?, depositAccount?, paymentMethod? }`
+ */
+const payPurchasePayment = async (paymentId, data, site, actor) => {
   await assertAccountsExist(data, site);
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
     const doc = await getPurchasePaymentById(paymentId, site, { session });
-    common.assertStatus(
-      doc,
-      PAYMENT_EDITABLE_STATUSES,
-      'Hanya payment voucher berstatus draft atau ditolak yang bisa diubah'
-    );
-
-    const isAdvance = doc.type === PAYMENT_TYPE.ADVANCE;
-    if (isAdvance && data.items) throw new ApiError(httpStatus.BAD_REQUEST, 'Uang muka tidak punya tagihan');
-    if (!isAdvance && (data.amount !== undefined || data.purchaseOrder !== undefined)) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Jumlah dan PO hanya untuk uang muka');
-    }
-    const { items, amount, ...rest } = data;
-    Object.assign(doc, rest);
-    if (data.purchaseOrder !== undefined) doc.purchaseOrder = data.purchaseOrder || null;
-    await assertAdvanceOrder(doc.purchaseOrder, idOf(doc.vendor), site);
-    if (data.paymentMethod === '') doc.paymentMethod = null;
-    if (data.depositAccount === '') doc.depositAccount = null;
-    const prepared = await prepareVoucher({
-      type: doc.type,
-      amount: amount ?? doc.totalAmount,
-      items: items || doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
-      vendorId: idOf(doc.vendor),
-      site,
-      paymentDate: doc.transactionDate,
-      excludeId: doc._id,
-      session,
-    });
-    Object.assign(doc, prepared);
-    doc.updatedBy = userId;
-    await doc.save({ session });
-    await session.commitTransaction();
-    return doc;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
-};
-
-/** Send a draft or rejected voucher to approval; the bills are checked again. */
-const submitPurchasePayment = async (paymentId, site, userId) => {
-  const doc = await getPurchasePaymentById(paymentId, site);
-  common.assertStatus(
-    doc,
-    PAYMENT_EDITABLE_STATUSES,
-    'Hanya payment voucher berstatus draft atau ditolak yang bisa diajukan'
-  );
-  await prepareVoucher({
-    type: doc.type,
-    amount: doc.totalAmount,
-    items: doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
-    vendorId: idOf(doc.vendor),
-    site,
-    paymentDate: doc.transactionDate,
-    excludeId: doc._id,
-  });
-  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_PAYMENT', doc.totalAmount));
-  doc.status = PAYMENT_STATUS.PENDING_APPROVAL;
-  doc.updatedBy = userId;
-  await doc.save();
-  logger.info('Payment voucher diajukan', { id: doc.id, transactionNumber: doc.transactionNumber });
-  return doc;
-};
-
-/** Approve the waiting level; the voucher is APPROVED after the last level and can then be paid. */
-const approvePurchasePayment = async (paymentId, site, actor, note) => {
-  const doc = await getPurchasePaymentById(paymentId, site);
-  common.assertStatus(doc, [PAYMENT_STATUS.PENDING_APPROVAL], 'Payment voucher tidak sedang menunggu persetujuan');
-  const isLast = engine.recordApproval(doc, actor, note, {
-    segregation: await common.getSegregationOfDuties(site),
-  });
-  if (isLast) doc.status = PAYMENT_STATUS.APPROVED;
-  doc.updatedBy = actor.id;
-  await doc.save();
-  logger.info('Payment voucher disetujui', { id: doc.id, by: actor.id, final: isLast });
-  return doc;
-};
-
-/** Reject the voucher; it goes back to its maker (REJECTED). */
-const rejectPurchasePayment = async (paymentId, site, actor, reason) => {
-  const doc = await getPurchasePaymentById(paymentId, site);
-  common.assertStatus(doc, [PAYMENT_STATUS.PENDING_APPROVAL], 'Payment voucher tidak sedang menunggu persetujuan');
-  engine.recordRejection(doc, actor, reason, {
-    segregation: await common.getSegregationOfDuties(site),
-  });
-  doc.status = PAYMENT_STATUS.REJECTED;
-  doc.updatedBy = actor.id;
-  await doc.save();
-  logger.info('Payment voucher ditolak', { id: doc.id, by: actor.id });
-  return doc;
-};
-
-/**
- * Pay an approved voucher: the money leaves cash or bank, accounts payable is reduced (journal posted) and the
- * bills become PARTIAL_PAID or PAID, all in one transaction.
- * @returns {Promise<PurchasePayment>}
- */
-const payPurchasePayment = async (paymentId, site, actor) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  try {
-    const doc = await getPurchasePaymentById(paymentId, site, { session });
-    common.assertStatus(doc, [PAYMENT_STATUS.APPROVED], 'Hanya payment voucher yang sudah disetujui yang bisa dibayar');
+    common.assertStatus(doc, [PAYMENT_STATUS.DRAFT], 'Payment voucher sudah dibayar atau dibatalkan');
     engine.assertDifferentUser(
       doc.createdBy,
       actor,
-      'Pembayaran harus dilakukan oleh orang yang berbeda dari pembuat voucher',
+      'Pembayaran harus dicatat oleh orang yang berbeda dari penerbit voucher',
       await common.getSegregationOfDuties(site)
     );
+    ['referenceNumber', 'depositAccount', 'paymentMethod'].forEach((field) => {
+      if (data[field]) doc[field] = data[field];
+    });
+    if (data.paidAt) doc.transactionDate = data.paidAt;
     await common.assertPeriodOpen(doc.transactionDate, site);
 
-    const isAdvance = doc.type === PAYMENT_TYPE.ADVANCE;
-    // the bills may have changed since the voucher was approved
-    await prepareVoucher({
-      type: doc.type,
-      amount: doc.totalAmount,
-      items: doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
-      vendorId: idOf(doc.vendor),
-      site,
-      paymentDate: doc.transactionDate,
-      excludeId: doc._id,
-      session,
+    const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site }).session(session);
+    const requestOf = new Map(requests.map((r) => [String(r._id), r]));
+    const billIds = doc.items.filter((i) => i.bill).map((i) => idOf(i.bill));
+    const bills = await PurchaseBill.find({ _id: { $in: billIds }, site }).session(session);
+    const billOf = new Map(bills.map((b) => [String(b._id), b]));
+    doc.items.forEach((item) => {
+      if (!item.bill) return;
+      const bill = billOf.get(String(idOf(item.bill)));
+      if (!bill || !BILL_PAYABLE_STATUSES.includes(bill.status) || round(item.amount, 2) > billRemaining(bill)) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Faktur ${
+            bill ? bill.transactionNumber : ''
+          } sudah berubah (lunas, dibatalkan, atau sisanya kurang dari yang dibayar)`
+        );
+      }
+      if (moment(doc.transactionDate).isBefore(bill.transactionDate, 'day')) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Tanggal bayar tidak boleh sebelum tanggal faktur ${bill.transactionNumber}`
+        );
+      }
     });
 
     const method = doc.paymentMethod
@@ -351,26 +260,25 @@ const payPurchasePayment = async (paymentId, site, actor) => {
       idOf(doc.depositAccount) ||
       idOf(method && method.defaultAccount) ||
       (await common.getMappedAccount(site, 'default_deposit_account'));
-    const adminFee = method && method.adminFee > 0 ? method.adminFee : 0;
+    // the fee the bank charged: typed by the cashier, else the payment method's
+    let adminFee = method && method.adminFee > 0 ? method.adminFee : 0;
+    if (data.adminFee !== undefined && data.adminFee !== null) adminFee = round(data.adminFee, 2);
     const feeAccount =
-      adminFee > 0 ? idOf(method.feeAccount) || (await common.getMappedAccount(site, 'admin_fee_expense')) : null;
-
-    const bills = await PurchaseBill.find({ _id: { $in: doc.items.map((i) => idOf(i.bill)) }, site }).session(session);
-    const billOf = new Map(bills.map((b) => [String(b._id), b]));
+      adminFee > 0 ? idOf(method && method.feeAccount) || (await common.getMappedAccount(site, 'admin_fee_expense')) : null;
     const vendor = await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
     const fallbackPayable =
       idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
       (await common.getMappedAccount(site, 'accounts_payable'));
-    // an advance is an asset until bills use it: it is debited to the advance account instead of accounts payable
-    const advanceAccount = isAdvance ? await common.getMappedAccount(site, 'purchase_advance_payment') : null;
-    const payables = isAdvance
-      ? [{ account: advanceAccount, amount: doc.totalAmount }]
-      : doc.items.map((item) => ({
-          account: idOf(billOf.get(String(idOf(item.bill))).payableAccount) || fallbackPayable,
-          amount: item.amount,
-        }));
 
-    const description = `${isAdvance ? 'Uang muka pembelian' : 'Pembayaran pembelian'} ${doc.transactionNumber}`;
+    const payables = doc.items.map((item) =>
+      item.kind === PAYMENT_REQUEST_KIND.DP
+        ? { account: idOf(requestOf.get(String(item.paymentRequest)).advanceAccount), amount: item.amount }
+        : { account: idOf(billOf.get(String(idOf(item.bill))).payableAccount) || fallbackPayable, amount: item.amount }
+    );
+    const allAdvance = doc.items.every((i) => i.kind === PAYMENT_REQUEST_KIND.DP);
+    const description = `${allAdvance ? 'Uang muka pembelian' : 'Pembayaran pembelian'} ${doc.transactionNumber} - ${
+      vendor.companyName || vendor.displayName || ''
+    }`.trim();
     let transactionDetail;
     try {
       transactionDetail = buildPaymentJournalLines({
@@ -389,7 +297,7 @@ const payPurchasePayment = async (paymentId, site, actor) => {
         transactionDate: doc.transactionDate,
         notes: doc.referenceNumber ? `${description} (${doc.referenceNumber})` : description,
         transactionDetail,
-        sourceType: isAdvance ? JOURNAL_SOURCE.ADVANCE : JOURNAL_SOURCE.PAYMENT,
+        sourceType: allAdvance ? JOURNAL_SOURCE.ADVANCE : JOURNAL_SOURCE.PAYMENT,
         sourceId: doc._id,
         tags: doc.tags,
       },
@@ -398,7 +306,7 @@ const payPurchasePayment = async (paymentId, site, actor) => {
     );
 
     // eslint-disable-next-line no-restricted-syntax
-    for (const item of doc.items) {
+    for (const item of doc.items.filter((i) => i.bill)) {
       const bill = billOf.get(String(idOf(item.bill)));
       bill.paidAmount = round(bill.paidAmount + item.amount, 2);
       bill.remainingAmount = billRemaining(bill);
@@ -407,16 +315,28 @@ const payPurchasePayment = async (paymentId, site, actor) => {
       // eslint-disable-next-line no-await-in-loop
       await bill.save({ session });
     }
+    const paidAt = new Date();
+    await PurchasePaymentRequest.updateMany(
+      { _id: { $in: doc.paymentRequests } },
+      { $set: { status: PAYMENT_REQUEST_STATUS.PAID, paidAt, updatedBy: actor.id } },
+      { session }
+    );
 
-    doc.depositAccount = depositAccount;
-    doc.advanceAccount = advanceAccount;
-    doc.adminFee = adminFee;
-    doc.journalTransaction = journal._id;
-    doc.status = PAYMENT_STATUS.PAID;
-    doc.paidAt = new Date();
-    doc.paidBy = actor.id;
-    doc.updatedBy = actor.id;
+    Object.assign(doc, {
+      depositAccount,
+      adminFee,
+      journalTransaction: journal._id,
+      status: PAYMENT_STATUS.PAID,
+      paidAt,
+      paidBy: actor.id,
+      updatedBy: actor.id,
+    });
     await doc.save({ session });
+    await orderService.refreshOrderStatus(
+      bills.flatMap((b) => b.purchaseOrders),
+      site,
+      session
+    );
 
     await session.commitTransaction();
     logger.info('Payment voucher dibayar dan dijurnal', {
@@ -435,8 +355,8 @@ const payPurchasePayment = async (paymentId, site, actor) => {
 };
 
 /**
- * Void a voucher. A paid one reverses its journal and gives the amounts back to its bills.
- * @returns {Promise<PurchasePayment>}
+ * Void a voucher; its requests are ready to be paid again. A paid one reverses its journal and gives the amounts
+ * back to its bills (not when a down payment it paid is already used by a bill).
  */
 const voidPurchasePayment = async (paymentId, reason, site, userId) => {
   const session = await mongoose.startSession();
@@ -444,20 +364,26 @@ const voidPurchasePayment = async (paymentId, reason, site, userId) => {
   try {
     const doc = await getPurchasePaymentById(paymentId, site, { session });
     common.assertStatus(doc, PAYMENT_VOIDABLE_STATUSES, 'Payment voucher sudah dibatalkan');
+    const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site }).session(session);
 
+    let orderIds = [];
     if (doc.status === PAYMENT_STATUS.PAID) {
-      if (doc.advanceAppliedAmount > 0) {
+      const used = requests.find((r) => r.kind === PAYMENT_REQUEST_KIND.DP && r.advanceAppliedAmount > 0);
+      if (used) {
         throw new ApiError(
           httpStatus.BAD_REQUEST,
-          'Uang muka sudah dipakai pada tagihan. Batalkan alokasi kredit itu terlebih dahulu'
+          `Uang muka ${used.transactionNumber} sudah dipakai pada faktur. Batalkan alokasinya terlebih dahulu`
         );
       }
       await common.assertPeriodOpen(doc.transactionDate, site);
       await journalService.voidJournalTransaction(doc.journalTransaction, userId, { session, bypassSourceBlock: true });
-      const bills = await PurchaseBill.find({ _id: { $in: doc.items.map((i) => idOf(i.bill)) }, site }).session(session);
+      const bills = await PurchaseBill.find({
+        _id: { $in: doc.items.filter((i) => i.bill).map((i) => idOf(i.bill)) },
+        site,
+      }).session(session);
       const billOf = new Map(bills.map((b) => [String(b._id), b]));
       // eslint-disable-next-line no-restricted-syntax
-      for (const item of doc.items) {
+      for (const item of doc.items.filter((i) => i.bill)) {
         const bill = billOf.get(String(idOf(item.bill)));
         bill.paidAmount = Math.max(0, round(bill.paidAmount - item.amount, 2));
         bill.remainingAmount = billRemaining(bill);
@@ -466,13 +392,19 @@ const voidPurchasePayment = async (paymentId, reason, site, userId) => {
         // eslint-disable-next-line no-await-in-loop
         await bill.save({ session });
       }
+      orderIds = bills.flatMap((b) => b.purchaseOrders);
     }
+    await PurchasePaymentRequest.updateMany(
+      { _id: { $in: requests.map((r) => r._id) } },
+      { $set: { status: PAYMENT_REQUEST_STATUS.APPROVED, paymentVoucher: null, paidAt: null, updatedBy: userId } },
+      { session }
+    );
 
     doc.status = PAYMENT_STATUS.VOID;
-    doc.approvalStage = null;
     doc.voidReason = reason;
     doc.updatedBy = userId;
     await doc.save({ session });
+    await orderService.refreshOrderStatus(orderIds, site, session);
 
     await session.commitTransaction();
     logger.info('Payment voucher dibatalkan', { id: doc.id, by: userId });
@@ -485,7 +417,7 @@ const voidPurchasePayment = async (paymentId, reason, site, userId) => {
   }
 };
 
-/** Add uploaded files to a voucher that is not void. */
+/** Add proof of payment (or other files) to a voucher that is not void. */
 const addPurchasePaymentAttachments = async (paymentId, files, site) => {
   const doc = await getPurchasePaymentById(paymentId, site);
   if (doc.status === PAYMENT_STATUS.VOID) {
@@ -495,13 +427,11 @@ const addPurchasePaymentAttachments = async (paymentId, files, site) => {
 };
 
 module.exports = {
+  toView,
   getPurchasePaymentById,
   createPurchasePayment,
   getPurchasePayments,
   updatePurchasePayment,
-  submitPurchasePayment,
-  approvePurchasePayment,
-  rejectPurchasePayment,
   payPurchasePayment,
   voidPurchasePayment,
   addPurchasePaymentAttachments,

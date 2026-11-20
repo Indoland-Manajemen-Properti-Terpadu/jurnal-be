@@ -1,0 +1,84 @@
+const rules = require('../../../src/modules/purchaseRequest/procurement.rules');
+
+const items = [
+  { _id: 'a1', quantity: 50, kind: 'GOODS' },
+  { _id: 'a2', quantity: 200, kind: 'GOODS' },
+];
+const quote = (vendor, prices, extra = {}) => ({
+  vendor,
+  lines: Object.entries(prices).map(([requestItem, unitPrice]) => ({ requestItem, unitPrice, tax: 'ppn' })),
+  ...extra,
+});
+const rateOf = (tax) => (tax === 'ppn' ? 11 : 0);
+
+describe('quoteTotals', () => {
+  test('adds tax, takes off the discount and adds shipping', () => {
+    const totals = rules.quoteTotals(items, quote('v1', { a1: 56000, a2: 3500 }, { shippingAmount: 50000 }), rateOf);
+    expect(totals).toMatchObject({ complete: true, subtotal: 3500000, taxAmount: 385000, total: 3935000 });
+  });
+
+  test('a quotation without every item is not complete', () => {
+    expect(rules.quoteTotals(items, quote('v1', { a1: 56000 }), rateOf).complete).toBe(false);
+  });
+
+  test('uses the negotiated final price', () => {
+    const q = quote('v1', { a1: 56000, a2: 3500 });
+    q.lines[0].finalPrice = 50000;
+    expect(rules.quoteTotals(items, q, () => 0).subtotal).toBe(3200000);
+  });
+});
+
+describe('minQuotesFor and scoreOf', () => {
+  test('three quotations above 10 million, two below', () => {
+    expect(rules.minQuotesFor(10000001)).toBe(3);
+    expect(rules.minQuotesFor(10000000)).toBe(2);
+  });
+
+  test('weighted score 1 to 5, null while incomplete', () => {
+    expect(rules.scoreOf({ price: 5, spec: 5, delivery: 5, term: 5 })).toBe(5);
+    expect(rules.scoreOf({ price: 5, spec: 3, delivery: 1, term: 1 })).toBe(3.4);
+    expect(rules.scoreOf({ price: 5 })).toBeNull();
+  });
+});
+
+describe('submitErrors', () => {
+  test('a route must be chosen', () => {
+    expect(rules.submitErrors(items, {}, rateOf)).toEqual(['Pilih jalur pengadaan (bidding atau vendor tunggal)']);
+  });
+
+  test('a single vendor needs its reason', () => {
+    const proc = { route: 'SINGLE', quotes: [quote('v1', { a1: 1, a2: 1 })], winner: 'v1' };
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual(['Alasan vendor tunggal wajib diisi']);
+    expect(rules.submitErrors(items, { ...proc, singleReason: 'Satu-satunya distributor' }, rateOf)).toEqual([]);
+  });
+
+  test('bidding needs enough quotations unless a reason is given', () => {
+    const proc = { route: 'BIDDING', quotes: [quote('v1', { a1: 1, a2: 1 })], winner: 'v1' };
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([
+      'Bidding butuh minimal 2 penawaran lengkap, sekarang baru ada 1',
+    ]);
+    expect(rules.submitErrors(items, { ...proc, belowMinQuotesReason: 'Vendor lain tidak merespons' }, rateOf)).toEqual([]);
+  });
+
+  test('a winner that is not the cheapest needs a reason; a raised final price needs a negotiation note', () => {
+    const cheap = quote('v1', { a1: 100, a2: 100 });
+    const pricey = quote('v2', { a1: 200, a2: 200 });
+    pricey.lines[0].finalPrice = 250;
+    const proc = { route: 'BIDDING', quotes: [cheap, pricey], winner: 'v2' };
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([
+      'Pemenang bukan penawaran termurah: alasan pemilihan wajib diisi',
+      'Harga final lebih tinggi dari harga penawaran: catatan negosiasi wajib diisi',
+    ]);
+    expect(rules.submitErrors(items, { ...proc, reason: 'Garansi', negotiationNote: 'Ongkir' }, rateOf)).toEqual([]);
+  });
+
+  test('a winner must be chosen', () => {
+    const proc = { route: 'BIDDING', quotes: [quote('v1', { a1: 1, a2: 1 }), quote('v2', { a1: 2, a2: 2 })] };
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual(['Pilih vendor pemenang']);
+  });
+});
+
+test('isServiceOrder: only when every item is a service', () => {
+  expect(rules.isServiceOrder([{ kind: 'SERVICE' }])).toBe(true);
+  expect(rules.isServiceOrder([{ kind: 'SERVICE' }, { kind: 'GOODS' }])).toBe(false);
+});

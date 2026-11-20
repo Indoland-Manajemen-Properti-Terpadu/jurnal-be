@@ -6,38 +6,63 @@ const report = require('./purchaseBill.report');
 const credit = require('./purchaseBill.credit');
 
 module.exports.createPurchaseBill = catchAsync(async (req, res) => {
-  const doc = await service.createPurchaseBill(req.body, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.CREATED, 'Tagihan vendor berhasil dibuat', doc);
+  const doc = await service.createPurchaseBill(req.body, req.site.id, req.user);
+  return ApiResponse.success(
+    res,
+    httpStatus.CREATED,
+    'Faktur vendor berhasil dicatat',
+    await service.toView(doc, req.site.id)
+  );
+});
+
+module.exports.getBillableSources = catchAsync(async (req, res) => {
+  const result = await service.getBillableSources(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Dokumen yang siap difaktur', result);
 });
 
 module.exports.getPurchaseBills = catchAsync(async (req, res) => {
   const result = await service.getPurchaseBills(req.site.id, req.query);
-  return ApiResponse.success(res, httpStatus.OK, 'Daftar tagihan vendor berhasil diambil', result);
+  return ApiResponse.success(res, httpStatus.OK, 'Daftar faktur vendor berhasil diambil', result);
 });
 
 module.exports.getPurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.getPurchaseBillById(req.params.billId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Detail tagihan vendor berhasil diambil', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Detail faktur vendor berhasil diambil',
+    await service.toView(doc, req.site.id)
+  );
 });
 
 module.exports.updatePurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.updatePurchaseBill(req.params.billId, req.body, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Tagihan vendor berhasil diubah', doc);
+  return ApiResponse.success(res, httpStatus.OK, 'Faktur vendor berhasil diubah', await service.toView(doc, req.site.id));
 });
 
 module.exports.verifyPurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.verifyPurchaseBill(req.params.billId, req.body, req.site.id, req.user);
-  return ApiResponse.success(res, httpStatus.OK, 'Tagihan vendor berhasil diverifikasi dan dijurnal', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Faktur vendor berhasil diverifikasi dan dijurnal',
+    await service.toView(doc, req.site.id)
+  );
 });
 
 module.exports.voidPurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.voidPurchaseBill(req.params.billId, req.body.reason, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Tagihan vendor berhasil dibatalkan', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Faktur vendor berhasil dibatalkan',
+    await service.toView(doc, req.site.id)
+  );
 });
 
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
   const doc = await service.addPurchaseBillAttachments(req.params.billId, req.files, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', doc);
+  return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', await service.toView(doc, req.site.id));
 });
 
 module.exports.getPayablesBySupplier = catchAsync(async (req, res) => {
@@ -62,10 +87,20 @@ module.exports.getVendorCredits = catchAsync(async (req, res) => {
 
 module.exports.applyCredit = catchAsync(async (req, res) => {
   const doc = await credit.applyCredit(req.params.billId, req.body, req.site.id, req.user);
-  return ApiResponse.success(res, httpStatus.OK, 'Kredit vendor berhasil dialokasikan ke tagihan', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Kredit vendor berhasil dialokasikan ke faktur',
+    await service.toView(doc, req.site.id)
+  );
 });
 
 module.exports.unapplyCredit = catchAsync(async (req, res) => {
   const doc = await credit.unapplyCredit(req.params.billId, req.params.applicationId, req.site.id, req.user);
-  return ApiResponse.success(res, httpStatus.OK, 'Alokasi kredit vendor berhasil dibatalkan', doc);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Alokasi kredit vendor berhasil dibatalkan',
+    await service.toView(doc, req.site.id)
+  );
 });

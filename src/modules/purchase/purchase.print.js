@@ -1,9 +1,13 @@
 const httpStatus = require('http-status');
 const moment = require('moment-timezone');
+const mongoose = require('mongoose');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
 const ApiError = require('../../utils/ApiError');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { PO_STATUS_LABEL } = require('../purchaseOrder/purchaseOrder.constant');
+const { buildPurchaseOrderHtml } = require('../purchaseOrder/purchaseOrder.pdf');
+const { refsOf, usersOf, pick } = require('./purchase.refs');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 
@@ -15,8 +19,17 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const money = (value) => Number(value || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const { formatMoney } = require('../../utils/money');
+const settingService = require('../setting/setting.service');
+
+/** Money formatter of the site's decimal precision (Settings > General). */
+const moneyOf = async (site) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  return (value) => formatMoney(value, precision);
+};
 const day = (value) => (value ? moment(value).format('DD/MM/YYYY') : '-');
+/** A document number usable in a file name (numbers such as `PO/2026/11/0001` hold slashes). */
+const fileSafe = (value) => String(value || '').replace(/[^A-Za-z0-9._-]+/g, '-');
 const nameOf = (contact) => (contact ? contact.companyName || contact.displayName || '' : '');
 
 /**
@@ -67,54 +80,58 @@ const toPdfBuffer = async (html) => {
   }
 };
 
+/** The vendor block of an order PDF: name, NPWP, contact person, phone, address and first bank account. */
+const vendorBlock = (contact) => {
+  if (!contact) return {};
+  const person = contact.fullName
+    ? [contact.fullName.firstName, contact.fullName.middleName, contact.fullName.lastName].filter(Boolean).join(' ')
+    : '';
+  const bank = (contact.bankAccounts || [])[0];
+  const billing = contact.addresses && contact.addresses.billing;
+  return {
+    name: contact.companyName || contact.displayName,
+    npwp: contact.npwp,
+    // the contact person when the vendor is a company
+    pic: contact.companyName && person && person !== contact.companyName ? person : '',
+    phone: contact.phones && (contact.phones.mobile || contact.phones.telephone),
+    address: billing && billing.general,
+    bank: bank
+      ? [bank.bankName, bank.accountNumber, bank.accountHolder && `a.n. ${bank.accountHolder}`].filter(Boolean).join(' ')
+      : '',
+  };
+};
+
 /**
- * PDF of a purchase order.
+ * PDF of a purchase order (PO) or work order (SPK).
  * @returns {Promise<{buffer: Buffer, filename: string}>}
  */
 const printPurchaseOrder = async (orderId, site) => {
   const po = await PurchaseOrder.findOne({ _id: orderId, site });
   if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
-
-  const rows = po.items.map((item, index) => [
-    String(index + 1),
-    (item.product && item.product.name) || item.description || '-',
-    String(item.quantity),
-    (item.unit && item.unit.name) || '',
-    money(item.unitPrice),
-    money(item.taxAmount),
-    money(item.amount),
+  const [precision, requests, users, siteDoc] = await Promise.all([
+    settingService.getDecimalPrecision(site),
+    refsOf('PurchaseRequest', [po.purchaseRequest], site),
+    usersOf([po.createdBy]),
+    mongoose.models.Site ? mongoose.models.Site.findById(site).select('name').lean() : null,
   ]);
-  const html = renderDocument({
-    title: 'Purchase Order',
-    number: po.transactionNumber,
-    party: ['Vendor', nameOf(po.vendor)],
-    meta: [
-      ['Tanggal', day(po.transactionDate)],
-      ['Tanggal dibutuhkan', day(po.expectedDate)],
-      ['Alamat pengiriman', po.deliveryAddress || '-'],
-      ['Status', po.status],
-    ],
-    columns: [
-      { label: 'No', align: 'center' },
-      { label: 'Item' },
-      { label: 'Qty', align: 'right' },
-      { label: 'Satuan' },
-      { label: 'Harga', align: 'right' },
-      { label: 'Pajak', align: 'right' },
-      { label: 'Jumlah', align: 'right' },
-    ],
-    rows,
-    totals: [
-      ['Subtotal', money(po.subtotal)],
-      ['Diskon', money(po.discountAmount)],
-      ['Pajak', money(po.taxAmount)],
-      ['Total', money(po.total)],
-      ['Potongan PPh', money(po.withholdingAmount)],
-      ['Total dibayar ke vendor', money(po.finalAmount)],
-    ],
-    memo: po.memo,
+  const html = buildPurchaseOrderHtml({
+    order: po.toObject(),
+    statusLabel: PO_STATUS_LABEL[po.status],
+    vendor: vendorBlock(po.vendor),
+    warehouse: (po.warehouse && po.warehouse.name) || po.deliveryAddress,
+    requestNumber: (pick(requests, po.purchaseRequest) || {}).transactionNumber,
+    taxRates: po.items.map((i) => i.tax && i.tax.rate),
+    createdBy: pick(users, po.createdBy),
+    siteName: siteDoc && siteDoc.name,
+    precision,
   });
-  return { buffer: await toPdfBuffer(html), filename: `po-${po.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf` };
+  let buffer;
+  try {
+    buffer = await htmlToPdf(html, { margin: '0' });
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
+  }
+  return { buffer, filename: `${po.isService ? 'spk' : 'po'}-${fileSafe(po.transactionNumber)}.pdf` };
 };
 
 /**
@@ -124,14 +141,21 @@ const printPurchaseOrder = async (orderId, site) => {
 const printPurchasePayment = async (paymentId, site) => {
   const payment = await PurchasePayment.findOne({ _id: paymentId, site });
   if (!payment) throw new ApiError(httpStatus.NOT_FOUND, 'Payment voucher tidak ditemukan');
-  const bills = await PurchaseBill.find({ _id: { $in: payment.items.map((i) => i.bill) }, site });
+  const money = await moneyOf(site);
+  const bills = await PurchaseBill.find({ _id: { $in: payment.items.filter((i) => i.bill).map((i) => i.bill) }, site });
   const billOf = new Map(bills.map((b) => [String(b._id), b]));
+  const orders = await PurchaseOrder.find({
+    _id: { $in: payment.items.filter((i) => i.purchaseOrder).map((i) => i.purchaseOrder) },
+    site,
+  });
+  const orderOf = new Map(orders.map((o) => [String(o._id), o]));
 
   const rows = payment.items.map((item, index) => {
-    const bill = billOf.get(String(item.bill));
+    const bill = item.bill && billOf.get(String(item.bill));
+    const order = item.purchaseOrder && orderOf.get(String(item.purchaseOrder));
     return [
       String(index + 1),
-      bill ? bill.transactionNumber : '-',
+      bill ? `Pelunasan ${bill.transactionNumber}` : `Uang muka ${order ? order.transactionNumber : ''}`,
       bill ? bill.vendorInvoiceNumber || '-' : '-',
       bill ? day(bill.dueDate) : '-',
       money(item.amount),
@@ -145,11 +169,10 @@ const printPurchasePayment = async (paymentId, site) => {
       ['Tanggal', day(payment.transactionDate)],
       ['Metode pembayaran', (payment.paymentMethod && payment.paymentMethod.name) || '-'],
       ['No. referensi', payment.referenceNumber || '-'],
-      ['Status', payment.status],
     ],
     columns: [
       { label: 'No', align: 'center' },
-      { label: 'Tagihan' },
+      { label: 'Keterangan' },
       { label: 'No. faktur vendor' },
       { label: 'Jatuh tempo' },
       { label: 'Dibayar', align: 'right' },
@@ -161,10 +184,7 @@ const printPurchasePayment = async (paymentId, site) => {
     ],
     memo: payment.memo,
   });
-  return {
-    buffer: await toPdfBuffer(html),
-    filename: `payment-voucher-${payment.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`,
-  };
+  return { buffer: await toPdfBuffer(html), filename: `payment-voucher-${fileSafe(payment.transactionNumber)}.pdf` };
 };
 
 module.exports = { escapeHtml, renderDocument, toPdfBuffer, printPurchaseOrder, printPurchasePayment };

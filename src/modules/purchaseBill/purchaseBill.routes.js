@@ -10,7 +10,14 @@ const validation = require('./purchaseBill.validations');
 
 const router = express.Router();
 
-const read = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.READ)];
+// payment requests and vouchers are made from bills, returns against them
+const read = [
+  auth(),
+  menuAccess.any(
+    [MENU.PURCHASE, MENU.PURCHASE_PAYMENT_REQUEST, MENU.PURCHASE_PAYMENT, MENU.PURCHASE_RETURN, MENU.PURCHASE_APPROVAL_PAY],
+    ACCESS_METHOD.READ
+  ),
+];
 const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
 const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
@@ -25,6 +32,7 @@ router
   .post(...create, validate(validation.createPurchaseBill), checkPeriodLock, controller.createPurchaseBill)
   .get(...read, validate(validation.getPurchaseBills), controller.getPurchaseBills);
 
+router.get('/sources', ...read, validate(validation.getBillableSources), controller.getBillableSources);
 router.get('/vendor-credits', ...creditRead, validate(validation.getVendorCredits), controller.getVendorCredits);
 
 // reports: declared before `/:billId` so the path is not taken as a bill id

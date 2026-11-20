@@ -21,34 +21,43 @@ const APPROVAL_MODE = {
  * - `legacyMenuIds`: with `defaultRoles`, menus whose custom role holders join the first level.
  */
 const APPROVAL_STEPS = {
-  PURCHASE_REQUEST: {
-    key: 'PURCHASE_REQUEST',
+  PURCHASE_PROCUREMENT: {
+    key: 'PURCHASE_PROCUREMENT',
     feature: 'PURCHASE',
-    label: 'Purchase Request (PR)',
-    menuId: MENU.PURCHASE_APPROVAL_PR,
+    label: 'Pengadaan (pemenang bidding / vendor tunggal)',
+    menuId: MENU.PURCHASE_APPROVAL_PROC,
     parentMenuId: MENU.PURCHASE,
-    supportsAmount: false,
-    defaultRoles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER],
-  },
-  PURCHASE_ORDER: {
-    key: 'PURCHASE_ORDER',
-    feature: 'PURCHASE',
-    label: 'Purchase Order (PO)',
-    menuId: MENU.PURCHASE_APPROVAL_PO,
-    parentMenuId: MENU.PURCHASE,
+    // the amount is the total of the winning quotation
     supportsAmount: true,
-    highValueLimitField: 'purchaseHighValueLimit',
-    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
+  PURCHASE_RECEIPT_SERVICE: {
+    key: 'PURCHASE_RECEIPT_SERVICE',
+    feature: 'PURCHASE',
+    label: 'Berita Acara Pekerjaan Jasa (BAPP)',
+    menuId: MENU.PURCHASE_APPROVAL_BAPP,
+    parentMenuId: MENU.PURCHASE_RECEIPT,
+    // the amount is the value of the accepted work
+    supportsAmount: true,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
   },
   PURCHASE_PAYMENT: {
     key: 'PURCHASE_PAYMENT',
     feature: 'PURCHASE',
-    label: 'Pembayaran Vendor (Payment Voucher)',
+    label: 'Payment Request (uang muka / pelunasan faktur)',
     menuId: MENU.PURCHASE_APPROVAL_PAY,
-    parentMenuId: MENU.PURCHASE,
+    parentMenuId: MENU.PURCHASE_PAYMENT_REQUEST,
     supportsAmount: true,
-    highValueLimitField: 'purchaseHighValueLimit',
-    defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT, ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
   },
   ASSET_WRITE_OFF: {
     key: 'ASSET_WRITE_OFF',

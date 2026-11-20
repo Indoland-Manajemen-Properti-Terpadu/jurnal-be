@@ -151,8 +151,6 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, '.');
       site: siteId,
       transactionNumber: `DEMO-PR/${seq}`,
       transactionDate: date,
-      procurementMode: 'DIRECT',
-      status: 'CONVERTED',
       items: lines.map((l) => ({
         product: products[l.key]._id,
         description: l.name,
@@ -167,7 +165,7 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, '.');
       transactionDate: date,
       vendor: vendor._id,
       purchaseRequest: pr._id,
-      status: 'APPROVED',
+      status: 'SENT',
       items: lines.map((l, i) => ({
         requestItem: pr.items[i]._id,
         product: products[l.key]._id,

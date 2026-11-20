@@ -1,0 +1,180 @@
+/**
+ * Pure procurement rules of a purchase request (FPPBJ) (no mongoose, unit tested): quotation totals, how many
+ * quotations a bidding needs, quotation scoring and what must be filled before the procurement goes to approval.
+ */
+const { calculatePurchaseTotals, AMOUNT_TYPE } = require('../purchase/purchase.calc');
+const { round } = require('../../utils/math');
+const { PROCUREMENT_ROUTE, ITEM_KIND } = require('./purchaseRequest.constant');
+
+/** A bidding above this estimated value needs `MIN_QUOTES_HIGH` quotations, otherwise `MIN_QUOTES_LOW`. */
+const HIGH_VALUE_LIMIT = 10000000;
+const MIN_QUOTES_HIGH = 3;
+const MIN_QUOTES_LOW = 2;
+
+/** Weight of each scoring criterion (sums to 100); each criterion is scored 1 (worst) to 5 (best). */
+const SCORE_CRITERIA = [
+  { key: 'price', label: 'Harga', weight: 45 },
+  { key: 'spec', label: 'Spesifikasi', weight: 30 },
+  { key: 'delivery', label: 'Waktu penyerahan', weight: 15 },
+  { key: 'term', label: 'Termin', weight: 10 },
+];
+
+const idOf = (value) => String((value && (value._id || value.id)) || value || '');
+const isBlank = (value) => !value || !String(value).trim();
+
+/** The line of a quotation for a request item. */
+const quoteLineOf = (quote, itemId) => (quote.lines || []).find((l) => idOf(l.requestItem) === idOf(itemId));
+
+/** The price used for a line: the negotiated final price when there is one. */
+const priceOfLine = (line) =>
+  line.finalPrice !== null && line.finalPrice !== undefined ? Number(line.finalPrice) : Number(line.unitPrice);
+
+/** Whether the quotation prices every item of the request. */
+const isQuoteComplete = (items, quote) =>
+  items.length > 0 &&
+  items.every((item) => {
+    const line = quoteLineOf(quote, item._id || item.id);
+    return !!line && Number(line.unitPrice) >= 0 && line.unitPrice !== null && line.unitPrice !== undefined;
+  });
+
+/**
+ * Totals of a quotation over the request items, with the final prices.
+ * @param {Array} items - request items `{ _id, quantity }`
+ * @param {Object} quote
+ * @param {Function} taxRateOf - tax id -> rate in percent
+ * @param {number} [precision=2]
+ * @returns {{ complete: boolean, subtotal: number, discountAmount: number, taxAmount: number,
+ *   shippingAmount: number, total: number }}
+ */
+const quoteTotals = (items, quote, taxRateOf = () => 0, precision = 2) => {
+  const lines = items
+    .map((item) => ({ item, line: quoteLineOf(quote, item._id || item.id) }))
+    .filter(({ line }) => !!line)
+    .map(({ item, line }) => ({
+      quantity: Number(item.quantity),
+      unitPrice: priceOfLine(line),
+      taxRate: line.tax ? Number(taxRateOf(line.tax)) || 0 : 0,
+    }));
+  const totals = calculatePurchaseTotals(
+    {
+      items: lines,
+      isPriceIncludeTax: !!quote.isPriceIncludeTax,
+      discountType: AMOUNT_TYPE.NOMINAL,
+      discountValue: Number(quote.discountAmount) || 0,
+    },
+    precision
+  );
+  const shippingAmount = round(Number(quote.shippingAmount) || 0, precision);
+  return {
+    complete: isQuoteComplete(items, quote),
+    subtotal: totals.subtotal,
+    discountAmount: totals.discountAmount,
+    taxAmount: totals.taxAmount,
+    shippingAmount,
+    total: round(totals.total + shippingAmount, precision),
+  };
+};
+
+/**
+ * Estimated value of the procurement: the winner's total, else the lowest complete quotation, else 0.
+ * @returns {number}
+ */
+const estimatedValue = (items, procurement, taxRateOf, precision) => {
+  const quotes = (procurement && procurement.quotes) || [];
+  const complete = quotes.map((q) => ({ q, t: quoteTotals(items, q, taxRateOf, precision) })).filter((x) => x.t.complete);
+  if (complete.length === 0) return 0;
+  const winner = complete.find((x) => procurement.winner && idOf(x.q.vendor) === idOf(procurement.winner));
+  if (winner) return winner.t.total;
+  return Math.min(...complete.map((x) => x.t.total));
+};
+
+/** Quotations a bidding needs for this estimated value. */
+const minQuotesFor = (value) => (value > HIGH_VALUE_LIMIT ? MIN_QUOTES_HIGH : MIN_QUOTES_LOW);
+
+/**
+ * Weighted score of a quotation, 1 to 5, or null while a criterion is not scored.
+ * @param {Object} scores - `{ price, spec, delivery, term }`
+ */
+const scoreOf = (scores) => {
+  if (!scores) return null;
+  if (SCORE_CRITERIA.some((c) => !(Number(scores[c.key]) >= 1 && Number(scores[c.key]) <= 5))) return null;
+  const weights = SCORE_CRITERIA.reduce((sum, c) => sum + c.weight, 0);
+  return round(SCORE_CRITERIA.reduce((sum, c) => sum + Number(scores[c.key]) * c.weight, 0) / weights, 2);
+};
+
+/** The quotation of the winning vendor. */
+const winnerQuote = (procurement) => {
+  if (!procurement || !procurement.winner) return null;
+  return (procurement.quotes || []).find((q) => idOf(q.vendor) === idOf(procurement.winner)) || null;
+};
+
+/** Whether every item is a service: the order is then a work order (SPK) instead of a PO. */
+const isServiceOrder = (items) => items.length > 0 && items.every((i) => i.kind === ITEM_KIND.SERVICE);
+
+/**
+ * What still blocks sending the procurement to approval, as messages for the user. Empty when it can be sent.
+ * - a route must be chosen; a single vendor needs its reason and exactly the one quotation that is used;
+ * - a bidding needs the minimum number of complete quotations, or a reason why there are fewer;
+ * - the winner must have a complete quotation; a winner that is not the cheapest needs the reason;
+ * - a final price above the quoted price needs the negotiation note.
+ * @returns {string[]}
+ */
+const submitErrors = (items, procurement, taxRateOf, precision) => {
+  const errors = [];
+  const proc = procurement || {};
+  const quotes = proc.quotes || [];
+  if (!Object.values(PROCUREMENT_ROUTE).includes(proc.route)) return ['Pilih jalur pengadaan (bidding atau vendor tunggal)'];
+  if (items.length === 0) return ['Permintaan tidak punya item'];
+
+  const totals = quotes.map((q) => ({ q, t: quoteTotals(items, q, taxRateOf, precision) }));
+  const complete = totals.filter((x) => x.t.complete);
+
+  if (proc.route === PROCUREMENT_ROUTE.SINGLE) {
+    if (isBlank(proc.singleReason)) errors.push('Alasan vendor tunggal wajib diisi');
+    if (quotes.length === 0) errors.push('Isi penawaran dari vendor tunggal');
+  } else {
+    const needed = minQuotesFor(estimatedValue(items, proc, taxRateOf, precision));
+    if (complete.length < needed && isBlank(proc.belowMinQuotesReason)) {
+      errors.push(`Bidding butuh minimal ${needed} penawaran lengkap, sekarang baru ada ${complete.length}`);
+    }
+  }
+
+  const winner = totals.find((x) => proc.winner && idOf(x.q.vendor) === idOf(proc.winner));
+  if (!winner) {
+    errors.push('Pilih vendor pemenang');
+    return errors;
+  }
+  if (!winner.t.complete) errors.push('Penawaran pemenang harus berisi harga untuk semua item');
+
+  if (proc.route === PROCUREMENT_ROUTE.BIDDING && complete.length > 0) {
+    const cheapest = Math.min(...complete.map((x) => x.t.total));
+    if (winner.t.total > cheapest && isBlank(proc.reason)) {
+      errors.push('Pemenang bukan penawaran termurah: alasan pemilihan wajib diisi');
+    }
+  }
+
+  const raised = (winner.q.lines || []).some(
+    (l) => l.finalPrice !== null && l.finalPrice !== undefined && Number(l.finalPrice) > Number(l.unitPrice)
+  );
+  if (raised && isBlank(proc.negotiationNote)) {
+    errors.push('Harga final lebih tinggi dari harga penawaran: catatan negosiasi wajib diisi');
+  }
+  return errors;
+};
+
+module.exports = {
+  HIGH_VALUE_LIMIT,
+  MIN_QUOTES_HIGH,
+  MIN_QUOTES_LOW,
+  SCORE_CRITERIA,
+  quoteLineOf,
+  priceOfLine,
+  isQuoteComplete,
+  quoteTotals,
+  estimatedValue,
+  minQuotesFor,
+  scoreOf,
+  winnerQuote,
+  isServiceOrder,
+  submitErrors,
+};

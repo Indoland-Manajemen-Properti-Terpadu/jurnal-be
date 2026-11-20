@@ -31,6 +31,7 @@ const AssetReportModule = require('../../modules/assetReport');
 const WarehouseModule = require('../../modules/warehouse');
 const StockModule = require('../../modules/stock');
 const PaymentTermModule = require('../../modules/paymentTerm');
+const DepartmentModule = require('../../modules/department');
 const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
 const SaleModule = require('../../modules/sale');
@@ -44,6 +45,7 @@ const GoodsReceiptModule = require('../../modules/goodsReceipt');
 const PurchaseBillModule = require('../../modules/purchaseBill');
 const PurchasePaymentModule = require('../../modules/purchasePayment');
 const PurchaseReturnModule = require('../../modules/purchaseReturn');
+const PurchaseDashboardModule = require('../../modules/purchaseDashboard');
 const ApprovalModule = require('../../modules/approval');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 const BackupModule = require('../../modules/backup');
@@ -202,6 +204,10 @@ const defaultRoutes = [
     route: SaleReturnModule.routes,
   },
   {
+    path: '/departments',
+    route: DepartmentModule.routes,
+  },
+  {
     path: '/purchase-requests',
     route: PurchaseRequestModule.routes,
   },
@@ -218,12 +224,20 @@ const defaultRoutes = [
     route: PurchaseBillModule.routes,
   },
   {
+    path: '/purchase-payment-requests',
+    route: PurchasePaymentModule.paymentRequest.routes,
+  },
+  {
     path: '/purchase-payments',
     route: PurchasePaymentModule.routes,
   },
   {
     path: '/purchase-returns',
     route: PurchaseReturnModule.routes,
+  },
+  {
+    path: '/purchase-dashboard',
+    route: PurchaseDashboardModule.routes,
   },
   {
     path: '/approval-rules',

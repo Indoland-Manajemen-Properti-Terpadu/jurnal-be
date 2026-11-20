@@ -1,32 +1,85 @@
+/**
+ * Purchase request (FPPBJ: Formulir Permintaan Pembelian Barang/Jasa).
+ * DRAFT -> SUBMITTED -> (accounting) VERIFIED | RETURNED -> IN_PROCUREMENT -> COMPLETED (accounting made the order
+ * of the approved procurement).
+ * RETURNED goes back to the requester to fix and submit again. CANCELLED until the orders are made.
+ */
 const PR_STATUS = {
   DRAFT: 'DRAFT',
-  PENDING_APPROVAL: 'PENDING_APPROVAL',
-  APPROVED: 'APPROVED',
-  REJECTED: 'REJECTED',
-  VENDOR_SELECTED: 'VENDOR_SELECTED',
-  CONVERTED: 'CONVERTED',
+  SUBMITTED: 'SUBMITTED',
+  VERIFIED: 'VERIFIED',
+  RETURNED: 'RETURNED',
+  IN_PROCUREMENT: 'IN_PROCUREMENT',
+  COMPLETED: 'COMPLETED',
   CANCELLED: 'CANCELLED',
 };
 
-/**
- * `WITH_QUOTATION`: vendor quotations are collected after approval and one is chosen before the PO.
- * `DIRECT`: the PO is made straight from the approved PR (no quotation).
- */
-const PROCUREMENT_MODE = {
-  WITH_QUOTATION: 'WITH_QUOTATION',
-  DIRECT: 'DIRECT',
+const PR_STATUS_LABEL = {
+  [PR_STATUS.DRAFT]: 'Draf',
+  [PR_STATUS.SUBMITTED]: 'Diajukan',
+  [PR_STATUS.VERIFIED]: 'Diverifikasi',
+  [PR_STATUS.RETURNED]: 'Dikembalikan',
+  [PR_STATUS.IN_PROCUREMENT]: 'Dalam pengadaan',
+  [PR_STATUS.COMPLETED]: 'Selesai',
+  [PR_STATUS.CANCELLED]: 'Dibatalkan',
 };
 
-/** A PR can be edited and sent (again) to approval only in these statuses. */
-const PR_EDITABLE_STATUSES = [PR_STATUS.DRAFT, PR_STATUS.REJECTED];
+/** The requester can edit and submit (again) only in these statuses. */
+const PR_EDITABLE_STATUSES = [PR_STATUS.DRAFT, PR_STATUS.RETURNED];
 
-/** A PR can be cancelled until it became a PO. */
+/** Can be cancelled until the orders are made. */
 const PR_CANCELLABLE_STATUSES = [
   PR_STATUS.DRAFT,
-  PR_STATUS.PENDING_APPROVAL,
-  PR_STATUS.APPROVED,
-  PR_STATUS.REJECTED,
-  PR_STATUS.VENDOR_SELECTED,
+  PR_STATUS.SUBMITTED,
+  PR_STATUS.VERIFIED,
+  PR_STATUS.RETURNED,
+  PR_STATUS.IN_PROCUREMENT,
 ];
 
-module.exports = { PR_STATUS, PROCUREMENT_MODE, PR_EDITABLE_STATUSES, PR_CANCELLABLE_STATUSES };
+/** Goods or service: a request of services only becomes a work order (SPK) and is received with a BAPP. */
+const ITEM_KIND = {
+  GOODS: 'GOODS',
+  SERVICE: 'SERVICE',
+};
+
+/** Bidding between vendors, or one vendor with a reason. */
+const PROCUREMENT_ROUTE = {
+  BIDDING: 'BIDDING',
+  SINGLE: 'SINGLE',
+};
+
+const PROCUREMENT_ROUTE_LABEL = {
+  [PROCUREMENT_ROUTE.BIDDING]: 'Bidding',
+  [PROCUREMENT_ROUTE.SINGLE]: 'Vendor tunggal',
+};
+
+/** Procurement of a verified request: filled by accounting, approved through the approval rule. */
+const PROCUREMENT_STATUS = {
+  DRAFT: 'DRAFT',
+  SUBMITTED: 'SUBMITTED',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+};
+
+const PROCUREMENT_STATUS_LABEL = {
+  [PROCUREMENT_STATUS.DRAFT]: 'Draf',
+  [PROCUREMENT_STATUS.SUBMITTED]: 'Menunggu approval',
+  [PROCUREMENT_STATUS.APPROVED]: 'Disetujui',
+  [PROCUREMENT_STATUS.REJECTED]: 'Ditolak',
+};
+
+/** The procurement can be changed in these statuses. */
+const PROCUREMENT_EDITABLE_STATUSES = [PROCUREMENT_STATUS.DRAFT, PROCUREMENT_STATUS.REJECTED];
+
+module.exports = {
+  PR_STATUS,
+  PR_STATUS_LABEL,
+  PR_EDITABLE_STATUSES,
+  PR_CANCELLABLE_STATUSES,
+  ITEM_KIND,
+  PROCUREMENT_ROUTE,
+  PROCUREMENT_ROUTE_LABEL,
+  PROCUREMENT_STATUS,
+  PROCUREMENT_STATUS_LABEL,
+  PROCUREMENT_EDITABLE_STATUSES,
+};

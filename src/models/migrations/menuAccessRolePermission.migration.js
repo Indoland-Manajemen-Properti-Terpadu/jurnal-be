@@ -45,7 +45,7 @@ const dataAccessRole = [
     isDefault: true,
     description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
 • Lock Period dan Tutup Buku: bisa membuat dan mengubah, tapi tidak bisa membuka kembali (reopen) Tutup Buku; itu hak Super Admin
-• Pembelian: semua dokumen dan laporan hutang; default menyetujui pembayaran vendor (diatur di Pengaturan > Alur Persetujuan)
+• Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
@@ -53,49 +53,52 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.BANKER,
     isDefault: true,
     description:
-      'Mencatat dana reimbursement kas kecil diterima (pembayaran dari bank). Fitur Bank & Cash lainnya belum tersedia.',
+      'Kasir: mencatat dana reimbursement kas kecil diterima dan membayar payment request pembelian yang sudah disetujui (payment voucher). Bisa mengajukan permintaan pembelian. Fitur Bank & Cash lainnya belum tersedia.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.REC_CLERK,
     isDefault: true,
-    description: 'Mengelola penjualan (invoice dan pembayaran), kontak, dan produk. Bisa mengajukan kasbon.',
+    description:
+      'Mengelola penjualan (invoice dan pembayaran), kontak, dan produk. Bisa mengajukan kasbon dan permintaan pembelian.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.PAY_CLERK,
     isDefault: true,
-    description: `Mengelola pembelian (PR, PO, penerimaan, tagihan vendor, dan payment voucher), kontak, dan produk. Bisa mengajukan kasbon.
-• Tidak bisa menyetujui PR, PO, atau pembayaran, dan tidak bisa membatalkan dokumen pembelian`,
+    description: `Menyiapkan dokumen pembelian (verifikasi permintaan, pengadaan, PO/SPK, faktur, payment request, retur), kontak, dan produk. Bisa mengajukan kasbon.
+• Tidak bisa menyetujui pengadaan, BAPP, atau payment request, dan tidak bisa membatalkan dokumen pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.EXP_CLERK,
     isDefault: true,
     description: `Mengelola kontak dan menjalankan kas kecil sebagai custodian.
 • Kas kecil: membuat voucher, opname, mengajukan reimbursement, menyerahkan dan memeriksa kasbon
+• Bisa mengajukan permintaan pembelian
 • Fitur biaya (Cost) belum tersedia`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.WAREHOUSING,
     isDefault: true,
-    description: 'Mengelola produk, kategori, satuan, pajak, dan gudang. Bisa mengajukan kasbon.',
+    description: `Mengelola produk, kategori, satuan, pajak, dan gudang. Bisa mengajukan kasbon dan permintaan pembelian.
+• Pembelian (Gudang / PIC jasa): mencatat penerimaan barang (FPB) dan mengajukan BAPP atas PO/SPK, serta membuat retur pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.PRODUCTION,
     isDefault: true,
-    description: 'Bisa mengajukan kasbon. Fitur Production belum tersedia.',
+    description: 'Bisa mengajukan kasbon dan permintaan pembelian. Fitur Production belum tersedia.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat pertama (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui purchase request (PR; diatur di Pengaturan > Alur Persetujuan)
-• Bisa mengajukan kasbon`,
+• Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat akhir, setelah Chief Finance (diatur di Pengaturan > Alur Persetujuan)
+• Bisa mengajukan kasbon dan permintaan pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui PO dan pembayaran vendor (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
-• Bisa mengajukan kasbon`,
+• Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat pertama (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
+• Bisa mengajukan kasbon dan permintaan pembelian`,
   },
 ];
 
@@ -122,6 +125,17 @@ const setCRUD =
 // every staff role may request a cash advance (kasbon); approving and paying it out are separate menus
 const advanceRequester = { menuId: MENU.PETTY_CASH_ADVANCE, ...allTrue };
 
+// every staff role may request a purchase (FPPBJ) and sees its own requests; verifying them is a separate menu
+const purchaseRequester = { menuId: MENU.PURCHASE_FPPBJ, ...allTrue };
+
+// who approves a procurement, a BAPP or a payment request is set in Settings > Alur Persetujuan, which gives the
+// approval menus to the chosen roles (a sub menu would otherwise inherit the parent's rights)
+const noPurchaseApprovals = [
+  { menuId: MENU.PURCHASE_APPROVAL_PROC },
+  { menuId: MENU.PURCHASE_APPROVAL_BAPP },
+  { menuId: MENU.PURCHASE_APPROVAL_PAY },
+];
+
 const dataPermission = [
   // 0 - Super Admin
   menuMigration.data.map(
@@ -143,6 +157,7 @@ const dataPermission = [
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
       // managing sites is for the platform owner, not for the admin of a single site
       { menuId: MENU.SETTING_SITE },
+      purchaseRequester,
     ])
   ),
   // 2 - Accountant (Finance: approves and controls petty cash)
@@ -162,23 +177,26 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_APPROVAL_VCH },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV_VERIFY },
-      // purchase: everything except approving PRs and POs (approved by Building Manager and Chief Finance)
+      // purchase (accounting): requests, verification, procurement, orders, bills, payment requests, returns and
+      // reports; receipts are recorded by the warehouse / service PIC and vouchers paid by the cashier
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
-      // who approves is set in Settings > Alur Persetujuan, which gives the approval menus to the chosen roles
-      { menuId: MENU.PURCHASE_APPROVAL_PR },
-      { menuId: MENU.PURCHASE_APPROVAL_PO },
+      { menuId: MENU.PURCHASE_RECEIPT, read: tr },
+      { menuId: MENU.PURCHASE_PAYMENT, read: tr },
+      ...noPurchaseApprovals,
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
       // the sub menus of Asset follow it (submitting a berita acara: create and read); approving is given by the approval rule
       { menuId: MENU.ASSET_WRITE_OFF_APPROVAL },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
-      { menuId: MENU.PURCHASE_APPROVAL_PAY },
     ])
   ),
-  // 3 - Banker (pays reimbursements from the bank)
+  // 3 - Banker (cashier: pays reimbursements and approved purchase payment requests from the bank)
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.PETTY_CASH, read: tr },
       { menuId: MENU.PETTY_CASH_DISBURSE, ...allTrue },
+      { menuId: MENU.PURCHASE_PAYMENT, ...allTrue },
+      { menuId: MENU.PURCHASE_PAYMENT_REQUEST, read: tr },
+      purchaseRequester,
     ])
   ),
   // 4 - Receivable Clerk
@@ -188,6 +206,7 @@ const dataPermission = [
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       advanceRequester,
+      purchaseRequester,
     ])
   ),
   // 5 - Payable Clerk (prepares purchase documents; cannot void or approve)
@@ -196,11 +215,12 @@ const dataPermission = [
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, create: tr, read: tr, update: tr },
+      { menuId: MENU.PURCHASE_RECEIPT, read: tr },
+      { menuId: MENU.PURCHASE_PAYMENT, read: tr },
       { menuId: MENU.STOCK, read: tr },
-      { menuId: MENU.PURCHASE_APPROVAL_PR },
-      { menuId: MENU.PURCHASE_APPROVAL_PO },
-      { menuId: MENU.PURCHASE_APPROVAL_PAY },
+      ...noPurchaseApprovals,
       advanceRequester,
+      purchaseRequester,
     ])
   ),
   // 6 - Expenditure Clerk (petty cash custodian)
@@ -213,6 +233,7 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_REIMBURSEMENT, ...allTrue },
       { menuId: MENU.PETTY_CASH_CUSTODIAN, ...allTrue },
       advanceRequester,
+      purchaseRequester,
     ])
   ),
   // 7 - Warehousing
@@ -220,14 +241,25 @@ const dataPermission = [
     setCRUD([
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
+      // warehouse / service PIC: receives goods (FPB) and records service acceptance (BAPP) against sent orders
+      { menuId: MENU.PURCHASE, read: tr },
+      { menuId: MENU.PURCHASE_RECEIPT, ...allTrue },
+      { menuId: MENU.PURCHASE_RETURN, create: tr, read: tr, update: tr },
       advanceRequester,
+      purchaseRequester,
     ])
   ),
   // 8 - Production (no feature yet)
-  menuMigration.data.map(setCRUD([advanceRequester])),
-  // 9 - Building Manager (first approval of petty cash counts and reimbursements, by the rules of Alur Persetujuan)
+  menuMigration.data.map(setCRUD([advanceRequester, purchaseRequester])),
+  // 9 - Building Manager (approves petty cash and, by the rules of Alur Persetujuan, procurement, BAPP and payment
+  // requests)
   menuMigration.data.map(
-    setCRUD([{ menuId: MENU.PETTY_CASH, read: tr }, { menuId: MENU.PURCHASE, read: tr }, advanceRequester])
+    setCRUD([
+      { menuId: MENU.PETTY_CASH, read: tr },
+      { menuId: MENU.PURCHASE, read: tr },
+      advanceRequester,
+      purchaseRequester,
+    ])
   ),
   // 10 - Chief Finance (last approval of petty cash counts and reimbursements, by the rules of Alur Persetujuan)
   menuMigration.data.map(
@@ -237,6 +269,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_REPORT, read: tr },
       { menuId: MENU.SALES_REPORT, read: tr },
       advanceRequester,
+      purchaseRequester,
     ])
   ),
 ];
