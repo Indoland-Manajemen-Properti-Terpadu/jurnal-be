@@ -913,7 +913,7 @@ const _approveSaleRemoveItemChange = async (pendingChange, siteId) => {
   if (itemToRemove.journalTransaction) {
     const journalId = itemToRemove.journalTransaction._id || itemToRemove.journalTransaction;
     try {
-      await journalService.voidJournalTransaction(journalId, API_ACTOR);
+      await journalService.voidJournalTransaction(journalId, API_ACTOR, { bypassSourceBlock: true });
     } catch (err) {
       logger.error(`Failed to void journal ${journalId} for removed item:`, err);
     }

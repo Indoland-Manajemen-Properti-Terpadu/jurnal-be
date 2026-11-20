@@ -14,6 +14,8 @@ const orderItemSchema = mongoose.Schema({
   amount: { type: Number, required: true, min: 0 },
   // share of the document discount
   discountAmount: { type: Number, default: 0 },
+  // quantity billed by invoices that are not void; `remainingQty` is worked out when read (saleOrder.logic.js)
+  invoicedQty: { type: Number, default: 0, min: 0 },
 });
 
 const saleOrderSchema = mongoose.Schema(
@@ -46,8 +48,19 @@ const saleOrderSchema = mongoose.Schema(
     // "Pesan di Pesanan": printed on the order
     message: { type: String, trim: true, default: '' },
     memo: { type: String, trim: true, default: '' },
-    // the invoice made from this order (the order is COMPLETED while it exists; a void invoice frees the order)
+    // the latest invoice made from this order
     sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', autopopulate: false, default: null },
+    // every invoice that still bills this order and what each took from the lines; a void invoice gives it back
+    invoices: {
+      type: [
+        {
+          _id: false,
+          sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', autopopulate: false, required: true },
+          items: [{ _id: false, item: mongoose.Schema.Types.ObjectId, quantity: Number }],
+        },
+      ],
+      default: [],
+    },
     // who the order was emailed to (kept so "Kirim Ulang Email" starts from them)
     emails: [{ type: String, trim: true }],
     sentAt: { type: Date },

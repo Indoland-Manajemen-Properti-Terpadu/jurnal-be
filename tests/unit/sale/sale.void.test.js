@@ -118,8 +118,14 @@ describe('voidSaleById', () => {
     expect(result.status).toBe('VOID');
     expect(result.remainingAmount).toBe(0);
     expect(journalService.voidJournalTransaction).toHaveBeenCalledTimes(2);
-    expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('j1', 'user1', { session: mockSession });
-    expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('j2', 'user1', { session: mockSession });
+    expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('j1', 'user1', {
+      session: mockSession,
+      bypassSourceBlock: true,
+    });
+    expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('j2', 'user1', {
+      session: mockSession,
+      bypassSourceBlock: true,
+    });
     expect(sale.save).toHaveBeenCalledWith({ session: mockSession });
     expect(mockSession.commitTransaction).toHaveBeenCalled();
     expect(mockSession.abortTransaction).not.toHaveBeenCalled();

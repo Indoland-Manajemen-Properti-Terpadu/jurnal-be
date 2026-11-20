@@ -23,6 +23,7 @@ const {
 const { Site } = require('../../models/site.model');
 const { Account } = require('../account/account.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
+const { assertActivePaymentTerm } = require('../paymentTerm/paymentTerm.guard');
 const { PendingChange } = require('../pendingChange/pendingChange.model');
 const { PENDING_CHANGE_TYPE, PENDING_CHANGE_STATUS } = require('../pendingChange/pendingChange.constant');
 const pendingChangeService = require('../pendingChange/pendingChange.service');
@@ -449,6 +450,7 @@ const createSale = async (data, performedBy = null) => {
     if (!paymentTerm) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Payment term not found');
     }
+    await assertActivePaymentTerm(paymentTerm._id, saleData.site);
 
     // If not Custom (days > 0), calculate due date from transaction date
     if (paymentTerm.name !== 'Custom') {
@@ -542,7 +544,7 @@ const createSale = async (data, performedBy = null) => {
     // loaded here: the order module reaches the sale models, so a top-level require would be circular
     // eslint-disable-next-line global-require
     const saleOrderService = require('../saleOrder/saleOrder.service');
-    await saleOrderService.claimForInvoice(saleData.saleOrder, saleId, customer._id, saleData.site);
+    await saleOrderService.claimForInvoice(saleData.saleOrder, saleId, customer._id, saleData.site, saleData.items);
   }
 
   // Sales with an externalId come from an external system and must not exist without their journals,
@@ -1059,6 +1061,9 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
     updateData.attachments = [...(sale.attachments || []).map((a) => a._id || a), ...attachments.map((a) => a._id)];
   }
 
+  // only a newly chosen term must be active, so an invoice that holds a term turned off later can still be edited
+  if (updateData.paymentTerm) await assertActivePaymentTerm(updateData.paymentTerm, siteId, sale.paymentTerm);
+
   // Validate due date with payment term
   if (updateData.paymentTerm || updateData.dueDate) {
     const ptId = updateData.paymentTerm || sale.paymentTerm;
@@ -1181,7 +1186,7 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
     for (const item of sale.items) {
       if (item.journalTransaction) {
         const journalId = item.journalTransaction._id || item.journalTransaction;
-        await journalService.voidJournalTransaction(journalId, performedBy, { session });
+        await journalService.voidJournalTransaction(journalId, performedBy, { session, bypassSourceBlock: true });
       }
     }
 

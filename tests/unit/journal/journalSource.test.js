@@ -36,3 +36,15 @@ describe('isSaleReturnSource', () => {
     expect(isSaleReturnSource(undefined)).toBe(false);
   });
 });
+
+const { isSaleInvoiceSource, isSalePaymentSource } = require('../../../src/modules/journal/journal.source');
+
+describe('isSaleInvoiceSource / isSalePaymentSource', () => {
+  test('match only their own source', () => {
+    expect(isSaleInvoiceSource('SALE')).toBe(true);
+    expect(isSaleInvoiceSource('SALE_PAYMENT')).toBe(false);
+    expect(isSalePaymentSource('SALE_PAYMENT')).toBe(true);
+    expect(isSalePaymentSource('SALE')).toBe(false);
+    expect(isSalePaymentSource(null)).toBe(false);
+  });
+});

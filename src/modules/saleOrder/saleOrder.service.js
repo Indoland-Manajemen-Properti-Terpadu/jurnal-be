@@ -5,7 +5,18 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { SaleOrder } = require('./saleOrder.model');
 const { ORDER_STATUS, ORDER_ACTION } = require('./saleOrder.constant');
-const { assertTransition, tabFilter, summarize, getDisplayStatus } = require('./saleOrder.logic');
+const {
+  INVOICEABLE_STATUSES,
+  assertTransition,
+  tabFilter,
+  summarize,
+  getDisplayStatus,
+  withProgress,
+  statusFromProgress,
+  planInvoice,
+  roundQty,
+  buildInvoiceList,
+} = require('./saleOrder.logic');
 const { buildUpdateSet, jakartaToday, addDays } = require('../saleQuote/saleQuote.logic');
 const { SaleQuote } = require('../saleQuote/saleQuote.model');
 const { QUOTE_STATUS } = require('../saleQuote/saleQuote.constant');
@@ -48,7 +59,10 @@ const getSaleOrderById = async (orderId, site, { session } = {}) => {
 };
 
 /** Order as the API returns it: the document plus the status shown to users and the decimal places of amounts. */
-const present = (doc, precision) => ({ ...doc.toJSON(), displayStatus: getDisplayStatus(doc), precision });
+const present = (doc, precision) => {
+  const json = doc.toJSON();
+  return { ...json, items: withProgress(json.items), displayStatus: getDisplayStatus(doc), precision };
+};
 
 /**
  * Give the presented orders `quote` and `sale` as `{ id, transactionNumber }` instead of bare ids, so the page can show
@@ -58,17 +72,31 @@ const present = (doc, precision) => ({ ...doc.toJSON(), displayStatus: getDispla
  */
 const withLinkedNumbers = async (orders) => {
   const idsOf = (field) => [...new Set(orders.filter((order) => order[field]).map((order) => String(order[field])))];
-  const numbers = (Model, ids) =>
-    ids.length === 0
-      ? []
-      : Model.find({ _id: { $in: ids } }, { transactionNumber: 1 })
-          .setOptions({ autopopulate: false })
-          .lean();
+  const saleIds = [
+    ...new Set(
+      orders
+        .flatMap((order) => [order.sale, ...(order.invoices || []).map((entry) => entry.sale)])
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
   const [quotes, sales] = await Promise.all([
-    numbers(SaleQuote, idsOf('quote')),
-    numbers(mongoose.models.Sale, idsOf('sale')),
+    idsOf('quote').length === 0
+      ? []
+      : SaleQuote.find({ _id: { $in: idsOf('quote') } }, { transactionNumber: 1 })
+          .setOptions({ autopopulate: false })
+          .lean(),
+    saleIds.length === 0
+      ? []
+      : mongoose.models.Sale.find(
+          { _id: { $in: saleIds } },
+          { transactionNumber: 1, transactionDate: 1, status: 1, finalAmount: 1, returnedAmount: 1 }
+        )
+          .setOptions({ autopopulate: false })
+          .lean(),
   ]);
-  return attachRefs(attachRefs(orders, 'quote', quotes), 'sale', sales);
+  const withInvoices = orders.map((order) => ({ ...order, ...buildInvoiceList(order, sales) }));
+  return attachRefs(attachRefs(withInvoices, 'quote', quotes), 'sale', sales);
 };
 
 /** One order for the API, with its links as `{ id, transactionNumber }` like in the list, so a page can swap it in. */
@@ -189,7 +217,7 @@ const getSaleOrders = async (site, query = {}) => {
   const base = baseListFilter(site, query);
   const narrowing = [];
   if (query.tab) narrowing.push(tabFilter(query.tab));
-  if (query.status) narrowing.push({ status: query.status });
+  if (query.status) narrowing.push({ status: { $in: [].concat(query.status) } });
   const filter = narrowing.length > 0 ? { $and: [base, ...narrowing] } : base;
 
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
@@ -220,7 +248,7 @@ const updateSaleOrder = async (orderId, data, site, userId) => {
   const transactionDate = data.transactionDate || doc.transactionDate;
   const targetDate = data.targetDate !== undefined ? data.targetDate : doc.targetDate;
   if (targetDate) assertNotBefore(transactionDate, targetDate, TARGET_MESSAGE);
-  await assertReferences(data, site);
+  await assertReferences(data, site, doc.paymentTerm);
 
   const { items, ...rest } = data;
   const source = items ? cleanItems(items) : storedItems(doc);
@@ -421,38 +449,125 @@ const duplicateSaleOrder = async (orderId, site, userId) => {
   return createSaleOrder({ ...copyOf(doc), transactionDate: today, targetDate }, site, userId);
 };
 
+/** Give back what `claims` took from the order lines (negative `$inc`). */
+const returnQuantities = (orderId, site, claims, session) =>
+  Promise.all(
+    claims.map(({ item, quantity }) =>
+      SaleOrder.updateOne(
+        { _id: orderId, site, 'items._id': item },
+        { $inc: { 'items.$.invoicedQty': -quantity } },
+        { session }
+      )
+    )
+  );
+
 /**
- * Claim a confirmed order for the invoice `saleId` that is about to be made: the order becomes COMPLETED and points
- * to the invoice. The update is conditional (`CONFIRMED`, no invoice yet), so two invoices cannot be made from one
- * order. The invoice must be for the order's customer. Called by the invoice service before it saves the invoice,
- * which calls `releaseFromInvoice` when saving fails.
- * @throws {ApiError} 404 (no such order), 400 (not confirmed, other customer), 409 (already invoiced)
+ * Take the quantity of an invoice from the order lines. Each line is updated only while `invoicedQty` plus the quantity
+ * stays within `quantity` (conditional, so two invoices made at the same time cannot bill more than the order), then the
+ * order is PARTIALLY_INVOICED or COMPLETED and records the invoice. A line that fails gives back the lines taken so far.
+ * Called by the invoice service before it saves the invoice, which calls `releaseFromInvoice` when saving fails.
+ * @param {*} orderId
+ * @param {*} saleId - the invoice about to be saved
+ * @param {*} customerId
+ * @param {*} site
+ * @param {Array<{saleOrderItem?: *, quantity: number}>} [lines] - invoice lines, see `planInvoice`
+ * @throws {ApiError} 404 (no such order), 400 (not invoiceable, other customer, unknown line), 409 (nothing left or
+ * more than what is left)
  */
-const claimForInvoice = async (orderId, saleId, customerId, site) => {
+const claimForInvoice = async (orderId, saleId, customerId, site, lines = []) => {
   const doc = await getSaleOrderById(orderId, site);
-  if (doc.sale) throw new ApiError(httpStatus.CONFLICT, 'Pesanan ini sudah difakturkan');
+  if (doc.status === ORDER_STATUS.COMPLETED)
+    throw new ApiError(httpStatus.CONFLICT, 'Pesanan ini sudah difakturkan seluruhnya');
   guardTransition(doc, ORDER_ACTION.INVOICE);
   if (String(idOf(doc.customer)) !== String(customerId)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Pelanggan faktur harus sama dengan pelanggan pesanan');
   }
-  const claimed = await SaleOrder.findOneAndUpdate(
-    { _id: orderId, site, deleted: false, status: ORDER_STATUS.CONFIRMED, sale: null },
-    { $set: { status: ORDER_STATUS.COMPLETED, sale: saleId } }
-  );
-  if (!claimed) throw new ApiError(httpStatus.CONFLICT, 'Pesanan ini sudah difakturkan atau statusnya berubah');
-  logger.info('Pesanan difakturkan', { id: orderId, sale: String(saleId) });
+
+  let plan;
+  try {
+    plan = planInvoice(doc.toJSON().items, lines);
+  } catch (error) {
+    const status = {
+      UNKNOWN_ITEM: httpStatus.BAD_REQUEST,
+      OVER_REMAINING: httpStatus.CONFLICT,
+      NOTHING_LEFT: httpStatus.CONFLICT,
+    }[error.code];
+    if (status) throw new ApiError(status, error.message);
+    throw error;
+  }
+
+  const taken = [];
+  try {
+    // eslint-disable-next-line no-restricted-syntax
+    for (const claim of plan) {
+      const line = doc.items.id(claim.item);
+      const room = roundQty(line.quantity - claim.quantity) + 1e-9;
+      // eslint-disable-next-line no-await-in-loop
+      const result = await SaleOrder.updateOne(
+        {
+          _id: orderId,
+          site,
+          deleted: false,
+          status: { $in: INVOICEABLE_STATUSES },
+          items: {
+            $elemMatch: {
+              _id: claim.item,
+              quantity: line.quantity,
+              $or: [{ invoicedQty: { $lte: room } }, { invoicedQty: { $exists: false } }],
+            },
+          },
+        },
+        { $inc: { 'items.$.invoicedQty': claim.quantity } }
+      );
+      if (result.modifiedCount !== 1) {
+        throw new ApiError(httpStatus.CONFLICT, 'Sisa pesanan berubah atau sudah difakturkan, muat ulang halaman');
+      }
+      taken.push(claim);
+    }
+    const fresh = await getSaleOrderById(orderId, site);
+    await SaleOrder.updateOne(
+      { _id: orderId, site },
+      {
+        $set: { status: statusFromProgress(fresh.toJSON().items), sale: saleId },
+        $push: { invoices: { sale: saleId, items: plan } },
+      }
+    );
+  } catch (error) {
+    await returnQuantities(orderId, site, taken);
+    throw error;
+  }
+  logger.info('Pesanan difakturkan', { id: orderId, sale: String(saleId), items: plan.length });
 };
 
 /**
- * Undo `claimForInvoice` when its invoice was not saved or has been voided: the order is CONFIRMED again and can be
- * invoiced again. Only the order that still points to this invoice is touched.
+ * Undo `claimForInvoice` when its invoice was not saved, was deleted or has been voided: the quantity it took goes back
+ * to the order lines and the status follows (CONFIRMED, PARTIALLY_INVOICED or COMPLETED). Only an order that still
+ * records this invoice is touched, so a second call does nothing. An order invoiced before parts existed has no record:
+ * its single invoice gave back everything.
  */
 const releaseFromInvoice = async (orderId, saleId, site, { session } = {}) => {
-  await SaleOrder.updateOne(
-    { _id: orderId, site, sale: saleId, status: ORDER_STATUS.COMPLETED },
-    { $set: { status: ORDER_STATUS.CONFIRMED, sale: null } },
+  const before = await SaleOrder.findOneAndUpdate(
+    { _id: orderId, site, 'invoices.sale': saleId },
+    { $pull: { invoices: { sale: saleId } } },
     { session }
   );
+  if (before) {
+    const claims = (before.invoices.find((entry) => String(entry.sale) === String(saleId)) || { items: [] }).items;
+    await returnQuantities(orderId, site, claims, session);
+    const fresh = await SaleOrder.findOne({ _id: orderId, site }).session(session || null);
+    const last = fresh.invoices.length > 0 ? fresh.invoices[fresh.invoices.length - 1].sale : null;
+    await SaleOrder.updateOne(
+      { _id: orderId, site },
+      { $set: { status: statusFromProgress(fresh.toJSON().items), sale: last } },
+      { session }
+    );
+  } else {
+    await SaleOrder.updateOne(
+      { _id: orderId, site, sale: saleId, 'invoices.0': { $exists: false } },
+      { $set: { status: ORDER_STATUS.CONFIRMED, sale: null, 'items.$[].invoicedQty': 0 } },
+      { session }
+    );
+  }
   logger.info('Pesanan dilepas dari faktur', { id: String(orderId), sale: String(saleId) });
 };
 

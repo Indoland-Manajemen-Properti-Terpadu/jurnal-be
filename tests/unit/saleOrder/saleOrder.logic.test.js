@@ -39,9 +39,9 @@ describe('saleOrder.logic', () => {
   });
 
   describe('tabFilter', () => {
-    test('running contains the three open statuses', () => {
+    test('running contains the open statuses and the partly invoiced one', () => {
       expect(tabFilter('running')).toEqual({
-        status: { $in: [S.DRAFT, S.WAITING_CONFIRMATION, S.CONFIRMED] },
+        status: { $in: [S.DRAFT, S.WAITING_CONFIRMATION, S.CONFIRMED, S.PARTIALLY_INVOICED] },
       });
     });
 
@@ -77,6 +77,7 @@ describe('saleOrder.logic', () => {
       expect(summarize([])).toEqual({
         awaiting: { amount: 0, count: 0 },
         ready: { amount: 0, count: 0 },
+        partial: { amount: 0, count: 0 },
         invoiced: { amount: 0, count: 0 },
         counts: { running: 0, finished: 0, cancelled: 0 },
       });

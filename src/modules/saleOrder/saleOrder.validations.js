@@ -72,7 +72,10 @@ module.exports.getSaleOrders = {
     page: Joi.number().integer().min(1),
     limit: Joi.number().integer().min(1).max(100),
     search: Joi.string().trim().allow(''),
-    status: Joi.string().valid(...Object.values(ORDER_STATUS)),
+    // several statuses: ?status=CONFIRMED&status=PARTIALLY_INVOICED (the invoice form's "Ambil dari Pesanan")
+    status: Joi.array()
+      .items(Joi.string().valid(...Object.values(ORDER_STATUS)))
+      .single(),
     tab: Joi.string().valid('running', 'finished', 'cancelled'),
     customer: Joi.string().custom(objectId),
     startDate: Joi.date(),

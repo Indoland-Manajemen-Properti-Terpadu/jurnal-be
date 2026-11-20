@@ -24,6 +24,8 @@ const saleItemSchema = Joi.object().keys({
   quantity: Joi.number().min(0.01).required(),
   unitPrice: Joi.number().min(0).required(),
   tax: Joi.string().custom(objectId).allow('', null),
+  // the order line this invoice line bills (invoice made from a sale order); quantities are checked against what is left
+  saleOrderItem: Joi.string().custom(objectId).allow('', null),
 });
 
 module.exports.createSale = {

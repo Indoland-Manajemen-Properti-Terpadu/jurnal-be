@@ -49,4 +49,20 @@ const getSourceLabel = (sourceType) => {
  */
 const isSaleReturnSource = (sourceType) => sourceType === JOURNAL_SOURCE.SALE_RETURN;
 
-module.exports = { JOURNAL_SOURCE, MODULE_LABEL, getSourceLabel, isSaleReturnSource };
+/**
+ * The journals of a sales invoice and of its payment: voided together with the invoice (void) or the payment (delete),
+ * never on their own, otherwise the invoice and its balance would no longer match the ledger.
+ * @param {String|null} sourceType
+ * @returns {Boolean}
+ */
+const isSaleInvoiceSource = (sourceType) => sourceType === JOURNAL_SOURCE.SALE;
+const isSalePaymentSource = (sourceType) => sourceType === JOURNAL_SOURCE.SALE_PAYMENT;
+
+module.exports = {
+  JOURNAL_SOURCE,
+  MODULE_LABEL,
+  getSourceLabel,
+  isSaleReturnSource,
+  isSaleInvoiceSource,
+  isSalePaymentSource,
+};

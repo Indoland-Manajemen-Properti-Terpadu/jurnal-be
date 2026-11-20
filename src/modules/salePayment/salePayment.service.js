@@ -22,6 +22,7 @@ const { roundMoney } = require('../../utils/money');
 const { Contact } = require('../contact/contact.model');
 const { Tag } = require('../tag/tag.model');
 const { jakartaMonthRange } = require('./salePayment.summary');
+const { startOfJakartaDay } = require('../saleQuote/saleQuote.logic');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { API_ACTOR } = require('../../constant/actor');
 const {
@@ -126,6 +127,10 @@ const applySalePayment = async (data, performedBy, session) => {
   }
   if (sale.status === SALE_STATUS.DRAFT) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot make payment on a draft sale. Send the sale first');
+  }
+
+  if (startOfJakartaDay(data.paymentDate) < startOfJakartaDay(sale.transactionDate)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal pembayaran tidak boleh sebelum tanggal faktur');
   }
 
   // Check period lock before allowing payment creation
@@ -796,7 +801,7 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
     // Reverse journal entry within database session
     if (payment.journalTransaction) {
       const journalId = payment.journalTransaction._id || payment.journalTransaction;
-      await journalService.voidJournalTransaction(journalId, performedBy, session);
+      await journalService.voidJournalTransaction(journalId, performedBy, { session, bypassSourceBlock: true });
     }
 
     // Update sale

@@ -40,3 +40,25 @@ describe('getVoidability petty cash account', () => {
     expect(result.get('j2').canVoid).toBe(true);
   });
 });
+
+describe('getVoidability sale source', () => {
+  it('blocks the journal of an invoice and of its payment, and names the menu to use', async () => {
+    JournalTransactionDetail.find.mockReturnValue(lean([]));
+    JournalAuditLog.find.mockReturnValue(lean([]));
+    AccountingPeriod.find.mockReturnValue(lean([]));
+    PettyCashFund.find.mockReturnValue(lean([]));
+    const base = { status: 'POSTED', transactionDate: new Date(), transactionDetail: [] };
+
+    const result = await getVoidability(
+      [
+        { ...base, id: 'sale', sourceType: 'SALE' },
+        { ...base, id: 'pay', sourceType: 'SALE_PAYMENT' },
+        { ...base, id: 'adj', sourceType: 'SALE_ADJUSTMENT' },
+      ],
+      'site'
+    );
+    expect(result.get('sale')).toEqual({ canVoid: false, voidBlockedReason: expect.stringMatching(/faktur penjualan/) });
+    expect(result.get('pay')).toEqual({ canVoid: false, voidBlockedReason: expect.stringMatching(/pembayaran penjualan/) });
+    expect(result.get('adj').canVoid).toBe(true);
+  });
+});

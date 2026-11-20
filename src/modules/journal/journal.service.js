@@ -51,7 +51,7 @@ const {
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
 
-const { isSaleReturnSource } = require('./journal.source');
+const { isSaleReturnSource, isSaleInvoiceSource, isSalePaymentSource } = require('./journal.source');
 
 const PURCHASE_SOURCE_PREFIX = 'PURCHASE';
 const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWith(PURCHASE_SOURCE_PREFIX);
@@ -64,6 +64,10 @@ const VOID_BLOCK_REASON = {
     'Jurnal ini dibuat oleh modul Pembelian dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) tagihan atau payment voucher yang bersangkutan di menu Pembelian.',
   SALE_RETURN:
     'Jurnal ini dibuat oleh retur penjualan dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) returnya di menu Retur Penjualan.',
+  SALE:
+    'Jurnal ini dibuat oleh faktur penjualan dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) fakturnya di menu Penjualan.',
+  SALE_PAYMENT:
+    'Jurnal ini dibuat oleh pembayaran penjualan dan tidak bisa dibatalkan dari menu jurnal. Hapus pembayarannya di menu Penjualan.',
   API_CREATED:
     'Jurnal tidak dapat dibatalkan secara manual karena dibuat lewat integrasi API. Pembatalan juga harus dilakukan melalui jalur API.',
   RECONCILED:
@@ -120,6 +124,8 @@ const getVoidability = async (journals, site, performedBy = null) => {
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
       else if (isSaleReturnSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_RETURN;
+      else if (isSaleInvoiceSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE;
+      else if (isSalePaymentSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_PAYMENT;
       else if (apiJournalIds.has(id)) reason = VOID_BLOCK_REASON.API_CREATED;
       else if ((journal.transactionDetail || []).some((d) => reconciledIds.has(String(d.id || d._id || d))))
         reason = VOID_BLOCK_REASON.RECONCILED;
@@ -596,6 +602,12 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
     if (isSaleReturnSource(journal.sourceType) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.SALE_RETURN);
+    }
+    if (isSaleInvoiceSource(journal.sourceType) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.SALE);
+    }
+    if (isSalePaymentSource(journal.sourceType) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.SALE_PAYMENT);
     }
 
     // Validasi pencegahan void untuk jurnal yang dibuat otomatis oleh API
