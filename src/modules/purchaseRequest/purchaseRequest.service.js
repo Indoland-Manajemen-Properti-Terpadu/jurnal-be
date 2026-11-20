@@ -495,34 +495,62 @@ const submitProcurement = async (requestId, site, actor) => {
 };
 
 /**
- * Approve the waiting level of the procurement. After the last level the purchase order (or work order) is made
- * from the winning quotation in the same transaction, and the request is completed.
+ * Make the draft order of an approved procurement: a PO, or an SPK when every item is a service, with the winner's
+ * prices and term. The request is then completed. Runs in the caller's transaction.
  */
-const approveProcurement = async (requestId, site, actor, note) => {
-  const doc = await getPurchaseRequestById(requestId, site);
-  if (doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
-  }
-  const isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
-  if (isLast) {
-    doc.procurement.status = PROCUREMENT_STATUS.APPROVED;
-    doc.procurement.approvedAt = new Date();
-  }
-  doc.markModified('procurement');
-  doc.updatedBy = actorId(actor);
-  await doc.save();
-  logger.info('Pengadaan disetujui', { id: doc.id, by: actorId(actor), final: isLast });
-  return doc;
-};
-
-/**
- * Accounting makes the order of an approved procurement ("Buat pesanan"): a PO, or an SPK when every item is a
- * service, with the winner's prices and term. The request is then completed.
- */
-const createOrders = async (requestId, site, actor) => {
+const makeOrdersInSession = async (doc, site, userId, session) => {
   // required here: the order service requires this module's model
   // eslint-disable-next-line global-require
   const orderService = require('../purchaseOrder/purchaseOrder.service');
+  const orders = await orderService.createFromProcurement(doc, site, userId, session);
+  // the caller saves the request in the same transaction
+  // eslint-disable-next-line no-param-reassign
+  doc.purchaseOrders = [...doc.purchaseOrders, ...orders.map((o) => o._id)];
+  // eslint-disable-next-line no-param-reassign
+  doc.status = PR_STATUS.COMPLETED;
+  logger.info('Pesanan dibuat dari pengadaan', { id: doc.id, orders: orders.map((o) => o.transactionNumber) });
+  return orders;
+};
+
+/**
+ * Approve the waiting level of the procurement. The last level also makes the draft PO/SPK from the winning
+ * quotation in the same transaction (as in the prototype), which completes the request; accounting then sends it to
+ * the vendor from the order.
+ */
+const approveProcurement = async (requestId, site, actor, note) => {
+  const segregation = await common.getSegregationOfDuties(site);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPurchaseRequestById(requestId, site, { session });
+    if (doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
+    }
+    const isLast = engine.recordApproval(doc, actor, note, { segregation });
+    if (isLast) {
+      doc.procurement.status = PROCUREMENT_STATUS.APPROVED;
+      doc.procurement.approvedAt = new Date();
+      await makeOrdersInSession(doc, site, actorId(actor), session);
+    }
+    doc.markModified('procurement');
+    doc.updatedBy = actorId(actor);
+    await doc.save({ session });
+    await session.commitTransaction();
+    logger.info('Pengadaan disetujui', { id: doc.id, by: actorId(actor), final: isLast });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/**
+ * "Buat pesanan" for an approved procurement that has no order: the final approval normally makes it, so this is
+ * the fallback the prototype shows when an approved procurement is left without an order.
+ */
+const createOrders = async (requestId, site, actor) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -530,13 +558,10 @@ const createOrders = async (requestId, site, actor) => {
     if (doc.status !== PR_STATUS.IN_PROCUREMENT || doc.procurement.status !== PROCUREMENT_STATUS.APPROVED) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Pesanan hanya bisa dibuat dari pengadaan yang sudah disetujui');
     }
-    const orders = await orderService.createFromProcurement(doc, site, actorId(actor), session);
-    doc.purchaseOrders = [...doc.purchaseOrders, ...orders.map((o) => o._id)];
-    doc.status = PR_STATUS.COMPLETED;
+    await makeOrdersInSession(doc, site, actorId(actor), session);
     doc.updatedBy = actorId(actor);
     await doc.save({ session });
     await session.commitTransaction();
-    logger.info('Pesanan dibuat dari pengadaan', { id: doc.id, orders: orders.map((o) => o.transactionNumber) });
     return doc;
   } catch (error) {
     await session.abortTransaction();

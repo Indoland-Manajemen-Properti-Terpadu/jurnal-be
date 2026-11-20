@@ -452,7 +452,7 @@
           ]
         },
         {
-          "name": "Pengadaan: setujui tingkat 2 (Building Manager)",
+          "name": "Pengadaan: setujui tingkat 2 (Building Manager) -> PO/SPK draf otomatis",
           "request": {
             "method": "POST",
             "header": [
@@ -500,56 +500,10 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('pengadaan APPROVED', () => pm.expect(pm.response.json().data.procurement.status).to.eql('APPROVED'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Buat pesanan dari pengadaan (Accounting)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/procurement/orders",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "purchase-requests",
-                "{{prId}}",
-                "procurement",
-                "orders"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 201', () => pm.response.to.have.status(201));",
-                  "pm.test('status dokumen COMPLETED', () => pm.expect(pm.response.json().data.status).to.eql('COMPLETED'));",
+                  "pm.test('pengadaan APPROVED', () => pm.expect(pm.response.json().data.procurement.status).to.eql('APPROVED'));",
                   "{",
-                  "  const idOf = (o) => (o && (o.id || o._id));",
                   "  const d = pm.response.json().data;",
+                  "  pm.test('PO/SPK dibuat otomatis', () => pm.expect(d.status).to.eql('COMPLETED'));",
                   "  const v = d.purchaseOrders[0];",
                   "  pm.test('menyimpan poId', () => pm.expect(v, 'poId').to.be.ok);",
                   "  pm.collectionVariables.set('poId', v);",
@@ -1623,7 +1577,7 @@
           ]
         },
         {
-          "name": "Pengadaan: setujui 2",
+          "name": "Pengadaan: setujui 2 -> PO/SPK draf otomatis",
           "request": {
             "method": "POST",
             "header": [
@@ -1670,55 +1624,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Buat pesanan -> SPK",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/procurement/orders",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "purchase-requests",
-                "{{prId}}",
-                "procurement",
-                "orders"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "{",
-                  "  const idOf = (o) => (o && (o.id || o._id));",
                   "  const d = pm.response.json().data;",
+                  "  pm.test('PO/SPK dibuat otomatis', () => pm.expect(d.status).to.eql('COMPLETED'));",
                   "  const v = d.purchaseOrders[0];",
                   "  pm.test('menyimpan poId', () => pm.expect(v, 'poId').to.be.ok);",
                   "  pm.collectionVariables.set('poId', v);",

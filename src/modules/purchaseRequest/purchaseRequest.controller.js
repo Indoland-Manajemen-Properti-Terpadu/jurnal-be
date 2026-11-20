@@ -58,7 +58,11 @@ module.exports.submitProcurement = catchAsync(async (req, res) => {
 
 module.exports.approveProcurement = catchAsync(async (req, res) => {
   const doc = await service.approveProcurement(id(req), req.site.id, req.user, req.body.note);
-  return ApiResponse.success(res, httpStatus.OK, 'Pengadaan disetujui', await view(doc, req));
+  const message =
+    doc.purchaseOrders && doc.purchaseOrders.length
+      ? `Pengadaan disetujui. ${doc.purchaseOrders.length} pesanan dibuat sebagai draf, kirim ke vendor dari detail pesanan.`
+      : 'Pengadaan disetujui';
+  return ApiResponse.success(res, httpStatus.OK, message, await view(doc, req));
 });
 
 module.exports.rejectProcurement = catchAsync(async (req, res) => {

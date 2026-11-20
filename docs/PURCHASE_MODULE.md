@@ -11,7 +11,7 @@ flowchart TD
     V -->|diverifikasi| P["Pengadaan: bidding / vendor tunggal<br/>penawaran, skor, pemenang, harga final"]
     P --> AP{"Approval pengadaan<br/>(Chief Finance, lalu Building Manager)"}
     AP -->|ditolak| P
-    AP -->|disetujui| PO["Buat pesanan (Accounting): PO / SPK<br/>termin dipecah per baris"]
+    AP -->|disetujui| PO["PO / SPK draf dibuat otomatis<br/>termin dipecah per baris"]
     PO --> S["Kirim ke email vendor (PDF)"]
     S --> DP["Payment Request DP / CBD"]
     S -->|withReceipt| R["FPB (barang) / BAPP (jasa)"]
@@ -59,7 +59,7 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 - Penawaran menyimpan salinan termin pembayaran (`termSnapshot`) dan `withReceipt` (apakah pakai FPB/BAPP).
 - Detail FPPBJ mengembalikan `procurementView`: total dan skor tiap penawaran, termurah, minimal penawaran, dan `submitErrors`.
 
-**PO / SPK** dibuat Accounting dari pengadaan yang sudah disetujui ("Buat pesanan", `POST /purchase-requests/:id/procurement/orders`; daftar yang menunggu: `GET /purchase-requests?readyForOrder=true`). Tidak ada PO manual tanpa pengadaan. SPK bila semua item jasa. Baris dipecah menurut termin (`paymentTerm.schedule.js`): sekali tagih (`FULL`), termin (`TERM`), berkala (`PERIOD` dengan tanggal periode), retensi (`RETENTION`, ditagih setelah masa pemeliharaan), dan uang muka di luar termin (`ADVANCE`). Ongkos kirim menjadi baris `billOnly` ke akun `purchase_shipping`. PO draf hanya bisa diubah tanggal, gudang, alamat, dan catatan; harga mengikuti pengadaan. Void PO mengembalikan FPPBJ ke pengadaan (draf).
+**PO / SPK** dibuat otomatis sebagai draf saat approval pengadaan tingkat terakhir, dalam transaksi yang sama (seperti prototipe); FPPBJ langsung `COMPLETED` dan respons approval berisi `purchaseOrders`. "Buat pesanan" (`POST /purchase-requests/:id/procurement/orders`) hanya cadangan untuk pengadaan disetujui yang belum punya pesanan (`GET /purchase-requests?readyForOrder=true`). Tidak ada PO manual tanpa pengadaan. SPK bila semua item jasa. Baris dipecah menurut termin (`paymentTerm.schedule.js`): sekali tagih (`FULL`), termin (`TERM`), berkala (`PERIOD` dengan tanggal periode), retensi (`RETENTION`, ditagih setelah masa pemeliharaan), dan uang muka di luar termin (`ADVANCE`). Ongkos kirim menjadi baris `billOnly` ke akun `purchase_shipping`. PO draf hanya bisa diubah tanggal, gudang, alamat, dan catatan; harga mengikuti pengadaan. Void PO mengembalikan FPPBJ ke pengadaan (draf).
 
 **Kirim ke vendor** (`POST /purchase-orders/:id/send`) punya dua opsi. `{ sendEmail: false, note? }` hanya mengubah status menjadi `SENT` (PDF dikirim ke vendor dengan cara lain). `{ sendEmail: true (default), to?, cc?, note? }` mengirim email berisi PDF PO/SPK ke email vendor di Kontak (atau alamat `to`) dengan CC dan pesan opsional, lalu mengubah status menjadi `SENT`; bila email vendor kosong, SMTP belum diatur, atau email gagal, PO tetap draf dan respons menjelaskan sebabnya. `sentByEmail` di PO menunjukkan cara mana yang dipakai.
 
@@ -127,7 +127,7 @@ Role default: Accountant dan Payable Clerk (Accounting), Warehousing (Gudang/PIC
 - Faktur: `heldAmount` (sudah diajukan di payment request berjalan) dan `requestableAmount`. Sumber faktur (`/purchase-bills/sources`) menyertakan harga, pajak (`taxRate`), diskon per unit, dan untuk sumber penerimaan juga `orderLines` (baris tambahan PO seperti ongkir).
 - Filter faktur `displayStatus` berlaku untuk semua nilai (DRAFT/UNPAID/OVERDUE/PAID/VOID); retur menerima `startDate`/`endDate`.
 - PV: `adminFee` bisa diisi saat bayar (default dari metode pembayaran).
-- Penerimaan dan retur menerima `warehouse` (penerimaan default ke gudang PO); hanya dicatat, belum menggerakkan stok.
+- Penerimaan dan retur menerima `warehouse` (penerimaan default ke gudang PO). FPB menambah stok produk berstok di gudang itu, dan void FPB membaliknya (modul stok, PRO-102).
 
 ## 8. Endpoint
 
@@ -158,6 +158,5 @@ Backend dan frontend dirilis bersamaan: endpoint lama (approval PR/PO, buat PO m
 
 ## 10. Batasan
 
-- Pembelian belum menggerakkan qty stok (lihat `docs/STOCK_MODULE_PLAN.md`).
 - Satu pemenang per pengadaan; PO dibuat satu per pengadaan.
 - Kontrol harga terhadap harga pembelian terakhir belum diterapkan.
