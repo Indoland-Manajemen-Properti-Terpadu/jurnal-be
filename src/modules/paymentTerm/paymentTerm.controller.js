@@ -28,7 +28,7 @@ module.exports.getPaymentTerms = catchAsync(async (req, res) => {
 });
 
 module.exports.getPaymentTermOptions = catchAsync(async (req, res) => {
-  const options = await paymentTermService.getPaymentTermOptions(req.site.id, req.query.appliesTo);
+  const options = await paymentTermService.getPaymentTermOptions(req.site.id, req.query.appliesTo, req.query.context);
   return ApiResponse.success(res, httpStatus.OK, 'Get payment term options success', options);
 });
 

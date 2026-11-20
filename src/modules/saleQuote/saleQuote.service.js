@@ -166,7 +166,7 @@ const updateSaleQuote = async (quoteId, data, site, userId) => {
   const transactionDate = data.transactionDate || doc.transactionDate;
   const validUntil = data.validUntil || doc.validUntil;
   assertNotBefore(transactionDate, validUntil, QUOTE_DATES_MESSAGE);
-  await assertReferences(data, site);
+  await assertReferences(data, site, doc.paymentTerm);
 
   const { items, ...rest } = data;
   const source = items ? cleanItems(items) : storedItems(doc);

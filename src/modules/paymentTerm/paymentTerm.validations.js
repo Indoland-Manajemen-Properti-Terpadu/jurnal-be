@@ -6,6 +6,7 @@ const {
   BILLING_SPLIT,
   DUE_BASIS,
   PERIOD_UNIT,
+  OPTION_CONTEXT,
   MIN_INSTALLMENTS,
   MIN_PERIODS,
 } = require('./paymentTerm.constant');
@@ -73,6 +74,7 @@ module.exports.getPaymentTerms = {
 module.exports.getPaymentTermOptions = {
   query: Joi.object().keys({
     appliesTo: Joi.string().valid(...Object.values(APPLIES_TO)),
+    context: Joi.string().valid(...Object.values(OPTION_CONTEXT)),
   }),
 };
 

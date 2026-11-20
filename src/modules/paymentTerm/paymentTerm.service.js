@@ -9,8 +9,10 @@ const {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  SIMPLE_TERM_FILTER,
   MECHANISM_FIELDS,
 } = require('./paymentTerm.rules');
+const { OPTION_CONTEXT } = require('./paymentTerm.constant');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 
@@ -166,14 +168,16 @@ const getPaymentTerms = async (
  * Active payment terms for a document dropdown. Terms for `both` show for goods and service.
  * @param {string} siteId
  * @param {string} [appliesTo] goods | service
+ * @param {string} [context] `sale`: only simple terms (see SIMPLE_TERM_FILTER), due date worded from the invoice date
  * @returns {Promise<Object[]>}
  */
-const getPaymentTermOptions = async (siteId, appliesTo) => {
+const getPaymentTermOptions = async (siteId, appliesTo, context) => {
   const filter = { site: toObjectId(siteId, 'siteId'), isActive: { $ne: false } };
   const types = optionAppliesTo(appliesTo);
   if (types) filter.appliesTo = { $in: types };
+  if (context === OPTION_CONTEXT.SALE) Object.assign(filter, SIMPLE_TERM_FILTER);
   const terms = await PaymentTerm.find(filter).sort({ name: 1 }).collation(CASE_INSENSITIVE);
-  return terms.map((term) => ({ ...term.toJSON(), summary: buildSummary(term) }));
+  return terms.map((term) => ({ ...term.toJSON(), summary: buildSummary(term, context) }));
 };
 
 /**

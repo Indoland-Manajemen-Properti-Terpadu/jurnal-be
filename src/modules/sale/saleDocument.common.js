@@ -5,7 +5,7 @@ const common = require('../purchase/purchase.common');
 const { Contact } = require('../contact/contact.model');
 const { Tag } = require('../tag/tag.model');
 const { Product } = require('../product/product.model');
-const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
+const { assertActivePaymentTerm } = require('../paymentTerm/paymentTerm.guard');
 const { priceQuote, isCustomerContact, resolveDiscount, startOfJakartaDay } = require('../saleQuote/saleQuote.logic');
 
 /**
@@ -15,8 +15,11 @@ const { priceQuote, isCustomerContact, resolveDiscount, startOfJakartaDay } = re
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 
-/** Customer, payment term and tags must belong to the site, and the customer must not be only a supplier/employee. */
-const assertReferences = async (data, site) => {
+/**
+ * Customer, payment term and tags must belong to the site, and the customer must not be only a supplier/employee.
+ * `currentTermId` is the term the document already holds (on update): it is not checked for being active.
+ */
+const assertReferences = async (data, site, currentTermId) => {
   if (data.customer) {
     const contact = await Contact.findOne({ _id: data.customer, site }, 'contactType');
     if (!contact) throw new ApiError(httpStatus.NOT_FOUND, 'Pelanggan tidak ditemukan');
@@ -24,9 +27,7 @@ const assertReferences = async (data, site) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Kontak yang dipilih bukan pelanggan (hanya supplier atau karyawan)');
     }
   }
-  if (data.paymentTerm && !(await PaymentTerm.exists({ _id: data.paymentTerm, site }))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Syarat pembayaran tidak ditemukan');
-  }
+  await assertActivePaymentTerm(data.paymentTerm, site, currentTermId);
   const tags = [...new Set((data.tags || []).map(String))];
   if (tags.length > 0 && (await Tag.countDocuments({ _id: { $in: tags }, site, deleted: { $ne: true } })) !== tags.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Ada tag yang tidak ditemukan');

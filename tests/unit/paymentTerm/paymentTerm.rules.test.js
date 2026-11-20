@@ -3,6 +3,7 @@ const {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  SIMPLE_TERM_FILTER,
 } = require('../../../src/modules/paymentTerm/paymentTerm.rules');
 
 const ok = (input) => {
@@ -206,5 +207,22 @@ describe('optionAppliesTo', () => {
     expect(optionAppliesTo('goods')).toEqual(['goods', 'both']);
     expect(optionAppliesTo('service')).toEqual(['service', 'both']);
     expect(optionAppliesTo()).toBeNull();
+  });
+});
+
+describe('sale context', () => {
+  it('words the due date from the invoice date, whatever dueBasis says', () => {
+    const term = ok({ name: 'Net 30', defaultDueDays: 30 });
+    expect(buildSummary(term).dueLabel).toBe('30 hari dari faktur vendor');
+    expect(buildSummary(term, 'sale').dueLabel).toBe('30 hari dari tanggal faktur');
+    expect(buildSummary(ok({ name: 'COD', hasDueTerm: false }), 'sale').dueLabel).toBe('Tanpa tenggat');
+  });
+
+  it('keeps only one-bill, no-advance, no-retention terms (legacy terms without the fields count as simple)', () => {
+    expect(SIMPLE_TERM_FILTER).toEqual({
+      advanceType: { $in: ['none', null] },
+      billingSplit: { $in: ['single', null] },
+      hasRetention: { $ne: true },
+    });
   });
 });

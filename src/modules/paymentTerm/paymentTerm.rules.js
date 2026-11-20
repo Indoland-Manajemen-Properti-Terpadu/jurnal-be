@@ -11,6 +11,8 @@ const {
   PERIOD_UNIT,
   PERIOD_UNIT_LABEL,
   DUE_BASIS_LABEL,
+  SALE_DUE_BASIS_LABEL,
+  OPTION_CONTEXT,
   MIN_INSTALLMENTS,
   MIN_PERIODS,
 } = require('./paymentTerm.constant');
@@ -175,9 +177,10 @@ const normalizePaymentTerm = (input = {}) => {
 /**
  * Short labels for the settings table: the payment (advance) column and the billing column.
  * @param {Object} term
+ * @param {string} [context] `sale`: the due date is counted from the invoice date, whatever `dueBasis` says
  * @returns {{ paymentLabel: string, billingLabel: string, dueLabel: string }}
  */
-const buildSummary = (term = {}) => {
+const buildSummary = (term = {}, context) => {
   let paymentLabel = 'Tanpa uang muka';
   if (term.advanceType === ADVANCE_TYPE.FULL) paymentLabel = 'Penuh di muka (100%)';
   if (term.advanceType === ADVANCE_TYPE.PARTIAL) {
@@ -198,7 +201,10 @@ const buildSummary = (term = {}) => {
     billingLabel = `${isNil(term.defaultPeriods) ? '' : `${term.defaultPeriods} `}periode ${unit}`.trim();
   }
 
-  const basis = DUE_BASIS_LABEL[term.dueBasis] || DUE_BASIS_LABEL[DUE_BASIS.VENDOR_INVOICE_DATE];
+  const basis =
+    context === OPTION_CONTEXT.SALE
+      ? SALE_DUE_BASIS_LABEL
+      : DUE_BASIS_LABEL[term.dueBasis] || DUE_BASIS_LABEL[DUE_BASIS.VENDOR_INVOICE_DATE];
   const dueLabel =
     term.hasDueTerm === false
       ? 'Tanpa tenggat'
@@ -217,7 +223,18 @@ const optionAppliesTo = (appliesTo) => {
   return [appliesTo, APPLIES_TO.BOTH];
 };
 
+/**
+ * Mongo filter for the terms a sales document can use: one bill, no advance, no retention. A sale has no instalment
+ * or retention flow, so the other mechanisms would only be a label. A stored term without the field counts as simple.
+ */
+const SIMPLE_TERM_FILTER = {
+  advanceType: { $in: [ADVANCE_TYPE.NONE, null] },
+  billingSplit: { $in: [BILLING_SPLIT.SINGLE, null] },
+  hasRetention: { $ne: true },
+};
+
 module.exports = {
+  SIMPLE_TERM_FILTER,
   MECHANISM_FIELDS,
   applyLegacyDays,
   normalizePaymentTerm,

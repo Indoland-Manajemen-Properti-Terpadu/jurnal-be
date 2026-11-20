@@ -44,6 +44,12 @@ const DUE_BASIS_LABEL = {
   [DUE_BASIS.VENDOR_INVOICE_DATE]: 'faktur vendor',
 };
 
+/** Wording of the due date in a sales document: the date it is counted from is the invoice date. */
+const SALE_DUE_BASIS_LABEL = 'tanggal faktur';
+
+/** Query `context` of the options endpoint. */
+const OPTION_CONTEXT = { SALE: 'sale' };
+
 const MIN_INSTALLMENTS = 2;
 const MIN_PERIODS = 2;
 
@@ -55,6 +61,8 @@ module.exports = {
   PERIOD_UNIT,
   PERIOD_UNIT_LABEL,
   DUE_BASIS_LABEL,
+  SALE_DUE_BASIS_LABEL,
+  OPTION_CONTEXT,
   MIN_INSTALLMENTS,
   MIN_PERIODS,
 };
