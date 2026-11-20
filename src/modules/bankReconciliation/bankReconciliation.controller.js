@@ -177,12 +177,18 @@ const createMappingCash = catchAsync(async (req, res) => {
 });
 
 const cancelReconciliation = catchAsync(async (req, res) => {
-  await bankReconciliationService.cancelReconciliation(req.params.matchId, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Reconciliation match cancelled successfully');
+  const data = await bankReconciliationService.cancelReconciliation(req.params.matchId, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Reconciliation match cancelled successfully', data);
+});
+
+const getReconciliationMatches = catchAsync(async (req, res) => {
+  const data = await bankReconciliationService.getReconciliationMatches(req.query, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Reconciliation matches retrieved successfully', data);
 });
 
 module.exports = {
   cancelReconciliation,
+  getReconciliationMatches,
   getUnreconciledJournalDetails,
   getMappingCashList,
   getMappingCashDetail,

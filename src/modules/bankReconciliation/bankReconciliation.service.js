@@ -12,9 +12,7 @@ const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const { BankStatement } = require('./bankStatement.model');
 const { ReconciliationMatch } = require('./reconciliationMatch.model');
 const { Tax } = require('../tax/tax.model');
-
-const DATE_INPUT_FORMATS = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY', moment.ISO_8601];
-const IMPORT_ALLOWED_FIELDS = ['TransactionDate', 'Received', 'Spent', 'Description'];
+const { validateImportRow } = require('./bankStatementImport.rules');
 
 const toObjectId = (value, fieldName) => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -35,39 +33,6 @@ const ensureBankAccount = async (accountId, site, session = null) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Account is not eligible for bank reconciliation');
   }
   return account;
-};
-
-const parseNumber = (value) => {
-  if (value === null || value === undefined || value === '') return null;
-  const parsed = Number(String(value).replace(/,/g, ''));
-  return Number.isNaN(parsed) ? null : parsed;
-};
-
-const parseDate = (value) => {
-  const parsed = moment(value, DATE_INPUT_FORMATS, true);
-  if (!parsed.isValid()) {
-    return null;
-  }
-  return parsed.startOf('day').toDate();
-};
-
-const parseAmountFromRow = (row) => {
-  const received = parseNumber(row.Received);
-  const spent = parseNumber(row.Spent);
-
-  if (received === null || spent === null) {
-    return null;
-  }
-
-  return received - spent;
-};
-
-const parseDescriptionFromRow = (row) => {
-  return String(row.Description ?? '').trim();
-};
-
-const parseDateFromRow = (row) => {
-  return parseDate(row.TransactionDate);
 };
 
 const parseEntriesInput = (entries) => {
@@ -92,6 +57,7 @@ const parseCsvFile = async (filePath) => {
         columns: true,
         trim: true,
         skip_empty_lines: true,
+        bom: true,
       },
       (err, rows) => {
         if (err) {
@@ -117,6 +83,62 @@ const calculateFuzzyScore = (bankDate, journalDate) => {
 };
 
 const escapeRegex = (value = '') => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Jurnal VOID dan pembaliknya (REVERSAL) tidak boleh menjadi kandidat atau dicocokkan.
+ * Dokumen lama tanpa field status dianggap aktif.
+ */
+const INACTIVE_JOURNAL_STATUSES = ['VOID', 'REVERSAL'];
+const isActiveJournal = (journal) => Boolean(journal) && !INACTIVE_JOURNAL_STATUSES.includes(journal.status);
+
+/** Map id detail jurnal -> ringkasan jurnal induknya ({ id, transactionNumber, referenceNumber, status }). */
+const loadJournalsByDetailIds = async (detailIds, session = null) => {
+  const journals = await JournalTransaction.find({ transactionDetail: { $in: detailIds }, deleted: false })
+    .setOptions({ autopopulate: false })
+    .select('transactionDetail transactionNumber referenceNumber status')
+    .session(session)
+    .lean();
+
+  const byDetail = new Map();
+  journals.forEach((journal) => {
+    const summary = {
+      id: String(journal._id),
+      transactionNumber: journal.transactionNumber,
+      referenceNumber: journal.referenceNumber || null,
+      status: journal.status || 'ACTIVE',
+    };
+    journal.transactionDetail.forEach((detailId) => byDetail.set(String(detailId), summary));
+  });
+  return byDetail;
+};
+
+const filterActiveJournalDetails = async (details, session = null) => {
+  if (details.length === 0) return [];
+  const journals = await loadJournalsByDetailIds(
+    details.map((detail) => detail._id),
+    session
+  );
+  return details.filter((detail) => isActiveJournal(journals.get(String(detail._id))));
+};
+
+/** Id detail jurnal milik jurnal VOID/REVERSAL di site ini, untuk query yang dipaginasi di database. */
+const getInactiveJournalDetailIds = async (site) => {
+  const journals = await JournalTransaction.find({ site, status: { $in: INACTIVE_JOURNAL_STATUSES }, deleted: false })
+    .setOptions({ autopopulate: false })
+    .select('transactionDetail')
+    .lean();
+  return journals.flatMap((journal) => journal.transactionDetail);
+};
+
+const assertActiveJournalDetails = async (details, session) => {
+  const active = await filterActiveJournalDetails(details, session);
+  if (active.length !== details.length) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Jurnal yang sudah dibatalkan (void) atau jurnal pembaliknya tidak dapat direkonsiliasi'
+    );
+  }
+};
 
 const buildMatchCandidate = (statement, detail) => {
   const { score, dayDifference } = calculateFuzzyScore(statement.date, detail.transactionDate);
@@ -168,7 +190,7 @@ const getMatchCandidatesForStatement = async (statement, site, session = null) =
     .sort({ transactionDate: 1, createdAt: 1 })
     .session(session);
 
-  return getMatchCandidatesFromDetails(statement, details);
+  return getMatchCandidatesFromDetails(statement, await filterActiveJournalDetails(details, session));
 };
 
 const buildImportPreviewRows = (rows) => {
@@ -176,79 +198,20 @@ const buildImportPreviewRows = (rows) => {
 
   return {
     rows: rows.map((row, index) => {
-      const errors = [];
-      const rowKeys = Object.keys(row || {});
-      const unexpectedFields = rowKeys.filter((key) => !IMPORT_ALLOWED_FIELDS.includes(key));
+      const rowIndex = index + 1;
+      const result = validateImportRow(row);
 
-      const hasDateField = Object.prototype.hasOwnProperty.call(row, 'TransactionDate');
-      const hasReceivedField = Object.prototype.hasOwnProperty.call(row, 'Received');
-      const hasSpentField = Object.prototype.hasOwnProperty.call(row, 'Spent');
-      const hasDescriptionField = Object.prototype.hasOwnProperty.call(row, 'Description');
-
-      const date = parseDateFromRow(row);
-      const received = parseNumber(row.Received);
-      const spent = parseNumber(row.Spent);
-      const description = parseDescriptionFromRow(row);
-      const amount = parseAmountFromRow(row);
-
-      const isDateValid = hasDateField && date !== null;
-      const isReceivedValid = hasReceivedField && received !== null && received >= 0;
-      const isSpentValid = hasSpentField && spent !== null && spent >= 0;
-      const isDescriptionValid = hasDescriptionField && description.length < 1000;
-
-      if (!isDateValid) {
-        errors.push('TransactionDate is required and must be a valid date');
-      }
-      if (!isReceivedValid) {
-        errors.push('Received is required and must be a number greater than or equal to 0');
-      }
-      if (!isSpentValid) {
-        errors.push('Spent is required and must be a number greater than or equal to 0');
-      }
-      if (!isDescriptionValid) {
-        errors.push('Description must be less than 1000 characters');
-      }
-      if (unexpectedFields.length > 0) {
-        errors.push(`Unexpected field(s): ${unexpectedFields.join(', ')}`);
-      }
-
-      // Only one of Received or Spent can be greater than 0, not both
-      const bothFilled = received > 0 && spent > 0;
-      const bothEmpty = received === 0 && spent === 0;
-      if (bothFilled) {
-        errors.push('Only one of Received or Spent can be greater than 0');
-      }
-      if (bothEmpty) {
-        errors.push('Either Received or Spent must be greater than 0');
-      }
-
-      if (errors.length > 0) {
-        allErrors[index + 1] = errors;
+      if (result.errors.length > 0) {
+        allErrors[rowIndex] = result.errors;
       }
 
       return {
-        rowIndex: index + 1,
+        rowIndex,
         TransactionDate: row.TransactionDate,
         Received: row.Received,
         Spent: row.Spent,
         Description: row.Description,
-        date,
-        received,
-        spent,
-        amount,
-        description,
-        isDateValid,
-        isReceivedValid: isReceivedValid && !bothFilled && !bothEmpty,
-        isSpentValid: isSpentValid && !bothFilled && !bothEmpty,
-        isDescriptionValid,
-        isValid:
-          isDateValid &&
-          isReceivedValid &&
-          isSpentValid &&
-          isDescriptionValid &&
-          unexpectedFields.length === 0 &&
-          !(bothFilled || bothEmpty),
-        errors,
+        ...result,
       };
     }),
     allErrors,
@@ -295,34 +258,39 @@ const confirmImportBankStatements = async ({ accountId, statements, site }) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'No statements provided for confirmation');
   }
 
-  const normalizedStatements = statements.map((entry, index) => {
-    const date = parseDate(entry.TransactionDate ?? entry.date);
-    const received = parseNumber(entry.Received ?? entry.received);
-    const spent = parseNumber(entry.Spent ?? entry.spent);
-    const description = String(entry.Description ?? entry.description ?? '').trim();
+  // Aturan yang sama dengan preview: confirm bisa dipanggil langsung tanpa lewat preview.
+  const validated = statements.map((entry) =>
+    validateImportRow({
+      TransactionDate: entry.TransactionDate,
+      Received: entry.Received,
+      Spent: entry.Spent,
+      Description: entry.Description,
+    })
+  );
 
-    if (!date) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Invalid TransactionDate at row ${index + 1}`);
-    }
-    if (received === null || received < 0) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Invalid Received at row ${index + 1}`);
-    }
-    if (spent === null || spent < 0) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Invalid Spent at row ${index + 1}`);
-    }
-    if (description.length >= 1000) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Invalid Description at row ${index + 1}`);
-    }
-
-    return {
-      date,
-      amount: received - spent,
-      description,
-      reference: '',
-      account: accountObjectId,
-      site,
-    };
+  const errors = {};
+  validated.forEach((result, index) => {
+    if (!result.isValid) errors[index + 1] = result.errors;
   });
+  const invalidRows = Object.keys(errors);
+  if (invalidRows.length > 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Data impor tidak valid pada ${invalidRows.length} baris (baris ${invalidRows.join(
+        ', '
+      )}). Tidak ada baris yang diimpor.`,
+      { errors }
+    );
+  }
+
+  const normalizedStatements = validated.map((result) => ({
+    date: result.date,
+    amount: result.amount,
+    description: result.description,
+    reference: '',
+    account: accountObjectId,
+    site,
+  }));
 
   const createdStatements = await BankStatement.insertMany(normalizedStatements);
 
@@ -366,21 +334,7 @@ const getReconciliationData = async (accountId, site, options = {}) => {
       .sort({ transactionDate: 1, createdAt: 1 }),
   ]);
 
-  // Filter out voided and reversal journals, include legacy docs without status field
-  const activeJournals = await JournalTransaction.find({
-    transactionDetail: { $in: journalDetailsDocs.map((jd) => jd._id) },
-    $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }],
-    deleted: false,
-  })
-    .select('transactionDetail')
-    .lean();
-
-  const activeDetailIds = new Set();
-  activeJournals.forEach((j) => {
-    j.transactionDetail.forEach((d) => activeDetailIds.add(d.toString()));
-  });
-
-  const journalDetails = journalDetailsDocs.filter((jd) => activeDetailIds.has(jd._id.toString()));
+  const journalDetails = await filterActiveJournalDetails(journalDetailsDocs);
 
   const recommendationLimit = Math.max(1, Math.min(Number(options.recommendationLimit) || 3, 20));
   const maxDayDiff = Number(options.maxDayDiff) || 0;
@@ -483,6 +437,7 @@ const getUnreconciledJournalDetails = async (accountId, site, options = {}) => {
   await ensureBankAccount(accountObjectId, site);
 
   const filter = {
+    _id: { $nin: await getInactiveJournalDetailIds(site) },
     account: accountObjectId,
     site,
     isReconciled: false,
@@ -562,13 +517,17 @@ const getUnreconciledJournalDetailsByBankStatement = async (bankStatementId, sit
     .populate({ path: 'account', select: 'name accountNumber', options: { autopopulate: false } })
     .sort({ transactionDate: 1, createdAt: 1 });
 
+  const journals = await loadJournalsByDetailIds(allDetails.map((detail) => detail._id));
+
   const rankedDetails = allDetails
+    .filter((detail) => isActiveJournal(journals.get(String(detail._id))))
     .map((detail) => {
       const { score, dayDifference } = calculateFuzzyScore(bankStatement.date, detail.transactionDate);
       const amount = (detail.debit || 0) - (detail.credit || 0);
       const exactAmountMatch = amount === bankStatement.amount;
       return {
         ...detail.toJSON(),
+        journalTransaction: journals.get(String(detail._id)),
         amount,
         fuzzyScore: score,
         dayDifference,
@@ -635,6 +594,8 @@ const matchReconciliation = async ({ bankStatementId, journalDetailId, site }, u
     if (!journalDetail) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Unreconciled journal detail not found');
     }
+
+    await assertActiveJournalDetails([journalDetail], session);
 
     if (
       `${bankStatement.account._id || bankStatement.account}` !== `${journalDetail.account._id || journalDetail.account}`
@@ -862,6 +823,8 @@ const matchReconciliationOneToMany = async ({ bankStatementId, journalDetailIds,
       throw new ApiError(httpStatus.NOT_FOUND, 'Some journal details not found or already reconciled');
     }
 
+    await assertActiveJournalDetails(journalDetails, session);
+
     // Verify all journal details use the same account as bank statement
     const allSameAccount = journalDetails.every(
       (detail) => `${detail.account._id || detail.account}` === `${bankStatement.account._id || bankStatement.account}`
@@ -979,6 +942,9 @@ const matchReconciliationMultipleOneToMany = async ({ matches, site }, userId) =
         if (journalDetails.length !== journalDetailIds.length) {
           throw new ApiError(httpStatus.NOT_FOUND, 'Some journal details not found or already reconciled');
         }
+
+        // eslint-disable-next-line no-await-in-loop -- berurutan di dalam satu transaksi, sama seperti query di atas
+        await assertActiveJournalDetails(journalDetails, session);
 
         // Verify all journal details use the same account as bank statement
         const allSameAccount = journalDetails.every(
@@ -1244,13 +1210,19 @@ const createMappingCash = async ({ bankStatementId, accountId, taxId, notes, des
   }
 };
 
+/**
+ * Un-Reconcile satu pasangan (match): baris rekening koran kembali "Belum dicocokkan" dan detail jurnalnya
+ * tidak lagi terkunci (jurnal bisa dibatalkan lagi). Jurnal yang dibuat dari adjustment / mapping kas
+ * tidak ikut dibatalkan; user membatalkannya sendiri dari menu jurnal bila perlu.
+ */
+// eslint-disable-next-line no-unused-vars
 const cancelReconciliation = async (matchId, site, userId) => {
   const session = await mongoose.startSession();
   session.startTransaction();
 
   try {
     const match = await ReconciliationMatch.findOne({
-      _id: matchId,
+      _id: toObjectId(matchId, 'matchId'),
       site,
       deleted: false,
     }).session(session);
@@ -1259,28 +1231,30 @@ const cancelReconciliation = async (matchId, site, userId) => {
       throw new ApiError(httpStatus.NOT_FOUND, 'Reconciliation match not found');
     }
 
-    // Update BankStatements
     await BankStatement.updateMany(
       { _id: { $in: match.bankStatements }, site },
-      { $set: { isReconciled: false }, $unset: { reconciliationMatch: 1 } },
+      { $set: { isReconciled: false, reconciliationMatch: null } },
       { session }
     );
 
-    // Update JournalTransactionDetails
     await JournalTransactionDetail.updateMany(
       { _id: { $in: match.journalDetails }, site },
       { $set: { isReconciled: false } },
       { session }
     );
 
-    await match.delete(); // Note: mongoose-delete might not accept { session } in older versions, better to just call delete() or if we want transactions: await ReconciliationMatch.deleteById(match._id) or manual soft delete.
-    // Actually, manual soft delete is safer with sessions:
+    // Soft delete manual di dalam session; match.delete() milik mongoose-delete berjalan di luar transaksi.
     match.deleted = true;
     match.deletedAt = new Date();
     await match.save({ session });
 
     await session.commitTransaction();
-    return true;
+
+    return {
+      matchId: String(match._id),
+      bankStatementIds: match.bankStatements.map(String),
+      journalDetailIds: match.journalDetails.map(String),
+    };
   } catch (error) {
     await session.abortTransaction();
     throw error;
@@ -1289,8 +1263,60 @@ const cancelReconciliation = async (matchId, site, userId) => {
   }
 };
 
+/**
+ * Cari pasangan rekonsiliasi aktif berdasarkan jurnal, detail jurnal, atau baris rekening koran.
+ * Dipakai FE untuk mendapatkan matchId dari Detail Jurnal sebelum memanggil Un-Reconcile.
+ */
+const getReconciliationMatches = async ({ journalId, journalDetailId, bankStatementId }, site) => {
+  const conditions = [];
+
+  if (journalId) {
+    const journal = await JournalTransaction.findOne({ _id: toObjectId(journalId, 'journalId'), site, deleted: false })
+      .setOptions({ autopopulate: false })
+      .select('transactionDetail')
+      .lean();
+    if (!journal) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Journal not found');
+    }
+    conditions.push({ journalDetails: { $in: journal.transactionDetail } });
+  }
+  if (journalDetailId) {
+    conditions.push({ journalDetails: toObjectId(journalDetailId, 'journalDetailId') });
+  }
+  if (bankStatementId) {
+    conditions.push({ bankStatements: toObjectId(bankStatementId, 'bankStatementId') });
+  }
+
+  const matches = await ReconciliationMatch.find({ site, deleted: false, $and: conditions })
+    .setOptions({ autopopulate: false })
+    .populate([
+      { path: 'bankStatements', select: 'date description amount', options: { autopopulate: false } },
+      {
+        path: 'journalDetails',
+        select: 'transactionDate description debit credit',
+        options: { autopopulate: false },
+      },
+      { path: 'matchedBy', select: 'name', options: { autopopulate: false } },
+    ])
+    .sort({ matchedAt: -1 });
+
+  const journals = await loadJournalsByDetailIds(matches.flatMap((match) => match.journalDetails.map((d) => d._id)));
+
+  return matches.map((match) => {
+    const json = match.toJSON();
+    return {
+      ...json,
+      journalDetails: json.journalDetails.map((detail) => ({
+        ...detail,
+        journalTransaction: journals.get(String(detail.id || detail._id)) || null,
+      })),
+    };
+  });
+};
+
 module.exports = {
   cancelReconciliation,
+  getReconciliationMatches,
   getUnreconciledJournalDetails,
   getBankStatementById,
   createMappingCash,

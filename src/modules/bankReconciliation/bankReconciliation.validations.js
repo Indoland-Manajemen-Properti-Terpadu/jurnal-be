@@ -1,20 +1,20 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
 
+// Bentuk baris impor saja; aturan isinya (dd/mm/yyyy, angka >= 0, Description wajib) ada di bankStatementImport.rules.
+const importCell = Joi.alternatives().try(Joi.number(), Joi.string().allow('')).allow(null);
+const importRow = Joi.object().keys({
+  TransactionDate: Joi.string().allow('', null),
+  Received: importCell,
+  Spent: importCell,
+  Description: Joi.string().allow('', null),
+});
+
 module.exports.importBankStatements = {
   body: Joi.object().keys({
     accountId: Joi.string().required().custom(objectId),
-    entries: Joi.alternatives().try(
-      Joi.array().items(
-        Joi.object().keys({
-          TransactionDate: Joi.alternatives().try(Joi.date().iso(), Joi.string()).required(),
-          Received: Joi.number().required(),
-          Spent: Joi.number().required(),
-          Description: Joi.string().allow('', null).required(),
-        })
-      ),
-      Joi.string()
-    ),
+    // Isi tiap baris divalidasi di service (bankStatementImport.rules) supaya error per baris tampil di preview.
+    entries: Joi.alternatives().try(Joi.array().items(importRow), Joi.string()),
   }),
   file: Joi.any(),
 };
@@ -22,17 +22,8 @@ module.exports.importBankStatements = {
 module.exports.confirmImportBankStatements = {
   body: Joi.object().keys({
     accountId: Joi.string().required().custom(objectId),
-    statements: Joi.array()
-      .items(
-        Joi.object().keys({
-          TransactionDate: Joi.alternatives().try(Joi.date().iso(), Joi.string()),
-          Received: Joi.number(),
-          Spent: Joi.number(),
-          Description: Joi.string().allow('', null),
-        })
-      )
-      .required()
-      .min(1),
+    // Isi tiap baris divalidasi di service dengan aturan yang sama dengan preview; error per baris ada di `data.errors`.
+    statements: Joi.array().items(importRow).required().min(1),
   }),
 };
 
@@ -170,4 +161,14 @@ module.exports.cancelReconciliation = {
   params: Joi.object().keys({
     matchId: Joi.string().required().custom(objectId),
   }),
+};
+
+module.exports.getReconciliationMatches = {
+  query: Joi.object()
+    .keys({
+      journalId: Joi.string().custom(objectId),
+      journalDetailId: Joi.string().custom(objectId),
+      bankStatementId: Joi.string().custom(objectId),
+    })
+    .or('journalId', 'journalDetailId', 'bankStatementId'),
 };

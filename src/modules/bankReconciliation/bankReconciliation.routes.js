@@ -75,6 +75,16 @@ router
     ).create
   );
 
+// Harus sebelum '/reconciliation/:accountId' supaya "matches" tidak dibaca sebagai accountId.
+router
+  .route('/reconciliation/matches')
+  .get(
+    accessMiddleware(
+      validate(bankReconciliationValidation.getReconciliationMatches),
+      bankReconciliationController.getReconciliationMatches
+    ).read
+  );
+
 router
   .route('/reconciliation/:accountId')
   .get(
