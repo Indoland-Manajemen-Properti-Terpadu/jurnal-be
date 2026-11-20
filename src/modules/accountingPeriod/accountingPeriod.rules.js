@@ -3,7 +3,10 @@
  * LOCK only blocks the dates; CLOSE also posts a closing journal, so its dates cannot change and it can only be
  * taken back through a reopen that voids that journal.
  */
+const moment = require('moment-timezone');
 const { getRangeError, formatDay } = require('../../utils/reportFilter');
+
+const APP_TIMEZONE = 'Asia/Jakarta';
 
 const PERIOD_TYPE = { LOCK: 'LOCK', CLOSE: 'CLOSE' };
 
@@ -18,6 +21,19 @@ class PeriodRuleError extends Error {
 }
 
 const toTime = (value) => new Date(value).getTime();
+
+/**
+ * A period covers whole days: it starts at 00:00 of its first day and ends at 23:59:59.999 of its last day (Jakarta).
+ * The dates arrive as the start of a day (the request is parsed in server time), and the dates of a transaction are
+ * compared with the period as plain instants, so an end date left at the start of the last day would not lock that
+ * day. Works from either kind of input (a Jakarta midnight or a UTC midnight both give the same calendar day).
+ * @param {{startDate?: Date|string, endDate?: Date|string}} dates only the dates that are given are returned
+ * @returns {{startDate?: Date, endDate?: Date}}
+ */
+const normalizePeriodDates = ({ startDate, endDate }) => ({
+  ...(startDate ? { startDate: moment.tz(startDate, APP_TIMEZONE).startOf('day').toDate() } : {}),
+  ...(endDate ? { endDate: moment.tz(endDate, APP_TIMEZONE).endOf('day').toDate() } : {}),
+});
 
 /**
  * @param {Object} period existing period ({ type })
@@ -185,6 +201,7 @@ const buildUpdateActivities = (period, updateBody, performedBy, at = new Date())
 };
 
 module.exports = {
+  normalizePeriodDates,
   PERIOD_TYPE,
   PERIOD_STATUS,
   PERIOD_ACTION,

@@ -52,7 +52,9 @@ module.exports.findActivePeriodForDate = async (date, site) => {
  * @param {string} [data.notes]
  * @returns {Promise<AccountingPeriod>}
  */
-module.exports.createPeriod = async (data) => {
+module.exports.createPeriod = async (input) => {
+  // whole days, so the last day is locked too (see normalizePeriodDates)
+  const data = { ...input, ...rules.normalizePeriodDates(input) };
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -310,7 +312,8 @@ module.exports.getPeriod = async (id, site) => {
  * @param {string} performedBy user id, recorded in the activity log
  * @returns {Promise<AccountingPeriod>}
  */
-module.exports.updatePeriod = async (id, updateBody, site, performedBy) => {
+module.exports.updatePeriod = async (id, rawBody, site, performedBy) => {
+  const updateBody = { ...rawBody, ...rules.normalizePeriodDates(rawBody) };
   const period = await AccountingPeriod.findOne({ _id: id, site, deleted: false });
   if (!period) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Period tidak ditemukan');
