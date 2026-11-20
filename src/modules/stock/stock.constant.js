@@ -11,6 +11,25 @@ const MOVEMENT_TYPE = {
   REVERSAL: 'REVERSAL',
 };
 
+/** Label of each movement type on the Mutasi Stok page. */
+const MOVEMENT_LABEL = {
+  RECEIPT: 'Penerimaan barang',
+  PURCHASE_RETURN: 'Retur pembelian',
+  SALE: 'Penjualan',
+  TRANSFER_IN: 'Pindah masuk',
+  TRANSFER_OUT: 'Pindah keluar',
+  ADJUSTMENT_IN: 'Penyesuaian masuk',
+  ADJUSTMENT_OUT: 'Penyesuaian keluar',
+  OPENING: 'Saldo awal',
+  REVERSAL: 'Pembatalan',
+};
+
+/** `StockMovement.sourceType` of the documents that move stock. */
+const STOCK_SOURCE = { RECEIPT: 'GoodsReceipt', TRANSFER: 'StockTransfer' };
+
+/** Status of a transfer document. */
+const TRANSFER_STATUS = { POSTED: 'POSTED', VOID: 'VOID' };
+
 /** Decimals kept for quantities (same as the purchase documents) and for values. */
 const QTY_PRECISION = 4;
 const VALUE_PRECISION = 2;
@@ -25,4 +44,13 @@ const STOCK_ERROR = {
   BACKDATED: 'BACKDATED',
 };
 
-module.exports = { MOVEMENT_TYPE, QTY_PRECISION, VALUE_PRECISION, COST_PRECISION, STOCK_ERROR };
+module.exports = {
+  MOVEMENT_LABEL,
+  STOCK_SOURCE,
+  TRANSFER_STATUS,
+  MOVEMENT_TYPE,
+  QTY_PRECISION,
+  VALUE_PRECISION,
+  COST_PRECISION,
+  STOCK_ERROR,
+};

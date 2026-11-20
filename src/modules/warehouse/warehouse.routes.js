@@ -8,30 +8,30 @@ const validation = require('./warehouse.validations');
 
 const router = express.Router();
 
+const read = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.READ)];
+const create = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.CREATE)];
+const update = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.UPDATE)];
+const remove = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.DELETE)];
+
 router
   .route('/')
-  .post(
-    auth(),
-    menuAccess(MENU.STOCK, ACCESS_METHOD.CREATE),
-    validate(validation.createWarehouse),
-    controller.createWarehouse
-  )
-  .get(auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.READ), validate(validation.getWarehouses), controller.getWarehouses);
+  .post(...create, validate(validation.createWarehouse), controller.createWarehouse)
+  .get(...read, validate(validation.getWarehouses), controller.getWarehouses);
+
+// before `/:warehouseId`, so "options" is not read as an id
+router.get('/options', ...read, controller.getWarehouseOptions);
+router.get('/pic-options', ...read, controller.getPicOptions);
 
 router
   .route('/:warehouseId')
-  .get(auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.READ), validate(validation.getWarehouse), controller.getWarehouse)
-  .put(
-    auth(),
-    menuAccess(MENU.STOCK, ACCESS_METHOD.UPDATE),
-    validate(validation.updateWarehouse),
-    controller.updateWarehouse
-  )
-  .delete(
-    auth(),
-    menuAccess(MENU.STOCK, ACCESS_METHOD.DELETE),
-    validate(validation.deleteWarehouse),
-    controller.deleteWarehouse
-  );
+  .get(...read, validate(validation.getWarehouse), controller.getWarehouse)
+  .put(...update, validate(validation.updateWarehouse), controller.updateWarehouse)
+  .delete(...remove, validate(validation.deleteWarehouse), controller.deleteWarehouse);
+
+router.get('/:warehouseId/stock', ...read, validate(validation.getWarehouseStock), controller.getWarehouseStock);
+router.get('/:warehouseId/audit-log', ...read, validate(validation.getAuditLog), controller.getAuditLog);
+router.put('/:warehouseId/min-stock', ...update, validate(validation.setMinStock), controller.setMinStock);
+router.patch('/:warehouseId/default', ...update, validate(validation.setDefaultWarehouse), controller.setDefaultWarehouse);
+router.patch('/:warehouseId/status', ...update, validate(validation.setWarehouseStatus), controller.setWarehouseStatus);
 
 module.exports = router;

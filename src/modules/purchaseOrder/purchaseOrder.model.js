@@ -36,6 +36,8 @@ const purchaseOrderSchema = mongoose.Schema(
     expectedDate: { type: Date },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     purchaseRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseRequest', required: true, autopopulate: false },
+    // warehouse the stocked goods of this PO are meant for: the receipt defaults to it, and the warehouse cannot be switched off while the PO waits
+    warehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', autopopulate: false, default: null },
     paymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: true, default: null },
     deliveryAddress: { type: String, trim: true, default: '' },
     isPriceIncludeTax: { type: Boolean, default: false },

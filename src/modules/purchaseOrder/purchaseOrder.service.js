@@ -10,6 +10,7 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const warehouseService = require('../warehouse/warehouse.service');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'];
 
@@ -93,6 +94,8 @@ const createPurchaseOrder = async (data, site, userId) => {
     const vendor = await common.getSupplier(vendorId, site);
 
     await common.assertAccountInSite(data.withholdingAccount, site);
+    // an active warehouse of the site, or none
+    if (data.warehouse) await warehouseService.resolveWarehouse(site, data.warehouse, session);
     const lines = buildItemsFromRequest(pr, data.items);
     await common.assertItemReferences(lines, site);
     const priced = await priceOrder({ ...data, items: lines }, site);
@@ -107,6 +110,7 @@ const createPurchaseOrder = async (data, site, userId) => {
           site,
           vendor: vendor._id,
           // the vendor's `defaultPaymentTerm` is a number of days, not a payment term: the bill uses it for the due date
+          warehouse: data.warehouse || null,
           paymentTerm: data.paymentTerm || null,
           withholdingAccount: data.withholdingAccount || null,
           transactionNumber,
@@ -165,6 +169,10 @@ const updatePurchaseOrder = async (orderId, data, site, userId) => {
     doc.vendor = vendor;
   }
   Object.assign(doc, rest);
+  if (data.warehouse !== undefined) {
+    if (data.warehouse) await warehouseService.resolveWarehouse(site, data.warehouse);
+    doc.warehouse = data.warehouse || null;
+  }
   if (data.withholdingAccount !== undefined) {
     await common.assertAccountInSite(data.withholdingAccount, site);
     doc.withholdingAccount = data.withholdingAccount || null;

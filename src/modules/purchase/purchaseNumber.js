@@ -9,7 +9,7 @@ const APP_TIMEZONE = 'Asia/Jakarta';
  * Document types whose default number restarts every month: `PNW/2026/11/0001`, and for a sale return
  * `PRO/RTR/202611/00001` (the others: `PO/2026/00001`, yearly).
  */
-const MONTHLY_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
+const MONTHLY_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn', 'stockTransfer'];
 
 /**
  * Default number of a document when the site has no number format for it.
