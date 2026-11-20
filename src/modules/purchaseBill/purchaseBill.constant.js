@@ -6,6 +6,43 @@ const BILL_STATUS = {
   VOID: 'VOID',
 };
 
+const BILL_STATUS_LABEL = {
+  [BILL_STATUS.DRAFT]: 'Draf',
+  [BILL_STATUS.VERIFIED]: 'Belum dibayar',
+  [BILL_STATUS.PARTIAL_PAID]: 'Dibayar sebagian',
+  [BILL_STATUS.PAID]: 'Lunas',
+  [BILL_STATUS.VOID]: 'Dibatalkan',
+};
+
+/**
+ * Where the lines of a bill come from:
+ *   RECEIPT  goods receipts / service acceptances (FPB/BAPP) of one vendor with the same payment term (3-way match);
+ *   ORDER    orders that are not received with a FPB/BAPP (2-way match against the order);
+ *   MANUAL   no order at all (utilities, rent, recurring services): lines are typed, nothing is matched.
+ */
+const BILL_SOURCE = {
+  RECEIPT: 'RECEIPT',
+  ORDER: 'ORDER',
+  MANUAL: 'MANUAL',
+};
+
+/** What the payables screen shows: not due, overdue, paid or cancelled. */
+const BILL_DISPLAY_STATUS = {
+  DRAFT: 'DRAFT',
+  UNPAID: 'UNPAID',
+  OVERDUE: 'OVERDUE',
+  PAID: 'PAID',
+  VOID: 'VOID',
+};
+
+const BILL_DISPLAY_STATUS_LABEL = {
+  [BILL_DISPLAY_STATUS.DRAFT]: 'Draf',
+  [BILL_DISPLAY_STATUS.UNPAID]: 'Belum dibayar',
+  [BILL_DISPLAY_STATUS.OVERDUE]: 'Jatuh tempo',
+  [BILL_DISPLAY_STATUS.PAID]: 'Lunas',
+  [BILL_DISPLAY_STATUS.VOID]: 'Dibatalkan',
+};
+
 /** A bill can be edited and verified only while it is a draft. */
 const BILL_EDITABLE_STATUSES = [BILL_STATUS.DRAFT];
 
@@ -26,7 +63,7 @@ const VARIANCE_TYPE = {
   TOTAL: 'TOTAL',
 };
 
-/** Where a credit that settles a bill comes from. */
+/** Where a credit that settles a bill comes from: a paid down payment request, or the credit of a return. */
 const CREDIT_SOURCE = {
   ADVANCE: 'ADVANCE',
   RETURN: 'RETURN',
@@ -34,6 +71,10 @@ const CREDIT_SOURCE = {
 
 module.exports = {
   BILL_STATUS,
+  BILL_STATUS_LABEL,
+  BILL_SOURCE,
+  BILL_DISPLAY_STATUS,
+  BILL_DISPLAY_STATUS_LABEL,
   BILL_EDITABLE_STATUSES,
   BILL_PAYABLE_STATUSES,
   PRICE_TOLERANCE_PERCENT,

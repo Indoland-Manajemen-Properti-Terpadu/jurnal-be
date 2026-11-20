@@ -1,25 +1,45 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { approvalFields } = require('../approval/approval.fields');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
+const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
+const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { PO_STATUS } = require('./purchaseOrder.constant');
 
+const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
+
 const orderItemSchema = mongoose.Schema({
-  // the PR item this line came from
+  // the request item this line came from (null for the shipping line)
   requestItem: { type: mongoose.Schema.Types.ObjectId, default: null },
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
+  // posted to this account instead of the product's (the shipping line)
+  account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
   description: { type: String, trim: true, default: '' },
+  specification: { type: String, trim: true, default: '' },
   quantity: { type: Number, required: true, min: 0.01 },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
   unitPrice: { type: Number, required: true, min: 0 },
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
-  // false: the tax cannot be credited (vendor without tax invoice or not a taxable entrepreneur), so it is part of the cost
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
   taxAmount: { type: Number, default: 0 },
   // base amount (without tax)
   amount: { type: Number, required: true, min: 0 },
+  // which part of the payment term this line is (termin, periode, retensi); FULL for a line billed at once
+  schedule: {
+    kind: { type: String, enum: Object.values(SCHEDULE_KIND), default: SCHEDULE_KIND.FULL },
+    seq: { type: Number, default: 1 },
+    of: { type: Number, default: 1 },
+    percent: { type: Number },
+    periodFrom: { type: Date },
+    periodTo: { type: Date },
+    // retention: billed after these maintenance months
+    dueAfterMonths: { type: Number },
+  },
+  // billed without a receipt even when the order has receipts (down payment line, shipping)
+  billOnly: { type: Boolean, default: false },
   receivedQty: { type: Number, default: 0, min: 0 },
+  // quantity of service acceptances (BAPP) waiting for approval: held so it is not received twice
+  pendingQty: { type: Number, default: 0, min: 0 },
   billedQty: { type: Number, default: 0, min: 0 },
   // unbilled payable posted by receipts (value of the received quantity) and cleared by verified bills
   accruedAmount: { type: Number, default: 0, min: 0 },
@@ -28,16 +48,27 @@ const orderItemSchema = mongoose.Schema({
   clearedQty: { type: Number, default: 0, min: 0 },
 });
 
+/** Purchase order (PO) or work order (SPK) made from an approved procurement. */
 const purchaseOrderSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     transactionNumber: { type: String, required: true, trim: true },
     transactionDate: { type: Date, required: true },
+    // delivery date promised by the vendor (order date + lead days)
     expectedDate: { type: Date },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     purchaseRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseRequest', required: true, autopopulate: false },
+    // the quotation of the procurement it was made from
+    quote: { type: mongoose.Schema.Types.ObjectId, default: null },
+    // every item is a service: a work order (SPK), received with a BAPP
+    isService: { type: Boolean, default: false },
+    // false: not received with a FPB/BAPP, billed straight from the order
+    withReceipt: { type: Boolean, default: true },
     paymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: true, default: null },
+    termSnapshot: { type: termSnapshotSchema, default: null },
+    warehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', autopopulate: true, default: null },
     deliveryAddress: { type: String, trim: true, default: '' },
+    warranty: { type: String, trim: true, default: '' },
     isPriceIncludeTax: { type: Boolean, default: false },
     items: { type: [orderItemSchema], default: [] },
     subtotal: { type: Number, default: 0 },
@@ -54,14 +85,25 @@ const purchaseOrderSchema = mongoose.Schema(
     withholdingTaxCode: { type: String, trim: true, default: '' },
     // total - withholding: what the vendor is finally owed
     finalAmount: { type: Number, default: 0 },
+    // down payment of the term (percent of the total)
+    advanceAmount: { type: Number, default: 0 },
     status: { type: String, enum: Object.values(PO_STATUS), default: PO_STATUS.DRAFT },
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
-    voidReason: { type: String, trim: true },
+    // sent to the vendor by email (with the PDF): when, by whom, to which addresses and with which note
+    sentAt: { type: Date },
+    sentBy: userRef,
+    // true: emailed to the vendor by the app; false: only marked sent (the PDF went another way)
+    sentByEmail: { type: Boolean, default: false },
+    sentTo: { type: String, trim: true, default: '' },
+    sentCc: [{ type: String, trim: true }],
+    sentNote: { type: String, trim: true, default: '' },
     closedAt: { type: Date },
-    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
-    ...approvalFields,
+    closedBy: userRef,
+    closeNote: { type: String, trim: true },
+    voidReason: { type: String, trim: true },
+    createdBy: userRef,
+    updatedBy: userRef,
   },
   { timestamps: true }
 );
@@ -69,6 +111,7 @@ const purchaseOrderSchema = mongoose.Schema(
 purchaseOrderSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseOrderSchema.index({ site: 1, status: 1, transactionDate: -1 });
 purchaseOrderSchema.index({ site: 1, vendor: 1 });
+purchaseOrderSchema.index({ site: 1, purchaseRequest: 1 });
 
 purchaseOrderSchema.plugin(toJSON);
 purchaseOrderSchema.plugin(paginate);

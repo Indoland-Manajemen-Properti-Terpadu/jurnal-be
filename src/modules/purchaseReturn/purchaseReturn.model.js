@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { RETURN_STATUS } = require('./purchaseReturn.constant');
+const { RETURN_STATUS, RETURN_SETTLEMENT } = require('./purchaseReturn.constant');
 
 const returnItemSchema = mongoose.Schema({
   // the bill item that is returned
@@ -23,6 +23,9 @@ const purchaseReturnSchema = mongoose.Schema(
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     bill: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseBill', required: true, autopopulate: false },
     reason: { type: String, trim: true, required: true },
+    settlement: { type: String, enum: Object.values(RETURN_SETTLEMENT), default: RETURN_SETTLEMENT.DEDUCT },
+    // where the goods leave from; recorded only, purchases do not move stock yet
+    warehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', autopopulate: true, default: null },
     items: { type: [returnItemSchema], default: [] },
     // worked out from the bill when the return is made and again when it is posted
     amount: { type: Number, default: 0 },
@@ -36,6 +39,11 @@ const purchaseReturnSchema = mongoose.Schema(
     appliedToBill: { type: Number, default: 0, min: 0 },
     creditUsed: { type: Number, default: 0, min: 0 },
     creditRemaining: { type: Number, default: 0, min: 0 },
+    // money the vendor paid back (taken from the credit), with its journal (Dr cash/bank, Cr accounts payable)
+    refundAmount: { type: Number, default: 0, min: 0 },
+    refundDate: { type: Date },
+    refundAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    refundJournal: { type: mongoose.Schema.Types.ObjectId, ref: 'JournalTransaction', autopopulate: false, default: null },
     status: { type: String, enum: Object.values(RETURN_STATUS), default: RETURN_STATUS.DRAFT },
     journalTransaction: {
       type: mongoose.Schema.Types.ObjectId,

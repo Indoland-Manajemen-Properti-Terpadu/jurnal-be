@@ -1,22 +1,22 @@
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
 const { NumberFormat } = require('../setting/setting.model');
-const { DEFAULT_NUMBER_PREFIX } = require('./purchase.constant');
+const { DEFAULT_NUMBER_PREFIX, PURCHASE_NUMBER_TYPES } = require('./purchase.constant');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 
 /**
- * Document types whose default number restarts every month: `PNW/2026/11/0001`, and for a sale return
- * `PRO/RTR/202611/00001` (the others: `PO/2026/00001`, yearly).
+ * Document types whose default number restarts every month: every purchase document (`FPPBJ/2026/11/0001`), the sale
+ * quote and order (`PNW/2026/11/0001`), and the sale return (`PRO/RTR/202611/00001`).
  */
-const MONTHLY_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
+const MONTHLY_NUMBER_TYPES = [...PURCHASE_NUMBER_TYPES, 'saleQuote', 'saleOrder', 'saleReturn'];
 
 /**
  * Default number of a document when the site has no number format for it.
  * @param {string} type
  * @param {string} year - `YYYY`
  * @param {string} month - `MM`
- * @param {number} seq - counter of the year (or of the month for a monthly type)
+ * @param {number} seq - counter of the month (or of the year for a yearly type)
  * @returns {string}
  */
 const formatDefaultNumber = (type, year, month, seq) => {
@@ -27,7 +27,7 @@ const formatDefaultNumber = (type, year, month, seq) => {
   return `${DEFAULT_NUMBER_PREFIX[type]}/${year}/${String(seq).padStart(5, '0')}`;
 };
 
-/** Yearly counter used when a site has no active number format for a purchase document. */
+/** Counter used when a site has no active number format for a document (per month or per year, see above). */
 const purchaseSequenceSchema = mongoose.Schema({
   _id: { type: String },
   seq: { type: Number, default: 0 },
@@ -39,8 +39,8 @@ const PurchaseSequence = mongoose.models.PurchaseSequence || mongoose.model('Pur
  * Next number of a purchase document. The counter is incremented atomically (unlike
  * `settingService.generateNextNumber`), so concurrent creates never get the same number.
  * Uses the site's active number format of the type (Settings > Number format) and falls back to
- * `<PREFIX>/<year>/<5 digit sequence>`, or `<PREFIX>/<year>/<month>/<4 digit sequence>` (restarting each month) for
- * the types in `MONTHLY_NUMBER_TYPES`.
+ * `<PREFIX>/<year>/<month>/<4 digit sequence>` (restarting each month) for the types in `MONTHLY_NUMBER_TYPES`
+ * (e.g. `FPPBJ/2026/11/0001`), else `<PREFIX>/<year>/<5 digit sequence>`.
  * @param {string|ObjectId} siteId
  * @param {string} type - one of `PURCHASE_NUMBER_TYPES`
  * @param {Object} [options]

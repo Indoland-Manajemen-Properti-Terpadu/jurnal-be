@@ -18,6 +18,8 @@ const FINANCE_ONLY_KEYS = ['PETTY_CASH_COUNT', 'PETTY_CASH_REIMBURSEMENT'];
 const migrate = async () => {
   try {
     console.log('Start migration Approval Rules...');
+    // steps a flow no longer has (e.g. the old purchase request and purchase order approvals)
+    await approvalService.pruneObsoleteRules();
     const sites = await Site.find();
     // the setting is gone from the schema: read it from the raw collection, then drop it once it is applied
     const { collection } = GeneralSetting;

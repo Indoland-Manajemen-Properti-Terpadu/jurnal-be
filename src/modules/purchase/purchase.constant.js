@@ -2,8 +2,13 @@
 const PURCHASE_NUMBER_TYPES = [
   'purchaseRequest',
   'purchaseOrder',
+  // a purchase order of services only (SPK, Surat Perintah Kerja)
+  'workOrder',
+  // goods receipt (FPB) and service acceptance (BAPP)
   'goodsReceipt',
+  'serviceAcceptance',
   'bill',
+  'paymentRequest',
   'paymentVoucher',
   'purchaseReturn',
 ];
@@ -11,23 +16,29 @@ const PURCHASE_NUMBER_TYPES = [
 /** `NumberFormat.type` of sale documents numbered by the same atomic generator as purchase documents. */
 const SALE_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
 
-/** Used when the site has no active number format for the type, e.g. `PO/2026/00001`. */
+/**
+ * Used when the site has no active number format for the type, e.g. `FPPBJ/2026/11/0001` (see `formatDefaultNumber`).
+ */
 const DEFAULT_NUMBER_PREFIX = {
   saleQuote: 'PNW',
   saleOrder: 'SO',
   saleReturn: 'RTR',
-  purchaseRequest: 'PR',
+  purchaseRequest: 'FPPBJ',
   purchaseOrder: 'PO',
-  goodsReceipt: 'GR',
-  bill: 'BILL',
+  workOrder: 'SPK',
+  goodsReceipt: 'FPB',
+  serviceAcceptance: 'BAPP',
+  bill: 'FKT',
+  paymentRequest: 'PP',
   paymentVoucher: 'PV',
-  purchaseReturn: 'RET',
+  purchaseReturn: 'RB',
 };
 
 /** `sourceType` of the journals created by purchase documents. */
 const JOURNAL_SOURCE = {
   RECEIPT: 'PURCHASE_RECEIPT',
   RETURN: 'PURCHASE_RETURN',
+  RETURN_REFUND: 'PURCHASE_RETURN_REFUND',
   ADVANCE: 'PURCHASE_ADVANCE',
   ADVANCE_APPLICATION: 'PURCHASE_ADVANCE_APPLICATION',
   BILL: 'PURCHASE_BILL',

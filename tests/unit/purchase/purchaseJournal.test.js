@@ -232,3 +232,25 @@ describe('payment journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 });
+
+describe('payment voucher of a down payment and a bill settlement together', () => {
+  // eslint-disable-next-line global-require
+  const { buildPaymentJournalLines: build } = require('../../../src/modules/purchasePayment/purchasePayment.journal');
+
+  test('debits the advance account and the payable, credits cash once', () => {
+    const lines = build({
+      payables: [
+        { account: 'advance', amount: 3750000 },
+        { account: 'ap', amount: 4551000 },
+        { account: 'ap', amount: 1000 },
+      ],
+      depositAccount: 'bank',
+      description: 'PV',
+    });
+    expect(lines).toEqual([
+      { account: 'advance', description: 'PV', debit: 3750000, credit: 0 },
+      { account: 'ap', description: 'PV', debit: 4552000, credit: 0 },
+      { account: 'bank', description: 'PV', debit: 0, credit: 8302000 },
+    ]);
+  });
+});

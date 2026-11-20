@@ -9,28 +9,25 @@ const validation = require('./purchaseOrder.validations');
 
 const router = express.Router();
 
-// approvers may not hold `Purchase`, but must see the POs waiting for them
-const read = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PO], ACCESS_METHOD.READ)];
-const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
+// orders are made by the procurement approval (no create route); receivers and cashiers open them too
+const read = [
+  auth(),
+  menuAccess.any(
+    [MENU.PURCHASE, MENU.PURCHASE_RECEIPT, MENU.PURCHASE_PAYMENT_REQUEST, MENU.PURCHASE_PAYMENT],
+    ACCESS_METHOD.READ
+  ),
+];
 const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
-// the service checks the role of the level the PO waits for (Settings > Alur Persetujuan)
-const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_PO, ACCESS_METHOD.UPDATE)];
 
-router
-  .route('/')
-  .post(...create, validate(validation.createPurchaseOrder), controller.createPurchaseOrder)
-  .get(...read, validate(validation.getPurchaseOrders), controller.getPurchaseOrders);
-
+router.get('/', ...read, validate(validation.getPurchaseOrders), controller.getPurchaseOrders);
 router
   .route('/:orderId')
   .get(...read, validate(validation.getPurchaseOrder), controller.getPurchaseOrder)
   .put(...update, validate(validation.updatePurchaseOrder), controller.updatePurchaseOrder);
 
-router.get('/:orderId/print', ...read, validate(validation.getPurchaseOrder), controller.printPurchaseOrder);
-router.post('/:orderId/submit', ...update, validate(validation.submitPurchaseOrder), controller.submitPurchaseOrder);
-router.post('/:orderId/approve', ...decide, validate(validation.approvePurchaseOrder), controller.approvePurchaseOrder);
-router.post('/:orderId/reject', ...decide, validate(validation.rejectPurchaseOrder), controller.rejectPurchaseOrder);
+router.get('/:orderId/print', ...read, validate(validation.printPurchaseOrder), controller.printPurchaseOrder);
+router.post('/:orderId/send', ...update, validate(validation.sendPurchaseOrder), controller.sendPurchaseOrder);
 router.post('/:orderId/close', ...update, validate(validation.closePurchaseOrder), controller.closePurchaseOrder);
 router.post('/:orderId/void', ...remove, validate(validation.voidPurchaseOrder), controller.voidPurchaseOrder);
 // auth and permission first, so nobody without access can write files to disk

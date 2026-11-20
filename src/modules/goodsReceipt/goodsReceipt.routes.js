@@ -9,10 +9,15 @@ const validation = require('./goodsReceipt.validations');
 
 const router = express.Router();
 
-const read = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.READ)];
-const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
-const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
-const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
+// accounting opens receipts to bill them, BAPP approvers to decide
+const read = [
+  auth(),
+  menuAccess.any([MENU.PURCHASE_RECEIPT, MENU.PURCHASE, MENU.PURCHASE_APPROVAL_BAPP], ACCESS_METHOD.READ),
+];
+const create = [auth(), menuAccess(MENU.PURCHASE_RECEIPT, ACCESS_METHOD.CREATE)];
+const update = [auth(), menuAccess(MENU.PURCHASE_RECEIPT, ACCESS_METHOD.UPDATE)];
+const remove = [auth(), menuAccess(MENU.PURCHASE_RECEIPT, ACCESS_METHOD.DELETE)];
+const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_BAPP, ACCESS_METHOD.UPDATE)];
 
 router
   .route('/')
@@ -20,6 +25,9 @@ router
   .get(...read, validate(validation.getGoodsReceipts), controller.getGoodsReceipts);
 
 router.get('/:receiptId', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceipt);
+router.post('/:receiptId/approve', ...decide, validate(validation.approveGoodsReceipt), controller.approveGoodsReceipt);
+router.post('/:receiptId/reject', ...decide, validate(validation.rejectGoodsReceipt), controller.rejectGoodsReceipt);
+router.post('/:receiptId/resubmit', ...update, validate(validation.resubmitGoodsReceipt), controller.resubmitGoodsReceipt);
 router.post('/:receiptId/void', ...remove, validate(validation.voidGoodsReceipt), controller.voidGoodsReceipt);
 // auth and permission first, so nobody without access can write files to disk
 router.post(

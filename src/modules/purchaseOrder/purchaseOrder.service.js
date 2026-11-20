@@ -3,19 +3,34 @@ const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { PurchaseOrder } = require('./purchaseOrder.model');
-const { PO_STATUS, PO_EDITABLE_STATUSES, PO_CLOSABLE_STATUSES, PO_VOIDABLE_STATUSES } = require('./purchaseOrder.constant');
-const { PurchaseRequest } = require('../purchaseRequest/purchaseRequest.model');
-const { PR_STATUS, PROCUREMENT_MODE } = require('../purchaseRequest/purchaseRequest.constant');
+const {
+  PO_STATUS,
+  PO_STATUS_LABEL,
+  PO_EDITABLE_STATUSES,
+  PO_CLOSABLE_STATUSES,
+  PO_VOIDABLE_STATUSES,
+  PO_OPEN_STATUSES,
+} = require('./purchaseOrder.constant');
+const { deriveOrderStatus, isBillOnly } = require('./purchaseOrder.status');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
-const engine = require('../approval/approval.engine');
-const approvalService = require('../approval/approval.service');
+const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const common = require('../purchase/purchase.common');
+const rules = require('../purchaseRequest/procurement.rules');
+const { SCHEDULE_KIND, expandOrderLine, advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
+const { Warehouse } = require('../warehouse/warehouse.model');
+const config = require('../../config/config');
+const settingService = require('../setting/setting.service');
+const { printPurchaseOrder } = require('../purchase/purchase.print');
+const { describeEmailError } = require('../sale/sale.email');
+const { emailFailureStatus } = require('../saleQuote/saleQuote.email');
+const { resolveOrderRecipients, invalidEmails, buildOrderEmail } = require('./purchaseOrder.email');
+const { refsOf, pick } = require('../purchase/purchase.refs');
+const { round } = require('../../utils/math');
 
-const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'];
+const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount', 'expectedDate'];
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
-
-const priceOrder = (data, site) => common.priceDocument(data, site);
+const addDays = (date, days) => new Date(new Date(date).getTime() + (days || 0) * 86400000);
 
 const getPurchaseOrderById = async (orderId, site, { session } = {}) => {
   const doc = await PurchaseOrder.findOne({ _id: orderId, site }).session(session || null);
@@ -24,123 +39,184 @@ const getPurchaseOrderById = async (orderId, site, { session } = {}) => {
 };
 
 /**
- * Lines of a new PO from its PR: the lines of the chosen quotation, or the PR items for a PR without quotation.
- * `overrides` give the negotiated price and the tax of a PR item.
+ * What the order lists and screens show besides the order itself, for several orders at once:
+ *   - `purchaseRequestRef`: its request (number, purpose);
+ *   - `billedAmount` / `payableAmount`: what its bills hold (with tax) and what is still owed to the vendor for it
+ *     ("Hutang ke vendor"; a bill of several orders is shared by what each order holds of it);
+ *   - `advance`: the down payment of its term and how much is requested, paid, used by bills and still to request.
  */
-const buildItemsFromRequest = (pr, overrides = []) => {
-  const overrideOf = new Map(overrides.map((o) => [String(o.requestItem), o]));
-  const prItems = new Map(pr.items.map((i) => [String(i._id), i]));
-  overrides.forEach((o) => {
-    if (!prItems.has(String(o.requestItem))) throw new ApiError(httpStatus.BAD_REQUEST, 'Item tidak ada di PR');
+const summariesOf = async (orders, site) => {
+  // eslint-disable-next-line global-require
+  const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+  // eslint-disable-next-line global-require
+  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  const ids = orders.map((o) => o._id);
+  const precision = await common.getPrecision(site);
+  const [requests, bills, advances] = await Promise.all([
+    refsOf(
+      'PurchaseRequest',
+      orders.map((o) => o.purchaseRequest),
+      site
+    ),
+    PurchaseBill.find({ site, 'items.purchaseOrder': { $in: ids }, status: { $ne: 'VOID' } })
+      .setOptions({ autopopulate: false })
+      .select('status items total remainingAmount')
+      .lean(),
+    PurchasePaymentRequest.find({
+      site,
+      purchaseOrder: { $in: ids },
+      kind: 'DP',
+      status: { $nin: ['CANCELLED', 'REJECTED'] },
+    })
+      .setOptions({ autopopulate: false })
+      .select('status amount advanceAppliedAmount')
+      .lean(),
+  ]);
+  const result = new Map();
+  orders.forEach((order) => {
+    const key = String(order._id);
+    let billed = 0;
+    let payable = 0;
+    bills.forEach((bill) => {
+      const lines = bill.items.filter((l) => String(l.purchaseOrder) === key);
+      if (lines.length === 0) return;
+      const gross = lines.reduce((sum, l) => sum + l.amount - (l.discountAmount || 0) + (l.taxAmount || 0), 0);
+      billed += gross;
+      if (bill.status !== 'DRAFT' && bill.total > 0) payable += (bill.remainingAmount * gross) / bill.total;
+    });
+    const own = advances.filter((a) => String(a.purchaseOrder) === key);
+    const requested = own.reduce((sum, a) => sum + a.amount, 0);
+    const paid = own.filter((a) => a.status === 'PAID').reduce((sum, a) => sum + a.amount, 0);
+    const used = own.reduce((sum, a) => sum + (a.advanceAppliedAmount || 0), 0);
+    result.set(key, {
+      purchaseRequestRef: pick(requests, order.purchaseRequest),
+      billedAmount: round(billed, precision),
+      payableAmount: round(payable, precision),
+      advance: {
+        amount: order.advanceAmount || 0,
+        requested: round(requested, precision),
+        paid: round(paid, precision),
+        used: round(used, precision),
+        available: round(Math.max((order.advanceAmount || 0) - requested, 0), precision),
+      },
+      precision,
+    });
   });
-
-  let lines;
-  if (pr.procurementMode === PROCUREMENT_MODE.WITH_QUOTATION) {
-    const quotation = pr.quotations.find((q) => String(q._id) === String(pr.selectedQuotation));
-    lines = quotation.items.map((q) => ({ requestItem: q.requestItem, quantity: q.quantity, unitPrice: q.unitPrice }));
-  } else {
-    // a PR carries no price: it comes from the request body
-    lines = pr.items.map((i) => ({ requestItem: i._id, quantity: i.quantity }));
-  }
-
-  return lines.map((line) => {
-    const prItem = prItems.get(String(line.requestItem));
-    const override = overrideOf.get(String(line.requestItem)) || {};
-    const unitPrice = override.unitPrice ?? line.unitPrice;
-    if (unitPrice === undefined || unitPrice === null)
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Harga satuan wajib diisi untuk setiap item PO');
-    return {
-      requestItem: line.requestItem,
-      product: idOf(prItem.product),
-      description: prItem.description,
-      quantity: line.quantity,
-      unit: idOf(prItem.unit),
-      unitPrice,
-      tax: override.tax || null,
-    };
-  });
+  return result;
 };
 
+const baseView = (doc) => ({
+  ...doc.toJSON(),
+  statusLabel: PO_STATUS_LABEL[doc.status],
+  documentLabel: doc.isService ? 'SPK' : 'PO',
+});
+
+/** One order as the screens need it (see `summariesOf`). */
+const toView = async (doc, site) => ({ ...baseView(doc), ...(await summariesOf([doc], site)).get(String(doc._id)) });
+
 /**
- * Make a PO from an approved PR (and, with quotations, from the chosen vendor). The PR becomes CONVERTED.
- * @param {Object} data - validated body
- * @param {string} site
- * @param {string} userId
- * @returns {Promise<PurchaseOrder>}
+ * Make the order of an approved procurement: the winning quotation's prices (the final prices where negotiated),
+ * taxes, discount and shipping, with each item split by the payment term (termin, periode, retensi). A request
+ * of services only becomes a work order (SPK). Runs inside the approval's transaction.
+ * @param {PurchaseRequest} request - with the procurement just approved
+ * @returns {Promise<PurchaseOrder[]>}
  */
-const createPurchaseOrder = async (data, site, userId) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  try {
-    const pr = await PurchaseRequest.findOne({ _id: data.purchaseRequest, site }).session(session);
-    if (!pr) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase request tidak ditemukan');
-    const needed = pr.procurementMode === PROCUREMENT_MODE.WITH_QUOTATION ? PR_STATUS.VENDOR_SELECTED : PR_STATUS.APPROVED;
-    common.assertStatus(
-      pr,
-      [needed],
-      needed === PR_STATUS.VENDOR_SELECTED
-        ? 'PR dengan penawaran harus dipilih vendornya dulu sebelum dibuat PO'
-        : 'Hanya PR yang sudah disetujui yang bisa dibuat PO'
+const createFromProcurement = async (request, site, userId, session) => {
+  const quote = rules.winnerQuote(request.procurement);
+  if (!quote) throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan belum punya vendor pemenang');
+  await common.getSupplier(idOf(quote.vendor), site);
+  const precision = await common.getPrecision(site);
+  const isService = rules.isServiceOrder(request.items);
+  const snapshot = quote.termSnapshot || null;
+  const today = new Date();
+
+  const items = request.items.flatMap((item) => {
+    const line = rules.quoteLineOf(quote, item._id);
+    return expandOrderLine(
+      {
+        requestItem: item._id,
+        product: idOf(item.product),
+        description: item.description || (item.product && item.product.name) || '',
+        specification: line.specification || item.specification || '',
+        quantity: item.quantity,
+        unit: idOf(item.unit),
+        unitPrice: rules.priceOfLine(line),
+        tax: idOf(line.tax),
+      },
+      snapshot,
+      { startDate: today, precision }
     );
-
-    let vendorId = data.vendor;
-    if (pr.procurementMode === PROCUREMENT_MODE.WITH_QUOTATION) {
-      const quotation = pr.quotations.find((q) => String(q._id) === String(pr.selectedQuotation));
-      vendorId = idOf(quotation.vendor);
-    } else if (!vendorId) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor wajib diisi untuk PR tanpa penawaran');
-    }
-    const vendor = await common.getSupplier(vendorId, site);
-
-    await common.assertAccountInSite(data.withholdingAccount, site);
-    const lines = buildItemsFromRequest(pr, data.items);
-    await common.assertItemReferences(lines, site);
-    const priced = await priceOrder({ ...data, items: lines }, site);
-
-    const transactionNumber = await generatePurchaseNumber(site, 'purchaseOrder', { session });
-    const { items: _ignored, ...header } = data;
-    const [order] = await PurchaseOrder.create(
-      [
-        {
-          ...header,
-          ...priced,
-          site,
-          vendor: vendor._id,
-          // the vendor's `defaultPaymentTerm` is a number of days, not a payment term: the bill uses it for the due date
-          paymentTerm: data.paymentTerm || null,
-          withholdingAccount: data.withholdingAccount || null,
-          transactionNumber,
-          status: PO_STATUS.DRAFT,
-          createdBy: userId,
-          updatedBy: userId,
-        },
-      ],
-      { session }
-    );
-
-    pr.status = PR_STATUS.CONVERTED;
-    pr.purchaseOrder = order._id;
-    pr.updatedBy = userId;
-    await pr.save({ session });
-
-    await session.commitTransaction();
-    logger.info('Purchase order dibuat dari PR', { id: order.id, transactionNumber, purchaseRequest: pr.id });
-    return order;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
+  });
+  if (quote.shippingAmount > 0) {
+    items.push({
+      description: 'Ongkos kirim',
+      quantity: 1,
+      unitPrice: quote.shippingAmount,
+      account: await common.getMappedAccount(site, 'purchase_shipping'),
+      billOnly: true,
+      schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1 },
+    });
   }
+  items.forEach((item) => {
+    // eslint-disable-next-line no-param-reassign
+    if (item.schedule.kind === SCHEDULE_KIND.ADVANCE) item.billOnly = true;
+  });
+
+  const priced = await common.priceDocument(
+    {
+      items,
+      isPriceIncludeTax: quote.isPriceIncludeTax,
+      discountType: quote.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null,
+      discountValue: quote.discountAmount || 0,
+    },
+    site
+  );
+
+  const transactionNumber = await generatePurchaseNumber(site, isService ? 'workOrder' : 'purchaseOrder', { session });
+  const [order] = await PurchaseOrder.create(
+    [
+      {
+        ...priced,
+        site,
+        transactionNumber,
+        transactionDate: today,
+        expectedDate: addDays(today, quote.leadDays),
+        vendor: idOf(quote.vendor),
+        purchaseRequest: request._id,
+        quote: quote._id,
+        isService,
+        withReceipt: quote.withReceipt !== false,
+        paymentTerm: quote.paymentTerm || null,
+        termSnapshot: snapshot,
+        warranty: quote.warranty || '',
+        isPriceIncludeTax: !!quote.isPriceIncludeTax,
+        discountType: quote.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null,
+        discountValue: quote.discountAmount || 0,
+        advanceAmount: advanceAmountFor(priced.total, snapshot, precision),
+        status: PO_STATUS.DRAFT,
+        memo: request.purpose || '',
+        createdBy: userId,
+        updatedBy: userId,
+      },
+    ],
+    { session }
+  );
+  logger.info('Purchase order dibuat dari pengadaan', {
+    id: order.id,
+    transactionNumber,
+    purchaseRequest: String(request._id),
+  });
+  return [order];
 };
 
-/**
- * List POs with filters and pagination.
- */
+/** List orders with filters and pagination. */
 const getPurchaseOrders = async (site, query = {}) => {
   const filter = { site };
-  if (query.status) filter.status = query.status;
+  if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.vendor) filter.vendor = query.vendor;
+  if (query.purchaseRequest) filter.purchaseRequest = query.purchaseRequest;
+  if (query.isService !== undefined) filter.isService = query.isService;
+  if (query.withReceipt !== undefined) filter.withReceipt = query.withReceipt;
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
@@ -149,100 +225,120 @@ const getPurchaseOrders = async (site, query = {}) => {
   }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  return PurchaseOrder.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true });
+  const result = await PurchaseOrder.paginate(filter, {
+    sortBy,
+    page: query.page,
+    limit: query.limit,
+    // vendor, department, products and units as objects, like the detail
+    autopopulate: true,
+  });
+  const summaries = await summariesOf(result.results, site);
+  result.results = result.results.map((doc) => ({ ...baseView(doc), ...summaries.get(String(doc._id)) }));
+  return result;
 };
 
 /**
- * Update a PO that is still a draft or was rejected; the totals are calculated again.
+ * Change a draft order: dates, warehouse, delivery address and memo. Prices and lines come from the approved
+ * procurement and cannot change; the withholding (PPh) is set on the bill.
  */
 const updatePurchaseOrder = async (orderId, data, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, PO_EDITABLE_STATUSES, 'Hanya PO berstatus draft atau ditolak yang bisa diubah');
-
-  const { items, vendor, ...rest } = data;
-  if (vendor) {
-    await common.getSupplier(vendor, site);
-    doc.vendor = vendor;
+  common.assertStatus(doc, PO_EDITABLE_STATUSES, 'Hanya PO/SPK draf (belum dikirim) yang bisa diubah');
+  if (data.warehouse && !(await Warehouse.exists({ _id: data.warehouse, site }))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak ditemukan');
   }
-  Object.assign(doc, rest);
-  if (data.withholdingAccount !== undefined) {
-    await common.assertAccountInSite(data.withholdingAccount, site);
-    doc.withholdingAccount = data.withholdingAccount || null;
-  }
-
-  const source = items
-    ? items.map((i) => ({ ...i, product: i.product || null, unit: i.unit || null, tax: i.tax || null }))
-    : doc.items.map((i) => ({
-        requestItem: i.requestItem,
-        product: idOf(i.product),
-        description: i.description,
-        quantity: i.quantity,
-        unit: idOf(i.unit),
-        unitPrice: i.unitPrice,
-        tax: idOf(i.tax),
-      }));
-  if (items) await common.assertItemReferences(source, site);
-  const priced = await priceOrder(
-    {
-      items: source,
-      isPriceIncludeTax: doc.isPriceIncludeTax,
-      discountType: doc.discountType,
-      discountValue: doc.discountValue,
-      withholdingType: doc.withholdingType,
-      withholdingValue: doc.withholdingValue,
-    },
-    site
-  );
-  Object.assign(doc, priced);
+  Object.assign(doc, data);
   doc.updatedBy = userId;
   return doc.save();
 };
 
-/** Send a draft or rejected PO to approval. */
-const submitPurchaseOrder = async (orderId, site, userId) => {
-  const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, PO_EDITABLE_STATUSES, 'Hanya PO berstatus draft atau ditolak yang bisa diajukan');
-  if (doc.items.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'PO harus memiliki minimal satu item');
-  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_ORDER', doc.finalAmount));
-  doc.status = PO_STATUS.PENDING_APPROVAL;
+const assertEmailConfigured = () => {
+  if (!(config.email && config.email.smtp && config.email.smtp.host)) {
+    throw new ApiError(
+      httpStatus.SERVICE_UNAVAILABLE,
+      'Server email (SMTP) belum dikonfigurasi, email tidak dapat dikirim.'
+    );
+  }
+};
+
+/** Mark the order SENT: from now on it can be received and billed. */
+const markSent = (doc, { userId, to = [], cc = [], note, byEmail }) => {
+  /* eslint-disable no-param-reassign */
+  doc.status = PO_STATUS.SENT;
+  doc.sentAt = new Date();
+  doc.sentBy = userId;
+  doc.sentByEmail = byEmail;
+  doc.sentTo = to.join(', ');
+  doc.sentCc = cc;
+  doc.sentNote = (note || '').trim();
   doc.updatedBy = userId;
-  await doc.save();
-  logger.info('Purchase order diajukan', { id: doc.id, transactionNumber: doc.transactionNumber });
-  return doc;
+  /* eslint-enable no-param-reassign */
 };
 
-/** Approve the waiting level; the PO is APPROVED after the last level. */
-const approvePurchaseOrder = async (orderId, site, actor, note) => {
+/**
+ * Send a draft order to the vendor. Two ways:
+ *   - `sendEmail: false`: only mark it sent (the PDF went to the vendor another way, e.g. printed or by chat);
+ *   - `sendEmail: true` (default): email it with its PDF attached to the addresses given, else the vendor's emails,
+ *     with an optional CC and note, and mark it sent only after the email went out (when the email fails the order
+ *     stays a draft and the reason is returned).
+ * @param {Object} data - `{ sendEmail?, to?, cc?, note? }` (addresses as a list or comma separated)
+ */
+const sendPurchaseOrder = async (orderId, data, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, [PO_STATUS.PENDING_APPROVAL], 'PO tidak sedang menunggu persetujuan');
-  const isLast = engine.recordApproval(doc, actor, note, {
-    segregation: await common.getSegregationOfDuties(site),
+  common.assertStatus(doc, [PO_STATUS.DRAFT], 'PO/SPK sudah dikirim ke vendor');
+  if (data.sendEmail === false) {
+    markSent(doc, { userId, note: data.note, byEmail: false });
+    await doc.save();
+    logger.info('PO/SPK ditandai terkirim tanpa email', { id: doc.id, by: userId });
+    return doc;
+  }
+  const vendor = doc.vendor || {};
+  const { to, cc } = resolveOrderRecipients({ to: data.to, cc: data.cc, vendorEmails: vendor.emails });
+  if (to.length === 0) {
+    const name = vendor.companyName || vendor.displayName;
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Email vendor${name ? ` ${name}` : ''} belum diisi. Lengkapi email vendor di Kontak atau isi alamat tujuan.`
+    );
+  }
+  const invalid = invalidEmails([...to, ...cc]);
+  if (invalid.length) throw new ApiError(httpStatus.BAD_REQUEST, `Format email belum benar: ${invalid.join(', ')}`);
+  assertEmailConfigured();
+
+  const [pdf, precision] = await Promise.all([printPurchaseOrder(doc._id, site), settingService.getDecimalPrecision(site)]);
+  const { subject, text } = buildOrderEmail({
+    order: doc,
+    vendorName: vendor.companyName || vendor.displayName,
+    precision,
+    message: data.note,
   });
-  if (isLast) doc.status = PO_STATUS.APPROVED;
-  doc.updatedBy = actor.id;
+  try {
+    // loaded on first use: it opens an SMTP connection check when imported
+    // eslint-disable-next-line global-require
+    const emailService = require('../../services/email.service');
+    await emailService.sendEmail(to, subject, text, {
+      cc,
+      attachments: [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }],
+    });
+  } catch (error) {
+    logger.warn('Email PO/SPK tidak terkirim', { id: doc.id, error: error.message, code: error.code });
+    throw new ApiError(emailFailureStatus(error), describeEmailError(error));
+  }
+
+  markSent(doc, { userId, to, cc, note: data.note, byEmail: true });
   await doc.save();
-  logger.info('Purchase order disetujui', { id: doc.id, by: actor.id, final: isLast });
+  logger.info('PO/SPK dikirim ke email vendor', { id: doc.id, to, cc, by: userId });
   return doc;
 };
 
-/** Reject the PO; it goes back to its maker (REJECTED). */
-const rejectPurchaseOrder = async (orderId, site, actor, reason) => {
+/** Close an order: what is left is not awaited any more. */
+const closePurchaseOrder = async (orderId, note, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, [PO_STATUS.PENDING_APPROVAL], 'PO tidak sedang menunggu persetujuan');
-  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
-  doc.status = PO_STATUS.REJECTED;
-  doc.updatedBy = actor.id;
-  await doc.save();
-  logger.info('Purchase order ditolak', { id: doc.id, by: actor.id });
-  return doc;
-};
-
-/** Close a PO: nothing more will be received against it. */
-const closePurchaseOrder = async (orderId, site, userId) => {
-  const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, PO_CLOSABLE_STATUSES, 'PO pada status ini tidak bisa ditutup');
+  common.assertStatus(doc, PO_CLOSABLE_STATUSES, 'PO/SPK pada status ini tidak bisa ditutup');
   doc.status = PO_STATUS.CLOSED;
   doc.closedAt = new Date();
+  doc.closedBy = userId;
+  doc.closeNote = note;
   doc.updatedBy = userId;
   await doc.save();
   logger.info('Purchase order ditutup', { id: doc.id, by: userId });
@@ -250,32 +346,38 @@ const closePurchaseOrder = async (orderId, site, userId) => {
 };
 
 /**
- * Void a PO that has no goods received and no bill. Its PR goes back to where it was
- * (APPROVED, or VENDOR_SELECTED with quotations) so a new PO can be made.
+ * Void an order that nothing was received, billed or paid for. Its request goes back to procurement so another
+ * vendor can be chosen.
  */
 const voidPurchaseOrder = async (orderId, reason, site, userId) => {
+  // eslint-disable-next-line global-require
+  const requestService = require('../purchaseRequest/purchaseRequest.service');
+  // eslint-disable-next-line global-require
+  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
     const doc = await getPurchaseOrderById(orderId, site, { session });
-    common.assertStatus(doc, PO_VOIDABLE_STATUSES, 'PO pada status ini tidak bisa dibatalkan');
+    common.assertStatus(doc, PO_VOIDABLE_STATUSES, 'PO/SPK yang sudah diterima atau ditagih tidak bisa dibatalkan');
     if (doc.items.some((i) => i.receivedQty > 0 || i.billedQty > 0)) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Batalkan penerimaan dan tagihan PO ini terlebih dahulu');
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Batalkan penerimaan dan faktur PO/SPK ini terlebih dahulu');
+    }
+    const advance = await PurchasePaymentRequest.findOne({
+      site,
+      purchaseOrder: doc._id,
+      status: { $nin: ['CANCELLED', 'REJECTED'] },
+    }).session(session);
+    if (advance) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Ada payment request uang muka ${advance.transactionNumber} untuk PO/SPK ini; batalkan dulu`
+      );
     }
     doc.status = PO_STATUS.VOID;
-    doc.approvalStage = null;
     doc.voidReason = reason;
     doc.updatedBy = userId;
     await doc.save({ session });
-
-    const pr = await PurchaseRequest.findOne({ _id: doc.purchaseRequest, site }).session(session);
-    if (pr && String(pr.purchaseOrder) === String(doc._id)) {
-      pr.status = pr.selectedQuotation ? PR_STATUS.VENDOR_SELECTED : PR_STATUS.APPROVED;
-      pr.purchaseOrder = null;
-      pr.updatedBy = userId;
-      await pr.save({ session });
-    }
-
+    await requestService.reopenProcurement(doc.purchaseRequest, doc._id, site, userId, session);
     await session.commitTransaction();
     logger.info('Purchase order dibatalkan', { id: doc.id, by: userId });
     return doc;
@@ -287,24 +389,58 @@ const voidPurchaseOrder = async (orderId, reason, site, userId) => {
   }
 };
 
-/** Add uploaded files to a PO that is not closed or void. */
+/**
+ * Set the status of open orders again from their receipts, bills and payments (after a receipt, bill, payment or
+ * return changed). Draft, closed and void orders keep their status.
+ * @param {Array<string>} orderIds
+ */
+const refreshOrderStatus = async (orderIds, site, session) => {
+  // eslint-disable-next-line global-require
+  const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+  // eslint-disable-next-line global-require
+  const { BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
+  const ids = [...new Set(orderIds.filter(Boolean).map(String))];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const orderId of ids) {
+    // eslint-disable-next-line no-await-in-loop
+    const order = await PurchaseOrder.findOne({ _id: orderId, site }).session(session || null);
+    if (order && PO_OPEN_STATUSES.includes(order.status)) {
+      // eslint-disable-next-line no-await-in-loop
+      const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': order._id, status: { $ne: BILL_STATUS.VOID } })
+        .setOptions({ autopopulate: false })
+        .select('status remainingAmount')
+        .session(session || null);
+      const billsSettled =
+        bills.length > 0 && bills.every((b) => b.status !== BILL_STATUS.DRAFT && (b.remainingAmount || 0) <= 0);
+      const status = deriveOrderStatus(order, { billsSettled });
+      if (status !== order.status) {
+        order.status = status;
+        // eslint-disable-next-line no-await-in-loop
+        await order.save({ session });
+      }
+    }
+  }
+};
+
+/** Add uploaded files to an order that is not void. */
 const addPurchaseOrderAttachments = async (orderId, files, site) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  if ([PO_STATUS.VOID, PO_STATUS.CLOSED].includes(doc.status)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada status ini');
+  if (doc.status === PO_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada PO/SPK yang dibatalkan');
   }
   return common.addAttachments(doc, files, site);
 };
 
 module.exports = {
+  toView,
+  isBillOnly,
   getPurchaseOrderById,
-  createPurchaseOrder,
+  createFromProcurement,
   getPurchaseOrders,
   updatePurchaseOrder,
-  submitPurchaseOrder,
-  approvePurchaseOrder,
-  rejectPurchaseOrder,
+  sendPurchaseOrder,
   closePurchaseOrder,
   voidPurchaseOrder,
+  refreshOrderStatus,
   addPurchaseOrderAttachments,
 };

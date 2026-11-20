@@ -1,0 +1,384 @@
+const httpStatus = require('http-status');
+const mongoose = require('mongoose');
+const ApiError = require('../../utils/ApiError');
+const logger = require('../../config/logger');
+const { round } = require('../../utils/math');
+const { PurchasePaymentRequest } = require('./paymentRequest.model');
+const {
+  PAYMENT_REQUEST_STATUS,
+  PAYMENT_REQUEST_STATUS_LABEL,
+  PAYMENT_REQUEST_KIND,
+  PAYMENT_REQUEST_KIND_LABEL,
+  PAYMENT_REQUEST_EDITABLE_STATUSES,
+  PAYMENT_REQUEST_OPEN_STATUSES,
+  PAYMENT_REQUEST_CANCELLABLE_STATUSES,
+} = require('./paymentRequest.constant');
+const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
+const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
+const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
+const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
+const common = require('../purchase/purchase.common');
+const { refsOf, pick } = require('../purchase/purchase.refs');
+
+const APPROVAL_KEY = 'PURCHASE_PAYMENT';
+const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
+// an order can take a down payment once it is sent to the vendor and until it is completed, closed or void
+const DP_ORDER_STATUSES = [PO_STATUS.SENT, PO_STATUS.PARTIAL_RECEIVED, PO_STATUS.RECEIVED];
+
+const idOf = (value) => (value && value._id ? value._id : value) || null;
+const sameId = (a, b) => String(idOf(a)) === String(idOf(b));
+const toObjectId = (value) => new mongoose.Types.ObjectId(String(idOf(value)));
+
+const getPaymentRequestById = async (requestId, site, { session } = {}) => {
+  const doc = await PurchasePaymentRequest.findOne({ _id: requestId, site }).session(session || null);
+  if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Payment request tidak ditemukan');
+  return doc;
+};
+
+const labels = (doc) => ({
+  statusLabel: PAYMENT_REQUEST_STATUS_LABEL[doc.status],
+  kindLabel: PAYMENT_REQUEST_KIND_LABEL[doc.kind],
+});
+
+/** Numbers of the order, bills and voucher of several requests, by request id. */
+const linksOf = async (requests, site) => {
+  const [orders, bills, vouchers] = await Promise.all([
+    refsOf(
+      'PurchaseOrder',
+      requests.map((r) => r.purchaseOrder),
+      site
+    ),
+    refsOf(
+      'PurchaseBill',
+      requests.flatMap((r) => (r.items || []).map((i) => i.bill)),
+      site
+    ),
+    refsOf(
+      'PurchasePayment',
+      requests.map((r) => r.paymentVoucher),
+      site
+    ),
+  ]);
+  return new Map(
+    requests.map((r) => [
+      String(r._id),
+      {
+        purchaseOrderRef: pick(orders, r.purchaseOrder),
+        paymentVoucherRef: pick(vouchers, r.paymentVoucher),
+        itemRefs: (r.items || []).map((i) => ({ bill: pick(bills, i.bill), amount: i.amount })),
+      },
+    ])
+  );
+};
+
+const toView = async (doc, actor, site) => ({
+  ...(await common.withApprovalView(doc, actor, site)),
+  ...labels(doc),
+  ...(await linksOf([doc], site)).get(String(doc._id)),
+});
+
+/** Amount other open requests already hold of each bill. */
+const heldByBill = async (site, billIds, excludeId, session) => {
+  const ids = billIds.map(toObjectId);
+  const match = {
+    site: toObjectId(site),
+    deleted: false,
+    kind: PAYMENT_REQUEST_KIND.SETTLEMENT,
+    status: { $in: PAYMENT_REQUEST_OPEN_STATUSES },
+    'items.bill': { $in: ids },
+  };
+  if (excludeId) match._id = { $ne: toObjectId(excludeId) };
+  const rows = await PurchasePaymentRequest.aggregate([
+    { $match: match },
+    { $unwind: '$items' },
+    { $match: { 'items.bill': { $in: ids } } },
+    { $group: { _id: '$items.bill', amount: { $sum: '$items.amount' } } },
+  ]).session(session || null);
+  return new Map(rows.map((r) => [String(r._id), r.amount]));
+};
+
+/**
+ * Check the bills of a settlement: verified, of the vendor, and each amount fits what is left of the bill after
+ * other open requests. Amounts default to what is left.
+ * @returns {Promise<{items: Array, amount: number, dueDate: Date, vendor}>}
+ */
+const prepareSettlement = async ({ items, vendor, site, excludeId, session }) => {
+  const billIds = items.map((i) => String(i.bill));
+  if (new Set(billIds).size !== billIds.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur tidak boleh dobel');
+  const bills = await PurchaseBill.find({ _id: { $in: billIds }, site }).session(session || null);
+  const billOf = new Map(bills.map((b) => [String(b._id), b]));
+  const held = await heldByBill(site, billIds, excludeId, session);
+  const vendorId = vendor || (bills[0] && idOf(bills[0].vendor));
+
+  const prepared = items.map((item) => {
+    const bill = billOf.get(String(item.bill));
+    if (!bill) throw new ApiError(httpStatus.NOT_FOUND, 'Faktur vendor tidak ditemukan');
+    if (!sameId(bill.vendor, vendorId)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `Faktur ${bill.transactionNumber} bukan milik vendor yang sama`);
+    }
+    if (!BILL_PAYABLE_STATUSES.includes(bill.status)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `Faktur ${bill.transactionNumber} belum diverifikasi atau sudah lunas`);
+    }
+    const free = round(bill.remainingAmount - (held.get(String(bill._id)) || 0), 2);
+    const amount = round(item.amount ?? free, 2);
+    if (!(amount > 0) || amount > free) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Jumlah untuk faktur ${bill.transactionNumber} harus lebih dari 0 dan tidak melebihi sisa yang belum diajukan (${free})`
+      );
+    }
+    return { bill: bill._id, amount, dueDate: bill.dueDate };
+  });
+  const dueDates = prepared.map((p) => new Date(p.dueDate).getTime());
+  return {
+    vendor: vendorId,
+    items: prepared.map(({ bill, amount }) => ({ bill, amount })),
+    amount: round(
+      prepared.reduce((sum, p) => sum + p.amount, 0),
+      2
+    ),
+    dueDate: dueDates.length ? new Date(Math.min(...dueDates)) : null,
+  };
+};
+
+/**
+ * Check the down payment of an order: its term has an advance, and the amount fits what is left of the order's
+ * down payment after other requests (default: all of it).
+ */
+const prepareAdvance = async ({ purchaseOrder, amount, site, excludeId, session }) => {
+  const order = await PurchaseOrder.findOne({ _id: purchaseOrder, site }).session(session || null);
+  if (!order) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK tidak ditemukan');
+  common.assertStatus(
+    order,
+    DP_ORDER_STATUSES,
+    'Uang muka hanya bisa diajukan untuk PO/SPK yang sudah dikirim ke vendor dan masih berjalan'
+  );
+  if (!(order.advanceAmount > 0)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Termin PO/SPK ini tidak memakai uang muka (DP/CBD)');
+  }
+  const others = await PurchasePaymentRequest.find({
+    site,
+    purchaseOrder: order._id,
+    kind: PAYMENT_REQUEST_KIND.DP,
+    status: { $in: [...PAYMENT_REQUEST_OPEN_STATUSES, PAYMENT_REQUEST_STATUS.PAID] },
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  }).session(session || null);
+  const free = round(order.advanceAmount - others.reduce((sum, r) => sum + r.amount, 0), 2);
+  const value = round(amount ?? free, 2);
+  if (!(value > 0) || value > free) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Jumlah uang muka harus lebih dari 0 dan tidak melebihi sisa DP PO/SPK (${free})`
+    );
+  }
+  return { vendor: idOf(order.vendor), purchaseOrder: order._id, items: [], amount: value };
+};
+
+const prepare = (kind, data, site, excludeId, session) =>
+  kind === PAYMENT_REQUEST_KIND.DP
+    ? prepareAdvance({ purchaseOrder: data.purchaseOrder, amount: data.amount, site, excludeId, session })
+    : prepareSettlement({ items: data.items || [], vendor: data.vendor, site, excludeId, session });
+
+/** The account a down payment is posted to: the one chosen, else the `purchase_advance_payment` mapping. */
+const resolveAdvanceAccount = async (account, site) => {
+  if (!account) return common.getMappedAccount(site, 'purchase_advance_payment');
+  await common.assertAccountInSite(account, site);
+  await assertPostableAccounts([account]);
+  return account;
+};
+
+/** Accounting asks to pay a down payment of an order or one or more bills of a vendor (DRAFT). */
+const createPaymentRequest = async (data, site, userId) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const prepared = await prepare(data.kind, data, site, null, session);
+    await common.getSupplier(prepared.vendor, site);
+    const advanceAccount =
+      data.kind === PAYMENT_REQUEST_KIND.DP ? await resolveAdvanceAccount(data.advanceAccount, site) : null;
+    const transactionNumber = await generatePurchaseNumber(site, 'paymentRequest', { session });
+    const [doc] = await PurchasePaymentRequest.create(
+      [
+        {
+          site,
+          transactionNumber,
+          transactionDate: data.transactionDate,
+          kind: data.kind,
+          ...prepared,
+          dueDate: data.dueDate || prepared.dueDate || data.transactionDate,
+          advanceAccount,
+          memo: data.memo,
+          status: PAYMENT_REQUEST_STATUS.DRAFT,
+          createdBy: userId,
+          updatedBy: userId,
+        },
+      ],
+      { session }
+    );
+    await session.commitTransaction();
+    logger.info('Payment request dibuat', { id: doc.id, transactionNumber, kind: doc.kind, amount: doc.amount });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** List requests. `ready` lists the approved ones a voucher can pay. */
+const getPaymentRequests = async (site, query = {}) => {
+  const filter = { site };
+  if (query.status) filter.status = { $in: [].concat(query.status) };
+  if (query.ready) filter.status = PAYMENT_REQUEST_STATUS.APPROVED;
+  if (query.kind) filter.kind = query.kind;
+  if (query.vendor) filter.vendor = query.vendor;
+  if (query.purchaseOrder) filter.purchaseOrder = query.purchaseOrder;
+  if (query.bill) filter['items.bill'] = query.bill;
+  if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  if (query.startDate || query.endDate) {
+    filter.transactionDate = {};
+    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+  }
+  const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
+  const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
+  const result = await PurchasePaymentRequest.paginate(filter, {
+    sortBy,
+    page: query.page,
+    limit: query.limit,
+    // vendor, department, products and units as objects, like the detail
+    autopopulate: true,
+  });
+  const links = await linksOf(result.results, site);
+  result.results = result.results.map((doc) => ({ ...doc.toJSON(), ...labels(doc), ...links.get(String(doc._id)) }));
+  return result;
+};
+
+/** Change a draft or rejected request. */
+const updatePaymentRequest = async (requestId, data, site, userId) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPaymentRequestById(requestId, site, { session });
+    common.assertStatus(doc, PAYMENT_REQUEST_EDITABLE_STATUSES, 'Hanya payment request draf atau ditolak yang bisa diubah');
+    const prepared = await prepare(
+      doc.kind,
+      {
+        purchaseOrder: doc.purchaseOrder,
+        amount: data.amount ?? doc.amount,
+        items: data.items || doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
+        vendor: idOf(doc.vendor),
+      },
+      site,
+      doc._id,
+      session
+    );
+    Object.assign(doc, {
+      items: prepared.items,
+      amount: prepared.amount,
+      transactionDate: data.transactionDate || doc.transactionDate,
+      dueDate: data.dueDate || prepared.dueDate || doc.dueDate,
+      memo: data.memo ?? doc.memo,
+      updatedBy: userId,
+    });
+    if (doc.kind === PAYMENT_REQUEST_KIND.DP && data.advanceAccount !== undefined) {
+      doc.advanceAccount = await resolveAdvanceAccount(data.advanceAccount, site);
+    }
+    await doc.save({ session });
+    await session.commitTransaction();
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** Send a draft or rejected request to approval; its bills or order are checked again. */
+const submitPaymentRequest = async (requestId, site, userId) => {
+  const doc = await getPaymentRequestById(requestId, site);
+  common.assertStatus(doc, PAYMENT_REQUEST_EDITABLE_STATUSES, 'Hanya payment request draf atau ditolak yang bisa diajukan');
+  await prepare(
+    doc.kind,
+    { purchaseOrder: doc.purchaseOrder, amount: doc.amount, items: doc.items, vendor: idOf(doc.vendor) },
+    site,
+    doc._id
+  );
+  engine.submitForApproval(doc, await approvalService.getPlanFor(site, APPROVAL_KEY, doc.amount));
+  doc.status = PAYMENT_REQUEST_STATUS.PENDING_APPROVAL;
+  doc.updatedBy = userId;
+  await doc.save();
+  logger.info('Payment request diajukan', { id: doc.id, transactionNumber: doc.transactionNumber });
+  return doc;
+};
+
+/** Approve the waiting level; after the last level the cashier can pay it. */
+const approvePaymentRequest = async (requestId, site, actor, note) => {
+  const doc = await getPaymentRequestById(requestId, site);
+  common.assertStatus(doc, [PAYMENT_REQUEST_STATUS.PENDING_APPROVAL], 'Payment request tidak sedang menunggu persetujuan');
+  const isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
+  if (isLast) {
+    doc.status = PAYMENT_REQUEST_STATUS.APPROVED;
+    doc.approvedAt = new Date();
+  }
+  doc.updatedBy = actor.id;
+  await doc.save();
+  logger.info('Payment request disetujui', { id: doc.id, by: actor.id, final: isLast });
+  return doc;
+};
+
+/** Reject the request; it goes back to accounting. */
+const rejectPaymentRequest = async (requestId, site, actor, reason) => {
+  const doc = await getPaymentRequestById(requestId, site);
+  common.assertStatus(doc, [PAYMENT_REQUEST_STATUS.PENDING_APPROVAL], 'Payment request tidak sedang menunggu persetujuan');
+  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  doc.status = PAYMENT_REQUEST_STATUS.REJECTED;
+  doc.updatedBy = actor.id;
+  await doc.save();
+  logger.info('Payment request ditolak', { id: doc.id, by: actor.id });
+  return doc;
+};
+
+/** Cancel a request no voucher holds. */
+const cancelPaymentRequest = async (requestId, reason, site, userId) => {
+  const doc = await getPaymentRequestById(requestId, site);
+  common.assertStatus(
+    doc,
+    PAYMENT_REQUEST_CANCELLABLE_STATUSES,
+    'Payment request yang sudah diterbitkan payment voucher-nya tidak bisa dibatalkan'
+  );
+  doc.status = PAYMENT_REQUEST_STATUS.CANCELLED;
+  doc.approvalStage = null;
+  doc.cancelReason = reason;
+  doc.updatedBy = userId;
+  await doc.save();
+  logger.info('Payment request dibatalkan', { id: doc.id, by: userId });
+  return doc;
+};
+
+const addPaymentRequestAttachments = async (requestId, files, site) => {
+  const doc = await getPaymentRequestById(requestId, site);
+  if (doc.status === PAYMENT_REQUEST_STATUS.CANCELLED) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada payment request yang dibatalkan');
+  }
+  return common.addAttachments(doc, files, site);
+};
+
+module.exports = {
+  toView,
+  getPaymentRequestById,
+  createPaymentRequest,
+  getPaymentRequests,
+  updatePaymentRequest,
+  submitPaymentRequest,
+  approvePaymentRequest,
+  rejectPaymentRequest,
+  cancelPaymentRequest,
+  addPaymentRequestAttachments,
+};

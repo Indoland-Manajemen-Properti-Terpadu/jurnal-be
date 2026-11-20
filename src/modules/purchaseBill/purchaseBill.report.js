@@ -10,7 +10,8 @@ const { roundMoney, excelMoneyFormat } = require('../../utils/money');
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const emptyBuckets = () => Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, 0]));
-const MONEY_KEYS = ['totalRemaining', ...AGING_BUCKETS.map(({ key }) => key)];
+// `credit`: paid down payments not used yet and return credit; `netPayable`: what is owed after that credit
+const MONEY_KEYS = ['totalRemaining', ...AGING_BUCKETS.map(({ key }) => key), 'credit', 'netPayable'];
 // amounts are added up raw and rounded to the precision of the site at the end
 const roundRow = (row, precision) => ({
   ...row,
@@ -36,21 +37,54 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
   };
   if (vendor) match.vendor = new mongoose.Types.ObjectId(String(vendor));
 
-  const [bills, precision] = await Promise.all([
+  const creditMatch = { site: match.site, deleted: false, ...(match.vendor ? { vendor: match.vendor } : {}) };
+  const { PurchasePaymentRequest, PurchaseReturn } = mongoose.models;
+  const [bills, precision, advances, returns] = await Promise.all([
     PurchaseBill.aggregate([{ $match: match }, { $project: { vendor: 1, remainingAmount: 1, dueDate: 1 } }]),
     settingService.getDecimalPrecision(site),
+    PurchasePaymentRequest
+      ? PurchasePaymentRequest.aggregate([
+          { $match: { ...creditMatch, kind: 'DP', status: 'PAID' } },
+          { $group: { _id: '$vendor', amount: { $sum: { $subtract: ['$amount', '$advanceAppliedAmount'] } } } },
+        ])
+      : [],
+    PurchaseReturn
+      ? PurchaseReturn.aggregate([
+          { $match: { ...creditMatch, status: 'POSTED', creditRemaining: { $gt: 0 } } },
+          { $group: { _id: '$vendor', amount: { $sum: '$creditRemaining' } } },
+        ])
+      : [],
   ]);
 
   const byVendor = new Map();
+  const rowOf = (vendorId) =>
+    byVendor.get(String(vendorId)) || {
+      vendor: vendorId,
+      billCount: 0,
+      totalRemaining: 0,
+      ...emptyBuckets(),
+      credit: 0,
+      netPayable: 0,
+    };
   bills.forEach((bill) => {
     const key = String(bill.vendor);
-    const row = byVendor.get(key) || { vendor: bill.vendor, billCount: 0, totalRemaining: 0, ...emptyBuckets() };
+    const row = rowOf(bill.vendor);
     const daysOverdue = Math.floor((asOfDate - bill.dueDate) / DAY_MS);
     row.billCount += 1;
     row.totalRemaining += bill.remainingAmount;
     const bucket = bucketOf(daysOverdue);
     row[bucket] += bill.remainingAmount;
     byVendor.set(key, row);
+  });
+  [...advances, ...returns].forEach(({ _id: vendorId, amount }) => {
+    if (!(amount > 0)) return;
+    const row = rowOf(vendorId);
+    row.credit += amount;
+    byVendor.set(String(vendorId), row);
+  });
+  byVendor.forEach((row) => {
+    // eslint-disable-next-line no-param-reassign
+    row.netPayable = row.totalRemaining - row.credit;
   });
 
   // vendors are read without autopopulate: only the name is needed
@@ -69,7 +103,7 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
       billCount: sum.billCount + row.billCount,
       ...Object.fromEntries(MONEY_KEYS.map((key) => [key, sum[key] + row[key]])),
     }),
-    { billCount: 0, totalRemaining: 0, ...emptyBuckets() }
+    { billCount: 0, totalRemaining: 0, ...emptyBuckets(), credit: 0, netPayable: 0 }
   );
 
   return {
@@ -96,15 +130,34 @@ const exportPayablesBySupplier = async (site, options) => {
     { key: 'billCount', width: 12 },
     ...MONEY_KEYS.map((key) => ({ key, width: 20, style: { numFmt: excelMoneyFormat(precision) } })),
   ];
-  const header = sheet.addRow(['Vendor', 'Jumlah Tagihan', 'Total Hutang', ...AGING_BUCKETS.map(({ label }) => label)]);
+  const header = sheet.addRow([
+    'Vendor',
+    'Jumlah Faktur',
+    'Total Hutang',
+    ...AGING_BUCKETS.map(({ label }) => label),
+    'Kredit Vendor',
+    'Hutang Bersih',
+  ]);
   header.font = { bold: true };
 
   rows.forEach((row) => {
-    sheet.addRow([row.vendor.name, row.billCount, row.totalRemaining, ...AGING_BUCKETS.map(({ key }) => row[key])]);
+    sheet.addRow([
+      row.vendor.name,
+      row.billCount,
+      row.totalRemaining,
+      ...AGING_BUCKETS.map(({ key }) => row[key]),
+      row.credit,
+      row.netPayable,
+    ]);
   });
-  sheet.addRow(['Total', totals.billCount, totals.totalRemaining, ...AGING_BUCKETS.map(({ key }) => totals[key])]).font = {
-    bold: true,
-  };
+  sheet.addRow([
+    'Total',
+    totals.billCount,
+    totals.totalRemaining,
+    ...AGING_BUCKETS.map(({ key }) => totals[key]),
+    totals.credit,
+    totals.netPayable,
+  ]).font = { bold: true };
 
   return workbook.xlsx.writeBuffer();
 };

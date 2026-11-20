@@ -28,6 +28,8 @@ const MENU = {
   SETTING_APPROVAL_FLOW: 'JP-SETT-AF',
   // manage sites (tenants); also limited to `config.siteManagerEmails` while the feature is in limited rollout
   SETTING_SITE: 'JP-SETT-SITE',
+  // departments (master data) chosen on purchase requests
+  SETTING_DEPARTMENT: 'JP-SETT-DEPT',
   PETTY_CASH: 'JP-PC',
   PETTY_CASH_VOUCHER: 'JP-PC-VCH',
   PETTY_CASH_COUNT: 'JP-PC-CNT',
@@ -45,10 +47,22 @@ const MENU = {
   PETTY_CASH_APPROVAL_VCH: 'JP-PC-APR-VCH',
   PETTY_CASH_APPROVAL_ADV: 'JP-PC-APR-ADV',
   PETTY_CASH_APPROVAL_ADV_VERIFY: 'JP-PC-APR-AVF',
+  // procurement (quotations, winner), purchase / work orders (PO/SPK) and vendor bills
   PURCHASE: 'JP-PURCH',
+  // purchase request (FPPBJ): any staff member can request; they see only their own requests
+  PURCHASE_FPPBJ: 'JP-PURCH-FPPBJ',
+  // verifying or returning requests (accounting) and seeing every request
+  PURCHASE_FPPBJ_VERIFY: 'JP-PURCH-FPPBJ-VER',
+  // goods receipt (FPB) and service acceptance (BAPP): warehouse / service PIC
+  PURCHASE_RECEIPT: 'JP-PURCH-RCV',
+  PURCHASE_RETURN: 'JP-PURCH-RET',
+  // payment request (down payment or bill settlement), approved before a voucher can pay it
+  PURCHASE_PAYMENT_REQUEST: 'JP-PURCH-PAYREQ',
+  // payment voucher (cashier): pays approved payment requests
   PURCHASE_PAYMENT: 'JP-PURCH-PAY',
-  PURCHASE_APPROVAL_PR: 'JP-PURCH-APR-PR',
-  PURCHASE_APPROVAL_PO: 'JP-PURCH-APR-PO',
+  // per document approval menus: the roles come from Settings > Alur Persetujuan, not from the role matrix
+  PURCHASE_APPROVAL_PROC: 'JP-PURCH-APR-PROC',
+  PURCHASE_APPROVAL_BAPP: 'JP-PURCH-APR-BAPP',
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
   PURCHASE_REPORT: 'JP-PURCH-RPT',
   ASSET: 'JP-ASSET',

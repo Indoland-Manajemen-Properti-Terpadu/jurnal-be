@@ -1,5 +1,5 @@
 const { round } = require('../../utils/math');
-const { BILL_STATUS, TOTAL_TOLERANCE_AMOUNT, VARIANCE_TYPE } = require('./purchaseBill.constant');
+const { BILL_STATUS, TOTAL_TOLERANCE_AMOUNT, VARIANCE_TYPE, BILL_DISPLAY_STATUS } = require('./purchaseBill.constant');
 
 /**
  * What has settled a bill so far: payments, returns applied to it and credit applied to it (advances and
@@ -30,4 +30,19 @@ const findTotalVariance = (total, vendorInvoiceTotal) => {
   return [{ type: VARIANCE_TYPE.TOTAL, expected: total, actual: vendorInvoiceTotal }];
 };
 
-module.exports = { settledAmount, billRemaining, billStatusAfterSettlement, findTotalVariance };
+/**
+ * What the payables screen shows for a bill: a verified bill with something left is overdue after its due date.
+ * @param {Object} bill - `{ status, remainingAmount, dueDate }`
+ * @param {Date} [now]
+ */
+const displayStatusOf = (bill, now = new Date()) => {
+  if (bill.status === BILL_STATUS.VOID) return BILL_DISPLAY_STATUS.VOID;
+  if (bill.status === BILL_STATUS.DRAFT) return BILL_DISPLAY_STATUS.DRAFT;
+  if (bill.status === BILL_STATUS.PAID || (bill.remainingAmount || 0) <= 0) return BILL_DISPLAY_STATUS.PAID;
+  const due = bill.dueDate ? new Date(bill.dueDate) : null;
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  return due && due < today ? BILL_DISPLAY_STATUS.OVERDUE : BILL_DISPLAY_STATUS.UNPAID;
+};
+
+module.exports = { settledAmount, billRemaining, billStatusAfterSettlement, findTotalVariance, displayStatusOf };

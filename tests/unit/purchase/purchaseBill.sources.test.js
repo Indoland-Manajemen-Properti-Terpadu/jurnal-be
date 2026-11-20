@@ -1,0 +1,68 @@
+const { checkBillLines } = require('../../../src/modules/purchaseBill/purchaseBill.sources');
+
+const receiptLine = (extra = {}) => ({
+  label: 'Baris 1',
+  vendor: 'v1',
+  termKey: 'net30',
+  fromReceipt: true,
+  open: 10,
+  quantity: 10,
+  ...extra,
+});
+
+describe('checkBillLines', () => {
+  test('several receipts of one vendor and one term can be billed together', () => {
+    expect(checkBillLines('RECEIPT', [receiptLine(), receiptLine({ label: 'Baris 2', quantity: 4 })])).toEqual([]);
+  });
+
+  test('one vendor and one payment term per bill', () => {
+    expect(checkBillLines('RECEIPT', [receiptLine(), receiptLine({ vendor: 'v2' })])).toContain(
+      'Satu faktur hanya untuk satu vendor'
+    );
+    expect(checkBillLines('RECEIPT', [receiptLine(), receiptLine({ termKey: 'cbd' })])).toContain(
+      'Dokumen yang digabung dalam satu faktur harus punya termin pembayaran yang sama'
+    );
+  });
+
+  test('cannot bill more than is open', () => {
+    expect(checkBillLines('RECEIPT', [receiptLine({ quantity: 11 })])).toEqual([
+      'Baris 1: jumlah melebihi sisa yang belum difaktur (sisa 10)',
+    ]);
+  });
+
+  test('a bill from receipts may add the bill-only lines of the order, not other order lines', () => {
+    const shipping = {
+      label: 'Ongkir',
+      vendor: 'v1',
+      termKey: 'net30',
+      fromOrder: true,
+      billOnly: true,
+      open: 1,
+      quantity: 1,
+    };
+    expect(checkBillLines('RECEIPT', [receiptLine(), shipping])).toEqual([]);
+    expect(checkBillLines('RECEIPT', [receiptLine(), { ...shipping, billOnly: false }])).toHaveLength(1);
+  });
+
+  test('a bill from an order only takes orders without receipts (or bill-only lines)', () => {
+    const order = { label: 'Baris 1', vendor: 'v1', termKey: 'cbd', fromOrder: true, open: 3, quantity: 3 };
+    expect(checkBillLines('ORDER', [{ ...order, withReceipt: false }])).toEqual([]);
+    expect(checkBillLines('ORDER', [{ ...order, withReceipt: true }])).toEqual([
+      'Baris 1: PO/SPK ini memakai FPB/BAPP, catat fakturnya dari penerimaan',
+    ]);
+    expect(checkBillLines('ORDER', [receiptLine()])).toEqual(['Baris 1: faktur dari PO/SPK tidak memakai FPB/BAPP']);
+  });
+
+  test('a bill without order needs a product or an account per line and no order', () => {
+    expect(checkBillLines('MANUAL', [{ label: 'Listrik', quantity: 1, account: 'a1' }])).toEqual([]);
+    expect(checkBillLines('MANUAL', [{ label: 'Listrik', quantity: 1 }])).toEqual(['Listrik: pilih produk atau akun']);
+    expect(checkBillLines('MANUAL', [receiptLine({ account: 'a1' })])).toEqual([
+      'Baris 1: faktur tanpa penerimaan tidak memakai PO/FPB',
+    ]);
+  });
+
+  test('a bill needs lines and a valid source', () => {
+    expect(checkBillLines('RECEIPT', [])).toEqual(['Faktur harus memiliki minimal satu baris']);
+    expect(checkBillLines('X', [receiptLine()])).toEqual(['Sumber faktur tidak valid']);
+  });
+});

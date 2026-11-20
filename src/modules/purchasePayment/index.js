@@ -4,6 +4,10 @@ const validation = require('./purchasePayment.validations');
 const model = require('./purchasePayment.model');
 const routes = require('./purchasePayment.routes');
 const constant = require('./purchasePayment.constant');
+const paymentRequestService = require('./paymentRequest.service');
+const paymentRequestModel = require('./paymentRequest.model');
+const paymentRequestRoutes = require('./paymentRequest.routes');
+const paymentRequestConstant = require('./paymentRequest.constant');
 
 const PurchasePaymentModule = {
   controller,
@@ -15,3 +19,11 @@ const PurchasePaymentModule = {
 };
 
 module.exports = PurchasePaymentModule;
+
+/** Payment requests live in this module: they are what a payment voucher pays. */
+PurchasePaymentModule.paymentRequest = {
+  service: paymentRequestService,
+  model: paymentRequestModel,
+  routes: paymentRequestRoutes,
+  constant: paymentRequestConstant,
+};

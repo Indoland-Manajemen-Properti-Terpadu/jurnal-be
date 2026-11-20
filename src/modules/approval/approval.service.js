@@ -150,6 +150,27 @@ const ensureRules = async (site, overrides = {}) => {
   }
 };
 
+/**
+ * Delete the rules (and the rights they gave) of steps that are no longer in the catalog, e.g. after a flow
+ * dropped an approval step.
+ * @param {string} [site] - one site, or every site when omitted
+ * @returns {Promise<{rules: number, grants: number}>}
+ */
+const pruneObsoleteRules = async (site) => {
+  const keys = Object.keys(APPROVAL_STEPS);
+  const scope = site ? { site } : {};
+  const rules = await ApprovalRule.deleteMany({ ...scope, key: { $nin: keys } });
+  const grants = await ApprovalGrant.deleteMany({ ...scope, ruleKey: { $nin: keys } });
+  if (rules.deletedCount || grants.deletedCount) {
+    logger.info('Aturan approval yang tidak dipakai lagi dihapus', {
+      site: site ? String(site) : 'all',
+      rules: rules.deletedCount,
+      grants: grants.deletedCount,
+    });
+  }
+  return { rules: rules.deletedCount, grants: grants.deletedCount };
+};
+
 /** A rule with the names of its roles. */
 const withRoleNames = async (rule) => {
   const ids = [...new Set(rule.levels.flatMap((l) => l.roles.map(idOf)))];
@@ -174,6 +195,7 @@ const withRoleNames = async (rule) => {
  * @param {Object} [filters] - `{ feature }`
  */
 const getApprovalRules = async (site, { feature } = {}) => {
+  await pruneObsoleteRules(site);
   await ensureRules(site);
   const steps = Object.values(APPROVAL_STEPS).filter((s) => !feature || s.feature === feature);
   const rules = await ApprovalRule.find({ site, key: { $in: steps.map((s) => s.key) } }).lean();
@@ -346,6 +368,7 @@ const applyApprovalGrants = async (user) => {
 
 module.exports = {
   ensureRules,
+  pruneObsoleteRules,
   withRoleNamesOf: (rule) => withRoleNames(rule),
   getApprovalRules,
   getSelectableRoles,

@@ -3,27 +3,45 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./goodsReceipt.service');
 
+const id = (req) => req.params.receiptId;
+const view = (doc, req) => service.toView(doc, req.user, req.site.id);
+
 module.exports.createGoodsReceipt = catchAsync(async (req, res) => {
   const doc = await service.createGoodsReceipt(req.body, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.CREATED, 'Penerimaan barang berhasil dicatat', doc);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Penerimaan berhasil dicatat', await view(doc, req));
 });
 
 module.exports.getGoodsReceipts = catchAsync(async (req, res) => {
   const result = await service.getGoodsReceipts(req.site.id, req.query);
-  return ApiResponse.success(res, httpStatus.OK, 'Daftar penerimaan barang berhasil diambil', result);
+  return ApiResponse.success(res, httpStatus.OK, 'Daftar penerimaan berhasil diambil', result);
 });
 
 module.exports.getGoodsReceipt = catchAsync(async (req, res) => {
-  const doc = await service.getGoodsReceiptById(req.params.receiptId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Detail penerimaan barang berhasil diambil', doc);
+  const doc = await service.getGoodsReceiptById(id(req), req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Detail penerimaan berhasil diambil', await view(doc, req));
+});
+
+module.exports.approveGoodsReceipt = catchAsync(async (req, res) => {
+  const doc = await service.approveGoodsReceipt(id(req), req.site.id, req.user, req.body.note);
+  return ApiResponse.success(res, httpStatus.OK, 'BAPP disetujui', await view(doc, req));
+});
+
+module.exports.rejectGoodsReceipt = catchAsync(async (req, res) => {
+  const doc = await service.rejectGoodsReceipt(id(req), req.site.id, req.user, req.body.reason);
+  return ApiResponse.success(res, httpStatus.OK, 'BAPP ditolak', await view(doc, req));
+});
+
+module.exports.resubmitGoodsReceipt = catchAsync(async (req, res) => {
+  const doc = await service.resubmitGoodsReceipt(id(req), req.body, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'BAPP diajukan ulang', await view(doc, req));
 });
 
 module.exports.voidGoodsReceipt = catchAsync(async (req, res) => {
-  const doc = await service.voidGoodsReceipt(req.params.receiptId, req.body.reason, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Penerimaan barang berhasil dibatalkan', doc);
+  const doc = await service.voidGoodsReceipt(id(req), req.body.reason, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Penerimaan dibatalkan', await view(doc, req));
 });
 
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
-  const doc = await service.addGoodsReceiptAttachments(req.params.receiptId, req.files, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', doc);
+  const doc = await service.addGoodsReceiptAttachments(id(req), req.files, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', await view(doc, req));
 });

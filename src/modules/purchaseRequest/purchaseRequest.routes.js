@@ -9,12 +9,26 @@ const validation = require('./purchaseRequest.validations');
 
 const router = express.Router();
 
-// approvers may not hold `Purchase`, but must see the PRs waiting for them
-const read = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PR], ACCESS_METHOD.READ)];
-const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
-const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
-const cancel = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
-const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_PR, ACCESS_METHOD.UPDATE)];
+// requesters see their own requests; verifiers, procurement and its approvers see every request (in the service)
+const read = [
+  auth(),
+  menuAccess.any(
+    [MENU.PURCHASE_FPPBJ, MENU.PURCHASE_FPPBJ_VERIFY, MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PROC],
+    ACCESS_METHOD.READ
+  ),
+];
+const create = [auth(), menuAccess(MENU.PURCHASE_FPPBJ, ACCESS_METHOD.CREATE)];
+// the requester's own request (checked in the service)
+const update = [auth(), menuAccess(MENU.PURCHASE_FPPBJ, ACCESS_METHOD.UPDATE)];
+// the requester cancels their own request, a verifier any request (checked in the service)
+const cancel = [auth(), menuAccess.any([MENU.PURCHASE_FPPBJ, MENU.PURCHASE_FPPBJ_VERIFY], ACCESS_METHOD.DELETE)];
+const verify = [auth(), menuAccess(MENU.PURCHASE_FPPBJ_VERIFY, ACCESS_METHOD.UPDATE)];
+const procure = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
+// making the order of an approved procurement creates a PO/SPK
+const order = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
+const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_PROC, ACCESS_METHOD.UPDATE)];
+// request and IOM files by the requester, quotation files by procurement
+const attach = [auth(), menuAccess.any([MENU.PURCHASE_FPPBJ, MENU.PURCHASE], ACCESS_METHOD.UPDATE)];
 
 router
   .route('/')
@@ -27,20 +41,36 @@ router
   .put(...update, validate(validation.updatePurchaseRequest), controller.updatePurchaseRequest);
 
 router.post('/:requestId/submit', ...update, validate(validation.submitPurchaseRequest), controller.submitPurchaseRequest);
-router.post(
-  '/:requestId/approve',
-  ...decide,
-  validate(validation.approvePurchaseRequest),
-  controller.approvePurchaseRequest
-);
-router.post('/:requestId/reject', ...decide, validate(validation.rejectPurchaseRequest), controller.rejectPurchaseRequest);
-router.put('/:requestId/quotations', ...update, validate(validation.setQuotations), controller.setQuotations);
-router.post('/:requestId/select-quotation', ...update, validate(validation.selectQuotation), controller.selectQuotation);
+router.post('/:requestId/verify', ...verify, validate(validation.verifyPurchaseRequest), controller.verifyPurchaseRequest);
+router.post('/:requestId/return', ...verify, validate(validation.returnPurchaseRequest), controller.returnPurchaseRequest);
 router.post('/:requestId/cancel', ...cancel, validate(validation.cancelPurchaseRequest), controller.cancelPurchaseRequest);
+
+router.put('/:requestId/procurement', ...procure, validate(validation.updateProcurement), controller.updateProcurement);
+router.post(
+  '/:requestId/procurement/submit',
+  ...procure,
+  validate(validation.submitProcurement),
+  controller.submitProcurement
+);
+router.post(
+  '/:requestId/procurement/approve',
+  ...decide,
+  validate(validation.approveProcurement),
+  controller.approveProcurement
+);
+router.post(
+  '/:requestId/procurement/reject',
+  ...decide,
+  validate(validation.rejectProcurement),
+  controller.rejectProcurement
+);
+
+router.post('/:requestId/procurement/orders', ...order, validate(validation.createOrders), controller.createOrders);
+
 // auth and permission first, so nobody without access can write files to disk
 router.post(
   '/:requestId/attachments',
-  ...update,
+  ...attach,
   uploadAttachments,
   validate(validation.uploadAttachments),
   controller.uploadAttachments

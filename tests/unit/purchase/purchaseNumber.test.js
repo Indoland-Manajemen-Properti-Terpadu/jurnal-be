@@ -18,8 +18,9 @@ describe('formatDefaultNumber', () => {
     expect(formatDefaultNumber('saleReturn', '2026', '11', 1)).toBe('PRO/RTR/202611/00001');
   });
 
-  test('the other documents use the yearly number with slashes', () => {
-    expect(formatDefaultNumber('purchaseReturn', '2026', '11', 1)).toBe('RET/2026/00001');
-    expect(formatDefaultNumber('purchaseOrder', '2026', '11', 42)).toBe('PO/2026/00042');
+  test('purchase documents are numbered per month: FPPBJ/2026/11/0001, PO/2026/11/0042', () => {
+    expect(formatDefaultNumber('purchaseRequest', '2026', '11', 1)).toBe('FPPBJ/2026/11/0001');
+    expect(formatDefaultNumber('purchaseOrder', '2026', '11', 42)).toBe('PO/2026/11/0042');
+    expect(formatDefaultNumber('purchaseReturn', '2026', '11', 1)).toBe('RB/2026/11/0001');
   });
 });

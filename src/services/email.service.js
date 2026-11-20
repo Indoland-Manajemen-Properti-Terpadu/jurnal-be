@@ -16,11 +16,12 @@ if (config.env !== 'test') {
  * @param {string|string[]} to
  * @param {string} subject
  * @param {string} text
- * @param {{html?: string, attachments?: Object[]}} [options]
+ * @param {{html?: string, attachments?: Object[], cc?: string|string[]}} [options]
  * @returns {Promise}
  */
-const sendEmail = async (to, subject, text, { html, attachments } = {}) => {
+const sendEmail = async (to, subject, text, { html, attachments, cc } = {}) => {
   const msg = { from: config.email.from, to, subject, text };
+  if (cc && cc.length) msg.cc = cc;
   if (html) msg.html = html;
   if (attachments) msg.attachments = attachments;
   await transport.sendMail(msg);

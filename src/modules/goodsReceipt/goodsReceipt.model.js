@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { GR_STATUS } = require('./goodsReceipt.constant');
+const { approvalFields } = require('../approval/approval.fields');
+const { GR_STATUS, GR_KIND } = require('./goodsReceipt.constant');
 
 const receiptItemSchema = mongoose.Schema({
   // the PO item that was received
@@ -8,21 +9,32 @@ const receiptItemSchema = mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
   description: { type: String, trim: true, default: '' },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
-  receivedQty: { type: Number, required: true, min: 0.01 },
+  // accepted quantity
+  receivedQty: { type: Number, required: true, min: 0 },
+  // refused quantity (damaged, wrong spec): recorded, not accrued and not billed
+  rejectedQty: { type: Number, default: 0, min: 0 },
   // value accrued for this line (unbilled payable)
   accrualAmount: { type: Number, default: 0, min: 0 },
+  // quantity already on bills
+  billedQty: { type: Number, default: 0, min: 0 },
 });
 
+/** Goods receipt (FPB) or service acceptance (BAPP) of a sent purchase order. */
 const goodsReceiptSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     transactionNumber: { type: String, required: true, trim: true },
     transactionDate: { type: Date, required: true },
+    kind: { type: String, enum: Object.values(GR_KIND), default: GR_KIND.GOODS },
     purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', required: true, autopopulate: false },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     // vendor's delivery note (surat jalan) number
     deliveryNote: { type: String, trim: true, default: '' },
+    // where the goods were received (default: the order's warehouse); recorded only, purchases do not move stock yet
+    warehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', autopopulate: true, default: null },
     items: { type: [receiptItemSchema], default: [] },
+    // value of the accepted lines (the amount of a BAPP approval)
+    amount: { type: Number, default: 0 },
     status: { type: String, enum: Object.values(GR_STATUS), default: GR_STATUS.POSTED },
     // journal that accrues the received value; none when the received value is 0
     journalTransaction: {
@@ -31,17 +43,20 @@ const goodsReceiptSchema = mongoose.Schema(
       autopopulate: false,
       default: null,
     },
+    postedAt: { type: Date },
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     voidReason: { type: String, trim: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    ...approvalFields,
   },
   { timestamps: true }
 );
 
 goodsReceiptSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 goodsReceiptSchema.index({ site: 1, purchaseOrder: 1 });
+goodsReceiptSchema.index({ site: 1, vendor: 1, status: 1 });
 
 goodsReceiptSchema.plugin(toJSON);
 goodsReceiptSchema.plugin(paginate);

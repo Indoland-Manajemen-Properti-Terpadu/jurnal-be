@@ -2,19 +2,49 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
-const { round } = require('../../utils/math');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { PurchaseRequest } = require('./purchaseRequest.model');
-const { PR_STATUS, PROCUREMENT_MODE, PR_EDITABLE_STATUSES, PR_CANCELLABLE_STATUSES } = require('./purchaseRequest.constant');
+const {
+  PR_STATUS,
+  PR_STATUS_LABEL,
+  PR_EDITABLE_STATUSES,
+  PR_CANCELLABLE_STATUSES,
+  PROCUREMENT_ROUTE,
+  PROCUREMENT_STATUS,
+  PROCUREMENT_STATUS_LABEL,
+  PROCUREMENT_EDITABLE_STATUSES,
+} = require('./purchaseRequest.constant');
+const rules = require('./procurement.rules');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const departmentService = require('../department/department.service');
+const paymentTermService = require('../paymentTerm/paymentTerm.service');
+const { snapshotOf } = require('../paymentTerm/paymentTerm.schedule');
+const { APPLIES_TO } = require('../paymentTerm/paymentTerm.constant');
+const { Tax } = require('../tax/tax.model');
+const { refsOf, usersOf, pick } = require('../purchase/purchase.refs');
+const { buildPlan } = require('../approval/approval.engine');
 
-const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber'];
+const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'requiredDate'];
+
+const idOf = (value) => (value && value._id ? value._id : value) || null;
+const sameId = (a, b) => !!a && !!b && String(idOf(a)) === String(idOf(b));
+const actorId = (actor) => actor && (actor.id || actor._id);
+
+/** Users who see every request (not only their own): verifiers, procurement and procurement approvers. */
+const seesAll = (actor) =>
+  menuAccess.can(actor, [MENU.PURCHASE_FPPBJ_VERIFY, MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PROC], ACCESS_METHOD.READ);
+
+const isOwner = (doc, actor) => sameId(doc.requester, actorId(actor)) || sameId(doc.createdBy, actorId(actor));
 
 /** Every item needs a product or a description (services have no product). */
 const assertItems = (items) => {
-  if (!items || items.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'PR harus memiliki minimal satu item');
+  if (!items || items.length === 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Permintaan harus memiliki minimal satu item');
+  }
   items.forEach((item, index) => {
     if (!item.product && !(item.description || '').trim()) {
       throw new ApiError(httpStatus.BAD_REQUEST, `Item ${index + 1}: pilih produk atau isi deskripsi`);
@@ -28,32 +58,145 @@ const normalizeItems = (items) =>
     product: item.product || null,
     unit: item.unit || null,
     description: item.description || '',
+    specification: item.specification || '',
   }));
 
-/**
- * Get a PR of the site.
- * @param {string} requestId
- * @param {string} site
- * @param {Object} [options]
- * @param {ClientSession} [options.session]
- * @returns {Promise<PurchaseRequest>}
- */
 const getPurchaseRequestById = async (requestId, site, { session } = {}) => {
   const doc = await PurchaseRequest.findOne({ _id: requestId, site }).session(session || null);
-  if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase request tidak ditemukan');
+  if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Permintaan pembelian tidak ditemukan');
   return doc;
 };
 
+/** A request the actor may open: their own, or any when they see all. @throws {ApiError} 404 */
+const getVisibleRequest = async (requestId, site, actor) => {
+  const doc = await getPurchaseRequestById(requestId, site);
+  if (!seesAll(actor) && !isOwner(doc, actor)) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Permintaan pembelian tidak ditemukan');
+  }
+  return doc;
+};
+
+/** The request must be the actor's own (Super Admin may act on any). @throws {ApiError} 403 */
+const assertOwner = (doc, actor, message) => {
+  if (actor.role === 'superadmin' || isOwner(doc, actor)) return;
+  throw new ApiError(httpStatus.FORBIDDEN, message);
+};
+
+/** Rate (percent) of each tax used by the quotations, for the totals. */
+const taxRatesOf = async (doc, site) => {
+  const ids = [
+    ...new Set(
+      (doc.procurement.quotes || []).flatMap((q) =>
+        q.lines
+          .map((l) => idOf(l.tax))
+          .filter(Boolean)
+          .map(String)
+      )
+    ),
+  ];
+  const taxes = ids.length ? await Tax.find({ _id: { $in: ids }, site }).setOptions({ autopopulate: false }) : [];
+  const rateOf = new Map(taxes.map((t) => [String(t._id), t.rate]));
+  return (tax) => rateOf.get(String(idOf(tax))) || 0;
+};
+
 /**
- * Create a PR in DRAFT status.
- * @param {Object} data - validated body
- * @param {string} site
- * @param {string} userId
+ * Earlier orders of each vendor (not void): how many and the latest date, so a new vendor can be told apart.
+ * @returns {Promise<Map<string, {orders: number, lastOrderDate: Date|null}>>}
+ */
+const vendorHistory = async (vendorIds, site) => {
+  const ids = [...new Set(vendorIds.filter(Boolean))].map((id) => new mongoose.Types.ObjectId(id));
+  if (ids.length === 0) return new Map();
+  const rows = await mongoose.models.PurchaseOrder.aggregate([
+    {
+      $match: {
+        site: new mongoose.Types.ObjectId(String(site)),
+        deleted: false,
+        vendor: { $in: ids },
+        status: { $ne: 'VOID' },
+      },
+    },
+    { $group: { _id: '$vendor', orders: { $sum: 1 }, lastOrderDate: { $max: '$transactionDate' } } },
+  ]);
+  return new Map(rows.map((r) => [String(r._id), { orders: r.orders, lastOrderDate: r.lastOrderDate }]));
+};
+
+/**
+ * The approval levels the procurement would get for this amount: the plan while it waits, else the rule's levels.
+ * Empty when the rule has no approvers yet.
+ */
+const approvalPreview = async (doc, amount, site) => {
+  const plan =
+    doc.approvalPlan && doc.approvalPlan.length && doc.procurement.status !== PROCUREMENT_STATUS.DRAFT
+      ? doc.approvalPlan
+      : await approvalService.getPlanFor(site, 'PURCHASE_PROCUREMENT', amount).catch(() => buildPlan([], amount));
+  return plan.map((level) => ({ name: level.name, mode: level.mode, roles: level.roles.map((r) => r.name) }));
+};
+
+/**
+ * The procurement as the frontend compares it: totals and score of each quotation, the cheapest one, how many
+ * quotations the bidding needs and what still blocks submitting it.
+ */
+const procurementView = async (doc, site) => {
+  const proc = doc.procurement || {};
+  const precision = await common.getPrecision(site);
+  const rateOf = await taxRatesOf(doc, site);
+  const quotes = (proc.quotes || []).map((q) => ({
+    id: String(q._id),
+    vendor: String(idOf(q.vendor)),
+    ...rules.quoteTotals(doc.items, q, rateOf, precision),
+    score: rules.scoreOf(q.scores),
+  }));
+  const complete = quotes.filter((q) => q.complete);
+  const cheapest = complete.length ? complete.reduce((a, b) => (b.total < a.total ? b : a)) : null;
+  const estimated = rules.estimatedValue(doc.items, proc, rateOf, precision);
+  const history = await vendorHistory(
+    quotes.map((q) => q.vendor),
+    site
+  );
+  return {
+    statusLabel: PROCUREMENT_STATUS_LABEL[proc.status] || '',
+    // the bidding is numbered after its request (FPPBJ/2026/11/0001 -> BID/2026/11/0001)
+    biddingNumber: doc.transactionNumber.replace(/^[^/-]+/, 'BID'),
+    quotes: quotes.map((q) => ({ ...q, vendorHistory: history.get(q.vendor) || { orders: 0, lastOrderDate: null } })),
+    cheapestVendor: cheapest ? cheapest.vendor : null,
+    estimatedValue: estimated,
+    minQuotes: proc.route === PROCUREMENT_ROUTE.BIDDING ? rules.minQuotesFor(estimated) : 1,
+    submitErrors: proc.route ? rules.submitErrors(doc.items, proc, rateOf, precision) : [],
+    scoreCriteria: rules.SCORE_CRITERIA,
+    // who will approve, for the amount as it stands now (before it is submitted)
+    approvalPreview: await approvalPreview(doc, estimated, site),
+    precision,
+  };
+};
+
+/** A request as the frontend needs it: labels, the approval of the procurement and the comparison. */
+const toView = async (doc, actor, site) => {
+  const [users, orders] = await Promise.all([
+    usersOf([doc.requester, doc.createdBy, doc.verifiedBy, doc.returnedBy]),
+    refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
+  ]);
+  return {
+    ...(await common.withApprovalView(doc, actor, site)),
+    statusLabel: PR_STATUS_LABEL[doc.status],
+    isOwner: isOwner(doc, actor),
+    requesterInfo: pick(users, doc.requester || doc.createdBy),
+    verifiedByInfo: pick(users, doc.verifiedBy),
+    returnedByInfo: pick(users, doc.returnedBy),
+    purchaseOrderRefs: (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
+    // approved and waiting for accounting to make its order
+    readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
+    procurementView: await procurementView(doc, site),
+  };
+};
+
+/**
+ * Create a request (DRAFT). The requester is the maker unless another user is given.
  * @returns {Promise<PurchaseRequest>}
  */
-const createPurchaseRequest = async (data, site, userId) => {
+const createPurchaseRequest = async (data, site, actor) => {
   assertItems(data.items);
   await common.assertItemReferences(data.items, site);
+  if (data.department) await departmentService.assertUsable(data.department, site);
 
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -66,15 +209,16 @@ const createPurchaseRequest = async (data, site, userId) => {
           items: normalizeItems(data.items),
           site,
           transactionNumber,
+          requester: data.requester || actorId(actor),
           status: PR_STATUS.DRAFT,
-          createdBy: userId,
-          updatedBy: userId,
+          createdBy: actorId(actor),
+          updatedBy: actorId(actor),
         },
       ],
       { session }
     );
     await session.commitTransaction();
-    logger.info('Purchase request dibuat', { id: doc.id, transactionNumber });
+    logger.info('Permintaan pembelian dibuat', { id: doc.id, transactionNumber });
     return doc;
   } catch (error) {
     await session.abortTransaction();
@@ -84,17 +228,26 @@ const createPurchaseRequest = async (data, site, userId) => {
   }
 };
 
-/**
- * List PRs with filters and pagination.
- * @param {string} site
- * @param {Object} query
- * @returns {Promise<QueryResult>}
- */
-const getPurchaseRequests = async (site, query = {}) => {
+/** List requests: everyone's for verifiers and procurement, else only the actor's own. */
+const getPurchaseRequests = async (site, query, actor) => {
   const filter = { site };
-  if (query.status) filter.status = query.status;
-  if (query.procurementMode) filter.procurementMode = query.procurementMode;
-  if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  if (!seesAll(actor) || query.mine) {
+    filter.$or = [{ requester: actorId(actor) }, { createdBy: actorId(actor) }];
+  }
+  if (query.status) filter.status = { $in: [].concat(query.status) };
+  if (query.procurementStatus) filter['procurement.status'] = query.procurementStatus;
+  if (query.route) filter['procurement.route'] = query.route;
+  if (query.department) filter.department = query.department;
+  if (query.readyForOrder) {
+    filter.status = PR_STATUS.IN_PROCUREMENT;
+    filter['procurement.status'] = PROCUREMENT_STATUS.APPROVED;
+  }
+  if (query.search) {
+    // number, purpose or an item description
+    const text = { $regex: String(query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    const search = [{ transactionNumber: text }, { purpose: text }, { 'items.description': text }];
+    filter.$and = [...(filter.$and || []), { $or: search }];
+  }
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
     if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
@@ -102,182 +255,381 @@ const getPurchaseRequests = async (site, query = {}) => {
   }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  return PurchaseRequest.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true });
+  const result = await PurchaseRequest.paginate(filter, {
+    sortBy,
+    page: query.page,
+    limit: query.limit,
+    // vendor, department, products and units as objects, like the detail
+    autopopulate: true,
+  });
+  const [users, orders] = await Promise.all([
+    usersOf(result.results.flatMap((d) => [d.requester, d.createdBy])),
+    refsOf(
+      'PurchaseOrder',
+      result.results.flatMap((d) => d.purchaseOrders || []),
+      site
+    ),
+  ]);
+  result.results = result.results.map((doc) => ({
+    ...doc.toJSON(),
+    statusLabel: PR_STATUS_LABEL[doc.status],
+    requesterInfo: pick(users, doc.requester || doc.createdBy),
+    purchaseOrderRefs: (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
+    readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
+  }));
+  return result;
 };
 
-/**
- * Update a PR that is still a draft or was rejected.
- * @returns {Promise<PurchaseRequest>}
- */
-const updatePurchaseRequest = async (requestId, data, site, userId) => {
+/** The requester changes a request that is a draft or was returned. */
+const updatePurchaseRequest = async (requestId, data, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(doc, PR_EDITABLE_STATUSES, 'Hanya PR berstatus draft atau ditolak yang bisa diubah');
+  assertOwner(doc, actor, 'Hanya pemohon yang bisa mengubah permintaannya');
+  common.assertStatus(doc, PR_EDITABLE_STATUSES, 'Hanya permintaan draf atau dikembalikan yang bisa diubah');
   if (data.items) {
     assertItems(data.items);
     await common.assertItemReferences(data.items, site);
   }
-  const { items, ...rest } = data;
+  if (data.department) await departmentService.assertUsable(data.department, site);
+  const { items, iom, ...rest } = data;
   Object.assign(doc, rest);
+  if (iom) Object.assign(doc.iom, iom);
   if (items) doc.items = normalizeItems(items);
-  doc.updatedBy = userId;
+  doc.updatedBy = actorId(actor);
   return doc.save();
 };
 
-/**
- * Send a draft or rejected PR to approval.
- * @returns {Promise<PurchaseRequest>}
- */
-const submitPurchaseRequest = async (requestId, site, userId) => {
+/** The requester sends a draft or returned request to accounting. */
+const submitPurchaseRequest = async (requestId, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(doc, PR_EDITABLE_STATUSES, 'Hanya PR berstatus draft atau ditolak yang bisa diajukan');
+  assertOwner(doc, actor, 'Hanya pemohon yang bisa mengajukan permintaannya');
+  common.assertStatus(doc, PR_EDITABLE_STATUSES, 'Hanya permintaan draf atau dikembalikan yang bisa diajukan');
   assertItems(doc.items);
-  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_REQUEST'));
-  doc.status = PR_STATUS.PENDING_APPROVAL;
-  doc.updatedBy = userId;
+  if (!doc.department) throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih departemen sebelum mengajukan');
+  if (!(doc.purpose || '').trim()) throw new ApiError(httpStatus.BAD_REQUEST, 'Isi keperluan sebelum mengajukan');
+  doc.status = PR_STATUS.SUBMITTED;
+  doc.submittedOn = new Date();
+  doc.updatedBy = actorId(actor);
   await doc.save();
-  logger.info('Purchase request diajukan', { id: doc.id, transactionNumber: doc.transactionNumber });
+  logger.info('Permintaan pembelian diajukan', { id: doc.id, transactionNumber: doc.transactionNumber });
   return doc;
 };
 
-/**
- * Approve the waiting level; the PR is APPROVED after the last level.
- * @param {Object} actor - `req.user`
- * @returns {Promise<PurchaseRequest>}
- */
-const approvePurchaseRequest = async (requestId, site, actor, note) => {
+/** Accounting accepts the request: it can go to procurement. */
+const verifyPurchaseRequest = async (requestId, note, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(doc, [PR_STATUS.PENDING_APPROVAL], 'PR tidak sedang menunggu persetujuan');
-  const isLast = engine.recordApproval(doc, actor, note, {
-    segregation: await common.getSegregationOfDuties(site),
-  });
-  if (isLast) doc.status = PR_STATUS.APPROVED;
-  doc.updatedBy = actor.id;
+  common.assertStatus(doc, [PR_STATUS.SUBMITTED], 'Hanya permintaan yang diajukan yang bisa diverifikasi');
+  doc.status = PR_STATUS.VERIFIED;
+  doc.verifiedAt = new Date();
+  doc.verifiedBy = actorId(actor);
+  if (note) doc.memo = [doc.memo, note].filter(Boolean).join('\n');
+  doc.updatedBy = actorId(actor);
   await doc.save();
-  logger.info('Purchase request disetujui', { id: doc.id, by: actor.id, final: isLast });
+  logger.info('Permintaan pembelian diverifikasi', { id: doc.id, by: actorId(actor) });
   return doc;
 };
 
-/**
- * Reject the PR; it goes back to its maker (REJECTED) to be revised and sent again.
- * @returns {Promise<PurchaseRequest>}
- */
-const rejectPurchaseRequest = async (requestId, site, actor, reason) => {
-  const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(doc, [PR_STATUS.PENDING_APPROVAL], 'PR tidak sedang menunggu persetujuan');
-  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
-  doc.status = PR_STATUS.REJECTED;
-  doc.updatedBy = actor.id;
-  await doc.save();
-  logger.info('Purchase request ditolak', { id: doc.id, by: actor.id });
-  return doc;
-};
-
-/**
- * Replace the vendor quotations of an approved PR (mode WITH_QUOTATION). Clears a vendor chosen earlier.
- * @param {Array<Object>} quotations - `{ vendor, items: [{ requestItem, quantity, unitPrice }], ... }`
- * @returns {Promise<PurchaseRequest>}
- */
-const setQuotations = async (requestId, quotations, site, userId) => {
-  const doc = await getPurchaseRequestById(requestId, site);
-  if (doc.procurementMode !== PROCUREMENT_MODE.WITH_QUOTATION) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'PR ini tanpa penawaran vendor');
-  }
-  common.assertStatus(
-    doc,
-    [PR_STATUS.APPROVED, PR_STATUS.VENDOR_SELECTED],
-    'Penawaran vendor hanya bisa diisi setelah PR disetujui dan sebelum menjadi PO'
-  );
-
-  const requestItemIds = new Set(doc.items.map((i) => String(i._id)));
-  const vendors = [];
-  // eslint-disable-next-line no-restricted-syntax
-  for (const q of quotations) {
-    // eslint-disable-next-line no-await-in-loop
-    await common.getSupplier(q.vendor, site);
-    if (vendors.includes(String(q.vendor))) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Satu vendor hanya boleh punya satu penawaran');
-    }
-    vendors.push(String(q.vendor));
-    q.items.forEach((item) => {
-      if (!requestItemIds.has(String(item.requestItem))) {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Item penawaran tidak ada di PR');
-      }
-    });
-  }
-
-  doc.quotations = quotations.map((q) => ({
-    ...q,
-    total: round(
-      q.items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0),
-      2
-    ),
-  }));
-  doc.selectedQuotation = null;
-  doc.status = PR_STATUS.APPROVED;
-  doc.updatedBy = userId;
-  return doc.save();
-};
-
-/**
- * Choose the winning quotation; the PR is VENDOR_SELECTED and can become a PO.
- * @returns {Promise<PurchaseRequest>}
- */
-const selectQuotation = async (requestId, quotationId, site, userId) => {
+/** Accounting sends the request back to the requester with what to fix. */
+const returnPurchaseRequest = async (requestId, note, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
   common.assertStatus(
     doc,
-    [PR_STATUS.APPROVED, PR_STATUS.VENDOR_SELECTED],
-    'Vendor hanya bisa dipilih pada PR yang sudah disetujui dan belum menjadi PO'
+    [PR_STATUS.SUBMITTED, PR_STATUS.VERIFIED],
+    'Hanya permintaan yang diajukan atau diverifikasi (belum masuk pengadaan) yang bisa dikembalikan'
   );
-  if (doc.procurementMode !== PROCUREMENT_MODE.WITH_QUOTATION) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'PR ini tanpa penawaran vendor');
-  }
-  const quotation = doc.quotations.find((q) => String(q._id) === String(quotationId));
-  if (!quotation) throw new ApiError(httpStatus.NOT_FOUND, 'Penawaran tidak ditemukan');
-  doc.selectedQuotation = quotation._id;
-  doc.status = PR_STATUS.VENDOR_SELECTED;
-  doc.updatedBy = userId;
+  doc.status = PR_STATUS.RETURNED;
+  doc.returnNote = note;
+  doc.returnedAt = new Date();
+  doc.returnedBy = actorId(actor);
+  doc.verifiedAt = undefined;
+  doc.verifiedBy = undefined;
+  doc.updatedBy = actorId(actor);
   await doc.save();
-  logger.info('Vendor purchase request dipilih', { id: doc.id, quotationId: String(quotation._id) });
+  logger.info('Permintaan pembelian dikembalikan', { id: doc.id, by: actorId(actor) });
   return doc;
 };
 
 /**
- * Cancel a PR that has not become a PO.
- * @returns {Promise<PurchaseRequest>}
+ * Cancel a request that has no orders yet: the requester their own, a verifier (delete on the verify menu) any.
  */
-const cancelPurchaseRequest = async (requestId, reason, site, userId) => {
+const cancelPurchaseRequest = async (requestId, reason, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(doc, PR_CANCELLABLE_STATUSES, 'PR yang sudah menjadi PO atau dibatalkan tidak bisa dibatalkan');
+  if (!menuAccess.can(actor, MENU.PURCHASE_FPPBJ_VERIFY, ACCESS_METHOD.DELETE)) {
+    assertOwner(doc, actor, 'Hanya pemohon atau verifikator yang bisa membatalkan permintaan ini');
+  }
+  common.assertStatus(
+    doc,
+    PR_CANCELLABLE_STATUSES,
+    'Permintaan yang sudah menjadi PO atau dibatalkan tidak bisa dibatalkan'
+  );
   doc.status = PR_STATUS.CANCELLED;
   doc.approvalStage = null;
   doc.cancelReason = reason;
-  doc.updatedBy = userId;
+  doc.updatedBy = actorId(actor);
   await doc.save();
-  logger.info('Purchase request dibatalkan', { id: doc.id, by: userId });
+  logger.info('Permintaan pembelian dibatalkan', { id: doc.id, by: actorId(actor) });
+  return doc;
+};
+
+/** Validated quotations of the body: suppliers, request items, taxes and the payment term snapshot. */
+const buildQuotes = async (doc, quotes, site) => {
+  const itemIds = new Set(doc.items.map((i) => String(i._id)));
+  const isService = rules.isServiceOrder(doc.items);
+  const existing = new Map((doc.procurement.quotes || []).map((q) => [String(q._id), q]));
+  const vendors = new Set();
+  const taxIds = new Set();
+  const result = [];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const [index, q] of quotes.entries()) {
+    const label = `Penawaran ${index + 1}`;
+    // eslint-disable-next-line no-await-in-loop
+    await common.getSupplier(q.vendor, site);
+    if (vendors.has(String(q.vendor))) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `${label}: satu vendor hanya boleh punya satu penawaran`);
+    }
+    vendors.add(String(q.vendor));
+    const lineItems = new Set();
+    q.lines.forEach((line) => {
+      if (!itemIds.has(String(line.requestItem))) {
+        throw new ApiError(httpStatus.BAD_REQUEST, `${label}: item penawaran tidak ada di permintaan`);
+      }
+      if (lineItems.has(String(line.requestItem))) {
+        throw new ApiError(httpStatus.BAD_REQUEST, `${label}: satu item hanya boleh punya satu harga`);
+      }
+      lineItems.add(String(line.requestItem));
+      if (line.tax) taxIds.add(String(line.tax));
+    });
+
+    let termSnapshot = null;
+    if (q.paymentTerm) {
+      // eslint-disable-next-line no-await-in-loop
+      const term = await paymentTermService.getPaymentTermById(q.paymentTerm, site);
+      if (!term.isActive) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: termin pembayaran sudah tidak aktif`);
+      const wanted = isService ? APPLIES_TO.SERVICE : APPLIES_TO.GOODS;
+      if (![wanted, APPLIES_TO.BOTH].includes(term.appliesTo)) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `${label}: termin ${term.name} tidak berlaku untuk ${isService ? 'jasa' : 'barang'}`
+        );
+      }
+      const { value, errors } = snapshotOf(term, q.termOverrides || {});
+      if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${errors.join('; ')}`);
+      termSnapshot = value;
+    }
+
+    const kept = q.id && existing.get(String(q.id));
+    const { termOverrides, id, ...fields } = q;
+    result.push({
+      ...(kept ? { _id: kept._id, attachments: kept.attachments.map((a) => idOf(a)) } : {}),
+      ...fields,
+      paymentTerm: q.paymentTerm || null,
+      termSnapshot,
+      lines: q.lines.map((l) => ({ ...l, tax: l.tax || null, finalPrice: l.finalPrice ?? null })),
+    });
+  }
+  if (taxIds.size > 0) {
+    const found = await Tax.countDocuments({ _id: { $in: [...taxIds] }, site });
+    if (found !== taxIds.size) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada pajak yang tidak ditemukan');
+  }
+  return result;
+};
+
+/**
+ * Accounting fills the procurement of a verified request: the route, the quotations with their scores, the
+ * winner and the final prices. The first save moves the request into procurement.
+ */
+const updateProcurement = async (requestId, data, site, actor) => {
+  const doc = await getPurchaseRequestById(requestId, site);
+  common.assertStatus(
+    doc,
+    [PR_STATUS.VERIFIED, PR_STATUS.IN_PROCUREMENT],
+    'Pengadaan hanya bisa diisi untuk permintaan yang sudah diverifikasi'
+  );
+  if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');
+  }
+  const proc = doc.procurement;
+  ['route', 'singleReason', 'belowMinQuotesReason', 'reason', 'negotiationNote'].forEach((field) => {
+    if (data[field] !== undefined) proc[field] = data[field];
+  });
+  if (data.quotes) proc.quotes = await buildQuotes(doc, data.quotes, site);
+  if (data.winner !== undefined) proc.winner = data.winner || null;
+  // a single vendor has one quotation and it wins
+  if (proc.route === PROCUREMENT_ROUTE.SINGLE && proc.quotes.length === 1) proc.winner = idOf(proc.quotes[0].vendor);
+  if (proc.winner && !proc.quotes.some((q) => sameId(q.vendor, proc.winner))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor pemenang harus salah satu vendor yang memberi penawaran');
+  }
+
+  if (doc.status === PR_STATUS.VERIFIED && proc.route) {
+    doc.status = PR_STATUS.IN_PROCUREMENT;
+    proc.routedAt = new Date();
+    proc.routedBy = actorId(actor);
+  }
+  doc.markModified('procurement');
+  doc.updatedBy = actorId(actor);
+  await doc.save();
+  return doc;
+};
+
+/** Accounting sends the procurement to approval; the amount is the total of the winning quotation. */
+const submitProcurement = async (requestId, site, actor) => {
+  const doc = await getPurchaseRequestById(requestId, site);
+  common.assertStatus(doc, [PR_STATUS.IN_PROCUREMENT], 'Pilih jalur pengadaan terlebih dahulu');
+  if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sudah diajukan');
+  }
+  const precision = await common.getPrecision(site);
+  const rateOf = await taxRatesOf(doc, site);
+  const errors = rules.submitErrors(doc.items, doc.procurement, rateOf, precision);
+  if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('. '));
+
+  const amount = rules.quoteTotals(doc.items, rules.winnerQuote(doc.procurement), rateOf, precision).total;
+  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_PROCUREMENT', amount));
+  doc.procurement.status = PROCUREMENT_STATUS.SUBMITTED;
+  doc.procurement.amount = amount;
+  doc.procurement.submittedBy = actorId(actor);
+  doc.markModified('procurement');
+  doc.updatedBy = actorId(actor);
+  await doc.save();
+  logger.info('Pengadaan diajukan', { id: doc.id, amount });
   return doc;
 };
 
 /**
- * Add uploaded files to a PR that can still change.
- * @returns {Promise<PurchaseRequest>}
+ * Approve the waiting level of the procurement. After the last level the purchase order (or work order) is made
+ * from the winning quotation in the same transaction, and the request is completed.
  */
-const addPurchaseRequestAttachments = async (requestId, files, site) => {
+const approveProcurement = async (requestId, site, actor, note) => {
   const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(doc, [...PR_EDITABLE_STATUSES, PR_STATUS.APPROVED], 'Lampiran tidak bisa ditambahkan pada status ini');
+  if (doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
+  }
+  const isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
+  if (isLast) {
+    doc.procurement.status = PROCUREMENT_STATUS.APPROVED;
+    doc.procurement.approvedAt = new Date();
+  }
+  doc.markModified('procurement');
+  doc.updatedBy = actorId(actor);
+  await doc.save();
+  logger.info('Pengadaan disetujui', { id: doc.id, by: actorId(actor), final: isLast });
+  return doc;
+};
+
+/**
+ * Accounting makes the order of an approved procurement ("Buat pesanan"): a PO, or an SPK when every item is a
+ * service, with the winner's prices and term. The request is then completed.
+ */
+const createOrders = async (requestId, site, actor) => {
+  // required here: the order service requires this module's model
+  // eslint-disable-next-line global-require
+  const orderService = require('../purchaseOrder/purchaseOrder.service');
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPurchaseRequestById(requestId, site, { session });
+    if (doc.status !== PR_STATUS.IN_PROCUREMENT || doc.procurement.status !== PROCUREMENT_STATUS.APPROVED) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pesanan hanya bisa dibuat dari pengadaan yang sudah disetujui');
+    }
+    const orders = await orderService.createFromProcurement(doc, site, actorId(actor), session);
+    doc.purchaseOrders = [...doc.purchaseOrders, ...orders.map((o) => o._id)];
+    doc.status = PR_STATUS.COMPLETED;
+    doc.updatedBy = actorId(actor);
+    await doc.save({ session });
+    await session.commitTransaction();
+    logger.info('Pesanan dibuat dari pengadaan', { id: doc.id, orders: orders.map((o) => o.transactionNumber) });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** Reject the procurement: it goes back to accounting to be revised and sent again. */
+const rejectProcurement = async (requestId, site, actor, reason) => {
+  const doc = await getPurchaseRequestById(requestId, site);
+  if (doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
+  }
+  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  doc.procurement.status = PROCUREMENT_STATUS.REJECTED;
+  doc.markModified('procurement');
+  doc.updatedBy = actorId(actor);
+  await doc.save();
+  logger.info('Pengadaan ditolak', { id: doc.id, by: actorId(actor) });
+  return doc;
+};
+
+/**
+ * After the only order of a request is voided, the request goes back to procurement (draft) so accounting can
+ * choose again. Called by the order service inside its transaction.
+ */
+const reopenProcurement = async (requestId, orderId, site, userId, session) => {
+  const doc = await getPurchaseRequestById(requestId, site, { session });
+  doc.purchaseOrders = doc.purchaseOrders.filter((id) => !sameId(id, orderId));
+  if (doc.purchaseOrders.length === 0 && doc.status === PR_STATUS.COMPLETED) {
+    // back to procurement as a draft: another vendor may be chosen and approved again
+    doc.status = PR_STATUS.IN_PROCUREMENT;
+    doc.procurement.status = PROCUREMENT_STATUS.DRAFT;
+    doc.approvalStage = null;
+    doc.approvals = [];
+    doc.markModified('procurement');
+  }
+  doc.updatedBy = userId;
+  await doc.save({ session });
+  return doc;
+};
+
+/**
+ * Add uploaded files to the request (`target: request`), its IOM (`iom`) or a quotation (`quote`, with `quoteId`).
+ */
+const addAttachments = async (requestId, { target = 'request', quoteId } = {}, files, site, actor) => {
+  const doc = await getPurchaseRequestById(requestId, site);
+  if (target === 'quote') {
+    if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');
+    }
+    const quote = doc.procurement.quotes.find((q) => sameId(q._id, quoteId));
+    if (!quote) throw new ApiError(httpStatus.NOT_FOUND, 'Penawaran tidak ditemukan');
+    if (!files || files.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada file yang diunggah');
+    // eslint-disable-next-line global-require
+    const MediasModule = require('../medias');
+    const medias = await MediasModule.service.uploadFiles(files, site);
+    quote.attachments = [...quote.attachments.map((a) => idOf(a)), ...medias.map((m) => m._id)];
+    doc.markModified('procurement');
+    return doc.save();
+  }
+  assertOwner(doc, actor, 'Hanya pemohon yang bisa menambah lampiran permintaan');
+  common.assertStatus(doc, PR_EDITABLE_STATUSES, 'Lampiran hanya bisa ditambahkan pada permintaan draf atau dikembalikan');
+  if (target === 'iom') {
+    if (!files || files.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada file yang diunggah');
+    // eslint-disable-next-line global-require
+    const MediasModule = require('../medias');
+    const medias = await MediasModule.service.uploadFiles(files, site);
+    doc.iom.attachments = [...doc.iom.attachments.map((a) => idOf(a)), ...medias.map((m) => m._id)];
+    return doc.save();
+  }
   return common.addAttachments(doc, files, site);
 };
 
 module.exports = {
+  seesAll,
   getPurchaseRequestById,
+  getVisibleRequest,
+  toView,
   createPurchaseRequest,
   getPurchaseRequests,
   updatePurchaseRequest,
   submitPurchaseRequest,
-  approvePurchaseRequest,
-  rejectPurchaseRequest,
-  setQuotations,
-  selectQuotation,
+  verifyPurchaseRequest,
+  returnPurchaseRequest,
   cancelPurchaseRequest,
-  addPurchaseRequestAttachments,
+  updateProcurement,
+  submitProcurement,
+  approveProcurement,
+  createOrders,
+  rejectProcurement,
+  reopenProcurement,
+  addAttachments,
 };

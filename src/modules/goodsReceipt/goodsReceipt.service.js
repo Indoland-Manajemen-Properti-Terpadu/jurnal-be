@@ -4,153 +4,255 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { GoodsReceipt } = require('./goodsReceipt.model');
-const { GR_STATUS } = require('./goodsReceipt.constant');
+const { GR_STATUS, GR_STATUS_LABEL, GR_KIND, GR_KIND_LABEL } = require('./goodsReceipt.constant');
 const { buildReceiptJournalLines } = require('./goodsReceipt.journal');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
-const { PO_STATUS, PO_RECEIVABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
+const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
+const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
+const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { proportionalAmount } = require('../purchase/purchase.calc');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
 const journalService = require('../journal/journal.service');
+const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const { refsOf, pick } = require('../purchase/purchase.refs');
+const { Warehouse } = require('../warehouse/warehouse.model');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber'];
 // quantities may have decimals; compare them with a tolerance
 const QTY_PRECISION = 4;
+const APPROVAL_KEY = 'PURCHASE_RECEIPT_SERVICE';
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
-
-/** PO status that follows from the quantities received so far. */
-const statusAfterReceipt = (items) => {
-  if (items.every((i) => round(i.receivedQty, QTY_PRECISION) >= round(i.quantity, QTY_PRECISION))) {
-    return PO_STATUS.RECEIVED;
-  }
-  return items.some((i) => i.receivedQty > 0) ? PO_STATUS.PARTIAL_RECEIVED : PO_STATUS.APPROVED;
-};
-
-/**
- * Value of the received quantity of a PO item: the PO amount (price x quantity, without tax and discount) in
- * proportion. Worked out on the running total, so receipts in parts add up to the PO amount exactly.
- */
-const accruedTarget = (poItem) => proportionalAmount(poItem.amount, poItem.quantity, poItem.receivedQty);
+const qty = (value) => round(value || 0, QTY_PRECISION);
 
 const getGoodsReceiptById = async (receiptId, site, { session } = {}) => {
   const doc = await GoodsReceipt.findOne({ _id: receiptId, site }).session(session || null);
-  if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Penerimaan barang tidak ditemukan');
+  if (!doc) throw new ApiError(httpStatus.NOT_FOUND, 'Penerimaan tidak ditemukan');
   return doc;
 };
 
+/** Number of the order and of the bills of several receipts, by receipt id. */
+const linksOf = async (receipts, site) => {
+  // eslint-disable-next-line global-require
+  const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+  const [orders, bills] = await Promise.all([
+    refsOf(
+      'PurchaseOrder',
+      receipts.map((r) => r.purchaseOrder),
+      site
+    ),
+    PurchaseBill.find({ site, goodsReceipts: { $in: receipts.map((r) => r._id) }, status: { $ne: 'VOID' } })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber status goodsReceipts')
+      .lean(),
+  ]);
+  return new Map(
+    receipts.map((r) => [
+      String(r._id),
+      {
+        purchaseOrderRef: pick(orders, r.purchaseOrder),
+        billRefs: bills
+          .filter((b) => (b.goodsReceipts || []).some((id) => String(id) === String(r._id)))
+          .map((b) => ({ id: String(b._id), transactionNumber: b.transactionNumber, status: b.status })),
+      },
+    ])
+  );
+};
+
+const toView = async (doc, actor, site) => ({
+  ...(await common.withApprovalView(doc, actor, site)),
+  statusLabel: GR_STATUS_LABEL[doc.status],
+  documentLabel: GR_KIND_LABEL[doc.kind],
+  ...(await linksOf([doc], site)).get(String(doc._id)),
+});
+
+const getOrder = async (orderId, site, session) => {
+  const po = await PurchaseOrder.findOne({ _id: orderId, site }).session(session || null);
+  if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
+  return po;
+};
+
 /**
- * Receive goods or services against an approved PO. Updates the received quantity of the PO and, because the
- * goods belong to the company before the vendor's bill arrives, posts the received value as an expense or
- * inventory against `Hutang Belum Ditagih` (unbilled payable), all in one transaction. The bill later clears the
- * accrual. There is no stock movement.
- * @param {Object} data - validated body
- * @param {string} site
- * @param {string} userId
- * @returns {Promise<GoodsReceipt>}
+ * Check the lines of a receipt against the order and turn them into receipt lines. The accepted quantity of a
+ * line may not exceed what is still open (ordered - received - waiting in other BAPPs).
+ */
+const buildLines = (po, lines) => {
+  const seen = new Set();
+  const items = lines.map((line) => {
+    const poItem = po.items.id(line.purchaseOrderItem);
+    if (!poItem) throw new ApiError(httpStatus.BAD_REQUEST, 'Item tidak ada di PO/SPK');
+    if (isBillOnly(poItem)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `${poItem.description} tidak diterima lewat FPB/BAPP, langsung difaktur`);
+    }
+    if (seen.has(String(poItem._id))) throw new ApiError(httpStatus.BAD_REQUEST, 'Item PO/SPK tidak boleh dobel');
+    seen.add(String(poItem._id));
+    const open = qty(poItem.quantity - poItem.receivedQty - (poItem.pendingQty || 0));
+    if (qty(line.receivedQty) > open) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Jumlah diterima melebihi sisa PO/SPK (sisa ${open}) untuk item ${poItem.description || poItem._id}`
+      );
+    }
+    return {
+      purchaseOrderItem: poItem._id,
+      product: idOf(poItem.product),
+      description: poItem.description,
+      unit: idOf(poItem.unit),
+      receivedQty: line.receivedQty,
+      rejectedQty: line.rejectedQty || 0,
+      accrualAmount: 0,
+      billedQty: 0,
+    };
+  });
+  if (!items.some((i) => i.receivedQty > 0)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Isi jumlah diterima minimal untuk satu item');
+  }
+  return items;
+};
+
+/** Value of the accepted lines at the order price (without tax and discount), for the BAPP approval amount. */
+const valueOf = (po, items, precision) =>
+  round(
+    items.reduce((sum, line) => {
+      const poItem = po.items.id(line.purchaseOrderItem);
+      return sum + (poItem.amount * line.receivedQty) / poItem.quantity;
+    }, 0),
+    precision
+  );
+
+/**
+ * Receive the lines on the order and post the accrual journal (Dr expense or inventory, Cr unbilled payable).
+ * The accrued value of a line is worked out on the running total of the order line, so receipts in parts add up
+ * to the order amount exactly.
+ */
+const postReceipt = async (receipt, po, site, userId, session) => {
+  receipt.items.forEach((line) => {
+    const poItem = po.items.id(line.purchaseOrderItem);
+    poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
+    const target = proportionalAmount(poItem.amount, poItem.quantity, poItem.receivedQty);
+    // eslint-disable-next-line no-param-reassign
+    line.accrualAmount = Math.max(0, round(target - poItem.accruedAmount, 2));
+    poItem.accruedAmount = round(poItem.accruedAmount + line.accrualAmount, 2);
+  });
+
+  const accounts = await resolveItemAccounts(
+    receipt.items.map((line) => {
+      const poItem = po.items.id(line.purchaseOrderItem);
+      return { product: line.product, account: poItem.account, tax: null, taxAmount: 0 };
+    }),
+    site,
+    session
+  );
+  const accrued = receipt.items.some((i) => i.accrualAmount > 0);
+  const accrualAccount = accrued ? await common.getMappedAccount(site, 'purchase_unbilled_payable') : null;
+  const description = `${GR_KIND_LABEL[receipt.kind]} ${receipt.transactionNumber} (hutang belum ditagih)`;
+  let transactionDetail;
+  try {
+    transactionDetail = buildReceiptJournalLines({
+      items: receipt.items.map((item, index) => ({ account: accounts[index].expenseAccount, amount: item.accrualAmount })),
+      accrualAccount,
+      description,
+    });
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, error.message);
+  }
+  if (transactionDetail.length > 0) {
+    await common.assertPeriodOpen(receipt.transactionDate, site);
+    const journal = await journalService.createJournalTransaction(
+      {
+        site,
+        transactionDate: receipt.transactionDate,
+        notes: description,
+        transactionDetail,
+        sourceType: JOURNAL_SOURCE.RECEIPT,
+        sourceId: receipt._id,
+      },
+      session,
+      userId
+    );
+    // eslint-disable-next-line no-param-reassign
+    receipt.journalTransaction = journal._id;
+  }
+  // eslint-disable-next-line no-param-reassign
+  receipt.status = GR_STATUS.POSTED;
+  // eslint-disable-next-line no-param-reassign
+  receipt.postedAt = new Date();
+};
+
+/** Hold (or release, with `sign` -1) the quantities of a BAPP that waits for approval. */
+const holdPending = (po, receipt, sign) => {
+  receipt.items.forEach((line) => {
+    const poItem = po.items.id(line.purchaseOrderItem);
+    poItem.pendingQty = Math.max(0, qty((poItem.pendingQty || 0) + sign * line.receivedQty));
+  });
+};
+
+/**
+ * Record a goods receipt (FPB) or submit a service acceptance (BAPP) for a sent order that is received. A FPB is
+ * posted at once with its accrual journal; a BAPP waits for approval with its quantities held on the order.
  */
 const createGoodsReceipt = async (data, site, userId) => {
+  const precision = await common.getPrecision(site);
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
-    const po = await PurchaseOrder.findOne({ _id: data.purchaseOrder, site }).session(session);
-    if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
-    common.assertStatus(po, PO_RECEIVABLE_STATUSES, 'Penerimaan hanya bisa untuk PO yang sudah disetujui dan belum ditutup');
-
-    const seen = new Set();
-    const items = data.items.map((line) => {
-      const poItem = po.items.id(line.purchaseOrderItem);
-      if (!poItem) throw new ApiError(httpStatus.BAD_REQUEST, 'Item tidak ada di PO');
-      if (seen.has(String(poItem._id))) throw new ApiError(httpStatus.BAD_REQUEST, 'Item PO tidak boleh dobel');
-      seen.add(String(poItem._id));
-      const remaining = round(poItem.quantity - poItem.receivedQty, QTY_PRECISION);
-      if (round(line.receivedQty, QTY_PRECISION) > remaining) {
-        throw new ApiError(
-          httpStatus.BAD_REQUEST,
-          `Jumlah diterima melebihi sisa PO (sisa ${remaining}) untuk item ${poItem.description || poItem._id}`
-        );
-      }
-      poItem.receivedQty = round(poItem.receivedQty + line.receivedQty, QTY_PRECISION);
-      const accrualAmount = Math.max(0, round(accruedTarget(poItem) - poItem.accruedAmount, 2));
-      poItem.accruedAmount = round(poItem.accruedAmount + accrualAmount, 2);
-      return {
-        purchaseOrderItem: poItem._id,
-        product: idOf(poItem.product),
-        description: poItem.description,
-        unit: idOf(poItem.unit),
-        receivedQty: line.receivedQty,
-        accrualAmount,
-      };
-    });
-    po.status = statusAfterReceipt(po.items);
-    po.updatedBy = userId;
-    await po.save({ session });
-
-    // the accrual journal: found before the receipt is made so a closed period stops the whole receipt
-    const accounts = await resolveItemAccounts(
-      items.map((i) => ({ product: i.product, tax: null, taxAmount: 0 })),
-      site,
-      session
+    const po = await getOrder(data.purchaseOrder, site, session);
+    common.assertStatus(
+      po,
+      PO_RECEIVABLE_STATUSES,
+      'Penerimaan hanya bisa untuk PO/SPK yang sudah dikirim dan belum ditutup'
     );
-    const accrued = items.some((i) => i.accrualAmount > 0);
-    const accrualAccount = accrued ? await common.getMappedAccount(site, 'purchase_unbilled_payable') : null;
-    const description = 'Penerimaan barang (hutang belum ditagih)';
-    let transactionDetail;
-    try {
-      transactionDetail = buildReceiptJournalLines({
-        items: items.map((item, index) => ({ account: accounts[index].expenseAccount, amount: item.accrualAmount })),
-        accrualAccount,
-        description,
-      });
-    } catch (error) {
-      throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, error.message);
+    if (po.withReceipt === false) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK ini tidak memakai FPB/BAPP: catat fakturnya langsung dari PO/SPK');
     }
-    if (transactionDetail.length > 0) await common.assertPeriodOpen(data.transactionDate, site);
-
-    const transactionNumber = await generatePurchaseNumber(site, 'goodsReceipt', { session });
-    const [receipt] = await GoodsReceipt.create(
-      [
-        {
-          site,
-          transactionNumber,
-          transactionDate: data.transactionDate,
-          purchaseOrder: po._id,
-          vendor: idOf(po.vendor),
-          deliveryNote: data.deliveryNote,
-          memo: data.memo,
-          items,
-          status: GR_STATUS.POSTED,
-          createdBy: userId,
-          updatedBy: userId,
-        },
-      ],
+    const kind = po.isService ? GR_KIND.SERVICE : GR_KIND.GOODS;
+    if (data.warehouse && !(await Warehouse.exists({ _id: data.warehouse, site }))) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak ditemukan');
+    }
+    const items = buildLines(po, data.items);
+    const transactionNumber = await generatePurchaseNumber(
+      site,
+      kind === GR_KIND.SERVICE ? 'serviceAcceptance' : 'goodsReceipt',
       { session }
     );
+    const receipt = new GoodsReceipt({
+      site,
+      transactionNumber,
+      transactionDate: data.transactionDate,
+      kind,
+      purchaseOrder: po._id,
+      vendor: idOf(po.vendor),
+      deliveryNote: data.deliveryNote,
+      warehouse: data.warehouse || idOf(po.warehouse) || null,
+      memo: data.memo,
+      items,
+      amount: valueOf(po, items, precision),
+      createdBy: userId,
+      updatedBy: userId,
+    });
 
-    if (transactionDetail.length > 0) {
-      const journal = await journalService.createJournalTransaction(
-        {
-          site,
-          transactionDate: data.transactionDate,
-          notes: `${description} ${transactionNumber}`,
-          transactionDetail,
-          sourceType: JOURNAL_SOURCE.RECEIPT,
-          sourceId: receipt._id,
-        },
-        session,
-        userId
-      );
-      receipt.journalTransaction = journal._id;
-      await receipt.save({ session });
+    if (kind === GR_KIND.SERVICE) {
+      engine.submitForApproval(receipt, await approvalService.getPlanFor(site, APPROVAL_KEY, receipt.amount));
+      receipt.status = GR_STATUS.PENDING_APPROVAL;
+      holdPending(po, receipt, 1);
+    } else {
+      await postReceipt(receipt, po, site, userId, session);
     }
+    po.updatedBy = userId;
+    await po.save({ session });
+    await receipt.save({ session });
+    await orderService.refreshOrderStatus([po._id], site, session);
 
     await session.commitTransaction();
-    logger.info('Penerimaan barang dicatat', {
+    logger.info(`${GR_KIND_LABEL[kind]} dicatat`, {
       id: receipt.id,
       transactionNumber,
       purchaseOrder: po.id,
+      status: receipt.status,
       journal: receipt.journalTransaction ? String(receipt.journalTransaction) : null,
     });
     return receipt;
@@ -162,69 +264,27 @@ const createGoodsReceipt = async (data, site, userId) => {
   }
 };
 
-/**
- * List receipts with filters and pagination.
- */
-const getGoodsReceipts = async (site, query = {}) => {
-  const filter = { site };
-  if (query.status) filter.status = query.status;
-  if (query.purchaseOrder) filter.purchaseOrder = query.purchaseOrder;
-  if (query.vendor) filter.vendor = query.vendor;
-  if (query.search) Object.assign(filter, common.numberSearch(query.search));
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
-  }
-  const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
-  const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  return GoodsReceipt.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true });
-};
-
-/**
- * Void a receipt: the received quantities and the accrual are taken back from the PO and the accrual journal
- * is reversed. Not possible once a bill covers the goods (void the bill first) or when the PO is closed or void.
- */
-const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
+/** Approve the waiting level of a BAPP; after the last level it is received on the order and journaled. */
+const approveGoodsReceipt = async (receiptId, site, actor, note) => {
+  const segregation = await common.getSegregationOfDuties(site);
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
     const receipt = await getGoodsReceiptById(receiptId, site, { session });
-    common.assertStatus(receipt, [GR_STATUS.POSTED], 'Penerimaan sudah dibatalkan');
-
-    const po = await PurchaseOrder.findOne({ _id: receipt.purchaseOrder, site }).session(session);
-    if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
-    common.assertStatus(po, PO_RECEIVABLE_STATUSES.concat(PO_STATUS.RECEIVED), 'PO sudah ditutup atau dibatalkan');
-
-    receipt.items.forEach((line) => {
-      const poItem = po.items.id(line.purchaseOrderItem);
-      const remaining = round(poItem.receivedQty - line.receivedQty, QTY_PRECISION);
-      const accrued = round(poItem.accruedAmount - line.accrualAmount, 2);
-      if (remaining < round(poItem.billedQty, QTY_PRECISION) || accrued < poItem.accrualClearedAmount) {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Barang sudah ditagih. Batalkan tagihan vendor terlebih dahulu');
-      }
-      poItem.receivedQty = remaining;
-      poItem.accruedAmount = Math.max(0, accrued);
-    });
-    po.status = statusAfterReceipt(po.items);
-    po.updatedBy = userId;
-    await po.save({ session });
-
-    if (receipt.journalTransaction) {
-      await common.assertPeriodOpen(receipt.transactionDate, site);
-      await journalService.voidJournalTransaction(receipt.journalTransaction, userId, {
-        session,
-        bypassSourceBlock: true,
-      });
+    common.assertStatus(receipt, [GR_STATUS.PENDING_APPROVAL], 'BAPP tidak sedang menunggu persetujuan');
+    const isLast = engine.recordApproval(receipt, actor, note, { segregation });
+    if (isLast) {
+      const po = await getOrder(receipt.purchaseOrder, site, session);
+      holdPending(po, receipt, -1);
+      await postReceipt(receipt, po, site, actor.id, session);
+      po.updatedBy = actor.id;
+      await po.save({ session });
     }
-
-    receipt.status = GR_STATUS.VOID;
-    receipt.voidReason = reason;
-    receipt.updatedBy = userId;
+    receipt.updatedBy = actor.id;
     await receipt.save({ session });
-
+    if (isLast) await orderService.refreshOrderStatus([receipt.purchaseOrder], site, session);
     await session.commitTransaction();
-    logger.info('Penerimaan barang dibatalkan', { id: receipt.id, by: userId });
+    logger.info('BAPP disetujui', { id: receipt.id, by: actor.id, final: isLast });
     return receipt;
   } catch (error) {
     await session.abortTransaction();
@@ -234,16 +294,187 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
   }
 };
 
-/** Add uploaded files to a posted receipt. */
+/** Reject a BAPP: its held quantities are released and it goes back to the PIC. */
+const rejectGoodsReceipt = async (receiptId, site, actor, reason) => {
+  const segregation = await common.getSegregationOfDuties(site);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const receipt = await getGoodsReceiptById(receiptId, site, { session });
+    common.assertStatus(receipt, [GR_STATUS.PENDING_APPROVAL], 'BAPP tidak sedang menunggu persetujuan');
+    engine.recordRejection(receipt, actor, reason, { segregation });
+    const po = await getOrder(receipt.purchaseOrder, site, session);
+    holdPending(po, receipt, -1);
+    await po.save({ session });
+    receipt.status = GR_STATUS.REJECTED;
+    receipt.updatedBy = actor.id;
+    await receipt.save({ session });
+    await session.commitTransaction();
+    logger.info('BAPP ditolak', { id: receipt.id, by: actor.id });
+    return receipt;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** The PIC fixes a rejected BAPP (date, lines, notes) and submits it again. */
+const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
+  const precision = await common.getPrecision(site);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const receipt = await getGoodsReceiptById(receiptId, site, { session });
+    common.assertStatus(receipt, [GR_STATUS.REJECTED], 'Hanya BAPP yang ditolak yang bisa diajukan ulang');
+    const po = await getOrder(receipt.purchaseOrder, site, session);
+    common.assertStatus(po, PO_RECEIVABLE_STATUSES, 'PO/SPK sudah ditutup atau dibatalkan');
+    if (data.items) receipt.items = buildLines(po, data.items);
+    ['transactionDate', 'deliveryNote', 'warehouse', 'memo'].forEach((field) => {
+      if (data[field] !== undefined) receipt[field] = data[field];
+    });
+    if (!data.items) buildLines(po, receipt.items);
+    receipt.amount = valueOf(po, receipt.items, precision);
+    engine.submitForApproval(receipt, await approvalService.getPlanFor(site, APPROVAL_KEY, receipt.amount));
+    receipt.status = GR_STATUS.PENDING_APPROVAL;
+    holdPending(po, receipt, 1);
+    await po.save({ session });
+    receipt.updatedBy = userId;
+    await receipt.save({ session });
+    await session.commitTransaction();
+    logger.info('BAPP diajukan ulang', { id: receipt.id, by: userId });
+    return receipt;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** List receipts with filters and pagination. `billable` lists posted receipts with quantity still to bill. */
+const getGoodsReceipts = async (site, query = {}) => {
+  const filter = { site };
+  if (query.status) filter.status = { $in: [].concat(query.status) };
+  if (query.kind) filter.kind = query.kind;
+  if (query.purchaseOrder) filter.purchaseOrder = query.purchaseOrder;
+  if (query.vendor) filter.vendor = query.vendor;
+  if (query.billable) {
+    filter.status = GR_STATUS.POSTED;
+    filter.$expr = {
+      $gt: [
+        {
+          $size: {
+            $filter: { input: '$items', as: 'i', cond: { $lt: ['$$i.billedQty', '$$i.receivedQty'] } },
+          },
+        },
+        0,
+      ],
+    };
+  }
+  if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  if (query.startDate || query.endDate) {
+    filter.transactionDate = {};
+    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+  }
+  const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
+  const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
+  const result = await GoodsReceipt.paginate(filter, {
+    sortBy,
+    page: query.page,
+    limit: query.limit,
+    // vendor, department, products and units as objects, like the detail
+    autopopulate: true,
+  });
+  const links = await linksOf(result.results, site);
+  result.results = result.results.map((doc) => ({
+    ...doc.toJSON(),
+    statusLabel: GR_STATUS_LABEL[doc.status],
+    documentLabel: GR_KIND_LABEL[doc.kind],
+    ...links.get(String(doc._id)),
+  }));
+  return result;
+};
+
+/**
+ * Void a receipt. A posted one gives back its quantities and accrual to the order and its journal is reversed
+ * (not once it is billed); a waiting or rejected BAPP only releases what it held.
+ */
+const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const receipt = await getGoodsReceiptById(receiptId, site, { session });
+    common.assertStatus(
+      receipt,
+      [GR_STATUS.POSTED, GR_STATUS.PENDING_APPROVAL, GR_STATUS.REJECTED],
+      'Penerimaan sudah dibatalkan'
+    );
+    const po = await getOrder(receipt.purchaseOrder, site, session);
+    if (po.status === PO_STATUS.VOID) throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK sudah dibatalkan');
+
+    if (receipt.status === GR_STATUS.PENDING_APPROVAL) holdPending(po, receipt, -1);
+    if (receipt.status === GR_STATUS.POSTED) {
+      if (receipt.items.some((line) => line.billedQty > 0)) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Penerimaan sudah difaktur. Batalkan fakturnya terlebih dahulu');
+      }
+      receipt.items.forEach((line) => {
+        const poItem = po.items.id(line.purchaseOrderItem);
+        const remaining = qty(poItem.receivedQty - line.receivedQty);
+        const accrued = round(poItem.accruedAmount - line.accrualAmount, 2);
+        if (remaining < qty(poItem.billedQty) || accrued < poItem.accrualClearedAmount) {
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Barang/jasa sudah difaktur. Batalkan fakturnya terlebih dahulu');
+        }
+        poItem.receivedQty = remaining;
+        poItem.accruedAmount = Math.max(0, accrued);
+      });
+      if (receipt.journalTransaction) {
+        await common.assertPeriodOpen(receipt.transactionDate, site);
+        await journalService.voidJournalTransaction(receipt.journalTransaction, userId, {
+          session,
+          bypassSourceBlock: true,
+        });
+      }
+    }
+    po.updatedBy = userId;
+    await po.save({ session });
+
+    receipt.status = GR_STATUS.VOID;
+    receipt.approvalStage = null;
+    receipt.voidReason = reason;
+    receipt.updatedBy = userId;
+    await receipt.save({ session });
+    await orderService.refreshOrderStatus([po._id], site, session);
+
+    await session.commitTransaction();
+    logger.info('Penerimaan dibatalkan', { id: receipt.id, by: userId });
+    return receipt;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** Add uploaded files to a receipt that is not void. */
 const addGoodsReceiptAttachments = async (receiptId, files, site) => {
   const doc = await getGoodsReceiptById(receiptId, site);
-  common.assertStatus(doc, [GR_STATUS.POSTED], 'Lampiran tidak bisa ditambahkan pada penerimaan yang dibatalkan');
+  if (doc.status === GR_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada penerimaan yang dibatalkan');
+  }
   return common.addAttachments(doc, files, site);
 };
 
 module.exports = {
+  toView,
   getGoodsReceiptById,
   createGoodsReceipt,
+  approveGoodsReceipt,
+  rejectGoodsReceipt,
+  resubmitGoodsReceipt,
   getGoodsReceipts,
   voidGoodsReceipt,
   addGoodsReceiptAttachments,

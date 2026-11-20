@@ -1,18 +1,24 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
-const { BILL_STATUS, VARIANCE_TYPE, CREDIT_SOURCE } = require('./purchaseBill.constant');
+const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
+const { BILL_STATUS, BILL_SOURCE, VARIANCE_TYPE, CREDIT_SOURCE } = require('./purchaseBill.constant');
 
 const billItemSchema = mongoose.Schema({
-  // the PO item this line bills
-  purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId, required: true },
+  // the order line this line bills (none for a bill without order)
+  purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+  purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId, default: null },
+  // the receipt line (FPB/BAPP) this line bills (none for a line billed from the order)
+  goodsReceipt: { type: mongoose.Schema.Types.ObjectId, ref: 'GoodsReceipt', autopopulate: false, default: null },
+  goodsReceiptItem: { type: mongoose.Schema.Types.ObjectId, default: null },
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
+  // posted to this account instead of the product's (a typed line, or the shipping line of an order)
+  account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
   description: { type: String, trim: true, default: '' },
   quantity: { type: Number, required: true, min: 0.01 },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
   unitPrice: { type: Number, required: true, min: 0 },
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
-  // false: the tax cannot be credited (vendor without tax invoice or not a taxable entrepreneur), so it is part of the cost
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
   taxAmount: { type: Number, default: 0 },
@@ -28,6 +34,7 @@ const varianceSchema = mongoose.Schema(
   {
     type: { type: String, enum: Object.values(VARIANCE_TYPE), required: true },
     // empty for a difference in the invoice total
+    purchaseOrder: { type: mongoose.Schema.Types.ObjectId },
     purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId },
     expected: { type: Number, required: true },
     actual: { type: Number, required: true },
@@ -44,9 +51,15 @@ const purchaseBillSchema = mongoose.Schema(
     vendorInvoiceNumber: { type: String, trim: true, default: '' },
     // total printed on the vendor's invoice (with tax, before our withholding); compared with the worked out total
     vendorInvoiceTotal: { type: Number, default: null, min: 0 },
+    // number of the vendor's tax invoice (faktur pajak)
+    taxInvoiceNumber: { type: String, trim: true, default: '' },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
-    purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', required: true, autopopulate: false },
+    source: { type: String, enum: Object.values(BILL_SOURCE), required: true },
+    // orders and receipts the lines come from (kept for filtering)
+    purchaseOrders: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false }],
+    goodsReceipts: [{ type: mongoose.Schema.Types.ObjectId, ref: 'GoodsReceipt', autopopulate: false }],
     paymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: true, default: null },
+    termSnapshot: { type: termSnapshotSchema, default: null },
     dueDate: { type: Date, required: true },
     isPriceIncludeTax: { type: Boolean, default: false },
     items: { type: [billItemSchema], default: [] },
@@ -70,13 +83,13 @@ const purchaseBillSchema = mongoose.Schema(
     // net amount and withholding returned so far: the withholding of a return follows the returned net amount
     returnedNet: { type: Number, default: 0, min: 0 },
     returnedWithholding: { type: Number, default: 0, min: 0 },
-    // advances and credit of other returns applied to this bill
+    // advances (down payments) and credit of other returns applied to this bill
     creditAppliedAmount: { type: Number, default: 0, min: 0 },
     creditApplications: {
       type: [
         {
           source: { type: String, enum: Object.values(CREDIT_SOURCE), required: true },
-          // the advance voucher or the purchase return the credit comes from
+          // the down payment request or the purchase return the credit comes from
           sourceId: { type: mongoose.Schema.Types.ObjectId, required: true },
           amount: { type: Number, required: true, min: 0.01 },
           appliedAt: { type: Date, required: true },
@@ -95,7 +108,7 @@ const purchaseBillSchema = mongoose.Schema(
     },
     remainingAmount: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: Object.values(BILL_STATUS), default: BILL_STATUS.DRAFT },
-    // differences from the PO found when the bill was made; AP must confirm them when verifying
+    // differences from the order found when the bill was made; AP must confirm them when verifying
     variances: { type: [varianceSchema], default: [] },
     varianceAcknowledgedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
     // accounts payable account of the verification journal; payments debit the same account
@@ -121,7 +134,9 @@ const purchaseBillSchema = mongoose.Schema(
 purchaseBillSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseBillSchema.index({ site: 1, status: 1, dueDate: 1 });
 purchaseBillSchema.index({ site: 1, vendor: 1 });
-purchaseBillSchema.index({ site: 1, purchaseOrder: 1 });
+purchaseBillSchema.index({ site: 1, purchaseOrders: 1 });
+purchaseBillSchema.index({ site: 1, 'items.purchaseOrder': 1 });
+purchaseBillSchema.index({ site: 1, goodsReceipts: 1 });
 
 purchaseBillSchema.plugin(toJSON);
 purchaseBillSchema.plugin(paginate);

@@ -9,10 +9,11 @@ const validation = require('./purchaseReturn.validations');
 
 const router = express.Router();
 
-const read = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.READ)];
-const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
-const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
-const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
+// accounting and the cashier see returns (their credit settles bills)
+const read = [auth(), menuAccess.any([MENU.PURCHASE_RETURN, MENU.PURCHASE, MENU.PURCHASE_PAYMENT], ACCESS_METHOD.READ)];
+const create = [auth(), menuAccess(MENU.PURCHASE_RETURN, ACCESS_METHOD.CREATE)];
+const update = [auth(), menuAccess(MENU.PURCHASE_RETURN, ACCESS_METHOD.UPDATE)];
+const remove = [auth(), menuAccess(MENU.PURCHASE_RETURN, ACCESS_METHOD.DELETE)];
 
 router
   .route('/')
@@ -26,6 +27,8 @@ router
 
 // posting makes the journal: the accounting period is checked in the service
 router.post('/:returnId/post', ...update, validate(validation.postPurchaseReturn), controller.postPurchaseReturn);
+// the refund posts a journal: the accounting period is checked in the service
+router.post('/:returnId/refund', ...update, validate(validation.refundPurchaseReturn), controller.refundPurchaseReturn);
 router.post('/:returnId/void', ...remove, validate(validation.voidPurchaseReturn), controller.voidPurchaseReturn);
 // auth and permission first, so nobody without access can write files to disk
 router.post(
