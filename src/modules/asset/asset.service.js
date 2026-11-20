@@ -23,6 +23,8 @@ const { deletionBlocker } = require('./asset.deletion');
 const { summarizeAssets } = require('./asset.summary');
 const { installmentsDue, previousMonth, lastDayOf } = require('./asset.depreciation');
 const { withLiveVendor } = require('./asset.vendor');
+const { ACCOUNT_ROLES, accountTypeIssues, startDateProblem } = require('./asset.accounts');
+const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const contactService = require('../contact/contact.service');
 const ApiError = require('../../utils/ApiError');
 
@@ -203,6 +205,23 @@ const ACCOUNT_REFS = [
   'disposalGainLossAccount',
 ];
 
+const MONTH_NAMES = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+/** `September 2026`: the journal descriptions are Indonesian, whatever the locale of the server. */
+const monthLabel = (date) => `${MONTH_NAMES[date.month()]} ${date.year()}`;
+
 const round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 const ratePerYear = (method, life) => {
@@ -241,6 +260,41 @@ const getAssetByExternalId = async (externalId, siteId) => {
     throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
   }
   return asset;
+};
+
+/**
+ * Accounts of an active asset that are not of the category their role needs (assets saved before the check existed).
+ * One query for all the assets given. Posting depreciation skips these assets until the accounts are fixed.
+ * @returns {Promise<Map<string, Array<{field: string, message: string}>>>} asset id -> issues (only assets with issues)
+ */
+const getAccountIssues = async (siteId, assets) => {
+  const active = assets.filter((asset) => asset.status === 'active');
+  const fields = Object.keys(ACCOUNT_ROLES);
+  const ids = [
+    ...new Set(
+      active.flatMap((asset) =>
+        fields
+          .map((field) => asset[field])
+          .filter(Boolean)
+          .map((a) => String(a._id || a))
+      )
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const accounts = await Account.find({ _id: { $in: ids }, site: siteId })
+    .setOptions({ autopopulate: false })
+    .populate('category', 'categoryID')
+    .lean();
+  const byId = new Map(accounts.map((account) => [String(account._id), account]));
+  const issues = new Map();
+  active.forEach((asset) => {
+    const picked = Object.fromEntries(
+      fields.map((field) => [field, asset[field] && byId.get(String(asset[field]._id || asset[field]))])
+    );
+    const found = accountTypeIssues(picked);
+    if (found.length) issues.set(String(asset._id), found);
+  });
+  return issues;
 };
 
 const getAssetById = async (assetId, siteId) => {
@@ -317,11 +371,55 @@ const getAssetSchedule = async (assetId, siteId) => {
 
 const ACCOUNT_FIELDS = ACCOUNT_REFS.slice(0, 4);
 
+/** Accounts of the asset by field, with their category (one query). */
+const loadAccountsByField = async (siteId, source, fields, session = null) => {
+  const ids = [
+    ...new Set(
+      fields
+        .map((field) => source[field])
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const accounts = await Account.find({ _id: { $in: ids }, site: siteId, deleted: false })
+    .setOptions({ autopopulate: false })
+    .populate('category', 'categoryID')
+    .session(session)
+    .lean();
+  const byId = new Map(accounts.map((account) => [String(account._id), account]));
+  return Object.fromEntries(fields.map((field) => [field, byId.get(String(source[field]))]));
+};
+
+/** The accounts must be of the category their role needs, and none may belong to an open petty cash fund. */
+const assertAccountTypes = async (siteId, data, session = null) => {
+  const accounts = await loadAccountsByField(siteId, data, ACCOUNT_FIELDS, session);
+  const [issue] = accountTypeIssues(accounts);
+  if (issue) throw new ApiError(httpStatus.BAD_REQUEST, issue.message);
+
+  const [fund] = await PettyCashFund.find(
+    {
+      site: siteId,
+      account: { $in: ACCOUNT_FIELDS.map((field) => data[field]).filter(Boolean) },
+      status: { $ne: 'CLOSED' },
+      deleted: false,
+    },
+    { code: 1, name: 1 }
+  )
+    .session(session)
+    .lean();
+  if (fund) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun kas kecil ${fund.code} (${fund.name}) tidak bisa dipakai untuk aset. Pilih akun lain.`
+    );
+  }
+};
+
 /**
  * Check the activation input against the cost: depreciation figures, accounts that are distinct and exist.
  * Shared by activating a pending asset and by creating an asset that is active from the start.
  */
-const assertActivationInput = async (siteId, data, cost, session = null) => {
+const assertActivationInput = async (siteId, data, cost, acquisitionDate, session = null) => {
   const depreciates = data.depreciationMethod !== 'none';
   if (data.residualValue > cost) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Nilai residu tidak boleh melebihi nilai perolehan');
@@ -337,9 +435,13 @@ const assertActivationInput = async (siteId, data, cost, session = null) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Masa manfaat serta akun akumulasi dan beban penyusutan wajib diisi');
   }
 
+  const startProblem = startDateProblem(data.depreciationStartDate, acquisitionDate);
+  if (startProblem) throw new ApiError(httpStatus.BAD_REQUEST, startProblem);
+
   const selected = ACCOUNT_FIELDS.map((field) => data[field]).filter(Boolean);
   assertDistinct(selected);
   await assertAccounts(siteId, selected, session);
+  await assertAccountTypes(siteId, data, session);
 };
 
 /** The purchase journal. An asset bought earlier comes with the depreciation booked so far: the counter account only carries the book value. */
@@ -421,7 +523,7 @@ const activateAsset = async (siteId, assetId, data, actorId = null) => {
     if (moment(asset.acquisitionDate).isAfter(moment(), 'day')) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal perolehan tidak boleh di masa depan');
     }
-    await assertActivationInput(siteId, data, asset.acquisitionCost, session);
+    await assertActivationInput(siteId, data, asset.acquisitionCost, asset.acquisitionDate, session);
     const opening = data.accumulatedDepreciation || 0;
 
     await postPurchaseJournal(siteId, asset, data, opening, actorId, session, `asset-${asset._id}-purchase`);
@@ -436,10 +538,8 @@ const activateAsset = async (siteId, assetId, data, actorId = null) => {
     session.endSession();
   }
 
-  const result = await proappsClient.notifyStatus(siteId, asset.externalId, { status: 'active' });
-  asset.proappsSyncedAt = result.ok ? new Date() : asset.proappsSyncedAt;
-  asset.proappsSyncError = result.error;
-  await asset.save();
+  // eslint-disable-next-line no-use-before-define
+  await pushToProapps(siteId, asset);
 
   return asset;
 };
@@ -460,7 +560,7 @@ const reconfigureAsset = async (siteId, assetId, data, actorId = null) => {
     if (asset.status !== 'active') {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset aktif yang akun dan penyusutannya bisa diubah');
     }
-    await assertActivationInput(siteId, data, asset.acquisitionCost, session);
+    await assertActivationInput(siteId, data, asset.acquisitionCost, asset.acquisitionDate, session);
 
     const booked = { site: siteId, sourceId: asset._id, status: { $ne: 'VOID' } };
     if (await JournalTransaction.exists({ ...booked, sourceType: JOURNAL_SOURCE.DEPRECIATION }).session(session)) {
@@ -548,7 +648,7 @@ const createAsset = async (siteId, data, actorId = null) => {
   await assertCodeFree(siteId, data.code);
   const tags = await assertTags(siteId, data.tags);
   // checked before anything is created, here or in proapps
-  if (data.activation) await assertActivationInput(siteId, data.activation, data.acquisitionCost);
+  if (data.activation) await assertActivationInput(siteId, data.activation, data.acquisitionCost, data.acquisitionDate);
   const details = await vendorDetails(siteId, data);
   const id = new mongoose.Types.ObjectId();
 
@@ -623,7 +723,12 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Akun dan penyusutan aset yang sudah dilepas tidak bisa diubah');
     }
     // checked before anything is saved, against the cost this edit leaves
-    await assertActivationInput(siteId, data.activation, data.acquisitionCost ?? asset.acquisitionCost);
+    await assertActivationInput(
+      siteId,
+      data.activation,
+      data.acquisitionCost ?? asset.acquisitionCost,
+      data.acquisitionDate ?? asset.acquisitionDate
+    );
   }
 
   if (data.tags !== undefined) asset.tags = await assertTags(siteId, data.tags);
@@ -687,7 +792,12 @@ const getAssets = async (
   ]);
 
   // the list shows depreciation that is due but not booked, like the detail (zero for an asset that is not active)
-  const rows = data.map((asset) => ({ ...asset.toJSON(), depreciationDue: getDepreciationDue(asset) }));
+  const issues = await getAccountIssues(siteId, data);
+  const rows = data.map((asset) => ({
+    ...asset.toJSON(),
+    depreciationDue: getDepreciationDue(asset),
+    accountIssues: issues.get(String(asset._id)) || [],
+  }));
 
   return { data: rows, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
 };
@@ -709,7 +819,7 @@ const postAssetDepreciation = async (siteId, assetId, due, actorId) => {
     await due.reduce(
       (previous, { month, amount }) =>
         previous.then(() => {
-          const description = `Penyusutan Aset ${label} ${moment.utc(`${month}-01`).format('MMMM YYYY')}`;
+          const description = `Penyusutan Aset ${label} ${monthLabel(moment.utc(`${month}-01`))}`;
           return journalService.createJournalTransaction(
             {
               site: siteId,
@@ -769,6 +879,7 @@ const postDepreciation = async (siteId, { upTo, assetId, dryRun = false } = {}, 
   const filter = { site: siteId, status: 'active', depreciationMethod: { $ne: 'none' }, usefulLifeYears: { $gt: 0 } };
   if (assetId) filter._id = assetId;
   const assets = await Asset.find(filter).setOptions({ autopopulate: false }).lean();
+  const accountIssues = await getAccountIssues(siteId, assets);
 
   const result = { upTo: until, assets: 0, months: 0, amount: 0, failed: [], plan: [] };
   // assets one after the other, so a long run does not open a transaction for each at the same time
@@ -788,6 +899,14 @@ const postDepreciation = async (siteId, { upTo, assetId, dryRun = false } = {}, 
         if (dryRun) return;
         if (!asset.deprExpenseAccount || !asset.accumDeprAccount) {
           result.failed.push({ code: asset.code, message: 'Akun beban atau akumulasi penyusutan belum diatur' });
+          return;
+        }
+        const issue = (accountIssues.get(String(asset._id)) || [])[0];
+        if (issue) {
+          result.failed.push({
+            code: asset.code,
+            message: `Akun aset tidak valid, perbaiki lewat Ubah Akun. ${issue.message}`,
+          });
           return;
         }
         try {
@@ -1023,6 +1142,14 @@ const disposeAsset = async (siteId, assetId, data, actorId = null, hooks = {}) =
 
     const cost = asset.acquisitionCost;
     const { accumulated, catchUp, gainLoss, lastMonth } = disposalFigures(asset, data.disposalDate, data.disposalPrice);
+    // the catch-up depreciation is posted to the saved accounts, so they must be valid ones
+    const [accountIssue] = catchUp > 0 ? (await getAccountIssues(siteId, [asset])).get(String(asset._id)) || [] : [];
+    if (accountIssue) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Akun aset tidak valid, perbaiki lewat Ubah Akun dulu. ${accountIssue.message}`
+      );
+    }
 
     // the gain/loss account is optional on screen: without one the site's default mapping is used
     const gainLossAccount = gainLoss !== 0 ? data.gainLossAccount || (await defaultGainLossAccount(siteId, session)) : null;
@@ -1041,9 +1168,7 @@ const disposeAsset = async (siteId, assetId, data, actorId = null, hooks = {}) =
     const label = `${asset.code} - ${asset.name}`;
 
     if (catchUp > 0) {
-      const description = `Penyusutan Aset ${label} s/d ${moment
-        .utc([lastMonth.year, lastMonth.month])
-        .format('MMMM YYYY')}`;
+      const description = `Penyusutan Aset ${label} s/d ${monthLabel(moment.utc([lastMonth.year, lastMonth.month]))}`;
       await journalService.createJournalTransaction(
         {
           site: siteId,
@@ -1114,12 +1239,48 @@ const disposeAsset = async (siteId, assetId, data, actorId = null, hooks = {}) =
     session.endSession();
   }
 
-  const result = await proappsClient.notifyStatus(siteId, asset.externalId, await disposedPayload(siteId, asset));
-  asset.proappsSyncedAt = result.ok ? new Date() : asset.proappsSyncedAt;
-  asset.proappsSyncError = result.error;
-  await asset.save();
+  // eslint-disable-next-line no-use-before-define
+  await pushToProapps(siteId, asset);
 
   return asset;
+};
+
+/**
+ * Bring proapps up to date with the asset, best effort (the outcome is stored on the asset, nothing throws).
+ * An asset made here that never reached proapps (it was down, or answered an error) is created there first, then
+ * the asset's status (active / disposed) is sent. Assets that came from proapps already exist there.
+ * Safe to run again: the scheduler retries every asset that still carries an error.
+ */
+const pushToProapps = async (siteId, asset) => {
+  let result = { ok: true, error: null };
+  if (asset.source === 'jurnal' && !proappsClient.inProapps(asset.externalId)) {
+    result = await proappsClient.createAsset(siteId, {
+      accountingAssetId: String(asset._id),
+      ...proappsPayload(asset.toObject()),
+    });
+    if (result.ok) Object.assign(asset, { externalId: String(result.data.data.externalId) });
+  }
+  if (result.ok && asset.status === 'active') {
+    result = await proappsClient.notifyStatus(siteId, asset.externalId, { status: 'active' });
+  } else if (result.ok && asset.status === 'disposed') {
+    result = await proappsClient.notifyStatus(siteId, asset.externalId, await disposedPayload(siteId, asset));
+  }
+  Object.assign(asset, {
+    proappsSyncedAt: result.ok ? new Date() : asset.proappsSyncedAt,
+    proappsSyncError: result.error,
+  });
+  await asset.save();
+  return result.ok;
+};
+
+/** Retry the assets made here whose last proapps call failed. Returns how many are in sync now. */
+const retryProappsSync = async () => {
+  const assets = await Asset.find({ source: 'jurnal', deleted: false, proappsSyncError: { $ne: null } });
+  const results = await assets.reduce(
+    (previous, asset) => previous.then(async (count) => count + ((await pushToProapps(String(asset.site), asset)) ? 1 : 0)),
+    Promise.resolve(0)
+  );
+  return results;
 };
 
 /**
@@ -1137,6 +1298,9 @@ const getAssetJournals = async (siteId, assetId) => {
 };
 
 module.exports = {
+  getAccountIssues,
+  pushToProapps,
+  retryProappsSync,
   disposedPayload,
   syncAssets,
   getAssets,

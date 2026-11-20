@@ -15,6 +15,13 @@ let lastRunDay = null;
  */
 const runDepreciationTick = async () => {
   try {
+    // not tied to the daily run: an asset that did not reach proapps is retried at every tick
+    const synced = await assetService.retryProappsSync();
+    if (synced > 0) logger.info(`Sinkron proapps: ${synced} aset terkirim ulang`);
+  } catch (error) {
+    logger.error(`Error retrying proapps sync: ${error.message}`);
+  }
+  try {
     const now = moment().tz(APP_TIMEZONE);
     const today = now.format('YYYY-MM-DD');
     if (now.format('HH:mm') < RUN_AT || lastRunDay === today) return;

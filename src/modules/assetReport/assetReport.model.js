@@ -31,6 +31,8 @@ const assetReportSchema = mongoose.Schema(
     status: { type: String, enum: Object.values(REPORT_STATUS), default: REPORT_STATUS.PENDING_APPROVAL },
     incidentDate: { type: Date, required: true },
     description: { type: String, required: true, trim: true },
+    // the signed BAPP (berita acara) as uploaded by the maker: made outside this app, required to submit
+    bapp: { type: mongoose.Schema.Types.ObjectId, ref: 'Medias', default: null, autopopulate: false },
     // photos and documents that back the report (a police report, a sales receipt), uploaded as medias
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: false }],
     // received for the asset: the sale price, or an insurance claim or compensation; booked as the disposal price

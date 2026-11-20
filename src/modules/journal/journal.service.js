@@ -637,7 +637,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
       transactionDate: journal.transactionDate,
       transactionType: journal.transactionType,
       transactionDetail: reversalDetails,
-      notes: `Reversal of Journal #${journal.transactionNumber}`,
+      notes: `Pembalik Jurnal #${journal.transactionNumber}`,
       site: journal.site._id || journal.site,
       isOpeningBalance: false,
     };

@@ -28,10 +28,12 @@ module.exports.getAssetDetail = catchAsync(async (req, res) => {
   const deletion = await assetService.getDeletionStatus(asset);
   // depreciation that is due but not booked yet (the book value falls when it is booked)
   const depreciationDue = assetService.getDepreciationDue(asset);
+  const accountIssues = (await assetService.getAccountIssues(req.site.id, [asset])).get(String(asset._id)) || [];
   return ApiResponse.success(res, httpStatus.OK, 'Get asset detail success', {
     ...asset.toJSON(),
     deletion,
     depreciationDue,
+    accountIssues,
   });
 });
 

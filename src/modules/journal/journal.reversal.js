@@ -17,7 +17,7 @@ const buildReversalDetails = (details, transactionNumber) =>
   details.map((jd) => ({
     account: (jd.account && jd.account._id) || jd.account,
     transactionType: jd.transactionType || 'DEFAULT',
-    description: `Reversal of Journal #${transactionNumber} - ${jd.description}`,
+    description: `Pembalik Jurnal #${transactionNumber} - ${jd.description}`,
     debit: jd.credit || 0,
     credit: jd.debit || 0,
   }));

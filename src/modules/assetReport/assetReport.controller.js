@@ -15,8 +15,8 @@ const withView = async (doc, req) => {
 };
 
 module.exports.createAssetReport = catchAsync(async (req, res) => {
-  const { attachments, signature } = filesOf(req);
-  const doc = await service.createAssetReport(req.body, req.site.id, req.user.id, attachments, signature);
+  const { attachments, signature, bapp } = filesOf(req);
+  const doc = await service.createAssetReport(req.body, req.site.id, req.user.id, attachments, signature, bapp);
   return ApiResponse.success(res, httpStatus.CREATED, 'Berita acara diajukan', await withView(doc, req));
 });
 

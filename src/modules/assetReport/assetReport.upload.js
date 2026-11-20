@@ -25,7 +25,7 @@ const typeFilter = (req, file, cb) => {
       );
 };
 
-const upload = multer({ storage, limits: { fileSize: MAX_BYTES, files: MAX_EVIDENCE + 1 }, fileFilter: typeFilter });
+const upload = multer({ storage, limits: { fileSize: MAX_BYTES, files: MAX_EVIDENCE + 2 }, fileFilter: typeFilter });
 
 /** Answers 400 with a readable message instead of a raw multer error; a file that is too big for its field is removed. */
 const handle = (run) => (req, res, next) => {
@@ -53,11 +53,12 @@ const handle = (run) => (req, res, next) => {
 };
 
 /**
- * Evidence (field `attachments`, up to 5 files) and the maker's signature (field `signature`, one image).
+ * The BAPP (field `bapp`, one PDF or image: made and signed outside this app), evidence (field `attachments`, up to 5 files) and the maker's signature (field `signature`, one image).
  * Put it after auth and permission, so nobody without access writes files to disk.
  */
 const uploadEvidence = handle(
   upload.fields([
+    { name: 'bapp', maxCount: 1 },
     { name: 'attachments', maxCount: MAX_EVIDENCE },
     { name: 'signature', maxCount: 1 },
   ])
@@ -69,7 +70,7 @@ const uploadSignature = handle(upload.fields([{ name: 'signature', maxCount: 1 }
 /** The files of a request as one list (for the cleanup) and by field. */
 const filesOf = (req) => {
   const by = req.files && !Array.isArray(req.files) ? req.files : {};
-  return { attachments: by.attachments || [], signature: (by.signature || [])[0] || null };
+  return { attachments: by.attachments || [], signature: (by.signature || [])[0] || null, bapp: (by.bapp || [])[0] || null };
 };
 
 module.exports = { uploadEvidence, uploadSignature, filesOf, EVIDENCE_TYPES, MAX_BYTES, MAX_SIGNATURE_BYTES };

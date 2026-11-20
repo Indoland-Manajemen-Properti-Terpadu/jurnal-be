@@ -30,6 +30,7 @@ const POPULATE = [
   { path: 'createdBy', select: 'name email', options: NO_AUTOPOPULATE },
   { path: 'rejectedBy', select: 'name email', options: NO_AUTOPOPULATE },
   { path: 'approvals.by', select: 'name email', options: NO_AUTOPOPULATE },
+  { path: 'bapp', select: 'fileName filePath mimeType', options: NO_AUTOPOPULATE },
   { path: 'attachments', select: 'fileName filePath mimeType', options: NO_AUTOPOPULATE },
   { path: 'makerSignature', select: 'fileName filePath mimeType', options: NO_AUTOPOPULATE },
   { path: 'approvalSignatures.media', select: 'fileName filePath mimeType', options: NO_AUTOPOPULATE },
@@ -69,7 +70,7 @@ const discard = (files) => (files || []).forEach((file) => removeFile(file.path)
  * @param {string} userId
  * @returns {Promise<AssetReport>}
  */
-const createReport = async (data, site, userId, files, signature) => {
+const createReport = async (data, site, userId, files, signature, bapp) => {
   const asset = await Asset.findOne({ _id: data.assetId, site, deleted: false }).lean();
   const hasOpenReport =
     !!asset && !!(await AssetReport.exists({ site, asset: asset._id, status: REPORT_STATUS.PENDING_APPROVAL }));
@@ -128,6 +129,7 @@ const createReport = async (data, site, userId, files, signature) => {
   engine.submitForApproval(doc, await approvalService.getPlanFor(site, APPROVAL_STEP, figures.bookValue));
   // the files are stored last, after everything that can refuse the report
   if (files.length > 0) doc.attachments = (await MediasModule.service.uploadFiles(files, site)).map((m) => m._id);
+  doc.bapp = (await MediasModule.service.uploadFiles([bapp], site))[0]._id;
   if (signature) doc.makerSignature = (await MediasModule.service.uploadFiles([signature], site))[0]._id;
   await doc.save();
   logger.info('Berita acara aset diajukan', { id: doc.id, number: doc.number, asset: asset.code });
@@ -140,15 +142,21 @@ const createReport = async (data, site, userId, files, signature) => {
  * @param {string} userId
  * @param {Array} [files] - uploaded evidence (multer files); removed from disk when the report is refused
  * @param {Object} signature - the maker's signature image (multer file); required
+ * @param {Object} bapp - the signed BAPP document (multer file, PDF or image); required
  * @returns {Promise<AssetReport>}
  */
-const createAssetReport = async (data, site, userId, files = [], signature = null) => {
+const createAssetReport = async (data, site, userId, files = [], signature = null, bapp = null) => {
   try {
     // the maker signs the report, like the approver does
     if (!signature) throw new ApiError(httpStatus.BAD_REQUEST, 'Unggah tanda tangan pengaju untuk mengajukan berita acara');
-    return await createReport(data, site, userId, files, signature);
+    if (!bapp)
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Unggah dokumen BAPP yang sudah ditandatangani untuk mengajukan berita acara'
+      );
+    return await createReport(data, site, userId, files, signature, bapp);
   } catch (error) {
-    discard(signature ? [...files, signature] : files);
+    discard([...files, signature, bapp].filter(Boolean));
     throw error;
   }
 };
@@ -212,7 +220,8 @@ const approveAssetReport = async (reportId, site, actor, note, signature = null)
     if (!signature) throw new ApiError(httpStatus.BAD_REQUEST, 'Unggah tanda tangan untuk menyetujui berita acara');
     const doc = await getAssetReportById(reportId, site);
     common.assertStatus(doc, [REPORT_STATUS.PENDING_APPROVAL], 'Berita acara tidak sedang menunggu persetujuan');
-    const isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
+    // the purchase setting does not apply: a berita acara written off by its own maker is never allowed
+    const isLast = engine.recordApproval(doc, actor, note, { segregation: true });
     // the signature is stored only after the approver is known to be allowed to decide
     [media] = await MediasModule.service.uploadFiles([signature], site);
     doc.approvalSignatures.push({ level: doc.approvals[doc.approvals.length - 1].level, by: actor.id, media: media._id });
