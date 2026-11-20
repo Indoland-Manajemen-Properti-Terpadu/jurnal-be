@@ -59,6 +59,10 @@ const MENU = {
   ASSET_WRITE_OFF_APPROVAL: 'JP-ASSET-APR-WO',
   // stock and warehouses; sub menus (stock card, transfer, adjustment, opname) are added with their routes
   STOCK: 'JP-STOCK',
+  // Mutasi Stok page: stock balances and the movement history (read only); transfers between warehouses have their own menu
+  STOCK_CARD: 'JP-STOCK-CARD',
+  // moving stock between warehouses (Pindah barang): create, read, and void (delete)
+  STOCK_TRANSFER: 'JP-STOCK-TRF',
 };
 
 const ACCESS_METHOD = {

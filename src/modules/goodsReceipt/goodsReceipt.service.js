@@ -14,6 +14,9 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
+const stockService = require('../stock/stock.service');
+const { STOCK_SOURCE } = require('../stock/stock.constant');
+const warehouseService = require('../warehouse/warehouse.service');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber'];
 // quantities may have decimals; compare them with a tolerance
@@ -45,7 +48,8 @@ const getGoodsReceiptById = async (receiptId, site, { session } = {}) => {
  * Receive goods or services against an approved PO. Updates the received quantity of the PO and, because the
  * goods belong to the company before the vendor's bill arrives, posts the received value as an expense or
  * inventory against `Hutang Belum Ditagih` (unbilled payable), all in one transaction. The bill later clears the
- * accrual. There is no stock movement.
+ * accrual. Stocked products also bring their quantity and the same value into a warehouse (`stock.receive`), so the
+ * stock value equals what is debited to the inventory account.
  * @param {Object} data - validated body
  * @param {string} site
  * @param {string} userId
@@ -109,6 +113,11 @@ const createGoodsReceipt = async (data, site, userId) => {
     }
     if (transactionDetail.length > 0) await common.assertPeriodOpen(data.transactionDate, site);
 
+    const stocked = accounts.some((account) => account.isInventory);
+    const warehouse = stocked
+      ? await warehouseService.resolveWarehouse(site, data.warehouse || idOf(po.warehouse), session)
+      : null;
+
     const transactionNumber = await generatePurchaseNumber(site, 'goodsReceipt', { session });
     const [receipt] = await GoodsReceipt.create(
       [
@@ -118,6 +127,7 @@ const createGoodsReceipt = async (data, site, userId) => {
           transactionDate: data.transactionDate,
           purchaseOrder: po._id,
           vendor: idOf(po.vendor),
+          warehouse: warehouse ? warehouse._id : null,
           deliveryNote: data.deliveryNote,
           memo: data.memo,
           items,
@@ -145,6 +155,28 @@ const createGoodsReceipt = async (data, site, userId) => {
       receipt.journalTransaction = journal._id;
       await receipt.save({ session });
     }
+
+    // one line after the other: each reads the balance the one before wrote
+    await receipt.items.reduce(
+      (previous, line, index) =>
+        previous.then(() =>
+          accounts[index].isInventory
+            ? stockService.receive({
+                site,
+                product: idOf(line.product),
+                warehouse: warehouse._id,
+                quantity: line.receivedQty,
+                value: line.accrualAmount,
+                date: data.transactionDate,
+                source: { type: STOCK_SOURCE.RECEIPT, id: receipt._id, itemId: line._id },
+                journalTransaction: receipt.journalTransaction || undefined,
+                userId,
+                session,
+              })
+            : null
+        ),
+      Promise.resolve()
+    );
 
     await session.commitTransaction();
     logger.info('Penerimaan barang dicatat', {
@@ -209,6 +241,9 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
     po.status = statusAfterReceipt(po.items);
     po.updatedBy = userId;
     await po.save({ session });
+
+    // the stock that came in is taken out again; refused when it was used meanwhile
+    await stockService.reverse({ site, source: { type: STOCK_SOURCE.RECEIPT, id: receipt._id }, userId, session });
 
     if (receipt.journalTransaction) {
       await common.assertPeriodOpen(receipt.transactionDate, site);

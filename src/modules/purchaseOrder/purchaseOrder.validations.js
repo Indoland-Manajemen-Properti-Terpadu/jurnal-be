@@ -35,6 +35,7 @@ module.exports.createPurchaseOrder = {
     expectedDate: Joi.date().allow(null),
     // required for a PR without quotation; the vendor of the chosen quotation is used otherwise
     vendor: Joi.string().custom(objectId).allow('', null),
+    warehouse: Joi.string().custom(objectId).allow('', null),
     paymentTerm: Joi.string().custom(objectId).allow('', null),
     deliveryAddress: Joi.string().trim().allow('', null),
     memo: Joi.string().trim().allow('', null),
@@ -57,6 +58,7 @@ module.exports.updatePurchaseOrder = {
       transactionDate: Joi.date(),
       expectedDate: Joi.date().allow(null),
       vendor: Joi.string().custom(objectId),
+      warehouse: Joi.string().custom(objectId).allow('', null),
       paymentTerm: Joi.string().custom(objectId).allow('', null),
       deliveryAddress: Joi.string().trim().allow('', null),
       memo: Joi.string().trim().allow('', null),

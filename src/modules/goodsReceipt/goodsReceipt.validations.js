@@ -8,6 +8,8 @@ module.exports.createGoodsReceipt = {
   body: Joi.object().keys({
     purchaseOrder: Joi.string().custom(objectId).required(),
     transactionDate: Joi.date().required(),
+    // where stocked products go in; left out, the site's only (or default) warehouse is used
+    warehouse: Joi.string().custom(objectId),
     deliveryNote: Joi.string().trim().allow('', null),
     memo: Joi.string().trim().allow('', null),
     items: Joi.array()

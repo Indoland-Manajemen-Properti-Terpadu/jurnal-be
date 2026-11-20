@@ -1,0 +1,53 @@
+const httpStatus = require('http-status');
+const catchAsync = require('../../utils/catchAsync');
+const ApiResponse = require('../../utils/ApiResponse');
+const queryService = require('./stock.query.service');
+const transferService = require('./stockTransfer.service');
+const { buildStockWorkbook } = require('./stock.export');
+
+const ok = (res, message, data) => ApiResponse.success(res, httpStatus.OK, message, data);
+
+module.exports.getBalances = catchAsync(async (req, res) =>
+  ok(res, 'Saldo stok', await queryService.getBalances(req.site.id, req.query))
+);
+
+module.exports.getMovements = catchAsync(async (req, res) =>
+  ok(res, 'Riwayat mutasi stok', await queryService.getMovements(req.site.id, req.query))
+);
+
+module.exports.getAvailableStock = catchAsync(async (req, res) =>
+  ok(res, 'Stok tersedia', await queryService.getAvailableStock(req.site.id, req.query.warehouse, req.query.date))
+);
+
+module.exports.exportStock = catchAsync(async (req, res) => {
+  const { buffer, filename } = await buildStockWorkbook(req.site.id, req.query);
+  res.set({
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});
+
+module.exports.createTransfer = catchAsync(async (req, res) => {
+  const doc = await transferService.createTransfer(req.body, req.site.id, req.user.id);
+  return ApiResponse.success(
+    res,
+    httpStatus.CREATED,
+    'Pindah barang dicatat',
+    await transferService.getTransferDetail(doc.id, req.site.id)
+  );
+});
+
+module.exports.getTransfers = catchAsync(async (req, res) =>
+  ok(res, 'Daftar pindah barang', await transferService.getTransfers(req.site.id, req.query))
+);
+
+module.exports.getTransfer = catchAsync(async (req, res) =>
+  ok(res, 'Detail pindah barang', await transferService.getTransferDetail(req.params.transferId, req.site.id))
+);
+
+module.exports.voidTransfer = catchAsync(async (req, res) => {
+  await transferService.voidTransfer(req.params.transferId, req.body.reason, req.site.id, req.user.id);
+  return ok(res, 'Pindah barang dibatalkan', await transferService.getTransferDetail(req.params.transferId, req.site.id));
+});

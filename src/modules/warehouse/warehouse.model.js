@@ -8,6 +8,12 @@ const warehouseSchema = mongoose.Schema(
     code: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
     address: { type: String, trim: true, default: '' },
+    city: { type: String, trim: true, default: '' },
+    postalCode: { type: String, trim: true, default: '' },
+    phone: { type: String, trim: true, default: '' },
+    notes: { type: String, trim: true, default: '' },
+    // person in charge
+    picUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, autopopulate: false },
     // the warehouse used when a document does not name one; one per site
     isDefault: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },

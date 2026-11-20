@@ -21,6 +21,8 @@ const goodsReceiptSchema = mongoose.Schema(
     purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', required: true, autopopulate: false },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     // vendor's delivery note (surat jalan) number
+    // warehouse the stocked products of this receipt went into; null when it has none
+    warehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', autopopulate: false, default: null },
     deliveryNote: { type: String, trim: true, default: '' },
     items: { type: [receiptItemSchema], default: [] },
     status: { type: String, enum: Object.values(GR_STATUS), default: GR_STATUS.POSTED },

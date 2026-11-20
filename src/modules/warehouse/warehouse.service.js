@@ -6,6 +6,25 @@ const { Warehouse } = require('./warehouse.model');
 const { DEFAULT_WAREHOUSE } = require('./warehouse.constant');
 const { StockBalance } = require('../stock/stockBalance.model');
 const { StockMovement } = require('../stock/stockMovement.model');
+const { WarehouseMinStock } = require('./warehouseMinStock.model');
+const { WarehouseAuditLog } = require('./warehouseAuditLog.model');
+const { Product } = require('../product/product.model');
+const { User } = require('../../models/user.model');
+const settingService = require('../setting/setting.service');
+const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { PO_RECEIVABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
+const { roundMoney } = require('../../utils/money');
+const {
+  nextCode,
+  stockStatus,
+  combinedAverageCosts,
+  deactivationReasons,
+  changedFields,
+  stockValue,
+} = require('./warehouse.rules');
+
+const pick = (object, keys) =>
+  Object.fromEntries(keys.filter((key) => object[key] !== undefined).map((key) => [key, object[key]]));
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -23,6 +42,55 @@ const assertCodeFree = async (site, code, exceptId, session) => {
   }
 };
 
+const assertNameFree = async (site, name, exceptId, session) => {
+  const filter = { site, name: { $regex: `^${escapeRegex(String(name).trim())}$`, $options: 'i' } };
+  if (exceptId) filter._id = { $ne: exceptId };
+  if (await Warehouse.findOne(filter).session(session || null)) {
+    throw new ApiError(httpStatus.CONFLICT, 'Nama gudang sudah dipakai');
+  }
+};
+
+const assertPic = async (site, picUserId) => {
+  if (!picUserId) return;
+  if (!(await User.exists({ _id: picUserId, site }))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Penanggung jawab tidak ditemukan');
+  }
+};
+
+const log = (warehouse, action, changes, userId, session) =>
+  WarehouseAuditLog.create([{ site: warehouse.site, warehouse: warehouse._id, action, changes, performedBy: userId }], {
+    session,
+  });
+
+/** id -> `{ id, name }` of the users given (the name of the person in charge, of who changed something). */
+const loadUsers = async (ids) => {
+  const unique = [...new Set(ids.filter(Boolean).map(String))];
+  if (unique.length === 0) return new Map();
+  const users = await User.find({ _id: { $in: unique } })
+    .setOptions({ autopopulate: false })
+    .select('name email')
+    .lean();
+  return new Map(users.map((u) => [String(u._id), { id: String(u._id), name: u.name || u.email }]));
+};
+
+const FIELDS = ['code', 'name', 'address', 'city', 'postalCode', 'phone', 'notes', 'picUserId'];
+
+/** Run `work(session)` in a transaction. */
+const inTransaction = async (work) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const result = await work(session);
+    await session.commitTransaction();
+    return result;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
 /**
  * Make `warehouse` the only default one of its site.
  */
@@ -36,113 +104,386 @@ const makeDefault = async (warehouse, session) => {
   warehouse.isDefault = true;
 };
 
+/** Whether a warehouse was ever used in a document (it has stock movements). Used ones cannot be deleted and keep their code. */
+const isUsed = async (warehouse, session) =>
+  !!(await StockMovement.exists({ site: warehouse.site, warehouse: warehouse._id }).session(session || null));
+
 /**
- * Create a warehouse. The first warehouse of a site becomes its default one.
+ * Create a warehouse. The code is generated (`GDG-###`) when not given. The first warehouse of a site becomes its default one.
  * @param {Object} data - validated body
  * @param {string} site
  * @param {string} userId
  * @returns {Promise<Warehouse>}
  */
 const createWarehouse = async (data, site, userId) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  try {
-    await assertCodeFree(site, data.code, null, session);
+  await assertPic(site, data.picUserId);
+  const doc = await inTransaction(async (session) => {
+    const code =
+      data.code || nextCode((await Warehouse.find({ site }).select('code').lean().session(session)).map((w) => w.code));
+    await assertCodeFree(site, code, null, session);
+    await assertNameFree(site, data.name, null, session);
     const hasAny = await Warehouse.findOne({ site }).session(session);
-    const [doc] = await Warehouse.create(
-      [{ site, code: data.code, name: data.name, address: data.address || '', createdBy: userId, updatedBy: userId }],
+    const [created] = await Warehouse.create(
+      [{ site, code, ...pick(data, FIELDS.slice(1)), createdBy: userId, updatedBy: userId }],
       { session }
     );
     if (data.isDefault || !hasAny) {
-      await makeDefault(doc, session);
-      await doc.save({ session });
+      await makeDefault(created, session);
+      await created.save({ session });
     }
-    await session.commitTransaction();
-    logger.info('Gudang dibuat', { id: doc.id, code: doc.code, by: userId });
-    return doc;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
+    await log(created, 'CREATE', changedFields({}, created, FIELDS), userId, session);
+    return created;
+  });
+  logger.info('Gudang dibuat', { id: doc.id, code: doc.code, by: userId });
+  return doc;
+};
+
+/** Stock figures per warehouse of a site, from the balances: products with stock and their value at the combined average cost. */
+const loadStockFigures = async (site) => {
+  const balances = await StockBalance.find({ site }).select('product warehouse quantity value').lean();
+  const average = combinedAverageCosts(balances);
+  const byWarehouse = new Map();
+  const allProducts = new Set();
+  balances
+    .filter((b) => b.quantity > 0)
+    .forEach((b) => {
+      const key = String(b.warehouse);
+      const entry = byWarehouse.get(key) || { products: new Set(), value: 0 };
+      entry.products.add(String(b.product));
+      entry.value += b.quantity * (average.get(String(b.product)) || 0);
+      byWarehouse.set(key, entry);
+      allProducts.add(String(b.product));
+    });
+  return { byWarehouse, allProducts, average };
 };
 
 /**
- * List warehouses of a site.
+ * List warehouses with their item count, inventory value and whether they can be deleted, and a summary of the
+ * whole site (not only of the page): active warehouses, products in stock, inventory value.
  */
 const getWarehouses = async (site, query = {}) => {
   const filter = { site };
-  if (query.isActive !== undefined) filter.isActive = String(query.isActive) === 'true';
-  if (query.search) {
-    const regex = { $regex: escapeRegex(String(query.search)), $options: 'i' };
-    filter.$or = [{ code: regex }, { name: regex }];
+  let { status } = query;
+  if (!status) {
+    if (query.isActive === undefined) status = 'all';
+    else status = String(query.isActive) === 'true' ? 'active' : 'inactive';
   }
-  return Warehouse.paginate(filter, { sortBy: 'code:asc', page: query.page, limit: query.limit });
+  if (status !== 'all') filter.isActive = status === 'active';
+  const search = query.q || query.search;
+  if (search) {
+    const regex = { $regex: escapeRegex(String(search)), $options: 'i' };
+    filter.$or = [{ code: regex }, { name: regex }, { city: regex }];
+  }
+  const [result, figures, precision, totals, usedIds] = await Promise.all([
+    Warehouse.paginate(filter, {
+      sortBy: 'isDefault:desc,code:asc',
+      page: query.page,
+      limit: query.limit,
+    }),
+    loadStockFigures(site),
+    settingService.getDecimalPrecision(site),
+    Promise.all([Warehouse.countDocuments({ site }), Warehouse.countDocuments({ site, isActive: true })]),
+    StockMovement.distinct('warehouse', { site }),
+  ]);
+  const used = new Set(usedIds.map(String));
+  const users = await loadUsers(result.results.map((doc) => doc.picUserId));
+  const results = result.results.map((doc) => {
+    const entry = figures.byWarehouse.get(String(doc._id));
+    return {
+      ...doc.toJSON(),
+      status: doc.isActive ? 'active' : 'inactive',
+      picUser: users.get(String(doc.picUserId)) || null,
+      itemCount: entry ? entry.products.size : 0,
+      inventoryValue: roundMoney(entry ? entry.value : 0, precision),
+      canDelete: !doc.isDefault && !used.has(String(doc._id)),
+    };
+  });
+  const totalValue = [...figures.byWarehouse.values()].reduce((sum, e) => sum + e.value, 0);
+  return {
+    ...result,
+    results,
+    precision,
+    summary: {
+      totalCount: totals[0],
+      activeCount: totals[1],
+      itemCount: figures.allProducts.size,
+      inventoryValue: roundMoney(totalValue, precision),
+    },
+  };
 };
 
-/** Quantity or value is still on hand in the warehouse. */
-const hasStock = async (warehouse, session) =>
-  !!(await StockBalance.findOne({
-    site: warehouse.site,
-    warehouse: warehouse._id,
-    $or: [{ quantity: { $gt: 0 } }, { value: { $gt: 0 } }],
-  }).session(session || null));
+/** Dropdown list: active warehouses only, the default one first. */
+const getWarehouseOptions = async (site) => {
+  const docs = await Warehouse.find({ site, isActive: true })
+    .sort({ isDefault: -1, code: 1 })
+    .select('code name isDefault')
+    .lean();
+  return docs.map((w) => ({ id: String(w._id), code: w.code, name: w.name, isDefault: !!w.isDefault }));
+};
 
 /**
- * Update a warehouse. The default warehouse cannot be switched off (make another one the default first), and a
- * warehouse cannot be deactivated while it still holds stock.
+ * Stock of a warehouse per product: quantity, unit, average cost (combined over all warehouses), value, minimum and
+ * status. Only products that are tracked and have stock here, or a minimum set here, appear.
+ */
+const getWarehouseStock = async (warehouseId, site) => {
+  const warehouse = await getWarehouseById(warehouseId, site);
+  const [balances, mins, precision] = await Promise.all([
+    StockBalance.find({ site }).select('product warehouse quantity value').lean(),
+    WarehouseMinStock.find({ site, warehouse: warehouse._id }).lean(),
+    settingService.getDecimalPrecision(site),
+  ]);
+  const average = combinedAverageCosts(balances);
+  const here = new Map(
+    balances.filter((b) => String(b.warehouse) === String(warehouse._id)).map((b) => [String(b.product), b])
+  );
+  const minByProduct = new Map(mins.map((m) => [String(m.product), m.minQty]));
+  const productIds = [...new Set([...here.keys(), ...minByProduct.keys()])];
+  const products = await Product.find({ _id: { $in: productIds }, site, deleted: false })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'unit', select: 'name', options: { autopopulate: false } })
+    .select('name sku unit')
+    .lean();
+
+  const rows = products
+    .map((product) => {
+      const id = String(product._id);
+      const quantity = here.has(id) ? here.get(id).quantity : 0;
+      const minQty = minByProduct.get(id) || 0;
+      const avgCost = average.get(id) || 0;
+      return {
+        productId: id,
+        name: product.name,
+        sku: product.sku,
+        unit: product.unit ? product.unit.name : null,
+        quantity,
+        minQty,
+        status: stockStatus(quantity, minQty),
+        belowMin: minQty > 0 && quantity < minQty,
+        avgCost: roundMoney(avgCost, precision),
+        value: roundMoney(stockValue(quantity, avgCost), precision),
+        // the raw value is summed below: the total is not the sum of the rounded rows
+        raw: quantity * avgCost,
+      };
+    })
+    .filter((row) => row.quantity > 0 || row.minQty > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const totalValue = roundMoney(
+    rows.reduce((sum, row) => sum + row.raw, 0),
+    precision
+  );
+  return {
+    warehouseId: String(warehouse._id),
+    precision,
+    items: rows.map(({ raw, ...row }) => row),
+    summary: {
+      itemCount: rows.filter((row) => row.quantity > 0).length,
+      inventoryValue: totalValue,
+      belowMinCount: rows.filter((row) => row.belowMin).length,
+    },
+  };
+};
+
+/** One warehouse with its person in charge, who created it, and the stock summary. */
+const getWarehouseDetail = async (warehouseId, site) => {
+  const doc = await getWarehouseById(warehouseId, site);
+  const [stock, used, users] = await Promise.all([
+    getWarehouseStock(warehouseId, site),
+    isUsed(doc),
+    loadUsers([doc.picUserId, doc.createdBy]),
+  ]);
+  return {
+    ...doc.toJSON(),
+    picUser: users.get(String(doc.picUserId)) || null,
+    createdByUser: users.get(String(doc.createdBy)) || null,
+    status: doc.isActive ? 'active' : 'inactive',
+    canDelete: !doc.isDefault && !used,
+    codeLocked: used,
+    precision: stock.precision,
+    summary: stock.summary,
+  };
+};
+
+/**
+ * Update the data of a warehouse (not its default or active state, those have their own calls). The code is locked
+ * once the warehouse has been used in a document.
  */
 const updateWarehouse = async (warehouseId, data, site, userId) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-  try {
-    const doc = await getWarehouseById(warehouseId, site, { session });
-    if (data.code && data.code.toUpperCase() !== doc.code) await assertCodeFree(site, data.code, doc._id, session);
-    if (data.isActive === false && doc.isActive) {
-      if (doc.isDefault && data.isDefault !== false) {
-        throw new ApiError(
-          httpStatus.BAD_REQUEST,
-          'Gudang default tidak bisa dinonaktifkan. Jadikan gudang lain sebagai default dulu'
-        );
+  await assertPic(site, data.picUserId);
+  const doc = await inTransaction(async (session) => {
+    const current = await getWarehouseById(warehouseId, site, { session });
+    const before = current.toObject();
+    if (data.code && data.code.toUpperCase() !== current.code) {
+      if (await isUsed(current, session)) {
+        throw new ApiError(httpStatus.CONFLICT, 'Kode terkunci karena gudang sudah dipakai di transaksi');
       }
-      if (await hasStock(doc, session)) {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang masih berisi stok, pindahkan atau sesuaikan stoknya dulu');
-      }
+      await assertCodeFree(site, data.code, current._id, session);
     }
-    if (data.isDefault === false && doc.isDefault) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih gudang lain sebagai default untuk mengganti gudang default');
+    if (data.name && data.name.toLowerCase() !== current.name.toLowerCase()) {
+      await assertNameFree(site, data.name, current._id, session);
     }
-    ['code', 'name', 'address', 'isActive'].forEach((field) => {
-      if (data[field] !== undefined) doc[field] = data[field];
+    FIELDS.forEach((field) => {
+      if (data[field] !== undefined) current[field] = data[field] === '' && field === 'picUserId' ? null : data[field];
     });
-    if (data.isDefault === true && !doc.isDefault) {
-      if (doc.isActive === false) throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang nonaktif tidak bisa menjadi default');
-      await makeDefault(doc, session);
+    current.updatedBy = userId;
+    await current.save({ session });
+    const changes = changedFields(before, current.toObject(), FIELDS);
+    if (changes.length > 0) await log(current, 'UPDATE', changes, userId, session);
+    return current;
+  });
+  logger.info('Gudang diubah', { id: doc.id, by: userId });
+  return doc;
+};
+
+/** Make an active warehouse the default one of its site. */
+const setDefaultWarehouse = async (warehouseId, site, userId) => {
+  const doc = await inTransaction(async (session) => {
+    const current = await getWarehouseById(warehouseId, site, { session });
+    if (!current.isActive) throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang nonaktif tidak bisa menjadi gudang utama');
+    if (current.isDefault) return current;
+    const previous = await Warehouse.findOne({ site, isDefault: true }).session(session);
+    await makeDefault(current, session);
+    current.updatedBy = userId;
+    await current.save({ session });
+    await log(current, 'SET_DEFAULT', [{ field: 'isDefault', from: false, to: true }], userId, session);
+    if (previous) {
+      await log(previous, 'UPDATE', [{ field: 'isDefault', from: true, to: false }], userId, session);
     }
-    doc.updatedBy = userId;
-    await doc.save({ session });
-    await session.commitTransaction();
-    logger.info('Gudang diubah', { id: doc.id, by: userId });
-    return doc;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
+    return current;
+  });
+  logger.info('Gudang utama diganti', { id: doc.id, by: userId });
+  return doc;
+};
+
+/** Reasons the warehouse cannot be switched off now. */
+const getDeactivationReasons = async (warehouse, session) => {
+  const stocked = await StockBalance.countDocuments({
+    site: warehouse.site,
+    warehouse: warehouse._id,
+    $or: [{ quantity: { $ne: 0 } }, { value: { $ne: 0 } }],
+  }).session(session || null);
+  // purchase orders that wait for goods and name this warehouse; a transfer is posted at once, so none is ever open
+  const openPurchaseOrders = await PurchaseOrder.countDocuments({
+    site: warehouse.site,
+    warehouse: warehouse._id,
+    status: { $in: PO_RECEIVABLE_STATUSES },
+  }).session(session || null);
+  return deactivationReasons({ isDefault: warehouse.isDefault, stockedProducts: stocked, openPurchaseOrders });
 };
 
 /**
- * Delete a warehouse (soft delete). Not possible for the default warehouse or one that has ever moved stock;
- * deactivate those instead.
+ * Switch a warehouse on or off. Switching off is refused (409) with every reason at once.
+ * @param {'active'|'inactive'} status
+ */
+const setWarehouseStatus = async (warehouseId, status, site, userId) => {
+  const doc = await inTransaction(async (session) => {
+    const current = await getWarehouseById(warehouseId, site, { session });
+    const active = status === 'active';
+    if (current.isActive === active) return current;
+    if (!active) {
+      const reasons = await getDeactivationReasons(current, session);
+      if (reasons.length > 0) {
+        throw new ApiError(httpStatus.CONFLICT, 'Gudang belum bisa dinonaktifkan', { reasons });
+      }
+    }
+    current.isActive = active;
+    current.updatedBy = userId;
+    await current.save({ session });
+    await log(
+      current,
+      active ? 'ACTIVATE' : 'DEACTIVATE',
+      [{ field: 'status', from: active ? 'inactive' : 'active', to: status }],
+      userId,
+      session
+    );
+    return current;
+  });
+  logger.info('Status gudang diubah', { id: doc.id, active: doc.isActive, by: userId });
+  return doc;
+};
+
+/**
+ * Save the minimum stock per product of a warehouse. A product listed with 0 is no longer watched. Products
+ * that are not tracked (or do not exist) are refused.
+ * @param {Array<{productId: string, minQty: number}>} items
+ */
+const setMinStock = async (warehouseId, items, site, userId) => {
+  const ids = items.map((item) => String(item.productId));
+  if (new Set(ids).size !== ids.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Produk tidak boleh dobel');
+  const products = await Product.find({ _id: { $in: ids }, site, deleted: false, 'inventoryInfo.isTracked': true })
+    .setOptions({ autopopulate: false })
+    .select('_id')
+    .lean();
+  if (products.length !== ids.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Satu atau lebih produk tidak ditemukan atau tidak dilacak stoknya');
+  }
+  await inTransaction(async (session) => {
+    const warehouse = await getWarehouseById(warehouseId, site, { session });
+    const existing = await WarehouseMinStock.find({ site, warehouse: warehouse._id, product: { $in: ids } }).session(
+      session
+    );
+    const before = new Map(existing.map((row) => [String(row.product), row.minQty]));
+    const changes = items
+      .filter((item) => (before.get(String(item.productId)) || 0) !== item.minQty)
+      .map((item) => ({
+        field: `minQty:${item.productId}`,
+        from: before.get(String(item.productId)) || 0,
+        to: item.minQty,
+      }));
+    await Promise.all(
+      items.map((item) =>
+        item.minQty > 0
+          ? WarehouseMinStock.updateOne(
+              { site, warehouse: warehouse._id, product: item.productId },
+              { $set: { minQty: item.minQty } },
+              { upsert: true, session }
+            )
+          : WarehouseMinStock.deleteOne({ site, warehouse: warehouse._id, product: item.productId }, { session })
+      )
+    );
+    if (changes.length > 0) await log(warehouse, 'MIN_STOCK', changes, userId, session);
+  });
+  return getWarehouseStock(warehouseId, site);
+};
+
+/** Users of the site that can be the person in charge of a warehouse (the dropdown of the form). */
+const getPicOptions = async (site) => {
+  const users = await User.find({ site, isActive: { $ne: false } })
+    .setOptions({ autopopulate: false })
+    .select('name email')
+    .sort({ name: 1 })
+    .lean();
+  return users.map((u) => ({ id: String(u._id), name: u.name || u.email, email: u.email }));
+};
+
+/** Change history of a warehouse, newest first. */
+const getAuditLog = async (warehouseId, site, query = {}) => {
+  await getWarehouseById(warehouseId, site);
+  const result = await WarehouseAuditLog.paginate(
+    { site, warehouse: warehouseId },
+    { sortBy: 'createdAt:desc', page: query.page, limit: query.limit }
+  );
+  const users = await loadUsers(result.results.map((row) => row.performedBy));
+  return {
+    ...result,
+    results: result.results.map((row) => ({ ...row.toJSON(), performedByUser: users.get(String(row.performedBy)) || null })),
+  };
+};
+
+/**
+ * Delete a warehouse (soft delete). Only a warehouse that was never used in a document, and is not the default one;
+ * deactivate the others instead (409).
  */
 const deleteWarehouse = async (warehouseId, site, userId) => {
-  const doc = await getWarehouseById(warehouseId, site);
-  if (doc.isDefault) throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang default tidak bisa dihapus');
-  const used = await StockMovement.findOne({ site, warehouse: doc._id }).select('_id');
-  if (used) throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang sudah punya riwayat stok, nonaktifkan saja');
-  await doc.delete();
+  const doc = await inTransaction(async (session) => {
+    const current = await getWarehouseById(warehouseId, site, { session });
+    if (current.isDefault) throw new ApiError(httpStatus.CONFLICT, 'Gudang utama tidak bisa dihapus');
+    if (await isUsed(current, session)) {
+      throw new ApiError(httpStatus.CONFLICT, 'Gudang sudah pernah dipakai di dokumen, nonaktifkan saja');
+    }
+    await current.delete();
+    await log(current, 'DELETE', [], userId, session);
+    return current;
+  });
   logger.info('Gudang dihapus', { id: doc.id, by: userId });
   return doc;
 };
@@ -207,7 +548,15 @@ module.exports = {
   getWarehouseById,
   createWarehouse,
   getWarehouses,
+  getWarehouseOptions,
+  getPicOptions,
+  getWarehouseDetail,
+  getWarehouseStock,
   updateWarehouse,
+  setDefaultWarehouse,
+  setWarehouseStatus,
+  setMinStock,
+  getAuditLog,
   deleteWarehouse,
   ensureDefaultWarehouse,
   resolveWarehouse,

@@ -542,13 +542,37 @@ const data = [
       'Daftar gudang tempat barang disimpan. Stok per gudang akan mengikuti penerimaan barang, retur, dan penjualan; laporan, transfer, dan penyesuaian stok menyusul sebagai menu tersendiri.',
     actions: {
       create: 'Menambah gudang baru.',
-      read: 'Melihat daftar dan detail gudang.',
+      read: 'Melihat daftar gudang, detail, stok per produk di gudang, nilai persediaan, dan riwayat perubahannya.',
       update:
-        'Mengubah nama, kode, atau alamat gudang, menjadikannya gudang default, dan menonaktifkan gudang yang sudah kosong.',
+        'Mengubah data gudang (nama, kode, alamat, penanggung jawab), menjadikannya gudang utama, mengatur stok minimum, dan menonaktifkan atau mengaktifkan gudang (hanya bila sudah kosong).',
       delete:
         'Menghapus gudang yang belum pernah dipakai (gudang default dan gudang yang sudah punya riwayat stok tidak bisa dihapus).',
     },
     enabled: allEnabled,
+  },
+  {
+    menuId: MENU.STOCK_CARD,
+    name: 'Mutasi Stok',
+    parentMenuId: MENU.STOCK,
+    description:
+      'Saldo stok per produk di setiap gudang, riwayat barang masuk dan keluar, dan kecocokan nilai persediaan dengan buku besar. Hanya untuk dilihat: stok berubah lewat dokumen (penerimaan barang, pindah barang, dan seterusnya), bukan dari sini.',
+    actions: {
+      read: 'Melihat saldo stok, riwayat mutasi, nilai persediaan, dan mengekspor datanya.',
+    },
+    enabled: ['r'],
+  },
+  {
+    menuId: MENU.STOCK_TRANSFER,
+    name: 'Pindah Barang',
+    parentMenuId: MENU.STOCK,
+    description:
+      'Memindahkan stok dari satu gudang ke gudang lain. Nilai persediaan tidak berubah, jadi tidak ada jurnal. Pindah barang tidak bisa diedit; kesalahan dikoreksi dengan membatalkannya.',
+    actions: {
+      create: 'Membuat dokumen pindah barang antar gudang.',
+      read: 'Melihat daftar dan detail dokumen pindah barang.',
+      delete: 'Membatalkan (void) dokumen pindah barang; stok dikembalikan lewat mutasi pembalik.',
+    },
+    enabled: ['c', 'r', 'd'],
   },
   {
     menuId: MENU.ASSET,
