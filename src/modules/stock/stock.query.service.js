@@ -1,10 +1,12 @@
 const mongoose = require('mongoose');
+const httpStatus = require('http-status');
 const moment = require('moment-timezone');
 const { StockBalance } = require('./stockBalance.model');
 const { StockMovement } = require('./stockMovement.model');
 const { StockTransfer } = require('./stockTransfer.model');
 const { MOVEMENT_LABEL, STOCK_SOURCE } = require('./stock.constant');
 const { buildBalanceRows, productsBelowMin, reconcile } = require('./stock.view');
+const { buildCard } = require('./stock.card');
 const { Product } = require('../product/product.model');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const { WarehouseMinStock } = require('../warehouse/warehouseMinStock.model');
@@ -15,6 +17,7 @@ const { Account } = require('../account/account.model');
 const settingService = require('../setting/setting.service');
 const common = require('../purchase/purchase.common');
 const { roundMoney } = require('../../utils/money');
+const ApiError = require('../../utils/ApiError');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 const oid = (value) => new mongoose.Types.ObjectId(String(value));
@@ -59,7 +62,7 @@ const loadProducts = async (site, filter) => {
   const docs = await Product.find({ site, deleted: false, ...filter })
     .setOptions({ autopopulate: false })
     .populate({ path: 'unit', select: 'name', options: { autopopulate: false } })
-    .select('name sku unit inventoryInfo')
+    .select('name sku unit inventoryInfo productCategory')
     .lean();
   return docs;
 };
@@ -308,6 +311,66 @@ const getMovements = async (site, query = {}) => {
   };
 };
 
+/**
+ * Kartu stok: the movements of one product with the running balance, the opening balance of the period and the totals.
+ * @param {Object} query - product (required), warehouse, startDate, endDate (`YYYY-MM-DD`)
+ */
+const getStockCard = async (site, query) => {
+  const [product] = await loadProducts(site, { _id: query.product });
+  if (!product) throw new ApiError(httpStatus.NOT_FOUND, 'Produk tidak ditemukan');
+  const filter = { site: oid(site), product: oid(query.product) };
+  if (query.warehouse) filter.warehouse = oid(query.warehouse);
+  const from = query.startDate ? startOfDay(query.startDate) : null;
+  const to = query.endDate ? endOfDay(query.endDate) : null;
+  if (to) filter.movementDate = { $lte: to };
+  const [movements, precision, category] = await Promise.all([
+    StockMovement.find(filter).sort({ movementDate: 1, createdAt: 1, _id: 1 }).lean(),
+    settingService.getDecimalPrecision(site),
+    product.productCategory
+      ? mongoose.model('ProductCategory').findById(product.productCategory).select('name').lean()
+      : null,
+  ]);
+  const card = buildCard(movements, { from, to, warehouse: query.warehouse || null });
+  const [warehouses, numbers] = await Promise.all([
+    Warehouse.find({ site }).select('code name').lean(),
+    loadDocumentNumbers(site, movements),
+  ]);
+  const warehouseOf = new Map(warehouses.map((w) => [String(w._id), { id: String(w._id), code: w.code, name: w.name }]));
+  const avg = (b) => (b.quantity > 0 ? roundMoney(b.value / b.quantity, precision) : 0);
+  return {
+    precision,
+    product: { ...productInfo(product), category: category ? category.name : null },
+    warehouse: query.warehouse ? warehouseOf.get(String(query.warehouse)) || null : null,
+    from: query.startDate || null,
+    to: query.endDate || null,
+    // transfers between warehouses are not counted when the card covers all warehouses
+    transfersExcluded: !query.warehouse,
+    opening: { quantity: card.opening.quantity, value: roundMoney(card.opening.value, precision) },
+    totalIn: card.totalIn,
+    totalOut: card.totalOut,
+    closing: { quantity: card.closing.quantity, value: roundMoney(card.closing.value, precision) },
+    rows: card.rows.map(({ movement: m, balanceQty, balanceValue }) => ({
+      id: String(m._id),
+      date: m.movementDate,
+      type: m.type,
+      typeLabel: MOVEMENT_LABEL[m.type] || m.type,
+      isReversal: !!m.isReversal,
+      documentNumber: numbers.get(String(m.sourceId)) || null,
+      sourceType: m.sourceType,
+      sourceId: String(m.sourceId),
+      warehouse: warehouseOf.get(String(m.warehouse)) || { id: String(m.warehouse), name: '-' },
+      quantityIn: m.quantity > 0 ? m.quantity : 0,
+      quantityOut: m.quantity < 0 ? -m.quantity : 0,
+      balanceQty,
+      unitCost: roundMoney(m.unitCost, precision),
+      value: roundMoney(Math.abs(m.value), precision),
+      balanceValue: roundMoney(balanceValue, precision),
+      avgCost: avg({ quantity: balanceQty, value: balanceValue }),
+      journalTransaction: m.journalTransaction ? String(m.journalTransaction) : null,
+    })),
+  };
+};
+
 /** Products that have stock in a warehouse on a day: what a transfer from there can pick. */
 const getAvailableStock = async (site, warehouse, date) => {
   const balances = (await loadBalances(site, { asOf: date, warehouse })).filter((b) => b.quantity > 0);
@@ -324,4 +387,4 @@ const getAvailableStock = async (site, warehouse, date) => {
     .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 };
 
-module.exports = { loadBalances, getBalances, getMovements, getAvailableStock };
+module.exports = { loadBalances, getBalances, getMovements, getStockCard, getAvailableStock };

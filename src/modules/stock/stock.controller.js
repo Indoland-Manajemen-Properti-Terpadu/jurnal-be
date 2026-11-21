@@ -15,6 +15,10 @@ module.exports.getMovements = catchAsync(async (req, res) =>
   ok(res, 'Riwayat mutasi stok', await queryService.getMovements(req.site.id, req.query))
 );
 
+module.exports.getStockCard = catchAsync(async (req, res) =>
+  ok(res, 'Kartu stok', await queryService.getStockCard(req.site.id, req.query))
+);
+
 module.exports.getAvailableStock = catchAsync(async (req, res) =>
   ok(res, 'Stok tersedia', await queryService.getAvailableStock(req.site.id, req.query.warehouse, req.query.date))
 );

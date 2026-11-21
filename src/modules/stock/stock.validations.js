@@ -22,6 +22,15 @@ module.exports.getMovements = {
   }),
 };
 
+module.exports.getStockCard = {
+  query: Joi.object().keys({
+    product: Joi.string().custom(objectId).required(),
+    warehouse: Joi.string().custom(objectId),
+    startDate: day,
+    endDate: day,
+  }),
+};
+
 module.exports.exportMovements = {
   query: Joi.object().keys({
     scope: Joi.string().valid('balances', 'movements').default('balances'),

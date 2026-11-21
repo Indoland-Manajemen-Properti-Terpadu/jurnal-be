@@ -17,6 +17,7 @@ const voidTransfer = [auth(), menuAccess(MENU.STOCK_TRANSFER, ACCESS_METHOD.DELE
 
 router.get('/balances', ...readStock, validate(validation.getBalances), controller.getBalances);
 router.get('/movements', ...readStock, validate(validation.getMovements), controller.getMovements);
+router.get('/card', ...readStock, validate(validation.getStockCard), controller.getStockCard);
 router.get('/export', ...readStock, validate(validation.exportMovements), controller.exportStock);
 
 router.get('/transfers/available', ...readTransfer, validate(validation.getAvailableStock), controller.getAvailableStock);
