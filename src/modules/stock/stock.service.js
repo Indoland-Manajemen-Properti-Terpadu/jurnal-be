@@ -71,7 +71,19 @@ const loadBalance = async (site, product, warehouse, session) => {
 /**
  * Write the new balance and the movement that caused it.
  */
-const commit = async ({ balance, next, movement, date, type, source, journalTransaction, reversalOf, userId, session }) => {
+const commit = async ({
+  balance,
+  next,
+  movement,
+  date,
+  type,
+  source,
+  journalTransaction,
+  reversalOf,
+  costBreakdown,
+  userId,
+  session,
+}) => {
   if (calc.isBackdated(date, balance.lastMovementDate)) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -100,6 +112,7 @@ const commit = async ({ balance, next, movement, date, type, source, journalTran
         runningQty: next.quantity,
         runningValue: next.value,
         avgCost: next.avgCost,
+        costBreakdown: costBreakdown || undefined,
         sourceType: source.type,
         sourceId: source.id,
         sourceItemId: source.itemId,
@@ -126,6 +139,7 @@ const commit = async ({ balance, next, movement, date, type, source, journalTran
  * @param {string} [params.type] - a `MOVEMENT_TYPE`, default `RECEIPT`
  * @param {{type: string, id: string, itemId?: string}} params.source - document and line that cause the movement
  * @param {string} [params.journalTransaction]
+ * @param {{dpp: number, freight: number, vat: number}} [params.costBreakdown] - what `value` is made of, for the tooltip
  * @param {string} [params.userId]
  * @param {ClientSession} params.session
  * @returns {Promise<StockMovement>}
@@ -140,13 +154,14 @@ const receive = async ({
   type = MOVEMENT_TYPE.RECEIPT,
   source,
   journalTransaction,
+  costBreakdown,
   userId,
   session,
 }) => {
   const balance = await loadBalance(site, product, warehouse, session);
   try {
     const { balance: next, movement } = calc.receive(balance, { quantity, value });
-    return await commit({ balance, next, movement, date, type, source, journalTransaction, userId, session });
+    return await commit({ balance, next, movement, date, type, source, journalTransaction, costBreakdown, userId, session });
   } catch (error) {
     throw await toApiError(error, { site, product, warehouse, quantity, onHand: balance.quantity, session });
   }

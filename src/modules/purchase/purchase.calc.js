@@ -68,12 +68,15 @@ const proportionalAmount = (amount, quantity, qtySoFar, precision = 2) =>
  * @param {number} [data.discountValue]
  * @param {string} [data.withholdingType] - `percentage` | `nominal`
  * @param {number} [data.withholdingValue]
+ * @param {number} [data.freightAmount] - freight (ongkir) the vendor charges for the whole document. It is shared over the
+ *   items in proportion to their base after discount (DPP), adds to the total (the vendor is owed it) and is not taxed
  * @param {number} [precision=2] - decimal places
- * @returns {{items: Array, subtotal: number, taxAmount: number, discountAmount: number, total: number,
- *   withholdingAmount: number, finalAmount: number}}
+ * @returns {{items: Array, subtotal: number, taxAmount: number, discountAmount: number, freightAmount: number,
+ *   total: number, withholdingAmount: number, finalAmount: number}}
  */
 const calculatePurchaseTotals = (data, precision = 2) => {
   const { items, isPriceIncludeTax, discountType, discountValue, withholdingType, withholdingValue } = data;
+  const freight = Math.max(0, Number(data.freightAmount) || 0);
 
   const lines = items.map((item) => {
     const rate = (Number(item.taxRate) || 0) / 100;
@@ -94,20 +97,46 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     precision
   );
 
+  // freight follows the base of each line after its discount (the DPP)
+  const freightShares = allocate(
+    freight,
+    lines.map((l, index) => l.amount - shares[index]),
+    precision
+  );
+
   let taxAmount = 0;
   const calculatedItems = lines.map((line, index) => {
     const tax = round((line.amount - shares[index]) * line.rate, precision);
     taxAmount += tax;
-    return { ...line.item, amount: line.amount, discountAmount: shares[index], taxAmount: tax };
+    return {
+      ...line.item,
+      amount: line.amount,
+      discountAmount: shares[index],
+      freightAmount: freightShares[index],
+      taxAmount: tax,
+    };
   });
   taxAmount = round(taxAmount, precision);
 
-  const total = round(subtotal - discountAmount + taxAmount, precision);
+  const freightAmount = round(
+    freightShares.reduce((sum, f) => sum + f, 0),
+    precision
+  );
+  const total = round(subtotal - discountAmount + taxAmount + freightAmount, precision);
   const withholdingBase = round(subtotal - discountAmount, precision);
   const withholdingAmount = Math.min(amountOf(withholdingType, withholdingValue, withholdingBase, precision), total);
   const finalAmount = round(total - withholdingAmount, precision);
 
-  return { items: calculatedItems, subtotal, taxAmount, discountAmount, total, withholdingAmount, finalAmount };
+  return {
+    items: calculatedItems,
+    subtotal,
+    taxAmount,
+    discountAmount,
+    freightAmount,
+    total,
+    withholdingAmount,
+    finalAmount,
+  };
 };
 
 module.exports = { AMOUNT_TYPE, allocate, proportionalAmount, calculatePurchaseTotals };

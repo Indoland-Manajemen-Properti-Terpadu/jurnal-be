@@ -21,6 +21,7 @@ const common = require('../purchase/purchase.common');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const warehouseService = require('../warehouse/warehouse.service');
+const settingService = require('../setting/setting.service');
 const stockService = require('../stock/stock.service');
 const { STOCK_SOURCE } = require('../stock/stock.constant');
 
@@ -136,7 +137,8 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   receipt.items.forEach((line) => {
     const poItem = po.items.id(line.purchaseOrderItem);
     poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
-    const target = proportionalAmount(poItem.amount, poItem.quantity, poItem.receivedQty);
+    // the freight of the order line is part of what is owed for the goods it carries
+    const target = proportionalAmount(poItem.amount + (poItem.freightAmount || 0), poItem.quantity, poItem.receivedQty);
     // eslint-disable-next-line no-param-reassign
     line.accrualAmount = Math.max(0, round(target - poItem.accruedAmount, 2));
     poItem.accruedAmount = round(poItem.accruedAmount + line.accrualAmount, 2);
@@ -153,10 +155,32 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   const accrued = receipt.items.some((i) => i.accrualAmount > 0);
   const accrualAccount = accrued ? await common.getMappedAccount(site, 'purchase_unbilled_payable') : null;
   const description = `${GR_KIND_LABEL[receipt.kind]} ${receipt.transactionNumber} (hutang belum ditagih)`;
+
+  // freight policy: `capitalize` keeps the freight in the cost of the stock, `expense` books it on the shipping account
+  const policy = ((await settingService.getGeneralSetting(site)) || {}).purchaseFreightPolicy || 'capitalize';
+  const split = receipt.items.map((line, index) => {
+    const poItem = po.items.id(line.purchaseOrderItem);
+    const freightPart =
+      poItem.freightAmount > 0
+        ? round((line.accrualAmount * poItem.freightAmount) / (poItem.amount + poItem.freightAmount), 2)
+        : 0;
+    const expensed = policy === 'expense' && accounts[index].isInventory ? freightPart : 0;
+    return { cost: round(line.accrualAmount - expensed, 2), expensed, freightInCost: freightPart - expensed };
+  });
+  receipt.items.forEach((line, index) => {
+    // eslint-disable-next-line no-param-reassign
+    line.freightAmount = split[index].expensed + split[index].freightInCost;
+  });
+  const shippingAccount = split.some((s) => s.expensed > 0)
+    ? await common.getMappedAccount(site, 'purchase_shipping')
+    : null;
   let transactionDetail;
   try {
     transactionDetail = buildReceiptJournalLines({
-      items: receipt.items.map((item, index) => ({ account: accounts[index].expenseAccount, amount: item.accrualAmount })),
+      items: [
+        ...receipt.items.map((item, index) => ({ account: accounts[index].expenseAccount, amount: split[index].cost })),
+        ...split.map((s) => ({ account: shippingAccount, amount: s.expensed })),
+      ],
       accrualAccount,
       description,
     });
@@ -197,7 +221,12 @@ const postReceipt = async (receipt, po, site, userId, session) => {
                 product: idOf(line.product),
                 warehouse: warehouse._id,
                 quantity: line.receivedQty,
-                value: line.accrualAmount,
+                value: split[index].cost,
+                costBreakdown: {
+                  dpp: round(split[index].cost - split[index].freightInCost, 2),
+                  freight: split[index].freightInCost,
+                  vat: 0,
+                },
                 date: receipt.transactionDate,
                 source: { type: STOCK_SOURCE.RECEIPT, id: receipt._id, itemId: line._id },
                 journalTransaction: receipt.journalTransaction || undefined,

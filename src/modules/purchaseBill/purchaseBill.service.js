@@ -330,6 +330,21 @@ const discountOf = (data, lines, docs, precision) => {
   return value > 0 ? { type: AMOUNT_TYPE.NOMINAL, value } : { type: null, value: 0 };
 };
 
+/**
+ * The freight (ongkir) of the bill: the one given (the vendor's invoice may differ from the order, and the difference
+ * is a price difference like any other), else the share of the orders' freight that the billed quantities carry.
+ */
+const freightOf = (data, lines, docs, precision) => {
+  if (data.freightAmount !== undefined) return Math.max(0, Number(data.freightAmount) || 0);
+  const share = lines
+    .filter((l) => l.purchaseOrderItem)
+    .reduce((sum, l) => {
+      const poItem = docs.orders.get(key(l.purchaseOrder)).items.id(l.purchaseOrderItem);
+      return sum + (poItem.quantity > 0 ? ((poItem.freightAmount || 0) * l.quantity) / poItem.quantity : 0);
+    }, 0);
+  return round(share, precision);
+};
+
 /** The term of the bill: the orders' (all the same), or the one chosen for a bill without order. */
 const resolveTerm = async (data, lines, docs, site) => {
   const order = lines.find((l) => l.purchaseOrder) && docs.orders.get(key(lines.find((l) => l.purchaseOrder).purchaseOrder));
@@ -381,6 +396,7 @@ const priceBill = async (data, lines, docs, vendor, site) => {
       discountValue: discount.value,
       withholdingType: data.withholdingType ?? null,
       withholdingValue: data.withholdingValue ?? 0,
+      freightAmount: freightOf(data, lines, docs, precision),
     },
     site
   );
@@ -450,7 +466,7 @@ const clearAccrual = (billItems, docs) =>
     if (!line.purchaseOrderItem) return 0;
     const poItem = docs.orders.get(key(line.purchaseOrder)).items.id(line.purchaseOrderItem);
     const clearedQty = qty(poItem.clearedQty + line.quantity);
-    const share = proportionalAmount(poItem.amount, poItem.quantity, clearedQty);
+    const share = proportionalAmount(poItem.amount + (poItem.freightAmount || 0), poItem.quantity, clearedQty);
     const cleared = Math.max(0, round(Math.min(poItem.accruedAmount, share) - poItem.accrualClearedAmount, 2));
     poItem.clearedQty = clearedQty;
     poItem.accrualClearedAmount = round(poItem.accrualClearedAmount + cleared, 2);
@@ -602,6 +618,7 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
         taxAccount: accounts.items[index].taxAccount,
         amount: item.amount,
         discountAmount: item.discountAmount,
+        freightAmount: item.freightAmount || 0,
         taxAmount: item.taxAmount,
         capitalizeDiscount: accounts.items[index].isInventory,
         accrualCleared: item.accrualCleared,

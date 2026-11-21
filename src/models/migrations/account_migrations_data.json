@@ -1172,6 +1172,21 @@
   {
     "type": "Kewajiban Lancar Lainnya",
     "isLocked": false,
+    "accountNumber": "2-10150",
+    "name": "Barang Diterima Belum Ditagih",
+    "categoryId": "KLL",
+    "isAllUser": true,
+    "tax": 0,
+    "level": "sub",
+    "debit": 0,
+    "credit": 0,
+    "desc": "Kewajiban Lancar Lainnya",
+    "isBankAndCash": false,
+    "parentAccountNumber": "2-10000"
+  },
+  {
+    "type": "Kewajiban Lancar Lainnya",
+    "isLocked": false,
     "accountNumber": "2-50000",
     "name": "Hutang Pajak",
     "categoryId": "KLL",

@@ -20,6 +20,12 @@ const stockMovementSchema = mongoose.Schema(
     runningQty: { type: Number, required: true },
     runningValue: { type: Number, required: true },
     avgCost: { type: Number, default: 0 },
+    // what the unit cost of an incoming movement is made of (whole quantity): price (dpp), freight and VAT that is part of the cost
+    costBreakdown: {
+      dpp: { type: Number, default: 0 },
+      freight: { type: Number, default: 0 },
+      vat: { type: Number, default: 0 },
+    },
     // the document that caused it; `sourceItemId` is the line of that document
     sourceType: { type: String, required: true, trim: true },
     sourceId: { type: mongoose.Schema.Types.ObjectId, required: true },

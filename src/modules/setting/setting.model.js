@@ -110,6 +110,9 @@ const generalSettingSchema = mongoose.Schema(
     // a sale made in the app takes its products out of stock and posts the cost of goods sold. Off until the stock
     // of the site has been set up (opening balances), otherwise every sale would be refused for lack of stock.
     stockDeductOnSale: { type: Boolean, default: false },
+    // freight (ongkir) of a goods purchase: `capitalize` adds it to the cost of the stock (PSAK 14, default), `expense`
+    // books it at once on the shipping account (for a company whose freight is small)
+    purchaseFreightPolicy: { type: String, enum: ['capitalize', 'expense'], default: 'capitalize' },
   },
   {
     timestamps: true,

@@ -21,6 +21,8 @@ const billItemSchema = mongoose.Schema({
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
+  // share of the freight (ongkir) of the bill, in proportion to the base of the line after discount
+  freightAmount: { type: Number, default: 0 },
   taxAmount: { type: Number, default: 0 },
   // base amount (without tax)
   amount: { type: Number, required: true, min: 0 },
@@ -67,6 +69,8 @@ const purchaseBillSchema = mongoose.Schema(
     discountType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },
     discountValue: { type: Number, default: 0, min: 0 },
     discountAmount: { type: Number, default: 0 },
+    // freight (ongkir) the vendor invoices; it is part of the cost of the goods and of what is owed
+    freightAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
     withholdingType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },

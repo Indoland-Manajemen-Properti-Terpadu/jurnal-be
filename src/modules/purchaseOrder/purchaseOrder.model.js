@@ -21,6 +21,8 @@ const orderItemSchema = mongoose.Schema({
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
+  // share of the freight (ongkir) of the order, in proportion to the DPP of the line (goods only)
+  freightAmount: { type: Number, default: 0 },
   taxAmount: { type: Number, default: 0 },
   // base amount (without tax)
   amount: { type: Number, required: true, min: 0 },
@@ -75,6 +77,8 @@ const purchaseOrderSchema = mongoose.Schema(
     discountType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },
     discountValue: { type: Number, default: 0, min: 0 },
     discountAmount: { type: Number, default: 0 },
+    // freight the vendor charges for the goods, part of the cost of the stock (see the freight policy)
+    freightAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
     withholdingType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },

@@ -402,10 +402,10 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
   },
   {
     key: 'purchase_unbilled_payable',
-    label: 'Hutang Belum Ditagih',
+    label: 'Barang Diterima Belum Ditagih',
     group: 'purchase',
     isDebit: false,
-    accountNumber: '2-10001',
+    accountNumber: '2-10150',
   },
   {
     key: 'purchase_tax',

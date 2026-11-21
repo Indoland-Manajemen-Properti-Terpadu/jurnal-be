@@ -211,6 +211,12 @@ const loadDocumentNumbers = async (site, movements) => {
   return new Map([...receipts, ...transfers].map((d) => [String(d._id), d.transactionNumber]));
 };
 
+const roundBreakdown = (b, precision) => ({
+  dpp: roundMoney(b.dpp || 0, precision),
+  freight: roundMoney(b.freight || 0, precision),
+  vat: roundMoney(b.vat || 0, precision),
+});
+
 /**
  * The "Riwayat mutasi" tab, newest first. Quantities in and out are totalled only when one product is chosen:
  * quantities of different products have different units.
@@ -285,6 +291,8 @@ const getMovements = async (site, query = {}) => {
       unitCost: roundMoney(m.unitCost, precision),
       value: roundMoney(Math.abs(m.value), precision),
       journalTransaction: m.journalTransaction ? String(m.journalTransaction) : null,
+      // what the cost of an incoming movement is made of (whole quantity), for the tooltip; null before it was recorded
+      costBreakdown: m.costBreakdown && m.quantity > 0 ? roundBreakdown(m.costBreakdown, precision) : null,
     })),
     totals: {
       count: total.count,

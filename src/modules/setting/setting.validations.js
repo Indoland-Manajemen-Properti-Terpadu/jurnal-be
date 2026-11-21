@@ -79,6 +79,7 @@ module.exports.updateGeneralSetting = {
     purchaseHighValueLimit: Joi.number().min(0),
     purchaseSegregationOfDuties: Joi.boolean(),
     stockDeductOnSale: Joi.boolean(),
+    purchaseFreightPolicy: Joi.string().valid('capitalize', 'expense'),
   }),
 };
 

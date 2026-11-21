@@ -42,6 +42,8 @@ const headerFields = {
   // default: the share of the orders' discount; no withholding
   discountType: amountType.allow(null),
   discountValue: Joi.number().min(0),
+  // freight (ongkir) of the vendor's invoice; default: the share of the orders' freight
+  freightAmount: Joi.number().min(0),
   withholdingType: amountType.allow(null),
   withholdingValue: Joi.number().min(0),
   // default: the `purchase_withholding_payable` mapping

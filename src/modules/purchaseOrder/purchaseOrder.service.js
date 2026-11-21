@@ -147,7 +147,9 @@ const createFromProcurement = async (request, site, userId, session) => {
       { startDate: today, precision }
     );
   });
-  if (quote.shippingAmount > 0) {
+  // the freight of a goods order is shared over the goods (PSAK 14); a work order has no stock, so its freight stays a line
+  const freightAmount = !isService && quote.shippingAmount > 0 ? quote.shippingAmount : 0;
+  if (quote.shippingAmount > 0 && !freightAmount) {
     items.push({
       description: 'Ongkos kirim',
       quantity: 1,
@@ -168,6 +170,7 @@ const createFromProcurement = async (request, site, userId, session) => {
       isPriceIncludeTax: quote.isPriceIncludeTax,
       discountType: quote.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null,
       discountValue: quote.discountAmount || 0,
+      freightAmount,
     },
     site
   );

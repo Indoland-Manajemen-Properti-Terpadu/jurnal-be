@@ -5,7 +5,7 @@ const cents = (value) => Math.round(value * 100);
 /**
  * Journal lines of a verified bill (one journal per document). Pure function: accounts are already resolved.
  *
- *   Dr expense / inventory      cost of the item on this bill, less what the receipt already accrued
+ *   Dr expense / inventory      cost of the item on this bill (with its freight), less what the receipt already accrued
  *                               (the difference is a price difference and may be a credit)
  *   Dr unbilled payable         the accrual that the receipt posted for the billed quantity
  *   Dr input VAT                tax of the item
@@ -17,7 +17,7 @@ const cents = (value) => Math.round(value * 100);
  * the inventory); the discount of any other item is shown on the discount account. It balances because
  * `finalAmount = subtotal - discount + tax - withholding`.
  * @param {Object} params
- * @param {Array<{expenseAccount, taxAccount, amount: number, discountAmount: number, taxAmount: number,
+ * @param {Array<{expenseAccount, taxAccount, amount: number, discountAmount: number, freightAmount?: number, taxAmount: number,
  *   capitalizeDiscount: boolean, accrualCleared: number}>} params.items
  * @param {Object} params.accounts - `{ payable, discount, withholding, accrual }` (`null` when not needed)
  * @param {Object} params.amounts - `{ withholdingAmount, finalAmount }`
@@ -40,7 +40,8 @@ const buildBillJournalLines = ({ items, accounts, amounts, description }) => {
   let expensedDiscount = 0;
   items.forEach((item) => {
     const discount = item.discountAmount || 0;
-    const cost = round(item.amount - (item.capitalizeDiscount ? discount : 0), 2);
+    // the freight of the line belongs to its cost, like the receipt booked it
+    const cost = round(item.amount - (item.capitalizeDiscount ? discount : 0) + (item.freightAmount || 0), 2);
     if (!item.capitalizeDiscount) expensedDiscount = round(expensedDiscount + discount, 2);
     const accrual = item.accrualCleared || 0;
     post(item.expenseAccount, round(cost - accrual, 2), 'beban/persediaan');
