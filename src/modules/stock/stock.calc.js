@@ -45,20 +45,24 @@ const applyDelta = (balance, delta) => {
  * takes exactly the whole value and no rounding residue is left behind.
  * @param {{quantity: number, value: number}} balance
  * @param {number} quantity - positive
+ * @param {{unitCost?: number}} [options] - take it out at this cost instead (stock opname: the combined average cost
+ *   of the count date); never more than the balance holds
  * @returns {{balance: {quantity: number, value: number, avgCost: number}, movement: {quantity: number, unitCost: number, value: number}}}
  *   `movement` is signed (negative quantity and value), ready to store.
  * @throws {StockError}
  */
-const issue = (balance, quantity) => {
+const issue = (balance, quantity, { unitCost } = {}) => {
   const qty = round(num(quantity), QTY_PRECISION);
   if (!(qty > 0)) throw new StockError(STOCK_ERROR.INVALID_QUANTITY, 'Jumlah harus lebih dari 0');
   const onHand = round(num(balance.quantity), QTY_PRECISION);
   if (qty > onHand) throw new StockError(STOCK_ERROR.INSUFFICIENT_STOCK, 'Stok tidak mencukupi');
 
-  const takenValue =
-    qty === onHand
-      ? round(num(balance.value), VALUE_PRECISION)
-      : round((num(balance.value) * qty) / onHand, VALUE_PRECISION);
+  const atCost = unitCost !== undefined && unitCost !== null;
+  let takenValue;
+  if (qty === onHand) takenValue = round(num(balance.value), VALUE_PRECISION);
+  else if (atCost)
+    takenValue = Math.min(round(qty * num(unitCost), VALUE_PRECISION), round(num(balance.value), VALUE_PRECISION));
+  else takenValue = round((num(balance.value) * qty) / onHand, VALUE_PRECISION);
   const next = applyDelta(balance, { quantity: -qty, value: -takenValue });
   return {
     balance: next,

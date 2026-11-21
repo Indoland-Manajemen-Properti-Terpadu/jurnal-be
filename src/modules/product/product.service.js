@@ -1,5 +1,6 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
+const { StockOpname } = require('../stock/stockOpname.model');
 const { Product } = require('./product.model');
 const { Sale } = require('../sale/sale.model');
 const ApiError = require('../../utils/ApiError');
@@ -189,12 +190,31 @@ const getProductById = async (productId, siteId, { populate = true } = {}) => {
   return product;
 };
 
+/**
+ * Whether the stock tracking or the base unit of a product is changed, while a stock opname is counting it.
+ * Changing them in the middle of a count would make the counted quantities mean something else.
+ */
+const assertNotBeingCounted = async (siteId, product, payload) => {
+  const tracked = payload.inventoryInfo && payload.inventoryInfo.isTracked;
+  const trackingChanged =
+    tracked !== undefined && !!tracked !== !!(product.inventoryInfo && product.inventoryInfo.isTracked);
+  const unitChanged = payload.unit !== undefined && String(payload.unit || '') !== String(product.unit || '');
+  if (!trackingChanged && !unitChanged) return;
+  const opname = await StockOpname.findOne({
+    site: toObjectId(siteId, 'siteId'),
+    status: { $in: ['counting', 'pending_approval'] },
+    'lines.product': product._id,
+  }).select('number');
+  if (opname) throw new ApiError(httpStatus.CONFLICT, `Produk sedang dihitung di ${opname.number}`);
+};
+
 const updateProductById = async (productId, rawPayload, siteId) => {
   const payload = normalizeSkuPayload(rawPayload);
   const product = await getProductById(productId, siteId, { populate: false });
   await assertPostableAccounts(productAccountIds(payload));
   await assertProductAccountCategories(payload, product);
   await assertUniqueProductFields(toObjectId(siteId, 'siteId'), payload, product);
+  await assertNotBeingCounted(siteId, product, payload);
   Object.assign(product, payload);
   await saveProduct(product);
   return getProductById(productId, siteId);

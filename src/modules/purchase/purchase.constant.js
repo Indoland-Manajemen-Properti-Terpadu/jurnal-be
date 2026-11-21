@@ -17,7 +17,7 @@ const PURCHASE_NUMBER_TYPES = [
 const SALE_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
 
 /** `NumberFormat.type` of stock documents. */
-const STOCK_NUMBER_TYPES = ['stockTransfer'];
+const STOCK_NUMBER_TYPES = ['stockTransfer', 'stockOpname'];
 
 /**
  * Used when the site has no active number format for the type, e.g. `FPPBJ/2026/11/0001` (see `formatDefaultNumber`).
@@ -36,6 +36,7 @@ const DEFAULT_NUMBER_PREFIX = {
   paymentVoucher: 'PV',
   purchaseReturn: 'RB',
   stockTransfer: 'PDH',
+  stockOpname: 'SO',
 };
 
 /** `sourceType` of the journals created by purchase documents. */

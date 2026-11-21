@@ -77,6 +77,11 @@ const MENU = {
   STOCK_CARD: 'JP-STOCK-CARD',
   // moving stock between warehouses (Pindah barang): create, read, and void (delete)
   STOCK_TRANSFER: 'JP-STOCK-TRF',
+  // Stok Opname, in three rights so the count stays blind: counting and creating (the Gudang role), reviewing with the
+  // books and the values (accounting), and approving (Building Manager)
+  STOCK_OPNAME: 'JP-STOCK-OPN',
+  STOCK_OPNAME_REVIEW: 'JP-STOCK-OPN-REV',
+  STOCK_OPNAME_APPROVAL: 'JP-STOCK-OPN-APR',
 };
 
 const ACCESS_METHOD = {

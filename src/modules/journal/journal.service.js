@@ -56,7 +56,11 @@ const { isSaleReturnSource, isSaleInvoiceSource, isSalePaymentSource } = require
 const PURCHASE_SOURCE_PREFIX = 'PURCHASE';
 const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWith(PURCHASE_SOURCE_PREFIX);
 
+const isStockOpnameJournal = (journal) => journal.sourceType === 'STOCK_OPNAME';
+
 const VOID_BLOCK_REASON = {
+  STOCK_OPNAME:
+    'Jurnal ini dibuat oleh stok opname dan tidak bisa dibatalkan dari menu jurnal. Batalkan opnamenya di menu Stok Opname.',
   ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
   PETTY_CASH:
     'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.',
@@ -122,6 +126,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       let reason = null;
       if (journal.status === 'VOID') reason = VOID_BLOCK_REASON.ALREADY_VOID;
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
+      else if (isStockOpnameJournal(journal)) reason = VOID_BLOCK_REASON.STOCK_OPNAME;
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
       else if (isSaleReturnSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_RETURN;
       else if (isSaleInvoiceSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE;
@@ -585,7 +590,7 @@ module.exports.createJournalTransaction = async (data, session = null, performed
  *   which voids it together with its own document; the journal menu never sets it
  */
 module.exports.voidJournalTransaction = async (journalId, performedBy = null, options = {}) => {
-  const { session = null, bypassSourceBlock = false } = options;
+  const { session = null, bypassSourceBlock = false, reversalDate = null } = options;
   try {
     const journal = await JournalTransaction.findOne({ _id: journalId }).session(session);
     if (!journal) {
@@ -596,6 +601,9 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
     if (isPettyCashJournal(journal)) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PETTY_CASH);
+    }
+    if (isStockOpnameJournal(journal) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.STOCK_OPNAME);
     }
     if (isPurchaseJournal(journal) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PURCHASE);
@@ -634,7 +642,8 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     const reversalDetails = buildReversalDetails(jouralDetails, journal.transactionNumber);
 
     const reversalData = {
-      transactionDate: journal.transactionDate,
+      // a reversal is dated like the journal, unless the caller dates it (a posted opname undone after its period closed)
+      transactionDate: reversalDate || journal.transactionDate,
       transactionType: journal.transactionType,
       transactionDetail: reversalDetails,
       notes: `Reversal of Journal #${journal.transactionNumber}`,

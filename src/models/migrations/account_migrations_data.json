@@ -2673,6 +2673,21 @@
     "parentAccountNumber": "6-10000"
   },
   {
+    "type": "Beban Operasional",
+    "isLocked": false,
+    "accountNumber": "6-60006",
+    "name": "Beban Kerusakan Persediaan",
+    "categoryId": "BOP",
+    "isAllUser": true,
+    "tax": 0,
+    "level": "sub",
+    "debit": 0,
+    "credit": 0,
+    "desc": "Beban Operasional",
+    "isBankAndCash": false,
+    "parentAccountNumber": "6-10000"
+  },
+  {
     "type": "Pendapatan Lainnya",
     "isLocked": false,
     "accountNumber": "7-10000",
@@ -2884,6 +2899,21 @@
     "isLocked": false,
     "accountNumber": "8-20003",
     "name": "Beban Pajak Tangguhan",
+    "categoryId": "BLN",
+    "isAllUser": true,
+    "tax": 0,
+    "level": "sub",
+    "debit": 0,
+    "credit": 0,
+    "desc": "Beban Lainnya",
+    "isBankAndCash": false,
+    "parentAccountNumber": "8-10000"
+  },
+  {
+    "type": "Beban Lainnya",
+    "isLocked": false,
+    "accountNumber": "8-10006",
+    "name": "Beban Kehilangan Persediaan",
     "categoryId": "BLN",
     "isAllUser": true,
     "tax": 0,

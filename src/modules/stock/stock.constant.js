@@ -7,6 +7,9 @@ const MOVEMENT_TYPE = {
   TRANSFER_OUT: 'TRANSFER_OUT',
   ADJUSTMENT_IN: 'ADJUSTMENT_IN',
   ADJUSTMENT_OUT: 'ADJUSTMENT_OUT',
+  // stok opname: the physical count found more (gain) or less (loss) than the books
+  OPNAME_GAIN: 'OPNAME_GAIN',
+  OPNAME_LOSS: 'OPNAME_LOSS',
   OPENING: 'OPENING',
   REVERSAL: 'REVERSAL',
 };
@@ -20,15 +23,29 @@ const MOVEMENT_LABEL = {
   TRANSFER_OUT: 'Pindah keluar',
   ADJUSTMENT_IN: 'Penyesuaian masuk',
   ADJUSTMENT_OUT: 'Penyesuaian keluar',
+  OPNAME_GAIN: 'Penyesuaian opname (lebih)',
+  OPNAME_LOSS: 'Penyesuaian opname (kurang)',
   OPENING: 'Saldo awal',
   REVERSAL: 'Pembatalan',
 };
 
 /** `StockMovement.sourceType` of the documents that move stock. */
-const STOCK_SOURCE = { RECEIPT: 'GoodsReceipt', TRANSFER: 'StockTransfer' };
+const STOCK_SOURCE = { RECEIPT: 'GoodsReceipt', TRANSFER: 'StockTransfer', OPNAME: 'StockOpname' };
 
 /** Status of a transfer document. */
 const TRANSFER_STATUS = { POSTED: 'POSTED', VOID: 'VOID' };
+
+/** Status of a stock opname (see `opname.rules.js`). */
+const OPNAME_STATUS = {
+  DRAFT: 'draft',
+  COUNTING: 'counting',
+  PENDING_APPROVAL: 'pending_approval',
+  POSTED: 'posted',
+  CANCELLED: 'cancelled',
+};
+
+/** `sourceType` of the journals a posted opname creates. */
+const OPNAME_JOURNAL_SOURCE = 'STOCK_OPNAME';
 
 /** Decimals kept for quantities (same as the purchase documents) and for values. */
 const QTY_PRECISION = 4;
@@ -45,6 +62,8 @@ const STOCK_ERROR = {
 };
 
 module.exports = {
+  OPNAME_STATUS,
+  OPNAME_JOURNAL_SOURCE,
   MOVEMENT_LABEL,
   STOCK_SOURCE,
   TRANSFER_STATUS,

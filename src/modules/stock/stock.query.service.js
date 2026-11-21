@@ -9,6 +9,7 @@ const { Product } = require('../product/product.model');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const { WarehouseMinStock } = require('../warehouse/warehouseMinStock.model');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
+const { StockOpname } = require('./stockOpname.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const settingService = require('../setting/setting.service');
@@ -199,7 +200,7 @@ const getBalances = async (site, { asOf, warehouse, q } = {}) => {
 /** Document number of the documents that moved stock, by `sourceType`. */
 const loadDocumentNumbers = async (site, movements) => {
   const idsOf = (type) => [...new Set(movements.filter((m) => m.sourceType === type).map((m) => String(m.sourceId)))];
-  const [receipts, transfers] = await Promise.all([
+  const [receipts, transfers, opnames] = await Promise.all([
     GoodsReceipt.find({ _id: { $in: idsOf(STOCK_SOURCE.RECEIPT) }, site })
       .setOptions({ autopopulate: false })
       .select('transactionNumber')
@@ -207,8 +208,12 @@ const loadDocumentNumbers = async (site, movements) => {
     StockTransfer.find({ _id: { $in: idsOf(STOCK_SOURCE.TRANSFER) }, site })
       .select('transactionNumber')
       .lean(),
+    StockOpname.find({ _id: { $in: idsOf(STOCK_SOURCE.OPNAME) }, site })
+      .select('number')
+      .lean(),
   ]);
-  return new Map([...receipts, ...transfers].map((d) => [String(d._id), d.transactionNumber]));
+  const opnameNumbers = opnames.map((o) => ({ _id: o._id, transactionNumber: o.number }));
+  return new Map([...receipts, ...transfers, ...opnameNumbers].map((d) => [String(d._id), d.transactionNumber]));
 };
 
 const roundBreakdown = (b, precision) => ({

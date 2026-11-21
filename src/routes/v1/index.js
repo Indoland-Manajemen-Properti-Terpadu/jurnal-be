@@ -179,6 +179,11 @@ const defaultRoutes = [
     path: '/settings/payment-terms',
     route: PaymentTermModule.routes,
   },
+  // before '/settings', which would take the path first
+  {
+    path: '/settings/opname-accounts',
+    route: StockModule.opnameAccountsRouter,
+  },
   {
     path: '/settings',
     route: SettingModule.routes,

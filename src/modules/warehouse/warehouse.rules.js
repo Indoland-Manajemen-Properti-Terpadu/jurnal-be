@@ -44,9 +44,16 @@ const combinedAverageCosts = (balances) => {
  * @param {number} facts.stockedProducts products whose stock here is not zero
  * @param {number} [facts.openPurchaseOrders] purchase orders not yet received into this warehouse
  * @param {number} [facts.openTransfers] transfers not finished
+ * @param {{id: string, number: string}|null} [facts.runningOpname] the stock opname that is counting the warehouse
  * @returns {Array<{code: string, message: string, count?: number}>}
  */
-const deactivationReasons = ({ isDefault, stockedProducts, openPurchaseOrders = 0, openTransfers = 0 }) => {
+const deactivationReasons = ({
+  isDefault,
+  stockedProducts,
+  openPurchaseOrders = 0,
+  openTransfers = 0,
+  runningOpname = null,
+}) => {
   const reasons = [];
   if (isDefault) {
     reasons.push({
@@ -66,6 +73,13 @@ const deactivationReasons = ({ isDefault, stockedProducts, openPurchaseOrders = 
       code: 'OPEN_PURCHASE_ORDER',
       count: openPurchaseOrders,
       message: `Ada ${openPurchaseOrders} PO yang belum diterima ke gudang ini`,
+    });
+  }
+  if (runningOpname) {
+    reasons.push({
+      code: 'RUNNING_OPNAME',
+      message: `Gudang sedang diopname (${runningOpname.number}). Selesaikan atau batalkan opname dulu`,
+      opname: runningOpname,
     });
   }
   if (openTransfers > 0) {

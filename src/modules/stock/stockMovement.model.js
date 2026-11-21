@@ -20,6 +20,9 @@ const stockMovementSchema = mongoose.Schema(
     runningQty: { type: Number, required: true },
     runningValue: { type: Number, required: true },
     avgCost: { type: Number, default: 0 },
+    // stock opname: why the count differed, and the account of the difference (locked when the opname was posted)
+    adjustmentReason: { type: String },
+    adjustmentAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false },
     // what the unit cost of an incoming movement is made of (whole quantity): price (dpp), freight and VAT that is part of the cost
     costBreakdown: {
       dpp: { type: Number, default: 0 },

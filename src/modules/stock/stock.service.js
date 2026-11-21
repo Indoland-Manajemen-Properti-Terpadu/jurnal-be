@@ -9,6 +9,7 @@ const { StockBalance } = require('./stockBalance.model');
 const { StockMovement } = require('./stockMovement.model');
 const { Product } = require('../product/product.model');
 const { Warehouse } = require('../warehouse/warehouse.model');
+const { assertNotFrozen } = require('./stock.freeze');
 
 /**
  * Stock movements. Every function takes the `session` of the document that moves the stock and writes in it: the
@@ -81,9 +82,13 @@ const commit = async ({
   journalTransaction,
   reversalOf,
   costBreakdown,
+  extra,
+  bypassFreeze,
   userId,
   session,
 }) => {
+  // a warehouse being counted takes no movement; the opname's own posting passes `bypassFreeze`
+  if (!bypassFreeze) await assertNotFrozen(balance.site, balance.warehouse, session);
   if (calc.isBackdated(date, balance.lastMovementDate)) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -113,6 +118,7 @@ const commit = async ({
         runningValue: next.value,
         avgCost: next.avgCost,
         costBreakdown: costBreakdown || undefined,
+        ...(extra || {}),
         sourceType: source.type,
         sourceId: source.id,
         sourceItemId: source.itemId,
@@ -140,6 +146,8 @@ const commit = async ({
  * @param {{type: string, id: string, itemId?: string}} params.source - document and line that cause the movement
  * @param {string} [params.journalTransaction]
  * @param {{dpp: number, freight: number, vat: number}} [params.costBreakdown] - what `value` is made of, for the tooltip
+ * @param {Object} [params.extra] - more fields of the movement (stock opname: adjustmentReason, adjustmentAccount)
+ * @param {boolean} [params.bypassFreeze] - only the opname that froze the warehouse may post into it
  * @param {string} [params.userId]
  * @param {ClientSession} params.session
  * @returns {Promise<StockMovement>}
@@ -155,13 +163,28 @@ const receive = async ({
   source,
   journalTransaction,
   costBreakdown,
+  extra,
+  bypassFreeze,
   userId,
   session,
 }) => {
   const balance = await loadBalance(site, product, warehouse, session);
   try {
     const { balance: next, movement } = calc.receive(balance, { quantity, value });
-    return await commit({ balance, next, movement, date, type, source, journalTransaction, costBreakdown, userId, session });
+    return await commit({
+      balance,
+      next,
+      movement,
+      date,
+      type,
+      source,
+      journalTransaction,
+      costBreakdown,
+      extra,
+      bypassFreeze,
+      userId,
+      session,
+    });
   } catch (error) {
     throw await toApiError(error, { site, product, warehouse, quantity, onHand: balance.quantity, session });
   }
@@ -183,13 +206,28 @@ const issue = async ({
   type = MOVEMENT_TYPE.SALE,
   source,
   journalTransaction,
+  unitCost,
+  extra,
+  bypassFreeze,
   userId,
   session,
 }) => {
   const balance = await loadBalance(site, product, warehouse, session);
   try {
-    const { balance: next, movement } = calc.issue(balance, quantity);
-    return await commit({ balance, next, movement, date, type, source, journalTransaction, userId, session });
+    const { balance: next, movement } = calc.issue(balance, quantity, { unitCost });
+    return await commit({
+      balance,
+      next,
+      movement,
+      date,
+      type,
+      source,
+      journalTransaction,
+      extra,
+      bypassFreeze,
+      userId,
+      session,
+    });
   } catch (error) {
     throw await toApiError(error, { site, product, warehouse, quantity, onHand: balance.quantity, session });
   }

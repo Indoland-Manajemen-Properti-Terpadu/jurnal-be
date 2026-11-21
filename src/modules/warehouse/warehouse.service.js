@@ -9,6 +9,9 @@ const { StockMovement } = require('../stock/stockMovement.model');
 const { WarehouseMinStock } = require('./warehouseMinStock.model');
 const { WarehouseAuditLog } = require('./warehouseAuditLog.model');
 const { Product } = require('../product/product.model');
+const { StockOpname } = require('../stock/stockOpname.model');
+const { OPNAME_STATUS } = require('../stock/stock.constant');
+const { frozenBy } = require('../stock/stock.freeze');
 const { User } = require('../../models/user.model');
 const settingService = require('../setting/setting.service');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
@@ -187,12 +190,17 @@ const getWarehouses = async (site, query = {}) => {
   ]);
   const used = new Set(usedIds.map(String));
   const users = await loadUsers(result.results.map((doc) => doc.picUserId));
+  const counting = await StockOpname.find({ site, status: { $in: ['counting', 'pending_approval'] } })
+    .select('warehouse number')
+    .lean();
+  const runningOf = new Map(counting.map((o) => [String(o.warehouse), { id: String(o._id), number: o.number }]));
   const results = result.results.map((doc) => {
     const entry = figures.byWarehouse.get(String(doc._id));
     return {
       ...doc.toJSON(),
       status: doc.isActive ? 'active' : 'inactive',
       picUser: users.get(String(doc.picUserId)) || null,
+      runningOpname: runningOf.get(String(doc._id)) || null,
       itemCount: entry ? entry.products.size : 0,
       inventoryValue: roundMoney(entry ? entry.value : 0, precision),
       canDelete: !doc.isDefault && !used.has(String(doc._id)),
@@ -286,13 +294,20 @@ const getWarehouseStock = async (warehouseId, site) => {
 /** One warehouse with its person in charge, who created it, and the stock summary. */
 const getWarehouseDetail = async (warehouseId, site) => {
   const doc = await getWarehouseById(warehouseId, site);
-  const [stock, used, users] = await Promise.all([
+  const [stock, used, users, runningOpname, lastOpname] = await Promise.all([
     getWarehouseStock(warehouseId, site),
     isUsed(doc),
     loadUsers([doc.picUserId, doc.createdBy]),
+    frozenBy(site, doc._id),
+    StockOpname.findOne({ site, warehouse: doc._id, status: OPNAME_STATUS.POSTED })
+      .sort({ date: -1 })
+      .select('number date')
+      .lean(),
   ]);
   return {
     ...doc.toJSON(),
+    runningOpname,
+    lastOpname: lastOpname ? { id: String(lastOpname._id), number: lastOpname.number, date: lastOpname.date } : null,
     picUser: users.get(String(doc.picUserId)) || null,
     createdByUser: users.get(String(doc.createdBy)) || null,
     status: doc.isActive ? 'active' : 'inactive',
@@ -367,7 +382,13 @@ const getDeactivationReasons = async (warehouse, session) => {
     warehouse: warehouse._id,
     status: { $in: PO_RECEIVABLE_STATUSES },
   }).session(session || null);
-  return deactivationReasons({ isDefault: warehouse.isDefault, stockedProducts: stocked, openPurchaseOrders });
+  const runningOpname = await frozenBy(warehouse.site, warehouse._id, session);
+  return deactivationReasons({
+    isDefault: warehouse.isDefault,
+    stockedProducts: stocked,
+    openPurchaseOrders,
+    runningOpname,
+  });
 };
 
 /**

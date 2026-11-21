@@ -187,6 +187,8 @@ const dataPermission = [
       // the sub menus of Asset follow it (submitting a berita acara: create and read); approving is given by the approval rule
       { menuId: MENU.ASSET_WRITE_OFF_APPROVAL },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
+      // accounting reviews the opname (books, values, reasons, sending, cancelling); approving is the Building Manager's
+      { menuId: MENU.STOCK_OPNAME_APPROVAL },
     ])
   ),
   // 3 - Banker (cashier: pays reimbursements and approved purchase payment requests from the bank)
@@ -218,6 +220,9 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
       { menuId: MENU.STOCK, read: tr },
+      // reading stock does not show the opname books or values
+      { menuId: MENU.STOCK_OPNAME_REVIEW },
+      { menuId: MENU.STOCK_OPNAME_APPROVAL },
       ...noPurchaseApprovals,
       advanceRequester,
       purchaseRequester,
@@ -241,6 +246,9 @@ const dataPermission = [
     setCRUD([
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
+      // the warehouse counts blind: no books, differences or values, and no approving
+      { menuId: MENU.STOCK_OPNAME_REVIEW },
+      { menuId: MENU.STOCK_OPNAME_APPROVAL },
       // warehouse / service PIC: receives goods (FPB) and records service acceptance (BAPP) against sent orders
       { menuId: MENU.PURCHASE, read: tr },
       { menuId: MENU.PURCHASE_RECEIPT, ...allTrue },
@@ -257,6 +265,9 @@ const dataPermission = [
     setCRUD([
       { menuId: MENU.PETTY_CASH, read: tr },
       { menuId: MENU.PURCHASE, read: tr },
+      // approves the stock opname: sees it with its books and values, then approves or rejects
+      { menuId: MENU.STOCK_OPNAME, read: tr },
+      { menuId: MENU.STOCK_OPNAME_APPROVAL, read: tr, update: tr },
       advanceRequester,
       purchaseRequester,
     ])

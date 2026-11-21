@@ -262,6 +262,31 @@ const batchUpdateAccountMappings = async (mappings, siteId) => {
 
 // Default accounts must be postable: never a head account (an account that has sub accounts in the default COA).
 const DEFAULT_ACCOUNT_MAPPINGS = [
+  // stock opname: the account of a difference follows its reason (Settings > Persediaan > Akun selisih opname)
+  { key: 'opname_rusak', label: 'Selisih opname: Rusak', group: 'inventory', isDebit: true, accountNumber: '6-60006' },
+  {
+    key: 'opname_kedaluwarsa',
+    label: 'Selisih opname: Kedaluwarsa',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '6-60006',
+  },
+  { key: 'opname_hilang', label: 'Selisih opname: Hilang', group: 'inventory', isDebit: true, accountNumber: '8-10006' },
+  {
+    key: 'opname_salah_catat',
+    label: 'Selisih opname: Salah catat',
+    group: 'inventory',
+    isDebit: true,
+    accountNumber: '8-10001',
+  },
+  {
+    key: 'opname_ditemukan',
+    label: 'Selisih opname: Ditemukan',
+    group: 'inventory',
+    isDebit: false,
+    accountNumber: '8-10001',
+  },
+  { key: 'opname_lainnya', label: 'Selisih opname: Lainnya', group: 'inventory', isDebit: true, accountNumber: '8-10001' },
   // Penjualan
   {
     key: 'sales_revenue',

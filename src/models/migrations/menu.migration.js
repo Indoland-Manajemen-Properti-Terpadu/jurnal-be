@@ -663,6 +663,45 @@ const data = [
     enabled: ['c', 'r', 'd'],
   },
   {
+    menuId: MENU.STOCK_OPNAME,
+    name: 'Stok Opname',
+    parentMenuId: MENU.STOCK,
+    description:
+      'Menghitung fisik barang di satu gudang. Petugas gudang membuat opname, memulai hitungan, dan mengisi jumlah hitung tanpa melihat saldo buku (hitung buta). Selisih, harga, dan nilainya dilihat lewat menu Review Stok Opname.',
+    actions: {
+      create: 'Membuat opname dan memulai hitungan (saldo buku dibekukan, gudang dikunci).',
+      read: 'Melihat daftar opname dan lembar hitung (tanpa saldo buku, selisih, dan nilai).',
+      update: 'Mengisi jumlah hitung, menandai hitung ulang, dan menambah produk yang ditemukan.',
+      delete: 'Menghapus draf opname.',
+    },
+    enabled: ['c', 'r', 'u', 'd'],
+  },
+  {
+    menuId: MENU.STOCK_OPNAME_REVIEW,
+    name: 'Review Stok Opname',
+    parentMenuId: MENU.STOCK,
+    description:
+      'Melihat saldo buku, selisih, harga, dan nilai opname, mengisi alasan selisih, mengirim opname untuk persetujuan, dan membatalkannya (termasuk opname yang sudah diposting). Biasanya Accounting.',
+    actions: {
+      read: 'Melihat saldo buku, selisih, harga, nilai, ringkasan selisih, dan pratinjau jurnal.',
+      update: 'Mengisi alasan dan catatan selisih, mengisi harga produk yang belum punya harga, dan mengirim opname untuk persetujuan.',
+      delete: 'Membatalkan opname. Opname yang sudah diposting dibalik dengan mutasi dan jurnal pembalik.',
+    },
+    enabled: ['r', 'u', 'd'],
+  },
+  {
+    menuId: MENU.STOCK_OPNAME_APPROVAL,
+    name: 'Persetujuan Stok Opname',
+    parentMenuId: MENU.STOCK,
+    description:
+      'Menyetujui atau menolak opname yang menunggu persetujuan. Setuju langsung memposting mutasi penyesuaian dan jurnalnya. Biasanya Building Manager.',
+    actions: {
+      read: 'Melihat opname yang menunggu persetujuan beserta selisih dan nilainya.',
+      update: 'Menyetujui dan memposting opname, atau menolaknya dengan alasan.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.ASSET,
     name: 'Asset',
     description:

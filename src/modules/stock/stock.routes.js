@@ -27,4 +27,52 @@ router
 router.get('/transfers/:transferId', ...readTransfer, validate(validation.getTransfer), controller.getTransfer);
 router.post('/transfers/:transferId/void', ...voidTransfer, validate(validation.voidTransfer), controller.voidTransfer);
 
+// Stok Opname (rights: count = JP-STOCK-OPN, review = JP-STOCK-OPN-REV, approve = JP-STOCK-OPN-APR)
+const opname = require('./stockOpname.controller');
+
+const OPNAME_MENUS = [MENU.STOCK_OPNAME, MENU.STOCK_OPNAME_REVIEW, MENU.STOCK_OPNAME_APPROVAL];
+const readOpname = [auth(), menuAccess.any(OPNAME_MENUS, ACCESS_METHOD.READ)];
+const readValues = [auth(), menuAccess.any([MENU.STOCK_OPNAME_REVIEW, MENU.STOCK_OPNAME_APPROVAL], ACCESS_METHOD.READ)];
+const createOpname = [auth(), menuAccess(MENU.STOCK_OPNAME, ACCESS_METHOD.CREATE)];
+const countOpname = [auth(), menuAccess(MENU.STOCK_OPNAME, ACCESS_METHOD.UPDATE)];
+const reviewOpname = [auth(), menuAccess(MENU.STOCK_OPNAME_REVIEW, ACCESS_METHOD.UPDATE)];
+const cancelOpname = [auth(), menuAccess(MENU.STOCK_OPNAME_REVIEW, ACCESS_METHOD.DELETE)];
+const approveOpname = [auth(), menuAccess(MENU.STOCK_OPNAME_APPROVAL, ACCESS_METHOD.UPDATE)];
+const opnameValidation = require('./stockOpname.validations');
+
+router
+  .route('/opnames')
+  .post(...createOpname, validate(opnameValidation.createOpname), opname.createOpname)
+  .get(...readOpname, validate(opnameValidation.getOpnames), opname.getOpnames);
+// before `/opnames/:opnameId`, so "running" is not read as an id
+router.get('/opnames/running', ...readOpname, validate(opnameValidation.getRunning), opname.getRunning);
+router
+  .route('/opnames/:opnameId')
+  .get(...readOpname, validate(opnameValidation.getOpname), opname.getOpname)
+  .put(...countOpname, validate(opnameValidation.updateOpname), opname.updateOpname);
+router.post('/opnames/:opnameId/start', ...createOpname, validate(opnameValidation.opnameAction), opname.startOpname);
+router.post('/opnames/:opnameId/submit', ...reviewOpname, validate(opnameValidation.opnameAction), opname.submitOpname);
+router.post('/opnames/:opnameId/approve', ...approveOpname, validate(opnameValidation.approveOpname), opname.approveOpname);
+router.post('/opnames/:opnameId/reject', ...approveOpname, validate(opnameValidation.rejectOpname), opname.rejectOpname);
+router.post('/opnames/:opnameId/cancel', ...cancelOpname, validate(opnameValidation.cancelOpname), opname.cancelOpname);
+router.get(
+  '/opnames/:opnameId/journal-preview',
+  ...readValues,
+  validate(opnameValidation.getOpname),
+  opname.getJournalPreview
+);
+
+// Settings > Persediaan > Akun selisih opname: /v1/settings/opname-accounts (mounted in routes/v1)
+const settingsRouter = express.Router();
+settingsRouter
+  .route('/')
+  .get(auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.READ), opname.getReasonAccounts)
+  .put(
+    auth(),
+    menuAccess(MENU.STOCK, ACCESS_METHOD.UPDATE),
+    validate(opnameValidation.setReasonAccounts),
+    opname.setReasonAccounts
+  );
+
 module.exports = router;
+module.exports.opnameAccountsRouter = settingsRouter;
