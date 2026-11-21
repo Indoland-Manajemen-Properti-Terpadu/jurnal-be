@@ -85,7 +85,7 @@ High - penerimaan barang persediaan adalah jalur utama stok masuk, dan tanpa pil
 Pengguna memilih gudang tujuan, dan barang masuk ke gudang itu.
 
 ## Actual Behavior
-Sebelum perbaikan form tidak menampilkan pilihan gudang. Menurut `warehouse.service.js#resolveWarehouse`, permintaan tanpa `warehouse` pada site dengan lebih dari satu gudang aktif ditolak 400 "Gudang wajib dipilih karena ada lebih dari satu gudang aktif". Penolakan ini **tidak direproduksi di UI sebelum perbaikan**; hanya dibaca dari kode.
+Sebelum perbaikan form tidak menampilkan pilihan gudang. Menurut `warehouse.service.js#resolveWarehouse`, permintaan tanpa `warehouse` pada site dengan lebih dari satu gudang aktif ditolak 400 "Gudang wajib dipilih". Ini **terbukti** saat form penerimaan baru dipakai di browser (log server: `POST /v1/goods-receipts 400`). Perbaikan akhir di BE: tanpa `warehouse` dipakai gudang di PO, lalu **gudang utama** (sesuai tiket: nilai default gudang utama), tidak lagi ditolak.
 
 ## Visual Evidence
 Setelah perbaikan: form menampilkan "Gudang tujuan" (default Gudang Utama). Penerimaan `GR/2026/00004` ke Gudang Lt. 3 tersimpan.

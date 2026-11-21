@@ -521,13 +521,12 @@ const ensureDefaultWarehouse = async (site, session) => {
 
 /**
  * The warehouse a stock document works on. When the document names one it must be an active warehouse of the site.
- * When it names none: a site with a single active warehouse uses it (a site without any gets the default one); a
- * site with several makes the user choose.
+ * When it names none, the default warehouse is used (a site without any warehouse gets one created).
  * @param {string} site
  * @param {string} [warehouseId]
  * @param {ClientSession} [session]
  * @returns {Promise<Warehouse>}
- * @throws {ApiError} 400 when a warehouse is needed but not given or not usable
+ * @throws {ApiError} 400 when the named warehouse does not exist or is not active
  */
 const resolveWarehouse = async (site, warehouseId, session) => {
   if (warehouseId) {
@@ -536,12 +535,7 @@ const resolveWarehouse = async (site, warehouseId, session) => {
     if (!doc.isActive) throw new ApiError(httpStatus.BAD_REQUEST, `Gudang ${doc.name} tidak aktif`);
     return doc;
   }
-  const active = await Warehouse.find({ site, isActive: true })
-    .limit(2)
-    .session(session || null);
-  if (active.length === 0) return ensureDefaultWarehouse(site, session);
-  if (active.length === 1) return active[0];
-  throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang wajib dipilih karena ada lebih dari satu gudang aktif');
+  return ensureDefaultWarehouse(site, session);
 };
 
 module.exports = {
