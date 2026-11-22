@@ -663,6 +663,17 @@ const data = [
     enabled: ['c', 'r', 'd'],
   },
   {
+    menuId: MENU.STOCK_VALUE,
+    name: 'Nilai Persediaan',
+    parentMenuId: MENU.STOCK,
+    description:
+      'Melihat nilai uang dari stok: harga rata-rata, nilai persediaan per produk dan per gudang, serta nilai setiap mutasi. Tanpa hak ini pengguna tetap bisa melihat jumlah (qty) barang, tetapi tidak melihat angka rupiahnya. Biasanya Accounting dan pimpinan.',
+    actions: {
+      read: 'Melihat harga rata-rata, nilai persediaan, dan nilai mutasi stok di menu Gudang, Mutasi Stok, dan Produk.',
+    },
+    enabled: ['r'],
+  },
+  {
     menuId: MENU.STOCK_OPNAME,
     name: 'Stok Opname',
     parentMenuId: MENU.STOCK,

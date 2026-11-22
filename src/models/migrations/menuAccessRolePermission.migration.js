@@ -247,6 +247,7 @@ const dataPermission = [
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       // the warehouse counts blind: no books, differences or values, and no approving
+      { menuId: MENU.STOCK_VALUE },
       { menuId: MENU.STOCK_OPNAME_REVIEW },
       { menuId: MENU.STOCK_OPNAME_APPROVAL },
       // warehouse / service PIC: receives goods (FPB) and records service acceptance (BAPP) against sent orders
@@ -268,6 +269,8 @@ const dataPermission = [
       // approves the stock opname: sees it with its books and values, then approves or rejects
       { menuId: MENU.STOCK_OPNAME, read: tr },
       { menuId: MENU.STOCK_OPNAME_APPROVAL, read: tr, update: tr },
+      // sees the value of stock without managing warehouses
+      { menuId: MENU.STOCK_VALUE, read: tr },
       advanceRequester,
       purchaseRequester,
     ])

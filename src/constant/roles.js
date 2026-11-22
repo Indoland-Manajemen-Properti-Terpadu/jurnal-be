@@ -82,6 +82,9 @@ const MENU = {
   STOCK_OPNAME: 'JP-STOCK-OPN',
   STOCK_OPNAME_REVIEW: 'JP-STOCK-OPN-REV',
   STOCK_OPNAME_APPROVAL: 'JP-STOCK-OPN-APR',
+  // seeing the value of stock (average cost, stock value, movement value, prices) in Gudang, Mutasi Stok and Produk;
+  // a role without it counts and moves stock but does not see money
+  STOCK_VALUE: 'JP-STOCK-VAL',
 };
 
 const ACCESS_METHOD = {
