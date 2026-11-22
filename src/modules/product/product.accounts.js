@@ -2,7 +2,7 @@
  * Account category rules for the account fields on a product. Pure (no mongoose) so it can be unit tested.
  * Category ids are `CategoryAccount.categoryID` (see category_account.migration.js).
  */
-const PRODUCT_ACCOUNT_TYPES = { SALES: 'sales', PURCHASE: 'purchase' };
+const PRODUCT_ACCOUNT_TYPES = { SALES: 'sales', PURCHASE: 'purchase', INVENTORY: 'inventory' };
 
 const PRODUCT_ACCOUNT_RULES = {
   [PRODUCT_ACCOUNT_TYPES.SALES]: {
@@ -15,6 +15,13 @@ const PRODUCT_ACCOUNT_RULES = {
     field: 'buyingInfo.purchaseAccount',
     label: 'Akun pembelian',
     categories: ['HPP', 'BOP', 'BLN'], // Harga Pokok Penjualan, Beban, Beban Lainnya
+  },
+  // the stock reconciliation compares stock value with the ledger of this account: a bank or an expense account here
+  // never matches, so only an inventory account is accepted
+  [PRODUCT_ACCOUNT_TYPES.INVENTORY]: {
+    field: 'inventoryInfo.inventoryAccount',
+    label: 'Akun persediaan',
+    categories: ['PSD'], // Persediaan
   },
 };
 

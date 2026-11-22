@@ -30,7 +30,7 @@ const productAccountIds = (payload) => [
 ];
 
 /**
- * Sales / purchase account must come from a matching category (revenue / cost & expense).
+ * Sales / purchase / inventory account must come from a matching category (revenue / cost & expense / inventory).
  * Only accounts that changed compared to `existing` are checked.
  */
 const assertProductAccountCategories = async (payload, existing) => {
@@ -47,7 +47,7 @@ const assertProductAccountCategories = async (payload, existing) => {
 };
 
 /**
- * Accounts that can be chosen as the sales / purchase account of a product (postable, right category).
+ * Accounts that can be chosen as the sales / purchase / inventory account of a product (postable, right category).
  */
 const getProductAccountOptions = async (siteId, type, { search } = {}) => {
   const rule = PRODUCT_ACCOUNT_RULES[type];
