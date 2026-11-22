@@ -66,3 +66,58 @@ describe('checkBillLines', () => {
     expect(checkBillLines('X', [receiptLine()])).toEqual(['Sumber faktur tidak valid']);
   });
 });
+
+describe('sourceTermOf', () => {
+  // eslint-disable-next-line global-require
+  const { sourceTermOf } = require('../../../src/modules/purchaseBill/purchaseBill.sources');
+  const receiptDate = new Date('2026-11-10T00:00:00.000Z');
+  const snapshot = (extra = {}) => ({
+    paymentTerm: 't1',
+    name: 'Net 30',
+    advanceType: 'none',
+    billingSplit: 'single',
+    hasDueTerm: true,
+    dueDays: 30,
+    dueBasis: 'receipt_date',
+    ...extra,
+  });
+
+  test('a term counted from the receipt gives the due date of the receipt', () => {
+    const { term, dueDate } = sourceTermOf(snapshot(), { receiptDate, description: 'Bayar 30 hari' });
+    expect(dueDate.toISOString()).toBe('2026-12-10T00:00:00.000Z');
+    expect(term).toEqual({
+      paymentTerm: 't1',
+      name: 'Net 30',
+      description: 'Bayar 30 hari',
+      advanceType: 'none',
+      billingSplit: 'single',
+      hasDueTerm: true,
+      dueDays: 30,
+      dueBasis: 'receipt_date',
+      dueBasisLabel: 'penerimaan',
+      dueText: 'jatuh tempo 30 hari sejak penerimaan',
+    });
+  });
+
+  test('due on receipt (no due term) is the receipt date itself', () => {
+    const { term, dueDate } = sourceTermOf(snapshot({ name: 'CAD', hasDueTerm: false }), { receiptDate });
+    expect(dueDate.toISOString()).toBe('2026-11-10T00:00:00.000Z');
+    expect(term.dueDays).toBe(0);
+    expect(term.dueText).toBe('jatuh tempo saat penerimaan');
+  });
+
+  test('a term counted from the vendor invoice, or an order without receipt, has no due date yet', () => {
+    const invoice = sourceTermOf(snapshot({ dueBasis: 'vendor_invoice_date' }), { receiptDate });
+    expect(invoice.dueDate).toBeNull();
+    expect(invoice.term.dueText).toBe('jatuh tempo 30 hari sejak faktur vendor');
+    expect(sourceTermOf(snapshot()).dueDate).toBeNull();
+  });
+
+  test('no term: the bill uses the vendor days', () => {
+    expect(sourceTermOf(null, { receiptDate })).toEqual({ term: null, dueDate: null });
+  });
+
+  test('full advance reads as paid in advance', () => {
+    expect(sourceTermOf(snapshot({ advanceType: 'full' })).term.dueText).toBe('dibayar di muka');
+  });
+});

@@ -448,11 +448,12 @@ const updateProcurement = async (requestId, data, site, actor) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');
   }
   const proc = doc.procurement;
+  const fromRoute = proc.route;
   ['route', 'singleReason', 'belowMinQuotesReason', 'reason', 'negotiationNote'].forEach((field) => {
     if (data[field] !== undefined) proc[field] = data[field];
   });
   if (data.quotes) proc.quotes = await buildQuotes(doc, data.quotes, site);
-  if (data.winner !== undefined) proc.winner = data.winner || null;
+  proc.winner = rules.winnerAfterUpdate(proc.winner, { fromRoute, toRoute: data.route, winner: data.winner });
   // a single vendor has one quotation and it wins
   if (proc.route === PROCUREMENT_ROUTE.SINGLE && proc.quotes.length === 1) proc.winner = idOf(proc.quotes[0].vendor);
   if (proc.winner && !proc.quotes.some((q) => sameId(q.vendor, proc.winner))) {

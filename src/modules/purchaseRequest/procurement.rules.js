@@ -108,6 +108,18 @@ const winnerQuote = (procurement) => {
   return (procurement.quotes || []).find((q) => idOf(q.vendor) === idOf(procurement.winner)) || null;
 };
 
+/**
+ * The winner after the procurement is saved: the one sent (null clears it); else none when the route changes
+ * (a winner picked on one route is not a choice made on the other), else the saved one.
+ * @param {*} saved - the saved winner
+ * @param {{fromRoute?: string, toRoute?: string, winner?: *}} change - `winner` undefined when not sent
+ */
+const winnerAfterUpdate = (saved, { fromRoute, toRoute, winner }) => {
+  if (winner !== undefined) return winner || null;
+  if (toRoute !== undefined && toRoute !== fromRoute) return null;
+  return saved || null;
+};
+
 /** Whether every item is a service: the order is then a work order (SPK) instead of a PO. */
 const isServiceOrder = (items) => items.length > 0 && items.every((i) => i.kind === ITEM_KIND.SERVICE);
 
@@ -163,6 +175,7 @@ const submitErrors = (items, procurement, taxRateOf, precision) => {
 };
 
 module.exports = {
+  winnerAfterUpdate,
   HIGH_VALUE_LIMIT,
   MIN_QUOTES_HIGH,
   MIN_QUOTES_LOW,

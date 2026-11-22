@@ -1,7 +1,7 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
-const { BILL_STATUS, BILL_SOURCE, BILL_DISPLAY_STATUS, CREDIT_SOURCE } = require('./purchaseBill.constant');
+const { BILL_STATUS, BILL_SOURCE, BILL_DISPLAY_STATUS, CREDIT_SOURCE, ATTACHMENT_KIND } = require('./purchaseBill.constant');
 
 const idParam = { params: Joi.object().keys({ billId: Joi.string().custom(objectId).required() }) };
 const amountType = Joi.string().valid(...Object.values(AMOUNT_TYPE));
@@ -57,22 +57,27 @@ const headerFields = {
  * A bill from receipts (`goodsReceipts` bills every open line of them), from orders without receipts
  * (`purchaseOrders`), or without order (`MANUAL`, typed `items` and `vendor`). `post` verifies it at once.
  */
+const newBillFields = {
+  ...headerFields,
+  source: Joi.string()
+    .valid(...Object.values(BILL_SOURCE))
+    .required(),
+  transactionDate: Joi.date().required(),
+  vendor: id,
+  goodsReceipts: Joi.array().items(id),
+  purchaseOrders: Joi.array().items(id),
+  items: Joi.array().items(billItem),
+};
+
 module.exports.createPurchaseBill = {
   body: Joi.object()
-    .keys({
-      ...headerFields,
-      source: Joi.string()
-        .valid(...Object.values(BILL_SOURCE))
-        .required(),
-      transactionDate: Joi.date().required(),
-      vendor: id,
-      goodsReceipts: Joi.array().items(id),
-      purchaseOrders: Joi.array().items(id),
-      items: Joi.array().items(billItem),
-      post: Joi.boolean(),
-      acknowledgeVariance: Joi.boolean(),
-    })
+    .keys({ ...newBillFields, post: Joi.boolean(), acknowledgeVariance: Joi.boolean() })
     .or('goodsReceipts', 'purchaseOrders', 'items'),
+};
+
+/** The same body as `createPurchaseBill`: the numbers the bill would get, nothing is saved. */
+module.exports.previewPurchaseBill = {
+  body: Joi.object().keys(newBillFields).or('goodsReceipts', 'purchaseOrders', 'items'),
 };
 
 module.exports.getBillableSources = {
@@ -113,7 +118,15 @@ module.exports.getPurchaseBills = {
 };
 
 module.exports.getPurchaseBill = idParam;
-module.exports.uploadAttachments = idParam;
+// multipart form: `attachments` (files) and `kind`; without kind the files are other attachments
+module.exports.uploadAttachments = {
+  ...idParam,
+  body: Joi.object().keys({
+    kind: Joi.string()
+      .valid(...Object.values(ATTACHMENT_KIND))
+      .default(ATTACHMENT_KIND.OTHER),
+  }),
+};
 
 module.exports.verifyPurchaseBill = {
   ...idParam,

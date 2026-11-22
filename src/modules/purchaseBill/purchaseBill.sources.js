@@ -8,6 +8,8 @@
  *   - MANUAL lines have no order and need a product or an account.
  */
 const { BILL_SOURCE } = require('./purchaseBill.constant');
+const { ADVANCE_TYPE, DUE_BASIS, DUE_BASIS_LABEL } = require('../paymentTerm/paymentTerm.constant');
+const { dueDateFor } = require('../paymentTerm/paymentTerm.schedule');
 const { round } = require('../../utils/math');
 
 const QTY_PRECISION = 4;
@@ -68,4 +70,41 @@ const checkBillLines = (source, lines) => {
   return errors;
 };
 
-module.exports = { checkBillLines };
+/**
+ * The payment term of a billing source as separate fields, and the due date when it is known already.
+ * The due date is known only when the term counts from the receipt date and the source is a receipt; when it
+ * counts from the vendor's invoice date (or the source is an order without receipt) it is `null` and the frontend
+ * works it out from the invoice date: invoice date + `dueDays` (0 when `hasDueTerm` is false). A bill of several
+ * receipts counts from the latest receipt date. A source without term gives `term: null`: the bill then uses the
+ * vendor's days.
+ * @param {Object|null} snapshot - `termSnapshot` of the order
+ * @param {{receiptDate?: Date, description?: string}} [options]
+ * @returns {{term: Object|null, dueDate: Date|null}}
+ */
+const sourceTermOf = (snapshot, { receiptDate = null, description = '' } = {}) => {
+  if (!snapshot) return { term: null, dueDate: null };
+  const hasDueTerm = snapshot.hasDueTerm !== false;
+  const dueDays = hasDueTerm ? Number(snapshot.dueDays) || 0 : 0;
+  const basisLabel = DUE_BASIS_LABEL[snapshot.dueBasis] || DUE_BASIS_LABEL[DUE_BASIS.VENDOR_INVOICE_DATE];
+  let dueText = dueDays > 0 ? `jatuh tempo ${dueDays} hari sejak ${basisLabel}` : `jatuh tempo saat ${basisLabel}`;
+  if (snapshot.advanceType === ADVANCE_TYPE.FULL) dueText = 'dibayar di muka';
+  const term = {
+    paymentTerm: snapshot.paymentTerm ? String(snapshot.paymentTerm) : null,
+    name: snapshot.name || '',
+    description: description || '',
+    advanceType: snapshot.advanceType,
+    billingSplit: snapshot.billingSplit,
+    hasDueTerm,
+    dueDays,
+    dueBasis: snapshot.dueBasis,
+    dueBasisLabel: basisLabel,
+    dueText,
+  };
+  const dueDate =
+    snapshot.dueBasis === DUE_BASIS.RECEIPT_DATE && receiptDate
+      ? dueDateFor(snapshot, { invoiceDate: receiptDate, receiptDate })
+      : null;
+  return { term, dueDate };
+};
+
+module.exports = { checkBillLines, sourceTermOf };

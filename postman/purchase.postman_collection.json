@@ -70,6 +70,10 @@
     {
       "key": "poNoReceiptId",
       "value": ""
+    },
+    {
+      "key": "previewFinalAmount",
+      "value": ""
     }
   ],
   "item": [
@@ -782,7 +786,72 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const first = (pm.response.json().data || [])[0];",
+                  "pm.test('termin terstruktur dan dueDate tersedia', () => {",
+                  "  pm.expect(first, 'ada dokumen sumber').to.be.ok;",
+                  "  pm.expect(first).to.have.property('dueDate');",
+                  "  pm.expect(first).to.have.property('term');",
+                  "  if (first.term) pm.expect(first.term).to.include.keys('name', 'description', 'dueDays', 'dueBasis', 'hasDueTerm', 'dueText');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur: pratinjau angka (tidak disimpan)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "preview"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"RECEIPT\",\n  \"transactionDate\": \"2026-11-03\",\n  \"goodsReceipts\": [\n    \"{{grId}}\",\n    \"{{gr2Id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Body sama dengan POST /purchase-bills (tanpa post/acknowledgeVariance). Mengembalikan angka yang akan didapat faktur (DPP `taxBase`, PPN `taxAmount`, `total`, PPh, hutang usaha `finalAmount`, `dueDate`, `variances`, `precision`) tanpa menyimpan apa pun. Untuk qty sebagian kirim `items: [{ goodsReceipt, goodsReceiptItem, quantity }]`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('angka pratinjau lengkap', () => pm.expect(d).to.include.keys('subtotal', 'discountAmount', 'taxBase', 'taxAmount', 'total', 'withholdingAmount', 'finalAmount', 'dueDate', 'variances', 'precision'));",
+                  "pm.test('DPP + PPN = total', () => pm.expect(Math.abs(d.taxBase + d.taxAmount - d.total)).to.be.below(0.0001));",
+                  "pm.test('tidak membuat faktur', () => pm.expect(d).to.not.have.property('transactionNumber'));",
+                  "pm.collectionVariables.set('previewFinalAmount', d.finalAmount);"
                 ]
               }
             }
@@ -835,6 +904,7 @@
                 "exec": [
                   "pm.test('status 201', () => pm.response.to.have.status(201));",
                   "pm.test('status dokumen VERIFIED', () => pm.expect(pm.response.json().data.status).to.eql('VERIFIED'));",
+                  "pm.test('angka sama dengan pratinjau', () => pm.expect(pm.response.json().data.finalAmount).to.eql(pm.collectionVariables.get('previewFinalAmount')));",
                   "{",
                   "  const idOf = (o) => (o && (o.id || o._id));",
                   "  const d = pm.response.json().data;",
@@ -3035,6 +3105,183 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Lampiran faktur per jenis (manual: pilih berkas dulu)",
+      "description": "Butuh billId dari folder 1. Tidak ikut runner otomatis karena perlu berkas.",
+      "item": [
+        {
+          "name": "Faktur: unggah invoice vendor",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "VENDOR_INVOICE",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim. `kind`: VENDOR_INVOICE | TAX_INVOICE (satu berkas aktif per jenis, unggahan baru menggantikan yang lama) | OTHER (default, boleh sampai 5 berkas)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const ofKind = pm.response.json().data.attachments.filter((a) => a.kind === 'VENDOR_INVOICE');",
+                  "pm.test('satu lampiran aktif VENDOR_INVOICE', () => pm.expect(ofKind.length).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur: unggah faktur pajak",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "TAX_INVOICE",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim. `kind`: VENDOR_INVOICE | TAX_INVOICE (satu berkas aktif per jenis, unggahan baru menggantikan yang lama) | OTHER (default, boleh sampai 5 berkas)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const ofKind = pm.response.json().data.attachments.filter((a) => a.kind === 'TAX_INVOICE');",
+                  "pm.test('satu lampiran aktif TAX_INVOICE', () => pm.expect(ofKind.length).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur: ganti faktur pajak (yang lama dilepas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "TAX_INVOICE",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim. `kind`: VENDOR_INVOICE | TAX_INVOICE (satu berkas aktif per jenis, unggahan baru menggantikan yang lama) | OTHER (default, boleh sampai 5 berkas)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const ofKind = pm.response.json().data.attachments.filter((a) => a.kind === 'TAX_INVOICE');",
+                  "pm.test('satu lampiran aktif TAX_INVOICE', () => pm.expect(ofKind.length).to.eql(1));"
                 ]
               }
             }

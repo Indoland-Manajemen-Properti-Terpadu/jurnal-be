@@ -82,3 +82,19 @@ test('isServiceOrder: only when every item is a service', () => {
   expect(rules.isServiceOrder([{ kind: 'SERVICE' }])).toBe(true);
   expect(rules.isServiceOrder([{ kind: 'SERVICE' }, { kind: 'GOODS' }])).toBe(false);
 });
+
+describe('winnerAfterUpdate', () => {
+  test('a winner sent is kept, null clears it', () => {
+    expect(rules.winnerAfterUpdate('v1', { fromRoute: 'SINGLE', toRoute: 'BIDDING', winner: 'v2' })).toBe('v2');
+    expect(rules.winnerAfterUpdate('v1', { fromRoute: 'BIDDING', winner: null })).toBeNull();
+  });
+
+  test('changing the route without a winner clears the saved one', () => {
+    expect(rules.winnerAfterUpdate('v1', { fromRoute: 'SINGLE', toRoute: 'BIDDING' })).toBeNull();
+  });
+
+  test('the same route, or no route sent, keeps the saved winner', () => {
+    expect(rules.winnerAfterUpdate('v1', { fromRoute: 'BIDDING', toRoute: 'BIDDING' })).toBe('v1');
+    expect(rules.winnerAfterUpdate('v1', { fromRoute: 'BIDDING' })).toBe('v1');
+  });
+});

@@ -32,6 +32,8 @@ router
   .post(...create, validate(validation.createPurchaseBill), checkPeriodLock, controller.createPurchaseBill)
   .get(...read, validate(validation.getPurchaseBills), controller.getPurchaseBills);
 
+// the numbers of a bill before it is recorded (nothing is saved); same permission as recording it
+router.post('/preview', ...create, validate(validation.previewPurchaseBill), controller.previewPurchaseBill);
 router.get('/sources', ...read, validate(validation.getBillableSources), controller.getBillableSources);
 router.get('/vendor-credits', ...creditRead, validate(validation.getVendorCredits), controller.getVendorCredits);
 

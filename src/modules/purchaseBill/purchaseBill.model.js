@@ -2,7 +2,15 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
-const { BILL_STATUS, BILL_SOURCE, VARIANCE_TYPE, CREDIT_SOURCE } = require('./purchaseBill.constant');
+const { BILL_STATUS, BILL_SOURCE, VARIANCE_TYPE, CREDIT_SOURCE, ATTACHMENT_KIND } = require('./purchaseBill.constant');
+
+const attachmentKindSchema = mongoose.Schema(
+  {
+    media: { type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: false, required: true },
+    kind: { type: String, enum: Object.values(ATTACHMENT_KIND), required: true },
+  },
+  { _id: false }
+);
 
 const billItemSchema = mongoose.Schema({
   // the order line this line bills (none for a bill without order)
@@ -128,6 +136,8 @@ const purchaseBillSchema = mongoose.Schema(
     tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: false }],
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+    // what each attachment is (vendor invoice, tax invoice, other); a media without an entry is OTHER
+    attachmentKinds: { type: [attachmentKindSchema], default: [] },
     voidReason: { type: String, trim: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },

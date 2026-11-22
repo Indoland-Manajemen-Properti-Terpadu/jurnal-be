@@ -69,6 +69,25 @@ const CREDIT_SOURCE = {
   RETURN: 'RETURN',
 };
 
+/**
+ * What an attachment of a bill is. A bill keeps one active vendor invoice and one active tax invoice (a new upload
+ * of that kind replaces the old one); `OTHER` attachments are only added.
+ */
+const ATTACHMENT_KIND = {
+  VENDOR_INVOICE: 'VENDOR_INVOICE',
+  TAX_INVOICE: 'TAX_INVOICE',
+  OTHER: 'OTHER',
+};
+
+const ATTACHMENT_KIND_LABEL = {
+  [ATTACHMENT_KIND.VENDOR_INVOICE]: 'Invoice vendor',
+  [ATTACHMENT_KIND.TAX_INVOICE]: 'Faktur pajak',
+  [ATTACHMENT_KIND.OTHER]: 'Lampiran lain',
+};
+
+/** Kinds that keep one active file each. */
+const SINGLE_ATTACHMENT_KINDS = [ATTACHMENT_KIND.VENDOR_INVOICE, ATTACHMENT_KIND.TAX_INVOICE];
+
 module.exports = {
   BILL_STATUS,
   BILL_STATUS_LABEL,
@@ -81,4 +100,7 @@ module.exports = {
   TOTAL_TOLERANCE_AMOUNT,
   VARIANCE_TYPE,
   CREDIT_SOURCE,
+  ATTACHMENT_KIND,
+  ATTACHMENT_KIND_LABEL,
+  SINGLE_ATTACHMENT_KINDS,
 };

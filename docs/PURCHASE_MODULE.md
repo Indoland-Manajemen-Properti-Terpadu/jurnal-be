@@ -54,6 +54,7 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 **Pengadaan** (`src/modules/purchaseRequest/procurement.rules.js`).
 - Bidding butuh minimal 3 penawaran lengkap bila nilai di atas Rp10 juta, selain itu 2. Kurang dari itu boleh dengan alasan (`belowMinQuotesReason`).
 - Vendor tunggal wajib alasan (`singleReason`); penawarannya otomatis menjadi pemenang.
+- Mengganti jalur (`route`) tanpa mengirim `winner` mengosongkan pemenang. Pemilihan pemenang tidak ditolak saat disimpan; aturan minimal penawaran dijaga saat pengadaan diajukan.
 - Pemenang satu vendor untuk seluruh permintaan. Pemenang yang bukan termurah wajib alasan (`reason`). Harga final di atas harga penawaran wajib catatan negosiasi.
 - Skor penawaran 1–5 per kriteria dengan bobot harga 45, spesifikasi 30, waktu 15, termin 10.
 - Penawaran menyimpan salinan termin pembayaran (`termSnapshot`) dan `withReceipt` (apakah pakai FPB/BAPP).
@@ -69,8 +70,11 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 - `RECEIPT`: dari satu atau beberapa FPB/BAPP vendor yang sama dengan termin yang sama; boleh ditambah baris `billOnly` PO-nya.
 - `ORDER`: dari PO/SPK `withReceipt = false` (pencocokan 2 arah).
 - `MANUAL`: tanpa PO (listrik, sewa); baris berisi produk atau akun; respons `noMatch: true`.
-- `GET /purchase-bills/sources?source=RECEIPT|ORDER&vendor=` mengembalikan dokumen yang siap difaktur beserta sisa qty dan kunci terminnya.
-- Jatuh tempo dari termin (dari tanggal penerimaan atau faktur), atau hari termin kontak.
+- `GET /purchase-bills/sources?source=RECEIPT|ORDER&vendor=` mengembalikan dokumen yang siap difaktur beserta sisa qty, kunci termin, termin terstruktur (`term`: nama, keterangan, `dueDays`, `dueBasis`, `hasDueTerm`, `dueText`) dan `dueDate` (hanya bila termin dihitung dari tanggal penerimaan; selain itu `null` dan dihitung dari tanggal faktur).
+- Jatuh tempo dari termin (dari tanggal penerimaan terakhir atau tanggal faktur), atau hari termin kontak.
+- Qty sebagian: kirim `items: [{ goodsReceipt, goodsReceiptItem, quantity }]` (atau `purchaseOrder` + `purchaseOrderItem`) alih-alih daftar `goodsReceipts`/`purchaseOrders`; batas atas sisa yang belum difaktur.
+- `POST /purchase-bills/preview` (body sama dengan create) mengembalikan angka faktur (DPP `taxBase`, PPN, total, PPh, `finalAmount`, `dueDate`, `variances`) tanpa menyimpan. Uang muka yang dipotong saat verifikasi tidak termasuk.
+- Lampiran punya jenis (`kind`): `VENDOR_INVOICE` dan `TAX_INVOICE` satu berkas aktif per jenis (unggahan baru menggantikan), `OTHER` ditambahkan. Keduanya opsional untuk verifikasi.
 - `post: true` membuat sekaligus memverifikasi.
 
 **Payment Request.** DP/CBD atas PO yang termin-nya punya uang muka (maksimal sisa DP PO), atau pelunasan satu atau lebih faktur vendor yang sama (maksimal sisa faktur dikurangi payment request lain yang masih berjalan). Approval `PURCHASE_PAYMENT`.
@@ -137,7 +141,7 @@ Role default: Accountant dan Payable Clerk (Accounting), Warehousing (Gudang/PIC
 | `/purchase-requests` | CRUD (cari nomor/keperluan/item; `readyForOrder`), `submit`, `verify`, `return`, `cancel`, `attachments` (`target` request/iom/quote); `PUT /:id/procurement`, `POST /:id/procurement/{submit,approve,reject,orders}` |
 | `/purchase-orders` | list, detail, `PUT` (draf), `send`, `close`, `void`, `print`, `attachments` |
 | `/goods-receipts` | create, list (`billable`), detail, `approve`, `reject`, `resubmit`, `void`, `attachments` |
-| `/purchase-bills` | create, `sources`, list, detail, `PUT` (draf), `verify`, `void`, `attachments`, `vendor-credits`, `credit-applications`, `payables/by-supplier` |
+| `/purchase-bills` | create, `preview`, `sources`, list, detail, `PUT` (draf), `verify`, `void`, `attachments`, `vendor-credits`, `credit-applications`, `payables/by-supplier` |
 | `/purchase-payment-requests` | CRUD, `submit`, `approve`, `reject`, `cancel`, `attachments` |
 | `/purchase-payments` | create dari payment request, list, detail, `PUT` (belum dibayar), `pay`, `void`, `print`, `attachments` |
 | `/purchase-returns` | CRUD, `post`, `refund`, `void`, `attachments` |

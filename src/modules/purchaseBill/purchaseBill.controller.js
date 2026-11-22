@@ -15,6 +15,11 @@ module.exports.createPurchaseBill = catchAsync(async (req, res) => {
   );
 });
 
+module.exports.previewPurchaseBill = catchAsync(async (req, res) => {
+  const result = await service.previewPurchaseBill(req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau faktur vendor', result);
+});
+
 module.exports.getBillableSources = catchAsync(async (req, res) => {
   const result = await service.getBillableSources(req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Dokumen yang siap difaktur', result);
@@ -61,7 +66,7 @@ module.exports.voidPurchaseBill = catchAsync(async (req, res) => {
 });
 
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
-  const doc = await service.addPurchaseBillAttachments(req.params.billId, req.files, req.site.id);
+  const doc = await service.addPurchaseBillAttachments(req.params.billId, req.files, req.body.kind, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', await service.toView(doc, req.site.id));
 });
 

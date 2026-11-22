@@ -18,7 +18,9 @@ const {
 } = require('./purchaseBill.constant');
 const { buildBillJournalLines } = require('./purchaseBill.journal');
 const { findTotalVariance, displayStatusOf } = require('./purchaseBill.calc');
-const { checkBillLines } = require('./purchaseBill.sources');
+const { checkBillLines, sourceTermOf } = require('./purchaseBill.sources');
+const { attachmentKindError, addKindedAttachments, withAttachmentKinds } = require('./purchaseBill.attachments');
+const MediasModule = require('../medias');
 const credit = require('./purchaseBill.credit');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_BILLABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
@@ -28,6 +30,7 @@ const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { GR_STATUS } = require('../goodsReceipt/goodsReceipt.constant');
 const { Contact } = require('../contact/contact.model');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
+const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { snapshotOf, termKey, dueDateFor, advanceToApply, SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { AMOUNT_TYPE, proportionalAmount } = require('../purchase/purchase.calc');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
@@ -55,8 +58,10 @@ const getPurchaseBillById = async (billId, site, { session } = {}) => {
 
 const baseView = (doc) => {
   const display = displayStatusOf(doc);
+  const { attachmentKinds, ...json } = doc.toJSON ? doc.toJSON() : doc;
   return {
-    ...(doc.toJSON ? doc.toJSON() : doc),
+    ...json,
+    attachments: withAttachmentKinds(json.attachments, attachmentKinds),
     statusLabel: BILL_STATUS_LABEL[doc.status],
     displayStatus: display,
     displayStatusLabel: BILL_DISPLAY_STATUS_LABEL[display],
@@ -731,6 +736,58 @@ const createPurchaseBill = async (data, site, actor) => {
   }
 };
 
+/**
+ * The numbers a new bill would get from this request, worked out exactly as `createPurchaseBill` does (same lines,
+ * prices, discount share, tax, withholding, term and due date) but without saving anything. The form shows them
+ * before the bill is recorded, so the screen and the saved bill agree.
+ * Not included: the paid down payments that verifying applies (they are applied on verify).
+ */
+const previewPurchaseBill = async (data, site) => {
+  const raw = [
+    ...(data.items || []),
+    ...(data.goodsReceipts || []).map((id) => ({ goodsReceipt: id })),
+    ...(data.purchaseOrders || []).map((id) => ({ purchaseOrder: id })),
+  ];
+  const docs = await loadDocuments(raw, site);
+  const lines = buildLines(data.source, expandRequest(data, docs), docs);
+  await assertLineAccounts(lines, site);
+  await common.assertItemReferences(lines, site);
+  const vendor = await resolveVendor(data, lines, docs, site);
+  // the documents are only held in memory here; they are never saved
+  const priced = await priceBill(data, lines, docs, vendor, site);
+  const withholding = await resolveWithholdingAccount(data, null, site);
+  const precision = await common.getPrecision(site);
+  return {
+    source: data.source,
+    vendor: { id: String(vendor._id), displayName: vendor.displayName },
+    transactionDate: data.transactionDate,
+    dueDate: priced.dueDate,
+    paymentTerm: priced.paymentTerm,
+    termSnapshot: priced.termSnapshot,
+    isPriceIncludeTax: priced.isPriceIncludeTax,
+    items: priced.items,
+    subtotal: priced.subtotal,
+    discountType: priced.discountType,
+    discountValue: priced.discountValue,
+    discountAmount: priced.discountAmount,
+    // DPP: what the tax is counted on (total before tax)
+    taxBase: round(priced.total - priced.taxAmount, precision),
+    taxAmount: priced.taxAmount,
+    total: priced.total,
+    withholdingType: priced.withholdingType,
+    withholdingValue: priced.withholdingValue,
+    withholdingAmount: priced.withholdingAmount,
+    ...withholding,
+    // accounts payable of the bill (before paid down payments are applied on verify)
+    finalAmount: priced.finalAmount,
+    vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
+    variances: priced.variances,
+    purchaseOrders: priced.purchaseOrders,
+    goodsReceipts: priced.goodsReceipts,
+    precision,
+  };
+};
+
 /** Rate (percent) of each tax id, for the prices of the billing sources. */
 const taxRatesOf = async (taxIds, site) => {
   const ids = [...new Set(taxIds.filter(Boolean).map((t) => String(idOf(t))))];
@@ -741,6 +798,26 @@ const taxRatesOf = async (taxIds, site) => {
     : [];
   const rates = new Map(taxes.map((t) => [String(t._id), t.rate]));
   return (tax) => (tax ? rates.get(String(idOf(tax))) || 0 : 0);
+};
+
+/** Description (keterangan) of the term master of each order's term, read once for the billing sources. */
+const termDescriptionsOf = async (orders, site) => {
+  const ids = [
+    ...new Set(
+      orders
+        .map((o) => o.termSnapshot && o.termSnapshot.paymentTerm)
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const terms = ids.length
+    ? await PaymentTerm.find({ _id: { $in: ids }, site })
+        .setOptions({ autopopulate: false })
+        .select('description')
+        .lean()
+    : [];
+  const descriptions = new Map(terms.map((t) => [String(t._id), t.description || '']));
+  return (snapshot) => (snapshot && snapshot.paymentTerm && descriptions.get(String(snapshot.paymentTerm))) || '';
 };
 
 /** Price fields of an order line for a billing source: unit price, tax and its rate, discount per unit. */
@@ -784,6 +861,7 @@ const getBillableSources = async (site, { vendor, source }) => {
       orders.flatMap((o) => o.items.map((i) => i.tax)),
       site
     );
+    const descriptionOf = await termDescriptionsOf(orders, site);
     return receipts
       .map((r) => {
         const order = orderOf.get(String(r.purchaseOrder));
@@ -803,6 +881,10 @@ const getBillableSources = async (site, { vendor, source }) => {
           purchaseOrder: order && { id: order.id, transactionNumber: order.transactionNumber },
           termKey: termKey(order && order.termSnapshot),
           termName: (order && order.termSnapshot && order.termSnapshot.name) || '',
+          ...sourceTermOf(order && order.termSnapshot, {
+            receiptDate: r.transactionDate,
+            description: descriptionOf(order && order.termSnapshot),
+          }),
           isPriceIncludeTax: !!(order && order.isPriceIncludeTax),
           lines,
           // bill-only lines of the order (shipping, down payment line) that can be added to this bill
@@ -818,6 +900,7 @@ const getBillableSources = async (site, { vendor, source }) => {
     orders.flatMap((o) => o.items.map((i) => i.tax)),
     site
   );
+  const descriptionOf = await termDescriptionsOf(orders, site);
   return orders
     .map((o) => ({
       id: o.id,
@@ -828,6 +911,7 @@ const getBillableSources = async (site, { vendor, source }) => {
       vendor: o.vendor,
       termKey: termKey(o.termSnapshot),
       termName: (o.termSnapshot && o.termSnapshot.name) || '',
+      ...sourceTermOf(o.termSnapshot, { description: descriptionOf(o.termSnapshot) }),
       isPriceIncludeTax: !!o.isPriceIncludeTax,
       lines: openOrderLines(o, rateOf, (i) => o.withReceipt === false || isBillOnly(i)),
     }))
@@ -1048,19 +1132,36 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
   }
 };
 
-/** Add uploaded files (invoice, tax invoice) to a bill that is not void. */
-const addPurchaseBillAttachments = async (billId, files, site) => {
+/**
+ * Add uploaded files of one kind to a bill that is not void. A vendor invoice or tax invoice replaces the active
+ * file of that kind; other attachments are added.
+ */
+const addPurchaseBillAttachments = async (billId, files, kind, site) => {
   const doc = await getPurchaseBillById(billId, site);
   if (doc.status === BILL_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada faktur yang dibatalkan');
   }
-  return common.addAttachments(doc, files, site);
+  if (!files || files.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada file yang diunggah');
+  const error = attachmentKindError(kind, files.length);
+  if (error) throw new ApiError(httpStatus.BAD_REQUEST, error);
+  const medias = await MediasModule.service.uploadFiles(files, site);
+  const next = addKindedAttachments(
+    { attachments: doc.attachments, attachmentKinds: doc.attachmentKinds },
+    medias.map((m) => m._id),
+    kind
+  );
+  doc.attachments = next.attachments;
+  doc.attachmentKinds = next.attachmentKinds;
+  await doc.save();
+  logger.info('Lampiran faktur vendor ditambahkan', { id: doc.id, kind, files: medias.length, replaced: next.replaced });
+  return getPurchaseBillById(billId, site);
 };
 
 module.exports = {
   toView,
   getPurchaseBillById,
   createPurchaseBill,
+  previewPurchaseBill,
   getBillableSources,
   getPurchaseBills,
   updatePurchaseBill,
