@@ -79,11 +79,23 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, '.');
     console.log('Data uji stok sebelumnya dibersihkan');
   }
 
-  // accounts the receipt posts to: Persediaan (1-10300) and a payable for the goods not yet billed
-  const inventory = await Account.findOne({ site: siteId, accountNumber: '1-10300' }).setOptions({ autopopulate: false });
-  const payable = await Account.findOne({ site: siteId, accountNumber: '2-10200' }).setOptions({ autopopulate: false });
-  await AccountMapping.updateOne({ site: siteId, key: 'inventory' }, { $set: { account: inventory._id } });
-  await AccountMapping.updateOne({ site: siteId, key: 'purchase_unbilled_payable' }, { $set: { account: payable._id } });
+  // accounts the receipt posts to: Persediaan and the payable of goods not yet billed. The mapping of the site wins;
+  // only an empty mapping is filled, from the usual account numbers, so a site with its own chart is left as it is.
+  const accountOfMapping = async (key, fallbackNumber) => {
+    const mapping = await AccountMapping.findOne({ site: siteId, key }).setOptions({ autopopulate: false });
+    if (mapping && mapping.account) return mapping.account;
+    const account = await Account.findOne({ site: siteId, accountNumber: fallbackNumber }).setOptions({
+      autopopulate: false,
+    });
+    if (!account)
+      throw new Error(
+        `Pemetaan akun "${key}" kosong dan akun ${fallbackNumber} tidak ada. Atur pemetaannya di Settings > Account Mappings dulu.`
+      );
+    await AccountMapping.updateOne({ site: siteId, key }, { $set: { account: account._id } });
+    return account._id;
+  };
+  const inventory = { _id: await accountOfMapping('inventory', '1-10300') };
+  await accountOfMapping('purchase_unbilled_payable', '2-10200');
 
   // people in charge
   const users = {};
