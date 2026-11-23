@@ -46,10 +46,12 @@ const getBrowser = () => {
 /**
  * Render HTML to a PDF buffer with headless Chromium.
  * @param {string} html
- * @param {{format?: string, landscape?: boolean, margin?: string|Object}} [options] margin: one size for all sides, or {top,right,bottom,left}
+ * @param {{format?: string, landscape?: boolean, margin?: string|Object, footerTemplate?: string}} [options] margin: one
+ *   size for all sides, or {top,right,bottom,left}. footerTemplate: HTML printed in the bottom margin of every page
+ *   (inline styles only; `<span class="pageNumber">` / `<span class="totalPages">` are filled by Chromium)
  * @returns {Promise<Buffer>}
  */
-const htmlToPdf = async (html, { format = 'A4', landscape = false, margin = '15mm' } = {}) => {
+const htmlToPdf = async (html, { format = 'A4', landscape = false, margin = '15mm', footerTemplate } = {}) => {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
@@ -60,6 +62,7 @@ const htmlToPdf = async (html, { format = 'A4', landscape = false, margin = '15m
       format,
       landscape,
       printBackground: true,
+      ...(footerTemplate ? { displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate } : {}),
       margin: typeof margin === 'string' ? { top: margin, right: margin, bottom: margin, left: margin } : margin,
     });
     return Buffer.from(pdf);

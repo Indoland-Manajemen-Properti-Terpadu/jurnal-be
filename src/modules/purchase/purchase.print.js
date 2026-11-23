@@ -5,9 +5,8 @@ const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
 const ApiError = require('../../utils/ApiError');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
-const { PO_STATUS_LABEL } = require('../purchaseOrder/purchaseOrder.constant');
-const { buildPurchaseOrderHtml } = require('../purchaseOrder/purchaseOrder.pdf');
-const { refsOf, usersOf, pick } = require('./purchase.refs');
+const { buildPurchaseOrderHtml, buildPurchaseOrderFooter } = require('../purchaseOrder/purchaseOrder.pdf');
+const { usersOf, pick } = require('./purchase.refs');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 
@@ -80,54 +79,89 @@ const toPdfBuffer = async (html) => {
   }
 };
 
-/** The vendor block of an order PDF: name, NPWP, contact person, phone, address and first bank account. */
+/** The vendor block of an order PDF: name, contact person, email, phone, NPWP and first bank account. */
 const vendorBlock = (contact) => {
   if (!contact) return {};
   const person = contact.fullName
     ? [contact.fullName.firstName, contact.fullName.middleName, contact.fullName.lastName].filter(Boolean).join(' ')
     : '';
   const bank = (contact.bankAccounts || [])[0];
-  const billing = contact.addresses && contact.addresses.billing;
   return {
     name: contact.companyName || contact.displayName,
     npwp: contact.npwp,
     // the contact person when the vendor is a company
     pic: contact.companyName && person && person !== contact.companyName ? person : '',
-    phone: contact.phones && (contact.phones.mobile || contact.phones.telephone),
-    address: billing && billing.general,
+    email: (contact.emails || []).find(Boolean) || '',
+    phone: contact.phones && (contact.phones.telephone || contact.phones.mobile),
     bank: bank
       ? [bank.bankName, bank.accountNumber, bank.accountHolder && `a.n. ${bank.accountHolder}`].filter(Boolean).join(' ')
       : '',
   };
 };
 
+/** Role of the approval of the last level of a document (the procurement), e.g. "Building Manager". */
+const lastApproverTitle = (doc) => {
+  const approvals = (doc && doc.approvals) || [];
+  if (!approvals.length) return '';
+  const last = approvals.reduce((a, b) => (b.level > a.level ? b : a));
+  const level = (doc.approvalPlan || [])[last.level];
+  const role = level && (level.roles || []).find((r) => String(r.role) === String(last.role));
+  return (role && role.name) || (level && level.name) || '';
+};
+
 /**
- * PDF of a purchase order (PO) or work order (SPK).
+ * PDF of a purchase order (PO) or work order (SPK), laid out like the prototype's print.
  * @returns {Promise<{buffer: Buffer, filename: string}>}
  */
 const printPurchaseOrder = async (orderId, site) => {
   const po = await PurchaseOrder.findOne({ _id: orderId, site });
   if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
-  const [precision, requests, users, siteDoc] = await Promise.all([
+  const warehouse = po.warehouse && typeof po.warehouse === 'object' ? po.warehouse : null;
+  const [precision, setting, request, users, siteDoc] = await Promise.all([
     settingService.getDecimalPrecision(site),
-    refsOf('PurchaseRequest', [po.purchaseRequest], site),
-    usersOf([po.createdBy]),
+    settingService.getGeneralSetting(site),
+    po.purchaseRequest
+      ? mongoose.models.PurchaseRequest.findOne({ _id: po.purchaseRequest, site })
+          .setOptions({ autopopulate: false })
+          .select('transactionNumber approvals approvalPlan')
+          .lean()
+      : null,
+    usersOf([po.createdBy, warehouse && warehouse.picUserId]),
     mongoose.models.Site ? mongoose.models.Site.findById(site).select('name').lean() : null,
   ]);
+  const shipTo = warehouse
+    ? {
+        name: warehouse.name,
+        code: warehouse.code,
+        address: warehouse.address,
+        city: [warehouse.city, warehouse.postalCode].filter(Boolean).join(' '),
+        pic: (pick(users, warehouse.picUserId) || {}).name,
+        phone: warehouse.phone,
+      }
+    : null;
+  const order = po.toObject();
   const html = buildPurchaseOrderHtml({
-    order: po.toObject(),
-    statusLabel: PO_STATUS_LABEL[po.status],
+    order,
+    company: {
+      name: siteDoc && siteDoc.name,
+      address: setting && setting.companyAddress,
+      npwp: setting && setting.companyNpwp,
+      phone: setting && setting.companyPhone,
+    },
     vendor: vendorBlock(po.vendor),
-    warehouse: (po.warehouse && po.warehouse.name) || po.deliveryAddress,
-    requestNumber: (pick(requests, po.purchaseRequest) || {}).transactionNumber,
+    shipTo,
+    requestNumber: request && request.transactionNumber,
     taxRates: po.items.map((i) => i.tax && i.tax.rate),
     createdBy: pick(users, po.createdBy),
-    siteName: siteDoc && siteDoc.name,
+    approverTitle: lastApproverTitle(request),
     precision,
   });
   let buffer;
   try {
-    buffer = await htmlToPdf(html, { margin: '0' });
+    buffer = await htmlToPdf(html, {
+      margin: { top: '12mm', right: '16mm', bottom: '18mm', left: '16mm' },
+      footerTemplate: buildPurchaseOrderFooter(order),
+    });
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
   }
