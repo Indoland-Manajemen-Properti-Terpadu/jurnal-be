@@ -29,6 +29,15 @@ router
   .route('/accounts')
   .get(accessMiddleware(validate(productValidation.getProductAccounts), productController.getProductAccounts).read);
 
+// Stock of one product per warehouse, for the product screen: whoever may see products, warehouses or stock
+router.get(
+  '/:productId/stock',
+  auth(),
+  menuAccess.any([MENU.PRODUCT, MENU.STOCK, MENU.STOCK_CARD], ACCESS_METHOD.READ),
+  validate(productValidation.getProductStock),
+  productController.getProductStock
+);
+
 router
   .route('/:productId')
   .get(accessMiddleware(validate(productValidation.getProductDetail), productController.getProductDetail).read)

@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const { removeFile } = require('../../utils/multer');
 const productService = require('./product.service');
+const stockQueryService = require('../stock/stock.query.service');
 
 module.exports.createProduct = catchAsync(async (req, res) => {
   const payload = {
@@ -31,6 +32,15 @@ module.exports.getProducts = catchAsync(async (req, res) => {
   });
   return ApiResponse.success(res, httpStatus.OK, 'Get products success', result);
 });
+
+module.exports.getProductStock = catchAsync(async (req, res) =>
+  ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Stok produk per gudang',
+    await stockQueryService.getProductStock(req.site.id, req.params.productId)
+  )
+);
 
 module.exports.getProductAccounts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;

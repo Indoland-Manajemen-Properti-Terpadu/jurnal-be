@@ -6,8 +6,21 @@ const day = Joi.string()
   .pattern(/^\d{4}-\d{2}-\d{2}$/)
   .message('Format tanggal harus YYYY-MM-DD');
 
+// several movement types: `types=RECEIPT&types=SALE` or `types=RECEIPT,SALE`
+const movementTypes = Joi.custom((value) => {
+  const list = (Array.isArray(value) ? value : String(value).split(',')).map((t) => String(t).trim()).filter(Boolean);
+  const unknown = list.find((t) => !Object.values(MOVEMENT_TYPE).includes(t));
+  if (unknown) throw new Error(`"types" memuat jenis mutasi yang tidak dikenal: ${unknown}`);
+  return list;
+});
+
 module.exports.getBalances = {
-  query: Joi.object().keys({ asOf: day, warehouse: Joi.string().custom(objectId), q: Joi.string().trim().allow('') }),
+  query: Joi.object().keys({
+    asOf: day,
+    warehouse: Joi.string().custom(objectId),
+    q: Joi.string().trim().allow(''),
+    categoryId: Joi.string().custom(objectId),
+  }),
 };
 
 module.exports.getMovements = {
@@ -15,8 +28,11 @@ module.exports.getMovements = {
     startDate: day,
     endDate: day,
     product: Joi.string().custom(objectId),
+    categoryId: Joi.string().custom(objectId),
     warehouse: Joi.string().custom(objectId),
     type: Joi.string().valid(...Object.values(MOVEMENT_TYPE)),
+    types: movementTypes,
+    search: Joi.string().trim().max(100).allow(''),
     page: Joi.number().integer().min(1),
     limit: Joi.number().integer().min(1).max(100),
   }),
@@ -38,8 +54,12 @@ module.exports.exportMovements = {
     startDate: day,
     endDate: day,
     product: Joi.string().custom(objectId),
+    categoryId: Joi.string().custom(objectId),
     warehouse: Joi.string().custom(objectId),
     type: Joi.string().valid(...Object.values(MOVEMENT_TYPE)),
+    types: movementTypes,
+    search: Joi.string().trim().max(100).allow(''),
+    q: Joi.string().trim().allow(''),
   }),
 };
 

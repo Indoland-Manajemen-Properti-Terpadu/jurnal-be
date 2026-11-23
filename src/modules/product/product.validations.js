@@ -61,6 +61,12 @@ module.exports.getProducts = {
   }),
 };
 
+module.exports.getProductStock = {
+  params: Joi.object().keys({
+    productId: Joi.string().custom(objectId).required(),
+  }),
+};
+
 module.exports.getProductDetail = {
   params: Joi.object().keys({
     productId: Joi.string().custom(objectId).required(),

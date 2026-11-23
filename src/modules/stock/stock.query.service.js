@@ -17,10 +17,12 @@ const { Account } = require('../account/account.model');
 const settingService = require('../setting/setting.service');
 const common = require('../purchase/purchase.common');
 const { roundMoney } = require('../../utils/money');
+const { stockStatus } = require('../warehouse/warehouse.rules');
 const ApiError = require('../../utils/ApiError');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 const oid = (value) => new mongoose.Types.ObjectId(String(value));
+const escapeRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** End of a `YYYY-MM-DD` day in the app's calendar. */
 const endOfDay = (date) => moment.tz(date, APP_TIMEZONE).endOf('day').toDate();
@@ -148,8 +150,10 @@ const getReconciliation = async (site, balances, trackedProducts, asOf, precisio
  * @param {string} [query.asOf] - `YYYY-MM-DD`, default now
  * @param {string} [query.warehouse] - only this warehouse
  * @param {string} [query.q] - product name or SKU
+ * @param {string} [query.categoryId] - product category: only its products are listed (the cards and the
+ *   reconciliation stay over the whole site)
  */
-const getBalances = async (site, { asOf, warehouse, q } = {}) => {
+const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
   const [balances, allBalances, precision, warehouses, mins, tracked] = await Promise.all([
     loadBalances(site, { asOf, warehouse }),
     // the reconciliation is over the whole site, whatever warehouse is shown
@@ -167,6 +171,12 @@ const getBalances = async (site, { asOf, warehouse, q } = {}) => {
     (await loadProducts(site, { _id: { $in: strays } })).forEach((p) => products.set(String(p._id), productInfo(p)));
 
   let rows = buildBalanceRows(balances, products);
+  if (categoryId) {
+    const inCategory = new Set(
+      (await Product.distinct('_id', { site, deleted: false, productCategory: categoryId })).map(String)
+    );
+    rows = rows.filter((r) => inCategory.has(String(r.id)));
+  }
   if (q) {
     const needle = String(q).toLowerCase();
     rows = rows.filter((r) => `${r.name} ${r.sku || ''}`.toLowerCase().includes(needle));
@@ -229,13 +239,44 @@ const roundBreakdown = (b, precision) => ({
  * The "Riwayat mutasi" tab, newest first. Quantities in and out are totalled only when one product is chosen:
  * quantities of different products have different units.
  * @param {string} site
- * @param {Object} [query] - startDate, endDate (`YYYY-MM-DD`), product, warehouse, type (a movement type), page, limit
+/** Ids of the documents (receipts, transfers, opnames) whose number contains the text. */
+const sourceIdsOfDocuments = async (site, text) => {
+  const number = { $regex: escapeRegex(text), $options: 'i' };
+  const [receipts, transfers, opnames] = await Promise.all([
+    GoodsReceipt.find({ site, transactionNumber: number })
+      .setOptions({ autopopulate: false })
+      .select('_id')
+      .limit(500)
+      .lean(),
+    StockTransfer.find({ site, transactionNumber: number }).select('_id').limit(500).lean(),
+    StockOpname.find({ site, number }).select('_id').limit(500).lean(),
+  ]);
+  return [...receipts, ...transfers, ...opnames].map((d) => d._id);
+};
+
+/**
+ * The "Riwayat mutasi" tab, newest first. Quantities in and out are totalled only when one product is chosen:
+ * quantities of different products have different units.
+ * @param {string} site
+ * @param {Object} [query] - startDate, endDate (`YYYY-MM-DD`), product, categoryId (product category), warehouse,
+ *   type (one movement type), types (several), search (part of the document number), page, limit
  */
 const getMovements = async (site, query = {}) => {
   const filter = { site: oid(site) };
-  if (query.product) filter.product = oid(query.product);
+  const and = [];
+  if (query.product) and.push({ product: oid(query.product) });
+  if (query.categoryId) {
+    and.push({
+      product: { $in: await Product.distinct('_id', { site, deleted: false, productCategory: query.categoryId }) },
+    });
+  }
   if (query.warehouse) filter.warehouse = oid(query.warehouse);
-  if (query.type) filter.type = query.type;
+  const types = [...(query.types || []), ...(query.type ? [query.type] : [])];
+  if (types.length > 0) filter.type = { $in: [...new Set(types)] };
+  if (query.search && String(query.search).trim()) {
+    and.push({ sourceId: { $in: await sourceIdsOfDocuments(site, String(query.search).trim()) } });
+  }
+  if (and.length > 0) filter.$and = and;
   if (query.startDate || query.endDate) {
     filter.movementDate = {};
     if (query.startDate) filter.movementDate.$gte = startOfDay(query.startDate);
@@ -306,6 +347,7 @@ const getMovements = async (site, query = {}) => {
       count: total.count,
       inValue: roundMoney(total.inValue, precision),
       outValue: roundMoney(total.outValue, precision),
+      // quantities of different products have different units: only for one chosen product
       ...(query.product && { inQty: total.inQty, outQty: total.outQty }),
     },
   };
@@ -371,6 +413,57 @@ const getStockCard = async (site, query) => {
   };
 };
 
+/**
+ * Stock of one product per warehouse: quantity, minimum, status and the last posted opname that counted it. Values
+ * (cost, value) are left out: this is for the product screen, which shows quantities.
+ */
+const getProductStock = async (site, productId) => {
+  const [product] = await loadProducts(site, { _id: productId });
+  if (!product) throw new ApiError(httpStatus.NOT_FOUND, 'Produk tidak ditemukan');
+  const [balances, warehouses, mins, opnames] = await Promise.all([
+    StockBalance.find({ site, product: productId }).select('warehouse quantity').lean(),
+    Warehouse.find({ site }).sort({ code: 1 }).select('code name isActive isDefault').lean(),
+    WarehouseMinStock.find({ site, product: productId }).lean(),
+    StockOpname.find({ site, status: 'posted', 'lines.product': productId })
+      .sort({ date: -1 })
+      .select('number date warehouse')
+      .lean(),
+  ]);
+  const quantityOf = new Map(balances.map((b) => [String(b.warehouse), b.quantity]));
+  const minOf = new Map(mins.map((m) => [String(m.warehouse), m.minQty]));
+  const lastOpnameOf = new Map();
+  opnames.forEach((o) => {
+    if (!lastOpnameOf.has(String(o.warehouse))) {
+      lastOpnameOf.set(String(o.warehouse), { id: String(o._id), number: o.number, date: o.date });
+    }
+  });
+  // an active warehouse always, an inactive one only while it still holds the product
+  const rows = warehouses
+    .filter((w) => w.isActive || quantityOf.get(String(w._id)) > 0)
+    .map((w) => {
+      const quantity = quantityOf.get(String(w._id)) || 0;
+      const minQty = minOf.get(String(w._id)) || 0;
+      const status = stockStatus(quantity, minQty);
+      return {
+        id: String(w._id),
+        code: w.code,
+        name: w.name,
+        isActive: w.isActive,
+        isDefault: w.isDefault,
+        quantity,
+        minQty,
+        status,
+        belowMin: status === 'di_bawah_minimum',
+        lastOpname: lastOpnameOf.get(String(w._id)) || null,
+      };
+    });
+  return {
+    product: { ...productInfo(product), isTracked: !!(product.inventoryInfo && product.inventoryInfo.isTracked) },
+    totalQty: rows.reduce((sum, r) => sum + r.quantity, 0),
+    warehouses: rows,
+  };
+};
+
 /** Products that have stock in a warehouse on a day: what a transfer from there can pick. */
 const getAvailableStock = async (site, warehouse, date) => {
   const balances = (await loadBalances(site, { asOf: date, warehouse })).filter((b) => b.quantity > 0);
@@ -387,4 +480,4 @@ const getAvailableStock = async (site, warehouse, date) => {
     .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 };
 
-module.exports = { loadBalances, getBalances, getMovements, getStockCard, getAvailableStock };
+module.exports = { loadBalances, getBalances, getMovements, getStockCard, getProductStock, getAvailableStock };
