@@ -188,6 +188,8 @@ const createFromProcurement = async (request, site, userId, session) => {
         purchaseRequest: request._id,
         quote: quote._id,
         isService,
+        // goods go where the request says; a work order has no stock, so no warehouse
+        warehouse: isService ? null : idOf(request.deliveryWarehouse),
         withReceipt: quote.withReceipt !== false,
         paymentTerm: quote.paymentTerm || null,
         termSnapshot: snapshot,

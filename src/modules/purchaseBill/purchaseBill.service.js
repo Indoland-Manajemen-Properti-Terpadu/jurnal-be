@@ -20,6 +20,7 @@ const { buildBillJournalLines } = require('./purchaseBill.journal');
 const { findTotalVariance, displayStatusOf } = require('./purchaseBill.calc');
 const { checkBillLines, sourceTermOf } = require('./purchaseBill.sources');
 const { attachmentKindError, addKindedAttachments, withAttachmentKinds } = require('./purchaseBill.attachments');
+const { verificationErrors } = require('./purchaseBill.verification');
 const MediasModule = require('../medias');
 const credit = require('./purchaseBill.credit');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
@@ -578,6 +579,15 @@ const applyAdvances = async (bill, docs, site, actorId, session) => {
  */
 const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site, actor, session) => {
   common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya faktur draf yang bisa diverifikasi');
+  // the vendor's papers must be on the bill; the answer names each missing field so the screen can mark it
+  const missing = verificationErrors(bill);
+  if (missing.length > 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Lengkapi data faktur sebelum diverifikasi: ${missing.map((e) => e.message).join('; ')}`,
+      missing
+    );
+  }
   assertDifferentUser(
     bill.createdBy,
     actor,

@@ -90,6 +90,8 @@ const purchaseRequestSchema = mongoose.Schema(
     requiredDate: { type: Date },
     department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', autopopulate: true, default: null },
     purpose: { type: String, trim: true, default: '' },
+    // where the goods are delivered; set for a request with goods, null for services only. It passes on to the order
+    deliveryWarehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', autopopulate: false, default: null },
     // internal memo (IOM) that backs the request
     iom: {
       number: { type: String, trim: true, default: '' },

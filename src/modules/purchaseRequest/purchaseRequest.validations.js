@@ -24,6 +24,8 @@ const requestFields = {
   iom: Joi.object().keys({ number: text(100), date: Joi.date().allow(null) }),
   items: Joi.array().items(requestItem).min(1).required(),
   memo: text(2000),
+  // where the goods go (an active warehouse); empty means the main warehouse. Ignored when every item is a service
+  deliveryWarehouseId: id.allow('', null),
 };
 
 const createPurchaseRequest = { body: Joi.object().keys(requestFields) };

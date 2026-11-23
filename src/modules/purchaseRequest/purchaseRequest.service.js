@@ -27,6 +27,8 @@ const { APPLIES_TO } = require('../paymentTerm/paymentTerm.constant');
 const { Tax } = require('../tax/tax.model');
 const { refsOf, usersOf, pick } = require('../purchase/purchase.refs');
 const { buildPlan } = require('../approval/approval.engine');
+const warehouseService = require('../warehouse/warehouse.service');
+const { ITEM_KIND } = require('./purchaseRequest.constant');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'requiredDate'];
 
@@ -50,6 +52,20 @@ const assertItems = (items) => {
       throw new ApiError(httpStatus.BAD_REQUEST, `Item ${index + 1}: pilih produk atau isi deskripsi`);
     }
   });
+};
+
+/** A request that is only services has no goods to deliver. */
+const hasGoods = (items) => (items || []).some((item) => item.kind !== ITEM_KIND.SERVICE);
+
+/**
+ * The delivery warehouse of a request: for goods the one asked for (an active warehouse of the site), else the main
+ * warehouse; none for services only. `asked` is `undefined` when the caller did not send the field, so an edit keeps
+ * the warehouse it had.
+ */
+const resolveDelivery = async (items, asked, current, site) => {
+  if (!hasGoods(items)) return null;
+  const wanted = asked === undefined ? idOf(current) : asked || null;
+  return (await warehouseService.resolveWarehouse(site, wanted)).id;
 };
 
 const normalizeItems = (items) =>
@@ -171,13 +187,16 @@ const procurementView = async (doc, site) => {
 
 /** A request as the frontend needs it: labels, the approval of the procurement and the comparison. */
 const toView = async (doc, actor, site) => {
-  const [users, orders] = await Promise.all([
+  const [users, orders, warehouses] = await Promise.all([
     usersOf([doc.requester, doc.createdBy, doc.verifiedBy, doc.returnedBy]),
     refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
+    refsOf('Warehouse', [doc.deliveryWarehouse], site),
   ]);
   return {
     ...(await common.withApprovalView(doc, actor, site)),
     statusLabel: PR_STATUS_LABEL[doc.status],
+    deliveryWarehouseId: doc.deliveryWarehouse ? String(idOf(doc.deliveryWarehouse)) : null,
+    deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
     isOwner: isOwner(doc, actor),
     requesterInfo: pick(users, doc.requester || doc.createdBy),
     verifiedByInfo: pick(users, doc.verifiedBy),
@@ -197,6 +216,8 @@ const createPurchaseRequest = async (data, site, actor) => {
   assertItems(data.items);
   await common.assertItemReferences(data.items, site);
   if (data.department) await departmentService.assertUsable(data.department, site);
+  const { deliveryWarehouseId, ...fields } = data;
+  const deliveryWarehouse = await resolveDelivery(data.items, deliveryWarehouseId, null, site);
 
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -205,7 +226,8 @@ const createPurchaseRequest = async (data, site, actor) => {
     const [doc] = await PurchaseRequest.create(
       [
         {
-          ...data,
+          ...fields,
+          deliveryWarehouse,
           items: normalizeItems(data.items),
           site,
           transactionNumber,
@@ -262,17 +284,24 @@ const getPurchaseRequests = async (site, query, actor) => {
     // vendor, department, products and units as objects, like the detail
     autopopulate: true,
   });
-  const [users, orders] = await Promise.all([
+  const [users, orders, warehouses] = await Promise.all([
     usersOf(result.results.flatMap((d) => [d.requester, d.createdBy])),
     refsOf(
       'PurchaseOrder',
       result.results.flatMap((d) => d.purchaseOrders || []),
       site
     ),
+    refsOf(
+      'Warehouse',
+      result.results.map((d) => d.deliveryWarehouse),
+      site
+    ),
   ]);
   result.results = result.results.map((doc) => ({
     ...doc.toJSON(),
     statusLabel: PR_STATUS_LABEL[doc.status],
+    deliveryWarehouseId: doc.deliveryWarehouse ? String(idOf(doc.deliveryWarehouse)) : null,
+    deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
     requesterInfo: pick(users, doc.requester || doc.createdBy),
     purchaseOrderRefs: (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
     readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
@@ -290,8 +319,9 @@ const updatePurchaseRequest = async (requestId, data, site, actor) => {
     await common.assertItemReferences(data.items, site);
   }
   if (data.department) await departmentService.assertUsable(data.department, site);
-  const { items, iom, ...rest } = data;
+  const { items, iom, deliveryWarehouseId, ...rest } = data;
   Object.assign(doc, rest);
+  doc.deliveryWarehouse = await resolveDelivery(items || doc.items, deliveryWarehouseId, doc.deliveryWarehouse, site);
   if (iom) Object.assign(doc.iom, iom);
   if (items) doc.items = normalizeItems(items);
   doc.updatedBy = actorId(actor);
@@ -306,6 +336,8 @@ const submitPurchaseRequest = async (requestId, site, actor) => {
   assertItems(doc.items);
   if (!doc.department) throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih departemen sebelum mengajukan');
   if (!(doc.purpose || '').trim()) throw new ApiError(httpStatus.BAD_REQUEST, 'Isi keperluan sebelum mengajukan');
+  // a request saved before delivery locations existed gets the main warehouse here
+  doc.deliveryWarehouse = await resolveDelivery(doc.items, undefined, doc.deliveryWarehouse, site);
   doc.status = PR_STATUS.SUBMITTED;
   doc.submittedOn = new Date();
   doc.updatedBy = actorId(actor);
