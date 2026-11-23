@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./goodsReceipt.service');
+const { printGoodsReceipt } = require('../purchase/purchase.print');
 
 const id = (req) => req.params.receiptId;
 const view = (doc, req) => service.toView(doc, req.user, req.site.id);
@@ -44,4 +45,14 @@ module.exports.voidGoodsReceipt = catchAsync(async (req, res) => {
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
   const doc = await service.addGoodsReceiptAttachments(id(req), req.files, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', await view(doc, req));
+});
+
+module.exports.printGoodsReceipt = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printGoodsReceipt(id(req), req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
 });

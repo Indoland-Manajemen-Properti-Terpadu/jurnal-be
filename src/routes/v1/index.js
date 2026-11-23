@@ -32,6 +32,7 @@ const WarehouseModule = require('../../modules/warehouse');
 const StockModule = require('../../modules/stock');
 const PaymentTermModule = require('../../modules/paymentTerm');
 const DepartmentModule = require('../../modules/department');
+const CompanyProfileModule = require('../../modules/companyProfile');
 const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
 const SaleModule = require('../../modules/sale');
@@ -180,6 +181,10 @@ const defaultRoutes = [
     route: PaymentTermModule.routes,
   },
   // before '/settings', which would take the path first
+  {
+    path: '/settings/company-profile',
+    route: CompanyProfileModule.routes,
+  },
   {
     path: '/settings/opname-accounts',
     route: StockModule.opnameAccountsRouter,

@@ -46,6 +46,7 @@ router.get(
   controller.exportPayablesBySupplier
 );
 
+router.get('/:billId/print', ...read, validate(validation.getPurchaseBill), controller.printPurchaseBill);
 router
   .route('/:billId')
   .get(...read, validate(validation.getPurchaseBill), controller.getPurchaseBill)

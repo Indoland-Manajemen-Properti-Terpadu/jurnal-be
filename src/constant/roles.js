@@ -30,6 +30,8 @@ const MENU = {
   SETTING_SITE: 'JP-SETT-SITE',
   // departments (master data) chosen on purchase requests
   SETTING_DEPARTMENT: 'JP-SETT-DEPT',
+  // company identity (name, address, NPWP, logo) printed on documents
+  SETTING_COMPANY: 'JP-SETT-COMPANY',
   PETTY_CASH: 'JP-PC',
   PETTY_CASH_VOUCHER: 'JP-PC-VCH',
   PETTY_CASH_COUNT: 'JP-PC-CNT',

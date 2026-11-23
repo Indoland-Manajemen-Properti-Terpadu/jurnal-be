@@ -113,10 +113,6 @@ const generalSettingSchema = mongoose.Schema(
     // freight (ongkir) of a goods purchase: `capitalize` adds it to the cost of the stock (PSAK 14, default), `expense`
     // books it at once on the shipping account (for a company whose freight is small)
     purchaseFreightPolicy: { type: String, enum: ['capitalize', 'expense'], default: 'capitalize' },
-    // company identity printed on the header of documents (PO/SPK PDF); empty lines are left out
-    companyAddress: { type: String, trim: true, default: '' },
-    companyNpwp: { type: String, trim: true, default: '' },
-    companyPhone: { type: String, trim: true, default: '' },
   },
   {
     timestamps: true,

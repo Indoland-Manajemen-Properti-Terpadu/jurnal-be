@@ -245,6 +245,18 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.SETTING_COMPANY,
+    name: 'Profil Perusahaan',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Identitas perusahaan yang dicetak di kepala dokumen (PDF PO/SPK, FPPBJ, FPB/BAPP, faktur pembelian): nama, alamat, NPWP, telepon, email, dan logo.',
+    actions: {
+      read: 'Melihat profil perusahaan.',
+      update: 'Mengubah nama, alamat, NPWP, dan kontak perusahaan, serta mengunggah atau menghapus logo.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.SETTING_DEPARTMENT,
     name: 'Departemen',
     parentMenuId: MENU.SETTING,

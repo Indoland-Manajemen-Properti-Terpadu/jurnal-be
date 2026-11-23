@@ -64,7 +64,9 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 
 **PO / SPK** dibuat otomatis sebagai draf saat approval pengadaan tingkat terakhir, dalam transaksi yang sama (seperti prototipe); FPPBJ langsung `COMPLETED` dan respons approval berisi `purchaseOrders`. "Buat pesanan" (`POST /purchase-requests/:id/procurement/orders`) hanya cadangan untuk pengadaan disetujui yang belum punya pesanan (`GET /purchase-requests?readyForOrder=true`). Tidak ada PO manual tanpa pengadaan. SPK bila semua item jasa. Baris dipecah menurut termin (`paymentTerm.schedule.js`): sekali tagih (`FULL`), termin (`TERM`), berkala (`PERIOD` dengan tanggal periode), retensi (`RETENTION`, ditagih setelah masa pemeliharaan), dan uang muka di luar termin (`ADVANCE`). Ongkos kirim menjadi baris `billOnly` ke akun `purchase_shipping`. PO draf hanya bisa diubah tanggal, gudang, alamat, dan catatan; harga mengikuti pengadaan. Void PO mengembalikan FPPBJ ke pengadaan (draf).
 
-**PDF PO/SPK** (`GET /purchase-orders/:id/print`, `purchaseOrder.pdf.js`) mengikuti cetakan prototipe: identitas perusahaan (nama site + `companyAddress`, `companyNpwp`, `companyPhone` di pengaturan umum), tanggal, termin, no. permintaan, vendor, gudang tujuan (PO) atau lingkup pekerjaan (SPK), baris, terbilang, ketentuan, tanda tangan (pembuat, peran approver terakhir pengadaan, PIC vendor), dan nomor halaman.
+**PDF dokumen pembelian** (`GET /:id/print` pada `/purchase-orders`, `/purchase-requests`, `/goods-receipts`, `/purchase-bills`) memakai satu tata letak (`purchase/purchase.pdfLayout.js`), nomor halaman di footer setiap halaman. FPPBJ tanpa harga; FPB berisi qty dipesan/diterima/ditolak; BAPP berisi nilai lingkup pekerjaan dan status persetujuan; faktur berisi dokumen sumber per baris, potongan retur/uang muka, Payment Request, dan sisa hutang. FPPBJ hanya bisa dicetak pemohonnya kecuali punya hak lihat semua.
+
+**PDF PO/SPK** (`GET /purchase-orders/:id/print`, `purchaseOrder.pdf.js`) mengikuti cetakan prototipe: identitas perusahaan dari Pengaturan > Profil Perusahaan (`/settings/company-profile`, menu `JP-SETT-COMPANY`: nama, alamat, kota, NPWP, telepon, logo; logo menggantikan kotak inisial), tanggal, termin, no. permintaan, vendor, gudang tujuan (PO) atau lingkup pekerjaan (SPK), baris, terbilang, ketentuan, tanda tangan (pembuat, peran approver terakhir pengadaan, PIC vendor), dan nomor halaman.
 
 **Kirim ke vendor** (`POST /purchase-orders/:id/send`) punya dua opsi. `{ sendEmail: false, note? }` hanya mengubah status menjadi `SENT` (PDF dikirim ke vendor dengan cara lain). `{ sendEmail: true (default), to?, cc?, note? }` mengirim email berisi PDF PO/SPK ke email vendor di Kontak (atau alamat `to`) dengan CC dan pesan opsional, lalu mengubah status menjadi `SENT`; bila email vendor kosong, SMTP belum diatur, atau email gagal, PO tetap draf dan respons menjelaskan sebabnya. `sentByEmail` di PO menunjukkan cara mana yang dipakai.
 
@@ -155,10 +157,10 @@ Role default: Accountant dan Payable Clerk (Accounting), Warehousing (Gudang/PIC
 | Route | Aksi |
 |---|---|
 | `/departments` | CRUD |
-| `/purchase-requests` | CRUD (cari nomor/keperluan/item; `readyForOrder`), `submit`, `verify`, `return`, `cancel`, `attachments` (`target` request/iom/quote); `PUT /:id/procurement`, `POST /:id/procurement/{submit,approve,reject,orders}` |
+| `/purchase-requests` | CRUD (cari nomor/keperluan/item; `readyForOrder`), `print` (PDF FPPBJ), `submit`, `verify`, `return`, `cancel`, `attachments` (`target` request/iom/quote); `PUT /:id/procurement`, `POST /:id/procurement/{submit,approve,reject,orders}` |
 | `/purchase-orders` | list, detail, `PUT` (draf), `send`, `close`, `void`, `print`, `attachments` |
-| `/goods-receipts` | create, list (`billable`), detail, `approve`, `reject`, `resubmit`, `void`, `attachments` |
-| `/purchase-bills` | create, `preview`, `sources`, list, detail, `PUT` (draf), `verify`, `void`, `attachments`, `vendor-credits`, `credit-applications`, `payables/by-supplier` |
+| `/goods-receipts` | create, list (`billable`), detail, `print` (PDF FPB/BAPP), `approve`, `reject`, `resubmit`, `void`, `attachments` |
+| `/purchase-bills` | create, `preview`, `sources`, list, detail, `print` (PDF faktur), `PUT` (draf), `verify`, `void`, `attachments`, `vendor-credits`, `credit-applications`, `payables/by-supplier` |
 | `/purchase-payment-requests` | CRUD, `submit`, `approve`, `reject`, `cancel`, `attachments` |
 | `/purchase-payments` | create dari payment request, list, detail, `PUT` (belum dibayar), `pay`, `void`, `print`, `attachments` |
 | `/purchase-returns` | CRUD, `post`, `refund`, `void`, `attachments` |

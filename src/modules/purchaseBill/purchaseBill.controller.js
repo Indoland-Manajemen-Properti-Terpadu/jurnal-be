@@ -4,6 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseBill.service');
 const report = require('./purchaseBill.report');
 const credit = require('./purchaseBill.credit');
+const { printPurchaseBill } = require('../purchase/purchase.print');
 
 module.exports.createPurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.createPurchaseBill(req.body, req.site.id, req.user);
@@ -108,4 +109,14 @@ module.exports.unapplyCredit = catchAsync(async (req, res) => {
     'Alokasi kredit vendor berhasil dibatalkan',
     await service.toView(doc, req.site.id)
   );
+});
+
+module.exports.printPurchaseBill = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printPurchaseBill(req.params.billId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
 });

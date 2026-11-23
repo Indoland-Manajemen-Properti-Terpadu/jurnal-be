@@ -80,10 +80,11 @@ module.exports.updateGeneralSetting = {
     purchaseSegregationOfDuties: Joi.boolean(),
     stockDeductOnSale: Joi.boolean(),
     purchaseFreightPolicy: Joi.string().valid('capitalize', 'expense'),
-    // company identity on document headers (PO/SPK PDF)
-    companyAddress: Joi.string().trim().max(300).allow(''),
-    companyNpwp: Joi.string().trim().max(30).allow(''),
-    companyPhone: Joi.string().trim().max(50).allow(''),
+    // moved to Settings > Profil Perusahaan (/settings/company-profile): accepted and ignored so a client that still
+    // sends them keeps working
+    companyAddress: Joi.any().strip(),
+    companyNpwp: Joi.any().strip(),
+    companyPhone: Joi.any().strip(),
   }),
 };
 

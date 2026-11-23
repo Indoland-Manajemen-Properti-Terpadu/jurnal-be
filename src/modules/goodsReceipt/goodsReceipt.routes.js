@@ -25,6 +25,7 @@ router
   .get(...read, validate(validation.getGoodsReceipts), controller.getGoodsReceipts);
 
 router.get('/:receiptId', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceipt);
+router.get('/:receiptId/print', ...read, validate(validation.getGoodsReceipt), controller.printGoodsReceipt);
 router.post('/:receiptId/approve', ...decide, validate(validation.approveGoodsReceipt), controller.approveGoodsReceipt);
 router.post('/:receiptId/reject', ...decide, validate(validation.rejectGoodsReceipt), controller.rejectGoodsReceipt);
 router.post('/:receiptId/resubmit', ...update, validate(validation.resubmitGoodsReceipt), controller.resubmitGoodsReceipt);
