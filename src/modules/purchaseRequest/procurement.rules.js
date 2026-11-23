@@ -4,7 +4,12 @@
  */
 const { calculatePurchaseTotals, AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { round } = require('../../utils/math');
-const { PROCUREMENT_ROUTE, ITEM_KIND } = require('./purchaseRequest.constant');
+const {
+  PROCUREMENT_ROUTE,
+  ITEM_KIND,
+  PROCUREMENT_STATUS,
+  PROCUREMENT_EDITABLE_STATUSES,
+} = require('./purchaseRequest.constant');
 
 /** A bidding above this estimated value needs `MIN_QUOTES_HIGH` quotations, otherwise `MIN_QUOTES_LOW`. */
 const HIGH_VALUE_LIMIT = 10000000;
@@ -197,7 +202,36 @@ const submitErrors = (items, procurement, taxRateOf, precision) => {
   return errors;
 };
 
+/**
+ * Whether accounting may still change the procurement: a draft or a rejected one, or one that waits for approval
+ * while no approver has approved any level yet.
+ * @param {Object} doc - the request, with `procurement.status` and the approval fields
+ */
+const canEditProcurement = (doc) => {
+  const status = doc && doc.procurement && doc.procurement.status;
+  if (PROCUREMENT_EDITABLE_STATUSES.includes(status)) return true;
+  return status === PROCUREMENT_STATUS.SUBMITTED && (doc.approvals || []).length === 0;
+};
+
+/**
+ * Take back a procurement that waits for approval before it is changed: it becomes a draft again and has to be
+ * sent again, so the approval levels follow the new winner and total. Does nothing for a draft or a rejected one.
+ * Does not save.
+ */
+const withdrawProcurement = (doc) => {
+  if (!doc.procurement || doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) return doc;
+  /* eslint-disable no-param-reassign */
+  doc.procurement.status = PROCUREMENT_STATUS.DRAFT;
+  doc.approvalPlan = [];
+  doc.approvalStage = null;
+  doc.approvals = [];
+  /* eslint-enable no-param-reassign */
+  return doc;
+};
+
 module.exports = {
+  canEditProcurement,
+  withdrawProcurement,
   winnerAfterUpdate,
   HIGH_VALUE_LIMIT,
   MIN_QUOTES_HIGH,

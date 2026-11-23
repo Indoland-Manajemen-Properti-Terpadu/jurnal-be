@@ -129,3 +129,40 @@ describe('clearFinalPrices', () => {
     expect(rules.quoteTotals(items, q, () => 0).subtotal).toBe(3500000);
   });
 });
+
+describe('canEditProcurement', () => {
+  const doc = (status, approvals = []) => ({ procurement: { status }, approvals });
+
+  test('a draft or a rejected procurement can be changed', () => {
+    expect(rules.canEditProcurement(doc('DRAFT'))).toBe(true);
+    expect(rules.canEditProcurement(doc('REJECTED'))).toBe(true);
+  });
+
+  test('a procurement waiting for approval can be changed until someone approves', () => {
+    expect(rules.canEditProcurement(doc('SUBMITTED'))).toBe(true);
+    expect(rules.canEditProcurement(doc('SUBMITTED', [{ level: 0, role: 'r1', by: 'u1' }]))).toBe(false);
+  });
+
+  test('an approved procurement cannot be changed', () => {
+    expect(rules.canEditProcurement(doc('APPROVED'))).toBe(false);
+  });
+});
+
+describe('withdrawProcurement', () => {
+  test('takes a waiting procurement back to draft and clears its approval flow', () => {
+    const doc = {
+      procurement: { status: 'SUBMITTED' },
+      approvalPlan: [{ name: 'Manager', roles: [] }],
+      approvalStage: 0,
+      approvals: [],
+    };
+    rules.withdrawProcurement(doc);
+    expect(doc).toMatchObject({ procurement: { status: 'DRAFT' }, approvalPlan: [], approvalStage: null, approvals: [] });
+  });
+
+  test('leaves a draft or a rejected procurement as it is', () => {
+    const rejected = { procurement: { status: 'REJECTED' }, approvalPlan: [{ name: 'Manager' }], approvalStage: null };
+    rules.withdrawProcurement(rejected);
+    expect(rejected).toMatchObject({ procurement: { status: 'REJECTED' }, approvalPlan: [{ name: 'Manager' }] });
+  });
+});

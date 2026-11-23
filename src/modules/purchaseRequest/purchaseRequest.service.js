@@ -473,6 +473,19 @@ const buildQuotes = async (doc, quotes, site) => {
 };
 
 /**
+ * The procurement can be changed while it is a draft or rejected, or while it waits for approval and no one has
+ * approved yet; a change then takes it back to draft (`rules.withdrawProcurement`).
+ */
+const assertProcurementEditable = (doc) => {
+  if (rules.canEditProcurement(doc)) return;
+  const message =
+    doc.procurement.status === PROCUREMENT_STATUS.SUBMITTED
+      ? 'Pengadaan sudah disetujui sebagian dan tidak bisa diubah. Minta approver menolaknya untuk merevisi'
+      : 'Pengadaan sudah disetujui dan tidak bisa diubah';
+  throw new ApiError(httpStatus.BAD_REQUEST, message);
+};
+
+/**
  * Accounting fills the procurement of a verified request: the route, the quotations with their scores, the
  * winner and the final prices. The first save moves the request into procurement.
  */
@@ -483,9 +496,8 @@ const updateProcurement = async (requestId, data, site, actor) => {
     [PR_STATUS.VERIFIED, PR_STATUS.IN_PROCUREMENT],
     'Pengadaan hanya bisa diisi untuk permintaan yang sudah diverifikasi'
   );
-  if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');
-  }
+  assertProcurementEditable(doc);
+  rules.withdrawProcurement(doc);
   const proc = doc.procurement;
   const fromRoute = proc.route;
   ['route', 'singleReason', 'belowMinQuotesReason', 'reason', 'negotiationNote'].forEach((field) => {
@@ -665,9 +677,8 @@ const reopenProcurement = async (requestId, orderId, site, userId, session) => {
 const addAttachments = async (requestId, { target = 'request', quoteId } = {}, files, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
   if (target === 'negotiation') {
-    if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');
-    }
+    assertProcurementEditable(doc);
+    rules.withdrawProcurement(doc);
     if (!files || files.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada file yang diunggah');
     // eslint-disable-next-line global-require
     const MediasModule = require('../medias');
@@ -680,9 +691,8 @@ const addAttachments = async (requestId, { target = 'request', quoteId } = {}, f
     return doc.save();
   }
   if (target === 'quote') {
-    if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');
-    }
+    assertProcurementEditable(doc);
+    rules.withdrawProcurement(doc);
     const quote = doc.procurement.quotes.find((q) => sameId(q._id, quoteId));
     if (!quote) throw new ApiError(httpStatus.NOT_FOUND, 'Penawaran tidak ditemukan');
     if (!files || files.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada file yang diunggah');
