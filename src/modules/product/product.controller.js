@@ -21,12 +21,13 @@ module.exports.createProduct = catchAsync(async (req, res) => {
 
 module.exports.getProducts = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
-  const { page, limit, search, hasExternalCode, sortBy, sortOrder } = req.query;
+  const { page, limit, search, hasExternalCode, productType, sortBy, sortOrder } = req.query;
   const result = await productService.getProducts(siteId, {
     page: parseInt(page, 10),
     limit: parseInt(limit, 10),
     search,
     hasExternalCode,
+    productType,
     sortBy,
     sortOrder,
   });

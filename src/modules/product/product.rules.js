@@ -60,7 +60,40 @@ const UNIT_PRICE_MESSAGES = {
   'number.infinity': `Harga maksimal ${formatPrice(MAX_UNIT_PRICE)}`,
 };
 
+/** Jenis produk: barang (bisa dilacak stoknya) atau jasa (tidak punya stok). */
+const PRODUCT_TYPES = { GOODS: 'goods', SERVICE: 'service' };
+const PRODUCT_TYPE_VALUES = Object.values(PRODUCT_TYPES);
+const DEFAULT_PRODUCT_TYPE = PRODUCT_TYPES.GOODS;
+
+/**
+ * Mongo condition for a product type filter. Products saved before the field existed have no type
+ * and count as goods (the schema default).
+ */
+const productTypeFilter = (productType) =>
+  productType === DEFAULT_PRODUCT_TYPE ? { $in: [DEFAULT_PRODUCT_TYPE, null] } : productType;
+
+/**
+ * Error message when the product would end up as a service whose stock is tracked, else null.
+ * Checks the state after the save: payload values over the stored product (`existing`, on edit).
+ */
+const productTypeViolation = (payload, existing = null) => {
+  const pick = (value, stored) => (value !== undefined ? value : stored);
+  const productType = pick(payload.productType, existing && existing.productType) || DEFAULT_PRODUCT_TYPE;
+  const payloadTracked = payload.inventoryInfo ? payload.inventoryInfo.isTracked : undefined;
+  const storedTracked = existing && existing.inventoryInfo ? existing.inventoryInfo.isTracked : undefined;
+  const isTracked = !!pick(payloadTracked, storedTracked);
+  if (productType === PRODUCT_TYPES.SERVICE && isTracked) {
+    return 'Produk jasa tidak bisa dilacak stoknya. Matikan pelacakan stok atau ubah jenis produk menjadi barang';
+  }
+  return null;
+};
+
 module.exports = {
+  PRODUCT_TYPES,
+  PRODUCT_TYPE_VALUES,
+  DEFAULT_PRODUCT_TYPE,
+  productTypeFilter,
+  productTypeViolation,
   MAX_UNIT_PRICE,
   UNIT_PRICE_MESSAGES,
   DUPLICATE_MESSAGES,

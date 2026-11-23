@@ -238,6 +238,7 @@ const createDefaultProducts = async (siteId, session = null) => {
               unit: unitId,
               name: prod.name,
               external_code: prod.external_code,
+              productType: 'service', // produk bawaan (utilitas, IPL, cicilan) adalah jasa
               sellingInfo: {
                 isSold: true,
                 unitPrice: prod.price !== undefined ? prod.price : 0,

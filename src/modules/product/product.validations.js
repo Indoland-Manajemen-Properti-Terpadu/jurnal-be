@@ -1,6 +1,10 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { MAX_UNIT_PRICE, UNIT_PRICE_MESSAGES } = require('./product.rules');
+const { MAX_UNIT_PRICE, UNIT_PRICE_MESSAGES, PRODUCT_TYPE_VALUES } = require('./product.rules');
+
+const productType = Joi.string()
+  .valid(...PRODUCT_TYPE_VALUES)
+  .messages({ 'any.only': 'Jenis produk harus barang (goods) atau jasa (service)' });
 
 const unitPrice = Joi.number().min(0).max(MAX_UNIT_PRICE).allow(null).messages(UNIT_PRICE_MESSAGES);
 
@@ -8,6 +12,7 @@ const productBody = Joi.object().keys({
   productCategory: Joi.string().custom(objectId).allow('', null),
   unit: Joi.string().custom(objectId).allow('', null),
   name: Joi.string().trim().required(),
+  productType,
   sku: Joi.string().trim().max(100).allow('', null),
   image: Joi.string().allow('', null),
   external_code: Joi.string().trim().allow('', null),
@@ -56,6 +61,7 @@ module.exports.getProducts = {
     limit: Joi.number().integer().min(1).max(100).default(10),
     search: Joi.string().trim().allow(''),
     hasExternalCode: Joi.boolean(),
+    productType,
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
   }),

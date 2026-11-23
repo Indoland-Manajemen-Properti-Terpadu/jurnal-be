@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const crypto = require('crypto');
 const moment = require('moment');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { PRODUCT_TYPE_VALUES, DEFAULT_PRODUCT_TYPE } = require('./product.rules');
 
 const productSchema = mongoose.Schema(
   {
@@ -9,6 +10,8 @@ const productSchema = mongoose.Schema(
     productCategory: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductCategory', autopopulate: true },
     unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true },
     name: { type: String, required: true, trim: true },
+    // Jenis produk: goods (barang) atau service (jasa). Jasa tidak bisa dilacak stoknya.
+    productType: { type: String, enum: PRODUCT_TYPE_VALUES, default: DEFAULT_PRODUCT_TYPE },
     sku: { type: String },
     external_code: { type: String, trim: true },
     image: { type: String },

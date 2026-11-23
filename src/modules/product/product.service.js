@@ -8,7 +8,14 @@ const { assertPostableAccounts, accountFlags } = require('../account/account.hie
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { PRODUCT_ACCOUNT_RULES, getAccountsToCheck, findCategoryViolations } = require('./product.accounts');
-const { DUPLICATE_MESSAGES, exactTextMatcher, needsUniqueCheck, normalizeText } = require('./product.rules');
+const {
+  DUPLICATE_MESSAGES,
+  exactTextMatcher,
+  needsUniqueCheck,
+  normalizeText,
+  productTypeFilter,
+  productTypeViolation,
+} = require('./product.rules');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'sku'];
 
@@ -111,6 +118,11 @@ const normalizeSkuPayload = (payload) => {
   return { ...payload, sku: normalizeText(payload.sku) };
 };
 
+const assertValidProductType = (payload, existing = null) => {
+  const message = productTypeViolation(payload, existing);
+  if (message) throw new ApiError(httpStatus.BAD_REQUEST, message);
+};
+
 const saveProduct = async (product) => {
   try {
     await product.save();
@@ -126,6 +138,7 @@ const saveProduct = async (product) => {
 
 const createProduct = async (rawPayload) => {
   const payload = normalizeSkuPayload(rawPayload);
+  assertValidProductType(payload);
   await assertPostableAccounts(productAccountIds(payload));
   await assertProductAccountCategories(payload);
   await assertUniqueProductFields(toObjectId(payload.site, 'siteId'), payload);
@@ -134,7 +147,7 @@ const createProduct = async (rawPayload) => {
 
 const getProducts = async (
   siteId,
-  { page = 1, limit = 10, search, hasExternalCode, sortBy = 'createdAt', sortOrder = 'desc' } = {}
+  { page = 1, limit = 10, search, hasExternalCode, productType, sortBy = 'createdAt', sortOrder = 'desc' } = {}
 ) => {
   // countDocuments does not run the model's find hooks, so deleted products are excluded here explicitly.
   const filter = { site: toObjectId(siteId, 'siteId'), deleted: { $ne: true } };
@@ -142,6 +155,10 @@ const getProducts = async (
   if (search) {
     const escapedSearch = escapeRegex(String(search));
     filter.$or = [{ name: { $regex: escapedSearch, $options: 'i' } }, { sku: { $regex: escapedSearch, $options: 'i' } }];
+  }
+
+  if (productType) {
+    filter.productType = productTypeFilter(productType);
   }
 
   if (hasExternalCode !== undefined) {
@@ -211,6 +228,7 @@ const assertNotBeingCounted = async (siteId, product, payload) => {
 const updateProductById = async (productId, rawPayload, siteId) => {
   const payload = normalizeSkuPayload(rawPayload);
   const product = await getProductById(productId, siteId, { populate: false });
+  assertValidProductType(payload, product);
   await assertPostableAccounts(productAccountIds(payload));
   await assertProductAccountCategories(payload, product);
   await assertUniqueProductFields(toObjectId(siteId, 'siteId'), payload, product);

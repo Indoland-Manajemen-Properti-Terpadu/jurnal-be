@@ -176,6 +176,7 @@ const migrate = async () => {
             unit: unitDoc ? unitDoc._id : null,
             name: prodDef.name,
             external_code: prodDef.external_code,
+            productType: 'service', // produk bawaan (utilitas, IPL, cicilan) adalah jasa
             buyingInfo: {
               isPurchased: true,
               unitPrice: 0,
