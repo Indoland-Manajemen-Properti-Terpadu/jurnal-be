@@ -148,6 +148,8 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
+      // the approval menu sits under Pindah Barang, whose rights it does not inherit from Gudang: Super Admin gets it itself
+      { menuId: MENU.STOCK_TRANSFER_APPROVAL, ...allTrue },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr, delete: tr },
     ])
   ),
