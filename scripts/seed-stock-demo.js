@@ -225,6 +225,8 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, '.');
     number: 'FPB/2026/11/0002',
   });
 
+  const approver = await User.findOne({ site: siteId, role: 'superadmin' });
+  if (!approver) throw new Error('Butuh satu user super admin untuk menyetujui pindah barang demo');
   // transfers: Gudang Lama -> Gudang Utama (2 Oct), Gudang Utama -> Gudang Lt. 2 (2 Nov)
   const move = async (date, from, to, key, qty, number) => {
     const doc = await transferService.createTransfer(
@@ -237,6 +239,8 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, '.');
       siteId,
       actor
     );
+    // a transfer waits for approval: a super admin (not the maker) approves it and the stock moves on its date
+    await transferService.approveTransfer(doc.id, '', siteId, approver, { date });
     await StockTransfer.updateOne({ _id: doc._id }, { $set: { transactionNumber: number } });
   };
   await move(new Date('2026-10-02'), 'GDG-004', 'GDG-001', 'kertas', 60, 'PDH/2026/10/0003');

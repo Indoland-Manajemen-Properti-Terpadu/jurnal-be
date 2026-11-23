@@ -189,6 +189,8 @@ const dataPermission = [
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       // accounting reviews the opname (books, values, reasons, sending, cancelling); approving is the Building Manager's
       { menuId: MENU.STOCK_OPNAME_APPROVAL },
+      // approving a transfer is given by the approval rule, not by holding Gudang
+      { menuId: MENU.STOCK_TRANSFER_APPROVAL },
     ])
   ),
   // 3 - Banker (cashier: pays reimbursements and approved purchase payment requests from the bank)
@@ -221,6 +223,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
       { menuId: MENU.STOCK, read: tr },
       // reading stock does not show the opname books or values
+      { menuId: MENU.STOCK_TRANSFER_APPROVAL },
       { menuId: MENU.STOCK_OPNAME_REVIEW },
       { menuId: MENU.STOCK_OPNAME_APPROVAL },
       ...noPurchaseApprovals,
@@ -248,6 +251,7 @@ const dataPermission = [
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       // the warehouse counts blind: no books, differences or values, and no approving
       { menuId: MENU.STOCK_VALUE },
+      { menuId: MENU.STOCK_TRANSFER_APPROVAL },
       { menuId: MENU.STOCK_OPNAME_REVIEW },
       { menuId: MENU.STOCK_OPNAME_APPROVAL },
       // warehouse / service PIC: receives goods (FPB) and records service acceptance (BAPP) against sent orders

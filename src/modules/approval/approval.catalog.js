@@ -69,6 +69,15 @@ const APPROVAL_STEPS = {
     supportsAmount: true,
     defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
   },
+  STOCK_TRANSFER: {
+    key: 'STOCK_TRANSFER',
+    feature: 'STOCK',
+    label: 'Pindah Barang antar gudang',
+    menuId: MENU.STOCK_TRANSFER_APPROVAL,
+    parentMenuId: MENU.STOCK_TRANSFER,
+    supportsAmount: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER],
+  },
   PETTY_CASH_COUNT: {
     key: 'PETTY_CASH_COUNT',
     feature: 'PETTY_CASH',

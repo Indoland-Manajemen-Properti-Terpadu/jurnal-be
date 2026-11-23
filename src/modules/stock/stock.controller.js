@@ -38,8 +38,8 @@ module.exports.createTransfer = catchAsync(async (req, res) => {
   return ApiResponse.success(
     res,
     httpStatus.CREATED,
-    'Pindah barang dicatat',
-    await transferService.getTransferDetail(doc.id, req.site.id)
+    'Pindah barang diajukan, menunggu persetujuan',
+    await transferService.getTransferDetail(doc.id, req.site.id, req.user)
   );
 });
 
@@ -48,10 +48,29 @@ module.exports.getTransfers = catchAsync(async (req, res) =>
 );
 
 module.exports.getTransfer = catchAsync(async (req, res) =>
-  ok(res, 'Detail pindah barang', await transferService.getTransferDetail(req.params.transferId, req.site.id))
+  ok(res, 'Detail pindah barang', await transferService.getTransferDetail(req.params.transferId, req.site.id, req.user))
 );
 
 module.exports.voidTransfer = catchAsync(async (req, res) => {
   await transferService.voidTransfer(req.params.transferId, req.body.reason, req.site.id, req.user.id);
-  return ok(res, 'Pindah barang dibatalkan', await transferService.getTransferDetail(req.params.transferId, req.site.id));
+  return ok(
+    res,
+    'Pindah barang dibatalkan',
+    await transferService.getTransferDetail(req.params.transferId, req.site.id, req.user)
+  );
+});
+
+module.exports.approveTransfer = catchAsync(async (req, res) => {
+  const doc = await transferService.approveTransfer(req.params.transferId, req.body.note, req.site.id, req.user);
+  const message = doc.status === 'POSTED' ? 'Pindah barang disetujui, stok dipindahkan' : 'Persetujuan dicatat';
+  return ok(res, message, await transferService.getTransferDetail(req.params.transferId, req.site.id, req.user));
+});
+
+module.exports.rejectTransfer = catchAsync(async (req, res) => {
+  await transferService.rejectTransfer(req.params.transferId, req.body.reason, req.site.id, req.user);
+  return ok(
+    res,
+    'Pindah barang ditolak',
+    await transferService.getTransferDetail(req.params.transferId, req.site.id, req.user)
+  );
 });

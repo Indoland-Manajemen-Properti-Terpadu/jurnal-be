@@ -10,7 +10,8 @@ const { WarehouseMinStock } = require('./warehouseMinStock.model');
 const { WarehouseAuditLog } = require('./warehouseAuditLog.model');
 const { Product } = require('../product/product.model');
 const { StockOpname } = require('../stock/stockOpname.model');
-const { OPNAME_STATUS } = require('../stock/stock.constant');
+const { OPNAME_STATUS, TRANSFER_STATUS } = require('../stock/stock.constant');
+const { StockTransfer } = require('../stock/stockTransfer.model');
 const { frozenBy } = require('../stock/stock.freeze');
 const { User } = require('../../models/user.model');
 const settingService = require('../setting/setting.service');
@@ -376,17 +377,24 @@ const getDeactivationReasons = async (warehouse, session) => {
     warehouse: warehouse._id,
     $or: [{ quantity: { $ne: 0 } }, { value: { $ne: 0 } }],
   }).session(session || null);
-  // purchase orders that wait for goods and name this warehouse; a transfer is posted at once, so none is ever open
+  // purchase orders that wait for goods and name this warehouse; a transfer that waits for approval is counted below
   const openPurchaseOrders = await PurchaseOrder.countDocuments({
     site: warehouse.site,
     warehouse: warehouse._id,
     status: { $in: PO_RECEIVABLE_STATUSES },
   }).session(session || null);
   const runningOpname = await frozenBy(warehouse.site, warehouse._id, session);
+  // transfers that wait for approval name this warehouse as source or target
+  const openTransfers = await StockTransfer.countDocuments({
+    site: warehouse.site,
+    status: TRANSFER_STATUS.PENDING_APPROVAL,
+    $or: [{ fromWarehouse: warehouse._id }, { toWarehouse: warehouse._id }],
+  }).session(session || null);
   return deactivationReasons({
     isDefault: warehouse.isDefault,
     stockedProducts: stocked,
     openPurchaseOrders,
+    openTransfers,
     runningOpname,
   });
 };

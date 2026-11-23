@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
 const { TRANSFER_STATUS } = require('./stock.constant');
+const { approvalFields } = require('../approval/approval.fields');
 
 const transferItemSchema = mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true, autopopulate: false },
@@ -11,8 +12,9 @@ const transferItemSchema = mongoose.Schema({
 });
 
 /**
- * Pindah barang: stock moved from one warehouse to another. Posted at once (no draft). The value does not change,
- * so there is no journal. A mistake is undone by voiding (reversal movements), never by editing.
+ * Pindah barang: stock moved from one warehouse to another. It is a request until approved (Settings > Alur
+ * Persetujuan) and moves no stock before that. The value does not change, so there is no journal. A mistake in a
+ * posted transfer is undone by voiding (reversal movements), never by editing.
  */
 const stockTransferSchema = mongoose.Schema(
   {
@@ -23,7 +25,10 @@ const stockTransferSchema = mongoose.Schema(
     toWarehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse', required: true, autopopulate: false },
     items: { type: [transferItemSchema], default: [] },
     memo: { type: String, trim: true, default: '' },
-    status: { type: String, enum: Object.values(TRANSFER_STATUS), default: TRANSFER_STATUS.POSTED },
+    status: { type: String, enum: Object.values(TRANSFER_STATUS), default: TRANSFER_STATUS.PENDING_APPROVAL },
+    // when the stock moved (the approval day), which can be later than `transactionDate`, the day of the request
+    postedAt: { type: Date },
+    ...approvalFields,
     voidReason: { type: String, trim: true },
     voidedAt: { type: Date },
     voidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },

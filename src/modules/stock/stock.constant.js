@@ -32,8 +32,16 @@ const MOVEMENT_LABEL = {
 /** `StockMovement.sourceType` of the documents that move stock. */
 const STOCK_SOURCE = { RECEIPT: 'GoodsReceipt', TRANSFER: 'StockTransfer', OPNAME: 'StockOpname' };
 
-/** Status of a transfer document. */
-const TRANSFER_STATUS = { POSTED: 'POSTED', VOID: 'VOID' };
+/**
+ * Status of a transfer document. A transfer waits for approval and moves stock only when it is approved; a rejected
+ * or cancelled one never moved stock, a VOID one that was posted is undone with reversal movements.
+ */
+const TRANSFER_STATUS = {
+  PENDING_APPROVAL: 'PENDING_APPROVAL',
+  POSTED: 'POSTED',
+  REJECTED: 'REJECTED',
+  VOID: 'VOID',
+};
 
 /** Status of a stock opname (see `opname.rules.js`). */
 const OPNAME_STATUS = {

@@ -139,8 +139,7 @@ const data = [
       'Koreksi tagihan atas faktur yang sudah terbit. Penyelesaiannya memotong tagihan faktur itu atau menjadi saldo kredit pelanggan, dan membuat jurnal pembalik.',
     actions: {
       create: 'Membuat retur (draf) atas faktur yang sudah terbit.',
-      read:
-        'Melihat daftar dan detail retur (termasuk riwayat aktivitas), ringkasan retur dan saldo kredit pelanggan, serta mengunduh PDF retur.',
+      read: 'Melihat daftar dan detail retur (termasuk riwayat aktivitas), ringkasan retur dan saldo kredit pelanggan, serta mengunduh PDF retur.',
       update:
         'Mengubah retur draf dan menerbitkan retur (membuat jurnal pembalik dan mengurangi tagihan faktur atau menambah saldo kredit pelanggan).',
       delete: 'Membatalkan retur, termasuk membalik jurnal retur yang sudah terbit.',
@@ -663,6 +662,18 @@ const data = [
     enabled: ['c', 'r', 'd'],
   },
   {
+    menuId: MENU.STOCK_TRANSFER_APPROVAL,
+    name: 'Persetujuan Pindah Barang',
+    parentMenuId: MENU.STOCK_TRANSFER,
+    description:
+      'Persetujuan pindah barang antar gudang. Stok baru berpindah setelah disetujui. Role penyetuju diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui pindah barang yang diajukan sendiri.',
+    actions: {
+      read: 'Melihat pindah barang yang menunggu persetujuan.',
+      update: 'Menyetujui pindah barang (stok dipindahkan dan mutasi dicatat) atau menolaknya dengan alasan.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.STOCK_VALUE,
     name: 'Nilai Persediaan',
     parentMenuId: MENU.STOCK,
@@ -695,7 +706,8 @@ const data = [
       'Melihat saldo buku, selisih, harga, dan nilai opname, mengisi alasan selisih, mengirim opname untuk persetujuan, dan membatalkannya (termasuk opname yang sudah diposting). Biasanya Accounting.',
     actions: {
       read: 'Melihat saldo buku, selisih, harga, nilai, ringkasan selisih, dan pratinjau jurnal.',
-      update: 'Mengisi alasan dan catatan selisih, mengisi harga produk yang belum punya harga, dan mengirim opname untuk persetujuan.',
+      update:
+        'Mengisi alasan dan catatan selisih, mengisi harga produk yang belum punya harga, dan mengirim opname untuk persetujuan.',
       delete: 'Membatalkan opname. Opname yang sudah diposting dibalik dengan mutasi dan jurnal pembalik.',
     },
     enabled: ['r', 'u', 'd'],

@@ -84,3 +84,13 @@ module.exports.voidTransfer = {
   params: Joi.object().keys({ transferId: Joi.string().custom(objectId).required() }),
   body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(500).required() }),
 };
+
+module.exports.approveTransfer = {
+  params: Joi.object().keys({ transferId: Joi.string().custom(objectId).required() }),
+  body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('', null) }),
+};
+
+module.exports.rejectTransfer = {
+  params: Joi.object().keys({ transferId: Joi.string().custom(objectId).required() }),
+  body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(500).required() }),
+};

@@ -77,6 +77,8 @@ const MENU = {
   STOCK_CARD: 'JP-STOCK-CARD',
   // moving stock between warehouses (Pindah barang): create, read, and void (delete)
   STOCK_TRANSFER: 'JP-STOCK-TRF',
+  // approving or rejecting a transfer between warehouses; who approves is set in Settings > Alur Persetujuan
+  STOCK_TRANSFER_APPROVAL: 'JP-STOCK-TRF-APR',
   // Stok Opname, in three rights so the count stays blind: counting and creating (the Gudang role), reviewing with the
   // books and the values (accounting), and approving (Building Manager)
   STOCK_OPNAME: 'JP-STOCK-OPN',
