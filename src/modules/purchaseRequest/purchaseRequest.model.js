@@ -3,6 +3,7 @@ const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models
 const { approvalFields } = require('../approval/approval.fields');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
 const { PR_STATUS, ITEM_KIND, PROCUREMENT_ROUTE, PROCUREMENT_STATUS } = require('./purchaseRequest.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
@@ -140,6 +141,11 @@ purchaseRequestSchema.pre('countDocuments', function () {
   this.where({ deleted: false });
 });
 
+purchaseRequestSchema.plugin(approvalNotifyPlugin, {
+  label: 'Permintaan pembelian',
+  numberField: 'transactionNumber',
+  link: (d) => `/purchase/requests/${d.id}`,
+});
 const PurchaseRequest = mongoose.model('PurchaseRequest', purchaseRequestSchema);
 
 module.exports = { PurchaseRequest, purchaseRequestSchema };

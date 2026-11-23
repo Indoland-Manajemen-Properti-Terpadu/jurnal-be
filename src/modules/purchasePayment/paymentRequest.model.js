@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
@@ -66,6 +67,11 @@ paymentRequestSchema.pre('countDocuments', function () {
   this.where({ deleted: false });
 });
 
+paymentRequestSchema.plugin(approvalNotifyPlugin, {
+  label: 'Permintaan pembayaran',
+  numberField: 'transactionNumber',
+  link: (d) => `/purchase/payment-requests/${d.id}`,
+});
 const PurchasePaymentRequest = mongoose.model('PurchasePaymentRequest', paymentRequestSchema);
 
 module.exports = { PurchasePaymentRequest, paymentRequestSchema };

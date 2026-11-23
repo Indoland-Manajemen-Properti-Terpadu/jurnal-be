@@ -3,6 +3,7 @@ const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { approvalView } = require('../approval/approval.engine');
 const { COUNT_STATUS, VARIANCE_TYPE } = require('./pettyCash.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -84,6 +85,11 @@ pettyCashCountSchema.pre('findOne', function () {
   this.where({ deleted: false });
 });
 
+pettyCashCountSchema.plugin(approvalNotifyPlugin, {
+  label: 'Hitung kas kecil',
+  numberField: 'countNumber',
+  link: (d) => `/petty-cash/counts/${d.id}`,
+});
 const PettyCashCount = mongoose.model('PettyCashCount', pettyCashCountSchema);
 
 module.exports = { PettyCashCount, pettyCashCountSchema };

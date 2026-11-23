@@ -4,6 +4,7 @@ const { approvalFields } = require('../approval/approval.fields');
 const { approvalView } = require('../approval/approval.engine');
 const { ADVANCE_STATUS, CASH_POCKET } = require('./pettyCash.constant');
 const { expenseLineSchema } = require('./pettyCashVoucher.model');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -122,6 +123,11 @@ pettyCashAdvanceSchema.pre('findOne', function () {
   this.where({ deleted: false });
 });
 
+pettyCashAdvanceSchema.plugin(approvalNotifyPlugin, {
+  label: 'Uang muka kas kecil',
+  numberField: 'advanceNumber',
+  link: (d) => `/petty-cash/advances/${d.id}`,
+});
 const PettyCashAdvance = mongoose.model('PettyCashAdvance', pettyCashAdvanceSchema);
 
 module.exports = { PettyCashAdvance, pettyCashAdvanceSchema };

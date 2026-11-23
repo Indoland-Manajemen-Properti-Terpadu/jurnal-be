@@ -3,6 +3,7 @@ const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { approvalView } = require('../approval/approval.engine');
 const { CASH_POCKET, REIMBURSEMENT_STATUS } = require('./pettyCash.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -75,6 +76,11 @@ pettyCashReimbursementSchema.pre('findOne', function () {
   this.where({ deleted: false });
 });
 
+pettyCashReimbursementSchema.plugin(approvalNotifyPlugin, {
+  label: 'Reimburse kas kecil',
+  numberField: 'reimbursementNumber',
+  link: (d) => `/petty-cash/reimbursements/${d.id}`,
+});
 const PettyCashReimbursement = mongoose.model('PettyCashReimbursement', pettyCashReimbursementSchema);
 
 module.exports = { PettyCashReimbursement, pettyCashReimbursementSchema };

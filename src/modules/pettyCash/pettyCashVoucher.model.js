@@ -3,6 +3,7 @@ const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { approvalView } = require('../approval/approval.engine');
 const { CASH_POCKET, VOUCHER_STATUS, VOUCHER_SOURCE } = require('./pettyCash.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -86,6 +87,11 @@ pettyCashVoucherSchema.pre('findOne', function () {
   this.where({ deleted: false });
 });
 
+pettyCashVoucherSchema.plugin(approvalNotifyPlugin, {
+  label: 'Voucher kas kecil',
+  numberField: 'voucherNumber',
+  link: (d) => `/petty-cash/vouchers/${d.id}`,
+});
 const PettyCashVoucher = mongoose.model('PettyCashVoucher', pettyCashVoucherSchema);
 
 module.exports = { PettyCashVoucher, pettyCashVoucherSchema, expenseLineSchema };
