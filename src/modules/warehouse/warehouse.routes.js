@@ -2,11 +2,14 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
+const { hideStockValues } = require('../stock/stock.values.guard');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./warehouse.controller');
 const validation = require('./warehouse.validations');
 
 const router = express.Router();
+// a role without Nilai Persediaan (STOCK_VALUE) gets these answers without any money field
+router.use(hideStockValues);
 
 const read = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.READ)];
 const create = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.CREATE)];

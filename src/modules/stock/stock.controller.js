@@ -4,6 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const queryService = require('./stock.query.service');
 const transferService = require('./stockTransfer.service');
 const { buildStockWorkbook } = require('./stock.export');
+const { assertCanSeeStockValue } = require('./stock.values.guard');
 
 const ok = (res, message, data) => ApiResponse.success(res, httpStatus.OK, message, data);
 
@@ -24,6 +25,7 @@ module.exports.getAvailableStock = catchAsync(async (req, res) =>
 );
 
 module.exports.exportStock = catchAsync(async (req, res) => {
+  assertCanSeeStockValue(req.user);
   const { buffer, filename } = await buildStockWorkbook(req.site.id, req.query);
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

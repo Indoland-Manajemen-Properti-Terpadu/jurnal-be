@@ -4,18 +4,24 @@ const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./stock.controller');
+const { hideStockValues } = require('./stock.values.guard');
 const validation = require('./stock.validations');
 
 const router = express.Router();
 
 // Mutasi Stok page: read only
-const readStock = [auth(), menuAccess(MENU.STOCK_CARD, ACCESS_METHOD.READ)];
+// the answers of these routes lose their money fields for a role without Nilai Persediaan (STOCK_VALUE)
+const readStock = [auth(), menuAccess(MENU.STOCK_CARD, ACCESS_METHOD.READ), hideStockValues];
 // Pindah barang: create, read, void (delete)
-const readTransfer = [auth(), menuAccess.any([MENU.STOCK_TRANSFER, MENU.STOCK_TRANSFER_APPROVAL], ACCESS_METHOD.READ)];
+const readTransfer = [
+  auth(),
+  menuAccess.any([MENU.STOCK_TRANSFER, MENU.STOCK_TRANSFER_APPROVAL], ACCESS_METHOD.READ),
+  hideStockValues,
+];
 // approving or rejecting: who may is set in Settings > Alur Persetujuan (it grants this menu to the chosen roles)
-const decideTransfer = [auth(), menuAccess(MENU.STOCK_TRANSFER_APPROVAL, ACCESS_METHOD.UPDATE)];
-const createTransfer = [auth(), menuAccess(MENU.STOCK_TRANSFER, ACCESS_METHOD.CREATE)];
-const voidTransfer = [auth(), menuAccess(MENU.STOCK_TRANSFER, ACCESS_METHOD.DELETE)];
+const decideTransfer = [auth(), menuAccess(MENU.STOCK_TRANSFER_APPROVAL, ACCESS_METHOD.UPDATE), hideStockValues];
+const createTransfer = [auth(), menuAccess(MENU.STOCK_TRANSFER, ACCESS_METHOD.CREATE), hideStockValues];
+const voidTransfer = [auth(), menuAccess(MENU.STOCK_TRANSFER, ACCESS_METHOD.DELETE), hideStockValues];
 
 router.get('/balances', ...readStock, validate(validation.getBalances), controller.getBalances);
 router.get('/movements', ...readStock, validate(validation.getMovements), controller.getMovements);
