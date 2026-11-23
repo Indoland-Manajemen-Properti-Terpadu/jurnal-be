@@ -4,7 +4,13 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { round } = require('../../utils/math');
 const { SLA_DAYS, buildActionList, payablesSummary } = require('./purchaseDashboard.logic');
 const { PurchaseRequest } = require('../purchaseRequest/purchaseRequest.model');
-const { PR_STATUS, PROCUREMENT_STATUS, PROCUREMENT_ROUTE } = require('../purchaseRequest/purchaseRequest.constant');
+const {
+  PR_STATUS,
+  PROCUREMENT_STATUS,
+  PROCUREMENT_ROUTE,
+  PROCUREMENT_STATUS_LABEL,
+  PROCUREMENT_ROUTE_LABEL,
+} = require('../purchaseRequest/purchaseRequest.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_STATUS, PO_RECEIVABLE_STATUSES, PO_BILLABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
@@ -478,7 +484,11 @@ const getChain = async (site, { type, id }) => {
   }
 
   // and down to everything they lead to
-  const requests = await find(PurchaseRequest, { _id: { $in: idsOf(requestIds) } }, 'transactionNumber status purpose');
+  const requests = await find(
+    PurchaseRequest,
+    { _id: { $in: idsOf(requestIds) } },
+    'transactionNumber status purpose procurement.route procurement.status'
+  );
   const orders = await find(
     PurchaseOrder,
     { $or: [{ _id: { $in: idsOf(orderIds) } }, { purchaseRequest: { $in: requests.map((r) => r._id) } }] },
@@ -514,7 +524,21 @@ const getChain = async (site, { type, id }) => {
 
   return {
     start: { type, id: String(id) },
-    purchaseRequests: refList(requests, (d) => ({ purpose: d.purpose })),
+    // the procurement of each request ("Bidding · Draf"): null until a route is chosen
+    purchaseRequests: refList(requests, (d) => {
+      const proc = d.procurement || {};
+      return {
+        purpose: d.purpose,
+        procurement: proc.route
+          ? {
+              route: proc.route,
+              routeLabel: PROCUREMENT_ROUTE_LABEL[proc.route],
+              status: proc.status,
+              statusLabel: PROCUREMENT_STATUS_LABEL[proc.status],
+            }
+          : null,
+      };
+    }),
     purchaseOrders: refList(orders, (d) => ({ isService: d.isService, total: d.total })),
     goodsReceipts: refList(receipts, (d) => ({ kind: d.kind })),
     purchaseBills: refList(bills, (d) => ({

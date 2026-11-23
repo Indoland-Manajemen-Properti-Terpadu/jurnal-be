@@ -18,6 +18,7 @@ const journalService = require('../journal/journal.service');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const warehouseService = require('../warehouse/warehouse.service');
@@ -271,6 +272,10 @@ const createGoodsReceipt = async (data, site, userId) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK ini tidak memakai FPB/BAPP: catat fakturnya langsung dari PO/SPK');
     }
     const kind = po.isService ? GR_KIND.SERVICE : GR_KIND.GOODS;
+    common.assertComplete(
+      required.receiptErrors({ isService: kind === GR_KIND.SERVICE, ...data }),
+      `Lengkapi ${kind === GR_KIND.SERVICE ? 'BAPP' : 'FPB'} terlebih dahulu`
+    );
     if (data.warehouse && !(await Warehouse.exists({ _id: data.warehouse, site }))) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak ditemukan');
     }
@@ -333,6 +338,7 @@ const approveGoodsReceipt = async (receiptId, site, actor, note) => {
   try {
     const receipt = await getGoodsReceiptById(receiptId, site, { session });
     common.assertStatus(receipt, [GR_STATUS.PENDING_APPROVAL], 'BAPP tidak sedang menunggu persetujuan');
+    common.assertComplete(required.serviceAcceptanceApprovalErrors(receipt), 'BAPP belum bisa disetujui');
     const isLast = engine.recordApproval(receipt, actor, note, { segregation });
     if (isLast) {
       const po = await getOrder(receipt.purchaseOrder, site, session);
@@ -396,6 +402,11 @@ const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
       if (data[field] !== undefined) receipt[field] = data[field];
     });
     if (!data.items) buildLines(po, receipt.items);
+    const { deliveryNote, transactionDate } = receipt;
+    common.assertComplete(
+      required.receiptErrors({ isService: true, deliveryNote, transactionDate }),
+      'Lengkapi BAPP terlebih dahulu'
+    );
     receipt.amount = valueOf(po, receipt.items, precision);
     engine.submitForApproval(receipt, await approvalService.getPlanFor(site, APPROVAL_KEY, receipt.amount));
     receipt.status = GR_STATUS.PENDING_APPROVAL;

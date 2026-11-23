@@ -43,6 +43,7 @@ const checkBillLines = (source, lines) => {
     if (source === BILL_SOURCE.MANUAL) {
       if (line.fromReceipt || line.fromOrder) errors.push(`${label}: faktur tanpa penerimaan tidak memakai PO/FPB`);
       if (!line.product && !line.account) errors.push(`${label}: pilih produk atau akun`);
+      if (!(Number(line.unitPrice) > 0)) errors.push(`${label}: isi harga lebih dari 0`);
       return;
     }
     if (source === BILL_SOURCE.RECEIPT && !line.fromReceipt && !(line.fromOrder && line.billOnly)) {

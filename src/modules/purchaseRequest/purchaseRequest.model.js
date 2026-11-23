@@ -43,6 +43,9 @@ const quoteSchema = mongoose.Schema({
   withReceipt: { type: Boolean, default: true },
   isPriceIncludeTax: { type: Boolean, default: false },
   discountAmount: { type: Number, min: 0, default: 0 },
+  // the discount as typed: rupiah or percent of the subtotal (`procurement.rules.quoteDiscountOf`)
+  discountType: { type: String, enum: ['nominal', 'percentage', null], default: null },
+  discountValue: { type: Number, min: 0, default: 0 },
   shippingAmount: { type: Number, min: 0, default: 0 },
   lines: { type: [quoteLineSchema], default: [] },
   // 1 (worst) to 5 (best) per criterion, see `SCORE_CRITERIA`
@@ -66,6 +69,8 @@ const procurementSchema = mongoose.Schema(
     // why the winner was chosen (required when it is not the cheapest)
     reason: { type: String, trim: true, default: '' },
     negotiationNote: { type: String, trim: true, default: '' },
+    // proof of the negotiation of a bidding (chat, minutes), uploaded with `target: negotiation`
+    negotiationAttachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     status: { type: String, enum: Object.values(PROCUREMENT_STATUS), default: PROCUREMENT_STATUS.DRAFT },
     // total of the winning quotation when it was submitted (the amount of the approval)
     amount: { type: Number, default: 0 },

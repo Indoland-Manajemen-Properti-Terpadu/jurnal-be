@@ -98,3 +98,34 @@ describe('winnerAfterUpdate', () => {
     expect(rules.winnerAfterUpdate('v1', { fromRoute: 'BIDDING' })).toBe('v1');
   });
 });
+
+describe('quotation discount in rupiah or percent', () => {
+  test('a percent discount is taken off the subtotal', () => {
+    // subtotal 3.500.000, 10% = 350.000
+    const totals = rules.quoteTotals(
+      items,
+      quote('v1', { a1: 56000, a2: 3500 }, { discountType: 'percentage', discountValue: 10 }),
+      () => 0
+    );
+    expect(totals).toMatchObject({ subtotal: 3500000, discountAmount: 350000, total: 3150000 });
+  });
+
+  test('a rupiah discount, and the older rupiah-only field, give the same amount', () => {
+    const typed = quote('v1', { a1: 56000, a2: 3500 }, { discountType: 'nominal', discountValue: 100000 });
+    const older = quote('v1', { a1: 56000, a2: 3500 }, { discountAmount: 100000 });
+    expect(rules.quoteTotals(items, typed, () => 0).total).toBe(3400000);
+    expect(rules.quoteTotals(items, older, () => 0).total).toBe(3400000);
+    expect(rules.quoteDiscountOf(older)).toEqual({ type: 'nominal', value: 100000 });
+    expect(rules.quoteDiscountOf(quote('v1', {}))).toBeNull();
+  });
+});
+
+describe('clearFinalPrices', () => {
+  test('a bidding keeps only the quoted prices', () => {
+    const q = quote('v1', { a1: 56000, a2: 3500 });
+    q.lines[0].finalPrice = 50000;
+    rules.clearFinalPrices([q]);
+    expect(q.lines.map((l) => l.finalPrice)).toEqual([null, null]);
+    expect(rules.quoteTotals(items, q, () => 0).subtotal).toBe(3500000);
+  });
+});

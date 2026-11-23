@@ -16,6 +16,7 @@ const {
   PROCUREMENT_EDITABLE_STATUSES,
 } = require('./purchaseRequest.constant');
 const rules = require('./procurement.rules');
+const required = require('../purchase/purchase.required');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
@@ -164,6 +165,9 @@ const procurementView = async (doc, site) => {
   }));
   const complete = quotes.filter((q) => q.complete);
   const cheapest = complete.length ? complete.reduce((a, b) => (b.total < a.total ? b : a)) : null;
+  // the best scored quotation (label "TERTINGGI" in the comparison); null until a quotation is scored
+  const scored = quotes.filter((q) => q.score !== null && q.score !== undefined);
+  const best = scored.length ? scored.reduce((a, b) => (b.score > a.score ? b : a)) : null;
   const estimated = rules.estimatedValue(doc.items, proc, rateOf, precision);
   const history = await vendorHistory(
     quotes.map((q) => q.vendor),
@@ -175,6 +179,7 @@ const procurementView = async (doc, site) => {
     biddingNumber: doc.transactionNumber.replace(/^[^/-]+/, 'BID'),
     quotes: quotes.map((q) => ({ ...q, vendorHistory: history.get(q.vendor) || { orders: 0, lastOrderDate: null } })),
     cheapestVendor: cheapest ? cheapest.vendor : null,
+    highestScoreVendor: best ? best.vendor : null,
     estimatedValue: estimated,
     minQuotes: proc.route === PROCUREMENT_ROUTE.BIDDING ? rules.minQuotesFor(estimated) : 1,
     submitErrors: proc.route ? rules.submitErrors(doc.items, proc, rateOf, precision) : [],
@@ -336,6 +341,7 @@ const submitPurchaseRequest = async (requestId, site, actor) => {
   assertItems(doc.items);
   if (!doc.department) throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih departemen sebelum mengajukan');
   if (!(doc.purpose || '').trim()) throw new ApiError(httpStatus.BAD_REQUEST, 'Isi keperluan sebelum mengajukan');
+  common.assertComplete(required.requestSubmitErrors(doc), 'Lengkapi permintaan sebelum diajukan');
   // a request saved before delivery locations existed gets the main warehouse here
   doc.deliveryWarehouse = await resolveDelivery(doc.items, undefined, doc.deliveryWarehouse, site);
   doc.status = PR_STATUS.SUBMITTED;
@@ -365,8 +371,9 @@ const returnPurchaseRequest = async (requestId, note, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
   common.assertStatus(
     doc,
-    [PR_STATUS.SUBMITTED, PR_STATUS.VERIFIED],
-    'Hanya permintaan yang diajukan atau diverifikasi (belum masuk pengadaan) yang bisa dikembalikan'
+    // as in the prototype: once verified the request goes on to procurement, it is no longer sent back
+    [PR_STATUS.SUBMITTED],
+    'Hanya permintaan yang diajukan (belum diverifikasi) yang bisa dikembalikan'
   );
   doc.status = PR_STATUS.RETURNED;
   doc.returnNote = note;
@@ -488,6 +495,9 @@ const updateProcurement = async (requestId, data, site, actor) => {
   proc.winner = rules.winnerAfterUpdate(proc.winner, { fromRoute, toRoute: data.route, winner: data.winner });
   // a single vendor has one quotation and it wins
   if (proc.route === PROCUREMENT_ROUTE.SINGLE && proc.quotes.length === 1) proc.winner = idOf(proc.quotes[0].vendor);
+  // a bidding is won on the quoted prices (the reason and negotiation proof explain the choice); only a single
+  // vendor is negotiated to a final price, as in the prototype
+  if (proc.route === PROCUREMENT_ROUTE.BIDDING) rules.clearFinalPrices(proc.quotes);
   if (proc.winner && !proc.quotes.some((q) => sameId(q.vendor, proc.winner))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor pemenang harus salah satu vendor yang memberi penawaran');
   }
@@ -514,6 +524,16 @@ const submitProcurement = async (requestId, site, actor) => {
   const rateOf = await taxRatesOf(doc, site);
   const errors = rules.submitErrors(doc.items, doc.procurement, rateOf, precision);
   if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('. '));
+  // every quotation must be complete, as the prototype's quotation form asks
+  const vendorName = (vendorId) => {
+    const quote = doc.procurement.quotes.find((q) => String(idOf(q.vendor)) === vendorId);
+    const vendor = quote && quote.vendor;
+    return vendor && typeof vendor === 'object' ? vendor.companyName || vendor.displayName || '' : '';
+  };
+  common.assertComplete(
+    required.quoteSubmitErrors(doc.items, doc.procurement.quotes, vendorName),
+    'Lengkapi penawaran sebelum diajukan'
+  );
 
   const amount = rules.quoteTotals(doc.items, rules.winnerQuote(doc.procurement), rateOf, precision).total;
   engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_PROCUREMENT', amount));
@@ -644,6 +664,21 @@ const reopenProcurement = async (requestId, orderId, site, userId, session) => {
  */
 const addAttachments = async (requestId, { target = 'request', quoteId } = {}, files, site, actor) => {
   const doc = await getPurchaseRequestById(requestId, site);
+  if (target === 'negotiation') {
+    if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');
+    }
+    if (!files || files.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada file yang diunggah');
+    // eslint-disable-next-line global-require
+    const MediasModule = require('../medias');
+    const medias = await MediasModule.service.uploadFiles(files, site);
+    doc.procurement.negotiationAttachments = [
+      ...(doc.procurement.negotiationAttachments || []).map((a) => idOf(a)),
+      ...medias.map((m) => m._id),
+    ];
+    doc.markModified('procurement');
+    return doc.save();
+  }
   if (target === 'quote') {
     if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sedang menunggu persetujuan atau sudah disetujui');

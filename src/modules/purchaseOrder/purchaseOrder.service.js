@@ -13,7 +13,6 @@ const {
 } = require('./purchaseOrder.constant');
 const { deriveOrderStatus, isBillOnly } = require('./purchaseOrder.status');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
-const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const common = require('../purchase/purchase.common');
 const rules = require('../purchaseRequest/procurement.rules');
 const { SCHEDULE_KIND, expandOrderLine, advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
@@ -164,12 +163,13 @@ const createFromProcurement = async (request, site, userId, session) => {
     if (item.schedule.kind === SCHEDULE_KIND.ADVANCE) item.billOnly = true;
   });
 
+  const discount = rules.quoteDiscountOf(quote);
   const priced = await common.priceDocument(
     {
       items,
       isPriceIncludeTax: quote.isPriceIncludeTax,
-      discountType: quote.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null,
-      discountValue: quote.discountAmount || 0,
+      discountType: discount ? discount.type : null,
+      discountValue: discount ? discount.value : 0,
       freightAmount,
     },
     site
@@ -195,8 +195,8 @@ const createFromProcurement = async (request, site, userId, session) => {
         termSnapshot: snapshot,
         warranty: quote.warranty || '',
         isPriceIncludeTax: !!quote.isPriceIncludeTax,
-        discountType: quote.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null,
-        discountValue: quote.discountAmount || 0,
+        discountType: discount ? discount.type : null,
+        discountValue: discount ? discount.value : 0,
         advanceAmount: advanceAmountFor(priced.total, snapshot, precision),
         status: PO_STATUS.DRAFT,
         memo: request.purpose || '',

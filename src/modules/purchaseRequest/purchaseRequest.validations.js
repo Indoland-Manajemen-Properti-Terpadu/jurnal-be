@@ -83,6 +83,12 @@ const quote = Joi.object().keys({
   warranty: text(100),
   withReceipt: Joi.boolean(),
   isPriceIncludeTax: Joi.boolean(),
+  // the discount as typed: rupiah (`nominal`) or percent of the subtotal (`percentage`); `discountAmount` is the
+  // older rupiah-only field, still read when `discountType` is not sent
+  discountType: Joi.string().valid('nominal', 'percentage'),
+  discountValue: Joi.number()
+    .min(0)
+    .when('discountType', { is: 'percentage', then: Joi.number().max(100) }),
   discountAmount: Joi.number().min(0),
   shippingAmount: Joi.number().min(0),
   lines: Joi.array()
@@ -138,6 +144,6 @@ module.exports = {
   },
   uploadAttachments: {
     ...idParam,
-    body: Joi.object().keys({ target: Joi.string().valid('request', 'iom', 'quote'), quoteId: id }),
+    body: Joi.object().keys({ target: Joi.string().valid('request', 'iom', 'quote', 'negotiation'), quoteId: id }),
   },
 };

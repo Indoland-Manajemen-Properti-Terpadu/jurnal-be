@@ -21,6 +21,16 @@ const assertStatus = (doc, allowed, message) => {
   }
 };
 
+/**
+ * Refuse a step while the form misses required fields (`purchase.required.js`): 400 with every message, and `data`
+ * holding the `[{ field, message }]` list so the screen can mark each field.
+ */
+const assertComplete = (errors, prefix = 'Lengkapi data terlebih dahulu') => {
+  if (errors.length > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `${prefix}: ${errors.map((e) => e.message).join('; ')}`, errors);
+  }
+};
+
 /** The vendor must be a contact of the site with the `Supplier` type. */
 const getSupplier = async (vendorId, site) => {
   const vendor = await Contact.findOne({ _id: vendorId, site });
@@ -172,6 +182,7 @@ module.exports = {
   getMappedAccount,
   priceDocument,
   assertStatus,
+  assertComplete,
   getSupplier,
   assertItemReferences,
   uploadAttachments,

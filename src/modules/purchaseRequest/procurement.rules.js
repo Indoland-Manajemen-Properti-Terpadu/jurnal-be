@@ -29,6 +29,29 @@ const quoteLineOf = (quote, itemId) => (quote.lines || []).find((l) => idOf(l.re
 const priceOfLine = (line) =>
   line.finalPrice !== null && line.finalPrice !== undefined ? Number(line.finalPrice) : Number(line.unitPrice);
 
+/**
+ * The discount of a quotation as `{ type, value }` for `calculatePurchaseTotals`: the typed discount (rupiah or percent),
+ * else the older rupiah-only `discountAmount`; null without discount.
+ */
+const quoteDiscountOf = (quote) => {
+  if (quote.discountType && Number(quote.discountValue) > 0) {
+    return { type: quote.discountType, value: Number(quote.discountValue) };
+  }
+  if (Number(quote.discountAmount) > 0) return { type: AMOUNT_TYPE.NOMINAL, value: Number(quote.discountAmount) };
+  return null;
+};
+
+/** A bidding is decided on the quoted prices: drop any final price from its quotations. */
+const clearFinalPrices = (quotes) => {
+  (quotes || []).forEach((quote) => {
+    (quote.lines || []).forEach((line) => {
+      // eslint-disable-next-line no-param-reassign
+      line.finalPrice = null;
+    });
+  });
+  return quotes;
+};
+
 /** Whether the quotation prices every item of the request. */
 const isQuoteComplete = (items, quote) =>
   items.length > 0 &&
@@ -59,8 +82,8 @@ const quoteTotals = (items, quote, taxRateOf = () => 0, precision = 2) => {
     {
       items: lines,
       isPriceIncludeTax: !!quote.isPriceIncludeTax,
-      discountType: AMOUNT_TYPE.NOMINAL,
-      discountValue: Number(quote.discountAmount) || 0,
+      discountType: (quoteDiscountOf(quote) || {}).type || AMOUNT_TYPE.NOMINAL,
+      discountValue: (quoteDiscountOf(quote) || {}).value || 0,
     },
     precision
   );
@@ -182,6 +205,8 @@ module.exports = {
   SCORE_CRITERIA,
   quoteLineOf,
   priceOfLine,
+  quoteDiscountOf,
+  clearFinalPrices,
   isQuoteComplete,
   quoteTotals,
   estimatedValue,

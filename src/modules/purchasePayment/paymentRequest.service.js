@@ -22,6 +22,7 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
@@ -304,6 +305,10 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
 const submitPaymentRequest = async (requestId, site, userId) => {
   const doc = await getPaymentRequestById(requestId, site);
   common.assertStatus(doc, PAYMENT_REQUEST_EDITABLE_STATUSES, 'Hanya payment request draf atau ditolak yang bisa diajukan');
+  common.assertComplete(
+    required.paymentRequestSubmitErrors(doc, { isAdvance: doc.kind === PAYMENT_REQUEST_KIND.DP }),
+    'Lengkapi payment request sebelum diajukan'
+  );
   await prepare(
     doc.kind,
     { purchaseOrder: doc.purchaseOrder, amount: doc.amount, items: doc.items, vendor: idOf(doc.vendor) },

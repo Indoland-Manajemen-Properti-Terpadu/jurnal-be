@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Jurnal BE - Pembelian (FPPBJ sampai Payment Voucher)",
-    "description": "FPPBJ -> verifikasi Accounting -> pengadaan (bidding/vendor tunggal) -> approval pengadaan (Chief Finance, lalu Building Manager) -> PO/SPK otomatis -> kirim ke vendor -> FPB (barang) / BAPP (jasa, dengan approval) -> faktur (dari penerimaan, dari PO/SPK, atau tanpa PO) -> Payment Request (DP atau pelunasan, dengan approval) -> Payment Voucher -> bayar (jurnal).\n\nPakai environment \"Jurnal BE - Pembelian\". Isi `token` (pemohon/Accounting), `approverToken` (Chief Finance, juga dipakai sebagai kasir/verifikator) dan `approver2Token` (Building Manager), serta id master data: `vendorId` dan `vendor2Id` (Supplier), `productId`, `taxId`, `paymentTermId` (sekali tagih), `dpTermId` (DP + termin), `paymentMethodId`, `expenseAccountId`, `bankAccountId`. Bila pemisahan tugas (Pengaturan > Umum) aktif, pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri. Jangan menyimpan token di file ini.\n\nJalankan tiap folder berurutan dengan Collection Runner; id antar request diteruskan lewat variabel koleksi. Data pembelian lama dibersihkan dengan `npm run purchase:reset -- --apply`.",
+    "description": "FPPBJ -> verifikasi Accounting -> pengadaan (bidding/vendor tunggal) -> approval pengadaan (Chief Finance, lalu Building Manager) -> PO/SPK otomatis -> kirim ke vendor -> FPB (barang) / BAPP (jasa, dengan approval) -> faktur (dari penerimaan, dari PO/SPK, atau tanpa PO) -> Payment Request (DP atau pelunasan, dengan approval) -> Payment Voucher -> bayar (jurnal).\n\nPakai environment \"Jurnal BE - Pembelian\". Isi `token` (pemohon/Accounting), `approverToken` (Chief Finance, juga dipakai sebagai kasir/verifikator) dan `approver2Token` (Building Manager), serta id master data: `vendorId` dan `vendor2Id` (Supplier), `productId`, `taxId`, `paymentTermId` (sekali tagih), `dpTermId` (DP + termin), `paymentMethodId`, `expenseAccountId`, `bankAccountId`. Bila pemisahan tugas (Pengaturan > Umum) aktif, pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri. Jangan menyimpan token di file ini.\n\nJalankan tiap folder berurutan dengan Collection Runner; id antar request diteruskan lewat variabel koleksi. Data pembelian lama dibersihkan dengan `npm run purchase:reset -- --apply`.\n\nField wajib mengikuti prototipe: draf boleh belum lengkap, langkah berikutnya (ajukan, setujui, verifikasi, bayar) menolak dengan 400 dan `data: [{ field, message }]`. Request bertanda \"(pilih berkas)\" butuh berkas yang dipilih manual sebelum dikirim; PV juga butuh rekening bank vendor di Kontak.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -73,6 +73,18 @@
     },
     {
       "key": "previewFinalAmount",
+      "value": ""
+    },
+    {
+      "key": "quoteId",
+      "value": ""
+    },
+    {
+      "key": "quote2Id",
+      "value": ""
+    },
+    {
+      "key": "previewTotal",
       "value": ""
     }
   ],
@@ -333,7 +345,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"route\": \"BIDDING\",\n  \"quotes\": [\n    {\n      \"vendor\": \"{{vendorId}}\",\n      \"quotationNumber\": \"QT-001\",\n      \"validUntil\": \"2026-12-31\",\n      \"paymentTerm\": \"{{paymentTermId}}\",\n      \"leadDays\": 7,\n      \"warranty\": \"12 bulan\",\n      \"withReceipt\": true,\n      \"lines\": [\n        {\n          \"requestItem\": \"{{requestItemId}}\",\n          \"unitPrice\": 56000,\n          \"tax\": \"{{taxId}}\"\n        }\n      ],\n      \"scores\": {\n        \"price\": 5,\n        \"spec\": 4,\n        \"delivery\": 4,\n        \"term\": 3\n      }\n    },\n    {\n      \"vendor\": \"{{vendor2Id}}\",\n      \"quotationNumber\": \"QT-002\",\n      \"paymentTerm\": \"{{paymentTermId}}\",\n      \"leadDays\": 10,\n      \"lines\": [\n        {\n          \"requestItem\": \"{{requestItemId}}\",\n          \"unitPrice\": 58000,\n          \"tax\": \"{{taxId}}\"\n        }\n      ],\n      \"scores\": {\n        \"price\": 4,\n        \"spec\": 4,\n        \"delivery\": 3,\n        \"term\": 3\n      }\n    }\n  ],\n  \"winner\": \"{{vendorId}}\"\n}",
+              "raw": "{\n  \"route\": \"BIDDING\",\n  \"quotes\": [\n    {\n      \"vendor\": \"{{vendorId}}\",\n      \"quotationNumber\": \"QT-001\",\n      \"validUntil\": \"2026-12-31\",\n      \"paymentTerm\": \"{{paymentTermId}}\",\n      \"leadDays\": 7,\n      \"warranty\": \"12 bulan\",\n      \"withReceipt\": true,\n      \"lines\": [\n        {\n          \"requestItem\": \"{{requestItemId}}\",\n          \"unitPrice\": 56000,\n          \"tax\": \"{{taxId}}\",\n          \"specification\": \"Kertas A4 80 gsm, 500 lembar/rim\"\n        }\n      ],\n      \"scores\": {\n        \"price\": 5,\n        \"spec\": 4,\n        \"delivery\": 4,\n        \"term\": 3\n      }\n    },\n    {\n      \"vendor\": \"{{vendor2Id}}\",\n      \"quotationNumber\": \"QT-002\",\n      \"paymentTerm\": \"{{paymentTermId}}\",\n      \"leadDays\": 10,\n      \"lines\": [\n        {\n          \"requestItem\": \"{{requestItemId}}\",\n          \"unitPrice\": 58000,\n          \"tax\": \"{{taxId}}\",\n          \"specification\": \"Kertas A4 75 gsm, 500 lembar/rim\"\n        }\n      ],\n      \"scores\": {\n        \"price\": 4,\n        \"spec\": 4,\n        \"delivery\": 3,\n        \"term\": 3\n      },\n      \"validUntil\": \"2026-12-31\"\n    }\n  ],\n  \"winner\": \"{{vendorId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -349,7 +361,187 @@
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "pm.test('status dokumen IN_PROCUREMENT', () => pm.expect(pm.response.json().data.status).to.eql('IN_PROCUREMENT'));",
-                  "pm.test('tidak ada yang menghalangi pengajuan', () => pm.expect(pm.response.json().data.procurementView.submitErrors).to.eql([]));"
+                  "pm.test('tidak ada yang menghalangi pengajuan', () => pm.expect(pm.response.json().data.procurementView.submitErrors).to.eql([]));",
+                  "{",
+                  "  const q = pm.response.json().data.procurement.quotes;",
+                  "  pm.collectionVariables.set('quoteId', q[0].id || q[0]._id);",
+                  "  if (q[1]) pm.collectionVariables.set('quote2Id', q[1].id || q[1]._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pengadaan: unggah berkas penawaran 1 (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "target",
+                  "value": "quote",
+                  "type": "text"
+                },
+                {
+                  "key": "quoteId",
+                  "value": "{{quoteId}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). Berkas penawaran wajib ada di setiap penawaran sebelum pengadaan diajukan."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pengadaan: unggah berkas penawaran 2 (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "target",
+                  "value": "quote",
+                  "type": "text"
+                },
+                {
+                  "key": "quoteId",
+                  "value": "{{quote2Id}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). Berkas penawaran wajib ada di setiap penawaran sebelum pengadaan diajukan."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pengadaan: unggah bukti negosiasi (opsional, pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "target",
+                  "value": "negotiation",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim. Bukti negosiasi bidding (boleh beberapa berkas, opsional); tampil di `procurement.negotiationAttachments`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -712,7 +904,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 10\n    }\n  ]\n}",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 10\n    }\n  ],\n  \"deliveryNote\": \"SJ-002\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -851,14 +1043,15 @@
                   "pm.test('angka pratinjau lengkap', () => pm.expect(d).to.include.keys('subtotal', 'discountAmount', 'taxBase', 'taxAmount', 'total', 'withholdingAmount', 'finalAmount', 'dueDate', 'variances', 'precision'));",
                   "pm.test('DPP + PPN = total', () => pm.expect(Math.abs(d.taxBase + d.taxAmount - d.total)).to.be.below(0.0001));",
                   "pm.test('tidak membuat faktur', () => pm.expect(d).to.not.have.property('transactionNumber'));",
-                  "pm.collectionVariables.set('previewFinalAmount', d.finalAmount);"
+                  "pm.collectionVariables.set('previewFinalAmount', d.finalAmount);",
+                  "pm.collectionVariables.set('previewTotal', d.total);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Faktur: dari 2 FPB sekaligus, langsung verifikasi",
+          "name": "Faktur: dari 2 FPB sekaligus (draf)",
           "request": {
             "method": "POST",
             "header": [
@@ -888,7 +1081,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"source\": \"RECEIPT\",\n  \"transactionDate\": \"2026-11-03\",\n  \"vendorInvoiceNumber\": \"INV-ALF-001\",\n  \"goodsReceipts\": [\n    \"{{grId}}\",\n    \"{{gr2Id}}\"\n  ],\n  \"post\": true\n}",
+              "raw": "{\n  \"source\": \"RECEIPT\",\n  \"transactionDate\": \"2026-11-03\",\n  \"vendorInvoiceNumber\": \"INV-ALF-001\",\n  \"goodsReceipts\": [\n    \"{{grId}}\",\n    \"{{gr2Id}}\"\n  ],\n  \"vendorInvoiceTotal\": {{previewTotal}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -903,7 +1096,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 201', () => pm.response.to.have.status(201));",
-                  "pm.test('status dokumen VERIFIED', () => pm.expect(pm.response.json().data.status).to.eql('VERIFIED'));",
+                  "pm.test('status dokumen DRAFT', () => pm.expect(pm.response.json().data.status).to.eql('DRAFT'));",
                   "pm.test('angka sama dengan pratinjau', () => pm.expect(pm.response.json().data.finalAmount).to.eql(pm.collectionVariables.get('previewFinalAmount')));",
                   "{",
                   "  const idOf = (o) => (o && (o.id || o._id));",
@@ -912,6 +1105,170 @@
                   "  pm.test('menyimpan billId', () => pm.expect(v, 'billId').to.be.ok);",
                   "  pm.collectionVariables.set('billId', v);",
                   "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur: unggah invoice vendor (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "VENDOR_INVOICE",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur: unggah faktur pajak (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "TAX_INVOICE",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). Wajib bila faktur ada PPN."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur: verifikasi (terjurnal)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "verify"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('status dokumen VERIFIED', () => pm.expect(pm.response.json().data.status).to.eql('VERIFIED'));"
                 ]
               }
             }
@@ -1186,6 +1543,56 @@
           ]
         },
         {
+          "name": "PV: unggah bukti transfer (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{paymentId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). Bukti transfer wajib sebelum PV dibayar."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PV: bayar (terjurnal)",
           "request": {
             "method": "POST",
@@ -1363,7 +1770,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"department\": \"{{departmentId}}\",\n  \"purpose\": \"Renovasi lobby\",\n  \"items\": [\n    {\n      \"kind\": \"SERVICE\",\n      \"description\": \"Renovasi lobby\",\n      \"quantity\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"transactionDate\": \"2026-11-03\",\n  \"requiredDate\": \"2026-12-20\",\n  \"department\": \"{{departmentId}}\",\n  \"purpose\": \"Renovasi lobby\",\n  \"items\": [\n    {\n      \"kind\": \"SERVICE\",\n      \"description\": \"Renovasi lobby\",\n      \"quantity\": 1,\n      \"specification\": \"Cat ulang dan ganti plafon lobby\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1527,13 +1934,78 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"route\": \"SINGLE\",\n  \"singleReason\": \"Kontraktor gedung, satu-satunya yang sanggup sesuai jadwal\",\n  \"quotes\": [\n    {\n      \"vendor\": \"{{vendorId}}\",\n      \"paymentTerm\": \"{{dpTermId}}\",\n      \"termOverrides\": {\n        \"advancePercent\": 20,\n        \"installments\": 3\n      },\n      \"leadDays\": 30,\n      \"lines\": [\n        {\n          \"requestItem\": \"{{requestItemId}}\",\n          \"unitPrice\": 100000000\n        }\n      ]\n    }\n  ]\n}",
+              "raw": "{\n  \"route\": \"SINGLE\",\n  \"singleReason\": \"Kontraktor gedung, satu-satunya yang sanggup sesuai jadwal\",\n  \"quotes\": [\n    {\n      \"vendor\": \"{{vendorId}}\",\n      \"paymentTerm\": \"{{dpTermId}}\",\n      \"termOverrides\": {\n        \"advancePercent\": 20,\n        \"installments\": 3\n      },\n      \"leadDays\": 30,\n      \"lines\": [\n        {\n          \"requestItem\": \"{{requestItemId}}\",\n          \"unitPrice\": 100000000,\n          \"specification\": \"Cat ulang dan ganti plafon lobby, garansi 6 bulan\"\n        }\n      ],\n      \"quotationNumber\": \"QT-RNV-01\",\n      \"validUntil\": \"2026-12-31\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "{",
+                  "  const q = pm.response.json().data.procurement.quotes;",
+                  "  pm.collectionVariables.set('quoteId', q[0].id || q[0]._id);",
+                  "  if (q[1]) pm.collectionVariables.set('quote2Id', q[1].id || q[1]._id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pengadaan: unggah berkas penawaran 1 (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests/{{prId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests",
+                "{{prId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "target",
+                  "value": "quote",
+                  "type": "text"
+                },
+                {
+                  "key": "quoteId",
+                  "value": "{{quoteId}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). Berkas penawaran wajib ada di setiap penawaran sebelum pengadaan diajukan."
           },
           "event": [
             {
@@ -1871,6 +2343,56 @@
           ]
         },
         {
+          "name": "Payment Request DP: unggah invoice proforma (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payment-requests/{{dpRequestId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payment-requests",
+                "{{dpRequestId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). Invoice proforma wajib sebelum Payment Request DP diajukan."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Payment Request DP: ajukan",
           "request": {
             "method": "POST",
@@ -2079,6 +2601,56 @@
           ]
         },
         {
+          "name": "PV DP: unggah bukti transfer (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{paymentId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "PV DP: bayar (Dr Uang Muka, Cr Kas)",
           "request": {
             "method": "POST",
@@ -2111,7 +2683,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n  \"referenceNumber\": \"TRF-DP-001\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2162,7 +2734,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 1\n    }\n  ],\n  \"deliveryNote\": \"BAPP-RNV-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2185,6 +2757,56 @@
                   "  pm.test('menyimpan grId', () => pm.expect(v, 'grId').to.be.ok);",
                   "  pm.collectionVariables.set('grId', v);",
                   "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "BAPP: unggah BAPP bertanda tangan (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/goods-receipts/{{grId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "goods-receipts",
+                "{{grId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). BAPP bertanda tangan wajib sebelum BAPP disetujui."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -2298,7 +2920,60 @@
           ]
         },
         {
-          "name": "Faktur termin 1: DP dipotong otomatis",
+          "name": "Faktur termin 1: pratinjau",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "preview"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"RECEIPT\",\n  \"transactionDate\": \"2026-11-03\",\n  \"goodsReceipts\": [\n    \"{{grId}}\"\n  ],\n  \"withholdingType\": \"percentage\",\n  \"withholdingValue\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('previewTotal', pm.response.json().data.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur termin 1 (draf)",
           "request": {
             "method": "POST",
             "header": [
@@ -2328,7 +3003,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"source\": \"RECEIPT\",\n  \"transactionDate\": \"2026-11-03\",\n  \"goodsReceipts\": [\n    \"{{grId}}\"\n  ],\n  \"withholdingType\": \"percentage\",\n  \"withholdingValue\": 2,\n  \"post\": true\n}",
+              "raw": "{\n  \"source\": \"RECEIPT\",\n  \"transactionDate\": \"2026-11-03\",\n  \"goodsReceipts\": [\n    \"{{grId}}\"\n  ],\n  \"withholdingType\": \"percentage\",\n  \"withholdingValue\": 2,\n  \"vendorInvoiceNumber\": \"INV-RNV-01\",\n  \"vendorInvoiceTotal\": {{previewTotal}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2343,7 +3018,6 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 201', () => pm.response.to.have.status(201));",
-                  "pm.test('uang muka terpakai', () => pm.expect(pm.response.json().data.creditAppliedAmount).to.be.above(0));",
                   "{",
                   "  const idOf = (o) => (o && (o.id || o._id));",
                   "  const d = pm.response.json().data;",
@@ -2358,6 +3032,115 @@
                   "  pm.test('menyimpan billItemId', () => pm.expect(v, 'billItemId').to.be.ok);",
                   "  pm.collectionVariables.set('billItemId', v);",
                   "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur termin 1: unggah invoice vendor (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "VENDOR_INVOICE",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur termin 1: verifikasi, DP dipotong otomatis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{billId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{billId}}",
+                "verify"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('uang muka terpakai', () => pm.expect(pm.response.json().data.creditAppliedAmount).to.be.above(0));"
                 ]
               }
             }

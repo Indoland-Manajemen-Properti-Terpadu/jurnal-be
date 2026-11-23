@@ -22,6 +22,7 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
+const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'];
@@ -124,6 +125,8 @@ const createPurchasePayment = async (data, site, userId) => {
         throw new ApiError(httpStatus.BAD_REQUEST, 'Satu payment voucher hanya untuk payment request vendor yang sama');
       }
     });
+    const vendor = await Contact.findOne({ _id: idOf(requests[0].vendor), site }).session(session);
+    common.assertComplete(required.voucherIssueErrors(data, vendor), 'Payment voucher belum bisa diterbitkan');
     const items = itemsOf(requests);
     const transactionNumber = await generatePurchaseNumber(site, 'paymentVoucher', { session });
     const [doc] = await PurchasePayment.create(
@@ -223,6 +226,7 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       'Pembayaran harus dicatat oleh orang yang berbeda dari penerbit voucher',
       await common.getSegregationOfDuties(site)
     );
+    common.assertComplete(required.voucherPayErrors(doc, data), 'Lengkapi data pembayaran');
     ['referenceNumber', 'depositAccount', 'paymentMethod'].forEach((field) => {
       if (data[field]) doc[field] = data[field];
     });

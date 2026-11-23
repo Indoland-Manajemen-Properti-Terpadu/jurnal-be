@@ -49,7 +49,7 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 
 ## 3. Aturan per langkah
 
-**FPPBJ.** Semua staff bisa membuat (menu `JP-PURCH-FPPBJ`) dan hanya melihat miliknya. Departemen dipilih dari master Departemen (Pengaturan > Departemen; departemen default dibuat otomatis untuk site baru). Wajib: departemen, keperluan, minimal satu item (barang atau jasa). Accounting (`JP-PURCH-FPPBJ-VER`) memverifikasi atau mengembalikan dengan catatan.
+**FPPBJ.** Semua staff bisa membuat (menu `JP-PURCH-FPPBJ`) dan hanya melihat miliknya. Departemen dipilih dari master Departemen (Pengaturan > Departemen; departemen default dibuat otomatis untuk site baru). Wajib: departemen, keperluan, minimal satu item (barang atau jasa). Accounting (`JP-PURCH-FPPBJ-VER`) memverifikasi atau mengembalikan dengan catatan; mengembalikan hanya untuk FPPBJ yang diajukan (belum diverifikasi), setelah diverifikasi FPPBJ lanjut ke pengadaan.
 
 **Pengadaan** (`src/modules/purchaseRequest/procurement.rules.js`).
 - Bidding butuh minimal 3 penawaran lengkap bila nilai di atas Rp10 juta, selain itu 2. Kurang dari itu boleh dengan alasan (`belowMinQuotesReason`).
@@ -57,6 +57,8 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 - Mengganti jalur (`route`) tanpa mengirim `winner` mengosongkan pemenang. Pemilihan pemenang tidak ditolak saat disimpan; aturan minimal penawaran dijaga saat pengadaan diajukan.
 - Pemenang satu vendor untuk seluruh permintaan. Pemenang yang bukan termurah wajib alasan (`reason`). Harga final di atas harga penawaran wajib catatan negosiasi.
 - Skor penawaran 1–5 per kriteria dengan bobot harga 45, spesifikasi 30, waktu 15, termin 10.
+- Harga final (`lines[].finalPrice`) hanya untuk vendor tunggal; pada bidding harga final dikosongkan saat disimpan dan pemenang diputuskan dari harga penawaran. Alasan pemilihan dan catatan negosiasi bidding masuk ke `reason`; bukti negosiasi diunggah dengan `POST /purchase-requests/:id/attachments` (`target: negotiation`, boleh beberapa berkas) dan tampil di `procurement.negotiationAttachments`.
+- Diskon penawaran: `discountType` (`nominal` rupiah / `percentage` persen dari subtotal) + `discountValue`; `discountAmount` lama (rupiah) tetap dibaca bila `discountType` tidak dikirim.
 - Penawaran menyimpan salinan termin pembayaran (`termSnapshot`) dan `withReceipt` (apakah pakai FPB/BAPP).
 - Detail FPPBJ mengembalikan `procurementView`: total dan skor tiap penawaran, termurah, minimal penawaran, dan `submitErrors`.
 
@@ -82,6 +84,19 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 **Payment Voucher.** Kasir menerbitkan dari payment request yang disetujui (vendor sama, bisa digabung), lalu mencatat pembayaran beserta referensi transfer dan bukti bayar.
 
 **Retur.** Dari faktur terverifikasi. `DEDUCT` memotong sisa faktur (kelebihannya jadi kredit), `CREDIT` seluruhnya menjadi kredit vendor, `REFUND` menjadi kredit sampai refund dicatat (`POST /purchase-returns/:id/refund`).
+
+**Field wajib** (`src/modules/purchase/purchase.required.js`, mengikuti form prototipe). Draf boleh disimpan belum lengkap; langkah yang memajukan dokumen menolak dengan 400 dan `data: [{ field, message }]`. Berkas diunggah setelah dokumen tersimpan (`POST /:id/attachments`), jadi dicek di langkah berikutnya. Tanggal tidak boleh setelah hari ini (WIB).
+
+| Langkah | Yang dicek |
+|---|---|
+| Ajukan FPPBJ | departemen, keperluan, gudang tujuan (barang), tanggal dibutuhkan (tidak sebelum tanggal permintaan), tanggal IOM tidak setelah tanggal permintaan |
+| Ajukan pengadaan | tiap penawaran: no. penawaran, berlaku s/d, estimasi hari, syarat pembayaran, berkas penawaran, harga > 0 dan spesifikasi untuk semua item |
+| Catat FPB / BAPP | no. surat jalan / no. BAPP |
+| Setujui BAPP | berkas BAPP bertanda tangan |
+| Verifikasi faktur | no. invoice vendor, berkas invoice vendor, total faktur vendor (dari penerimaan), berkas faktur pajak (ber-PPN) (`purchaseBill.verification.js`); baris faktur tanpa PO harga > 0 (saat simpan) |
+| Ajukan Payment Request DP | berkas invoice proforma |
+| Terbitkan PV | rekening bank vendor di Kontak |
+| Bayar PV | no. referensi transfer, berkas bukti transfer, tanggal bayar tidak sebelum tanggal PV |
 
 ## 4. Jurnal
 
