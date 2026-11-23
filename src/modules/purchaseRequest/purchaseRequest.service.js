@@ -162,6 +162,8 @@ const procurementView = async (doc, site) => {
     vendor: String(idOf(q.vendor)),
     ...rules.quoteTotals(doc.items, q, rateOf, precision),
     score: rules.scoreOf(q.scores),
+    // won a rejected submission: cannot be chosen as the winner again
+    rejected: rules.isRejectedVendor(proc, q.vendor),
   }));
   const complete = quotes.filter((q) => q.complete);
   const cheapest = complete.length ? complete.reduce((a, b) => (b.total < a.total ? b : a)) : null;
@@ -178,6 +180,14 @@ const procurementView = async (doc, site) => {
     // the bidding is numbered after its request (FPPBJ/2026/11/0001 -> BID/2026/11/0001)
     biddingNumber: doc.transactionNumber.replace(/^[^/-]+/, 'BID'),
     quotes: quotes.map((q) => ({ ...q, vendorHistory: history.get(q.vendor) || { orders: 0, lastOrderDate: null } })),
+    rejectedWinners: (proc.rejectedWinners || []).map((r) => ({
+      vendor: String(idOf(r.vendor)),
+      route: r.route,
+      amount: r.amount,
+      reason: r.reason,
+      rejectedAt: r.rejectedAt,
+      rejectedBy: r.rejectedBy ? String(idOf(r.rejectedBy)) : null,
+    })),
     cheapestVendor: cheapest ? cheapest.vendor : null,
     highestScoreVendor: best ? best.vendor : null,
     estimatedValue: estimated,
@@ -505,13 +515,25 @@ const updateProcurement = async (requestId, data, site, actor) => {
   });
   if (data.quotes) proc.quotes = await buildQuotes(doc, data.quotes, site);
   proc.winner = rules.winnerAfterUpdate(proc.winner, { fromRoute, toRoute: data.route, winner: data.winner });
-  // a single vendor has one quotation and it wins
-  if (proc.route === PROCUREMENT_ROUTE.SINGLE && proc.quotes.length === 1) proc.winner = idOf(proc.quotes[0].vendor);
+  // a single vendor has one quotation and it wins, unless it was rejected before
+  if (
+    proc.route === PROCUREMENT_ROUTE.SINGLE &&
+    proc.quotes.length === 1 &&
+    !rules.isRejectedVendor(proc, proc.quotes[0].vendor)
+  ) {
+    proc.winner = idOf(proc.quotes[0].vendor);
+  }
   // a bidding is won on the quoted prices (the reason and negotiation proof explain the choice); only a single
   // vendor is negotiated to a final price, as in the prototype
   if (proc.route === PROCUREMENT_ROUTE.BIDDING) rules.clearFinalPrices(proc.quotes);
   if (proc.winner && !proc.quotes.some((q) => sameId(q.vendor, proc.winner))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor pemenang harus salah satu vendor yang memberi penawaran');
+  }
+  if (rules.isRejectedVendor(proc, proc.winner)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Vendor ini sudah ditolak pada pengajuan sebelumnya dan tidak bisa dipilih lagi sebagai pemenang'
+    );
   }
 
   if (doc.status === PR_STATUS.VERIFIED && proc.route) {
@@ -643,6 +665,8 @@ const rejectProcurement = async (requestId, site, actor, reason) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
   }
   engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  // the rejected winner cannot win this request again
+  rules.recordRejectedWinner(doc.procurement, { by: actorId(actor), reason });
   doc.procurement.status = PROCUREMENT_STATUS.REJECTED;
   doc.markModified('procurement');
   doc.updatedBy = actorId(actor);

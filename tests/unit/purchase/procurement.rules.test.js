@@ -166,3 +166,47 @@ describe('withdrawProcurement', () => {
     expect(rejected).toMatchObject({ procurement: { status: 'REJECTED' }, approvalPlan: [{ name: 'Manager' }] });
   });
 });
+
+describe('rejected winners', () => {
+  const submitted = () => ({
+    route: 'BIDDING',
+    winner: 'v1',
+    amount: 3935000,
+    quotes: [quote('v1', { a1: 56000, a2: 3500 }), quote('v2', { a1: 57000, a2: 3600 })],
+  });
+
+  test('a rejection keeps the winner as rejected and clears the winner', () => {
+    const proc = rules.recordRejectedWinner(submitted(), { by: 'u1', reason: 'Harga terlalu mahal' });
+    expect(proc.winner).toBeNull();
+    expect(proc.rejectedWinners).toEqual([
+      expect.objectContaining({
+        vendor: 'v1',
+        route: 'BIDDING',
+        amount: 3935000,
+        reason: 'Harga terlalu mahal',
+        rejectedBy: 'u1',
+      }),
+    ]);
+    expect(rules.isRejectedVendor(proc, 'v1')).toBe(true);
+    expect(rules.isRejectedVendor(proc, 'v2')).toBe(false);
+  });
+
+  test('a vendor is kept once even when rejected again', () => {
+    const proc = rules.recordRejectedWinner(submitted(), { by: 'u1', reason: 'a' });
+    proc.winner = 'v1';
+    rules.recordRejectedWinner(proc, { by: 'u2', reason: 'b' });
+    expect(proc.rejectedWinners).toHaveLength(1);
+  });
+
+  test('a rejected vendor cannot be submitted as the winner', () => {
+    const proc = rules.recordRejectedWinner(submitted(), { by: 'u1', reason: 'a' });
+    proc.winner = 'v1';
+    proc.reason = 'dipilih lagi';
+    expect(rules.submitErrors(items, proc, rateOf)).toContain(
+      'Vendor pemenang sudah ditolak pada pengajuan sebelumnya: pilih vendor lain'
+    );
+    proc.winner = 'v2';
+    // another vendor can win (not the cheapest, so the reason explains it)
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([]);
+  });
+});

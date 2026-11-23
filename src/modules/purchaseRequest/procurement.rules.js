@@ -148,6 +148,37 @@ const winnerAfterUpdate = (saved, { fromRoute, toRoute, winner }) => {
   return saved || null;
 };
 
+/** Whether the vendor won an earlier submission of this procurement that the approver rejected. */
+const isRejectedVendor = (procurement, vendor) =>
+  !!vendor && ((procurement && procurement.rejectedWinners) || []).some((r) => idOf(r.vendor) === idOf(vendor));
+
+/**
+ * Keep the winner of a rejected procurement so it cannot win this request again, and clear the winner: accounting
+ * has to choose another vendor. Does not save.
+ * @param {Object} procurement
+ * @param {{by: *, reason: string, at?: Date}} rejection
+ */
+const recordRejectedWinner = (procurement, { by, reason, at = new Date() }) => {
+  if (!procurement.winner) return procurement;
+  /* eslint-disable no-param-reassign */
+  if (!isRejectedVendor(procurement, procurement.winner)) {
+    procurement.rejectedWinners = [
+      ...(procurement.rejectedWinners || []),
+      {
+        vendor: procurement.winner,
+        route: procurement.route,
+        amount: procurement.amount || 0,
+        reason,
+        rejectedAt: at,
+        rejectedBy: by,
+      },
+    ];
+  }
+  procurement.winner = null;
+  /* eslint-enable no-param-reassign */
+  return procurement;
+};
+
 /** Whether every item is a service: the order is then a work order (SPK) instead of a PO. */
 const isServiceOrder = (items) => items.length > 0 && items.every((i) => i.kind === ITEM_KIND.SERVICE);
 
@@ -155,7 +186,7 @@ const isServiceOrder = (items) => items.length > 0 && items.every((i) => i.kind 
  * What still blocks sending the procurement to approval, as messages for the user. Empty when it can be sent.
  * - a route must be chosen; a single vendor needs its reason and exactly the one quotation that is used;
  * - a bidding needs the minimum number of complete quotations, or a reason why there are fewer;
- * - the winner must have a complete quotation; a winner that is not the cheapest needs the reason;
+ * - the winner must not be a vendor rejected earlier and must have a complete quotation; a winner that is not the cheapest needs the reason;
  * - a final price above the quoted price needs the negotiation note.
  * @returns {string[]}
  */
@@ -183,6 +214,9 @@ const submitErrors = (items, procurement, taxRateOf, precision) => {
   if (!winner) {
     errors.push('Pilih vendor pemenang');
     return errors;
+  }
+  if (isRejectedVendor(proc, proc.winner)) {
+    errors.push('Vendor pemenang sudah ditolak pada pengajuan sebelumnya: pilih vendor lain');
   }
   if (!winner.t.complete) errors.push('Penawaran pemenang harus berisi harga untuk semua item');
 
@@ -233,6 +267,8 @@ module.exports = {
   canEditProcurement,
   withdrawProcurement,
   winnerAfterUpdate,
+  isRejectedVendor,
+  recordRejectedWinner,
   HIGH_VALUE_LIMIT,
   MIN_QUOTES_HIGH,
   MIN_QUOTES_LOW,

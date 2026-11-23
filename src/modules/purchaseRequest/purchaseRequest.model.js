@@ -71,6 +71,21 @@ const procurementSchema = mongoose.Schema(
     negotiationNote: { type: String, trim: true, default: '' },
     // proof of the negotiation of a bidding (chat, minutes), uploaded with `target: negotiation`
     negotiationAttachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+    // winners whose procurement the approver rejected: they cannot be chosen as the winner of this request again
+    rejectedWinners: {
+      type: [
+        {
+          _id: false,
+          vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', autopopulate: false },
+          route: { type: String },
+          amount: { type: Number, default: 0 },
+          reason: { type: String, trim: true },
+          rejectedAt: { type: Date },
+          rejectedBy: userRef,
+        },
+      ],
+      default: [],
+    },
     status: { type: String, enum: Object.values(PROCUREMENT_STATUS), default: PROCUREMENT_STATUS.DRAFT },
     // total of the winning quotation when it was submitted (the amount of the approval)
     amount: { type: Number, default: 0 },
