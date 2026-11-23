@@ -385,11 +385,17 @@ const getDeactivationReasons = async (warehouse, session) => {
   }).session(session || null);
   const runningOpname = await frozenBy(warehouse.site, warehouse._id, session);
   // transfers that wait for approval name this warehouse as source or target
-  const openTransfers = await StockTransfer.countDocuments({
+  const waiting = await StockTransfer.find({
     site: warehouse.site,
     status: TRANSFER_STATUS.PENDING_APPROVAL,
     $or: [{ fromWarehouse: warehouse._id }, { toWarehouse: warehouse._id }],
-  }).session(session || null);
+  })
+    .select('transactionNumber')
+    .sort({ transactionDate: 1, createdAt: 1 })
+    .limit(20)
+    .session(session || null)
+    .lean();
+  const openTransfers = waiting.map((t) => ({ id: String(t._id), number: t.transactionNumber }));
   return deactivationReasons({
     isDefault: warehouse.isDefault,
     stockedProducts: stocked,

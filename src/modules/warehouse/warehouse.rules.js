@@ -43,15 +43,15 @@ const combinedAverageCosts = (balances) => {
  * @param {boolean} facts.isDefault
  * @param {number} facts.stockedProducts products whose stock here is not zero
  * @param {number} [facts.openPurchaseOrders] purchase orders not yet received into this warehouse
- * @param {number} [facts.openTransfers] transfers not finished
+ * @param {Array<{id: string, number: string}>} [facts.openTransfers] transfers that wait for approval
  * @param {{id: string, number: string}|null} [facts.runningOpname] the stock opname that is counting the warehouse
- * @returns {Array<{code: string, message: string, count?: number}>}
+ * @returns {Array<{code: string, message: string, count?: number, opname?: Object, transfers?: Array}>}
  */
 const deactivationReasons = ({
   isDefault,
   stockedProducts,
   openPurchaseOrders = 0,
-  openTransfers = 0,
+  openTransfers = [],
   runningOpname = null,
 }) => {
   const reasons = [];
@@ -82,11 +82,14 @@ const deactivationReasons = ({
       opname: runningOpname,
     });
   }
-  if (openTransfers > 0) {
+  if (openTransfers.length > 0) {
     reasons.push({
       code: 'OPEN_TRANSFER',
-      count: openTransfers,
-      message: `Ada ${openTransfers} pindah barang yang belum selesai`,
+      count: openTransfers.length,
+      message: `Ada ${openTransfers.length} pindah barang yang menunggu persetujuan (${openTransfers
+        .map((t) => t.number)
+        .join(', ')}). Setujui, tolak, atau batalkan dulu`,
+      transfers: openTransfers,
     });
   }
   return reasons;

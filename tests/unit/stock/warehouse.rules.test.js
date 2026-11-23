@@ -35,7 +35,12 @@ describe('warehouse.rules', () => {
 
   test('deactivation lists every reason at once', () => {
     expect(deactivationReasons({ isDefault: false, stockedProducts: 0 })).toEqual([]);
-    const reasons = deactivationReasons({ isDefault: true, stockedProducts: 3, openPurchaseOrders: 2, openTransfers: 1 });
+    const reasons = deactivationReasons({
+      isDefault: true,
+      stockedProducts: 3,
+      openPurchaseOrders: 2,
+      openTransfers: [{ id: 't1', number: 'PDH/2026/11/0002' }],
+    });
     expect(reasons.map((r) => r.code)).toEqual(['DEFAULT', 'HAS_STOCK', 'OPEN_PURCHASE_ORDER', 'OPEN_TRANSFER']);
   });
 
@@ -44,5 +49,21 @@ describe('warehouse.rules', () => {
       { field: 'name', from: 'A', to: 'B' },
     ]);
     expect(changedFields({}, { name: 'B' }, ['name', 'city'])).toEqual([{ field: 'name', from: null, to: 'B' }]);
+  });
+
+  it('names the transfers that wait for approval, with a link target for each', () => {
+    const reasons = deactivationReasons({
+      isDefault: false,
+      stockedProducts: 0,
+      openTransfers: [
+        { id: 't1', number: 'PDH/2026/11/0002' },
+        { id: 't2', number: 'PDH/2026/11/0003' },
+      ],
+    });
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0].code).toBe('OPEN_TRANSFER');
+    expect(reasons[0].count).toBe(2);
+    expect(reasons[0].message).toMatch(/menunggu persetujuan \(PDH\/2026\/11\/0002, PDH\/2026\/11\/0003\)/);
+    expect(reasons[0].transfers.map((t) => t.id)).toEqual(['t1', 't2']);
   });
 });
