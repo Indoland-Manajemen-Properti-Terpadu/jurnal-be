@@ -87,6 +87,9 @@ const MENU = {
   // seeing the value of stock (average cost, stock value, movement value, prices) in Gudang, Mutasi Stok and Produk;
   // a role without it counts and moves stock but does not see money
   STOCK_VALUE: 'JP-STOCK-VAL',
+  EXPENSE: 'JP-EXP',
+  // paying an expense that was recorded as "pay later": the money leaves cash/bank
+  EXPENSE_PAYMENT: 'JP-EXP-PAY',
 };
 
 const ACCESS_METHOD = {

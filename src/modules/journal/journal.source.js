@@ -25,6 +25,7 @@ const MODULE_LABEL = {
   BANK_RECONCILIATION: 'Rekonsiliasi Bank',
   OPENING_BALANCE: 'Saldo Awal',
   PERIOD_CLOSING: 'Tutup Periode',
+  EXPENSE: 'Biaya',
 };
 
 // longest key first so `SALE_PAYMENT` wins over `SALE`

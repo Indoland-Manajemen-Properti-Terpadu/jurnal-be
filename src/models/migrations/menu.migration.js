@@ -765,6 +765,36 @@ const data = [
     },
     enabled: ['r', 'u'],
   },
+  {
+    menuId: MENU.EXPENSE,
+    name: 'Biaya',
+    description:
+      'Pencatatan biaya operasional di luar pembelian barang dagangan, misalnya listrik, internet, atau gaji: dibayar langsung dari kas/bank, atau dicatat dulu sebagai hutang lalu dibayar belakangan. Setiap biaya otomatis dijurnal ke akun biaya. Sub menu Pembayaran Biaya mengatur siapa yang boleh mengeluarkan uang untuk biaya yang dibayar nanti.',
+    actions: {
+      create:
+        'Mencatat biaya baru. Jika dibayar langsung, uang keluar dari kas/bank saat itu juga; jika dibayar nanti, dicatat sebagai hutang usaha. Dijurnal otomatis (debit akun biaya dan pajak, kredit kas/bank atau hutang).',
+      read: 'Melihat daftar dan detail biaya beserta status bayar, jatuh tempo, dan pembayarannya.',
+      update:
+        'Mengubah keterangan, nomor referensi, tag, dan lampiran biaya. Nominal dan akun tidak bisa diubah setelah dijurnal; batalkan lalu catat ulang.',
+      delete:
+        'Membatalkan (void) biaya: jurnalnya dibalik. Biaya yang sudah ada pembayarannya harus dibatalkan pembayarannya lebih dulu.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.EXPENSE_PAYMENT,
+    name: 'Pembayaran Biaya',
+    parentMenuId: MENU.EXPENSE,
+    description:
+      'Pembayaran biaya yang dicatat sebagai bayar nanti: uang keluar dari kas/bank untuk melunasi seluruh atau sebagian biaya. Dipisah dari menu Biaya karena menggerakkan uang.',
+    actions: {
+      create:
+        'Mencatat pembayaran biaya yang belum lunas, penuh atau sebagian (kas/bank berkurang, hutang usaha berkurang, dijurnal otomatis).',
+      read: 'Melihat daftar pembayaran biaya.',
+      delete: 'Membatalkan (void) pembayaran biaya: jurnalnya dibalik dan biayanya kembali belum lunas.',
+    },
+    enabled: ['c', 'r', 'd'],
+  },
 ];
 
 const migrate = async () => {

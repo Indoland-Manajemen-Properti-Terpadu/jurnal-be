@@ -44,6 +44,7 @@ const PurchaseOrderModule = require('../../modules/purchaseOrder');
 const GoodsReceiptModule = require('../../modules/goodsReceipt');
 const PurchaseBillModule = require('../../modules/purchaseBill');
 const PurchasePaymentModule = require('../../modules/purchasePayment');
+const ExpenseModule = require('../../modules/expense');
 const PurchaseReturnModule = require('../../modules/purchaseReturn');
 const PurchaseDashboardModule = require('../../modules/purchaseDashboard');
 const ApprovalModule = require('../../modules/approval');
@@ -235,6 +236,10 @@ const defaultRoutes = [
   {
     path: '/purchase-payments',
     route: PurchasePaymentModule.routes,
+  },
+  {
+    path: '/expenses',
+    route: ExpenseModule.routes,
   },
   {
     path: '/purchase-returns',

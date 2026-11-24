@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
 const { NumberFormat } = require('../setting/setting.model');
-const { DEFAULT_NUMBER_PREFIX, PURCHASE_NUMBER_TYPES } = require('./purchase.constant');
+const { DEFAULT_NUMBER_PREFIX, PURCHASE_NUMBER_TYPES, EXPENSE_NUMBER_TYPES } = require('./purchase.constant');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 
@@ -16,6 +16,7 @@ const MONTHLY_NUMBER_TYPES = [
   'saleReturn',
   'stockTransfer',
   'stockOpname',
+  ...EXPENSE_NUMBER_TYPES,
 ];
 
 /**

@@ -1,6 +1,11 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { PURCHASE_NUMBER_TYPES, SALE_NUMBER_TYPES, STOCK_NUMBER_TYPES } = require('../purchase/purchase.constant');
+const {
+  PURCHASE_NUMBER_TYPES,
+  SALE_NUMBER_TYPES,
+  STOCK_NUMBER_TYPES,
+  EXPENSE_NUMBER_TYPES,
+} = require('../purchase/purchase.constant');
 
 /**
  * Number Format Schema — for invoice and transaction number formats
@@ -10,7 +15,7 @@ const numberFormatSchema = mongoose.Schema(
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     type: {
       type: String,
-      enum: ['invoice', 'transaction', ...PURCHASE_NUMBER_TYPES, ...SALE_NUMBER_TYPES, ...STOCK_NUMBER_TYPES],
+      enum: ['invoice', 'transaction', ...PURCHASE_NUMBER_TYPES, ...SALE_NUMBER_TYPES, ...STOCK_NUMBER_TYPES, ...EXPENSE_NUMBER_TYPES],
       required: true,
     },
     prefix: { type: String, trim: true, default: '' },

@@ -43,7 +43,7 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
-    description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
+    description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, biaya (mencatat, membayar, membatalkan), dan kas kecil.
 • Lock Period dan Tutup Buku: bisa membuat dan mengubah, tapi tidak bisa membuka kembali (reopen) Tutup Buku; itu hak Super Admin
 • Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
@@ -53,7 +53,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.BANKER,
     isDefault: true,
     description:
-      'Kasir: mencatat dana reimbursement kas kecil diterima dan membayar payment request pembelian yang sudah disetujui (payment voucher). Bisa mengajukan permintaan pembelian. Fitur Bank & Cash lainnya belum tersedia.',
+      'Kasir: mencatat dana reimbursement kas kecil diterima dan membayar payment request pembelian yang sudah disetujui (payment voucher). Membayar biaya yang dicatat sebagai bayar nanti. Bisa mengajukan permintaan pembelian. Fitur Bank & Cash lainnya belum tersedia.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.REC_CLERK,
@@ -72,8 +72,8 @@ const dataAccessRole = [
     isDefault: true,
     description: `Mengelola kontak dan menjalankan kas kecil sebagai custodian.
 • Kas kecil: membuat voucher, opname, mengajukan reimbursement, menyerahkan dan memeriksa kasbon
-• Bisa mengajukan permintaan pembelian
-• Fitur biaya (Cost) belum tersedia`,
+• Biaya: mencatat biaya dan melihat pembayarannya (membayar dan membatalkan biaya oleh Accountant atau Banker)
+• Bisa mengajukan permintaan pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.WAREHOUSING,
@@ -147,6 +147,7 @@ const dataPermission = [
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       // the approval menu sits under Pindah Barang, whose rights it does not inherit from Gudang: Super Admin gets it itself
       { menuId: MENU.STOCK_TRANSFER_APPROVAL, ...allTrue },
@@ -185,6 +186,8 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
       ...noPurchaseApprovals,
+      // expenses: records, pays and voids them
+      { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
       // the sub menus of Asset follow it (submitting a berita acara: create and read); approving is given by the approval rule
       { menuId: MENU.ASSET_WRITE_OFF_APPROVAL },
@@ -202,6 +205,9 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_DISBURSE, ...allTrue },
       { menuId: MENU.PURCHASE_PAYMENT, ...allTrue },
       { menuId: MENU.PURCHASE_PAYMENT_REQUEST, read: tr },
+      // the cashier pays expenses recorded as pay later
+      { menuId: MENU.EXPENSE, read: tr },
+      { menuId: MENU.EXPENSE_PAYMENT, ...allTrue },
       purchaseRequester,
     ])
   ),
@@ -242,6 +248,9 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_COUNT, ...allTrue },
       { menuId: MENU.PETTY_CASH_REIMBURSEMENT, ...allTrue },
       { menuId: MENU.PETTY_CASH_CUSTODIAN, ...allTrue },
+      // records expenses and sees their payments; paying and voiding stay with the cashier and accounting
+      { menuId: MENU.EXPENSE, create: tr, read: tr, update: tr },
+      { menuId: MENU.EXPENSE_PAYMENT, read: tr },
       advanceRequester,
       purchaseRequester,
     ])

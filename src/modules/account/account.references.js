@@ -35,6 +35,11 @@ const ACCOUNT_REFERENCES = [
   { model: 'PettyCashFund', path: 'account' },
   { model: 'PettyCashReimbursement', path: 'bankAccount' },
   { model: 'PettyCashVoucher', path: 'expenseAccount' },
+  { model: 'Expense', path: 'depositAccount' },
+  { model: 'Expense', path: 'payableAccount' },
+  { model: 'Expense', arrayPath: 'lines', path: 'expenseAccount' },
+  { model: 'Expense', arrayPath: 'deductions', path: 'account' },
+  { model: 'ExpensePayment', path: 'depositAccount' },
 ];
 
 // how a model is called in messages for the user
@@ -55,6 +60,8 @@ const REFERENCE_LABELS = {
   PettyCashFund: 'Kas kecil',
   PettyCashReimbursement: 'Pengisian kas kecil',
   PettyCashVoucher: 'Voucher kas kecil',
+  Expense: 'Biaya',
+  ExpensePayment: 'Pembayaran biaya',
 };
 
 /**
@@ -82,6 +89,8 @@ const MODEL_FILES = {
   PettyCashFund: '../pettyCash/pettyCashFund.model',
   PettyCashReimbursement: '../pettyCash/pettyCashReimbursement.model',
   PettyCashVoucher: '../pettyCash/pettyCashVoucher.model',
+  Expense: '../expense/expense.model',
+  ExpensePayment: '../expense/expensePayment.model',
 };
 
 const loadModels = () => {
