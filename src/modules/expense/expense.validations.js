@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { EXPENSE_STATUS, EXPENSE_PAYMENT_STATUS } = require('./expense.constant');
+const { GROUP_BY } = require('./expense.report');
 
 const id = Joi.string().custom(objectId);
 const idParam = { params: Joi.object().keys({ expenseId: id.required() }) };
@@ -84,6 +85,24 @@ module.exports.payExpense = {
     paymentMethod: id.allow(null, ''),
     referenceNumber: Joi.string().trim().max(100).allow('', null).default(''),
     memo: Joi.string().trim().max(2000).allow('', null).default(''),
+  }),
+};
+
+module.exports.approveExpense = {
+  ...idParam,
+  body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('', null) }),
+};
+
+module.exports.rejectExpense = {
+  ...idParam,
+  body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(500).required() }),
+};
+
+module.exports.getExpenseReport = {
+  query: Joi.object().keys({
+    startDate: Joi.date(),
+    endDate: Joi.date().min(Joi.ref('startDate')),
+    groupBy: Joi.string().valid(...GROUP_BY),
   }),
 };
 

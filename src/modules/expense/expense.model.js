@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { EXPENSE_STATUS } = require('./expense.constant');
+const { approvalFields } = require('../approval/approval.fields');
 
 const ref = (model, extra = {}) => ({ type: mongoose.Schema.Types.ObjectId, ref: model, autopopulate: false, ...extra });
 
@@ -27,6 +28,7 @@ const deductionSchema = mongoose.Schema(
   { _id: false }
 );
 
+/** An expense is a request until it is approved (Settings > Alur Persetujuan); only then it is journaled. */
 const expenseSchema = mongoose.Schema(
   {
     site: ref('Site', { required: true }),
@@ -53,11 +55,13 @@ const expenseSchema = mongoose.Schema(
     netAmount: { type: Number, default: 0, min: 0 },
     paidAmount: { type: Number, default: 0, min: 0 },
     remainingAmount: { type: Number, default: 0, min: 0 },
-    status: { type: String, enum: Object.values(EXPENSE_STATUS), default: EXPENSE_STATUS.UNPAID },
+    status: { type: String, enum: Object.values(EXPENSE_STATUS), default: EXPENSE_STATUS.PENDING_APPROVAL },
+    // the journal is made when the expense is approved
     journalTransaction: ref('JournalTransaction', { default: null }),
     tags: [ref('Tag')],
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+    ...approvalFields,
     voidReason: { type: String, trim: true },
     voidedAt: { type: Date },
     voidedBy: ref('User'),

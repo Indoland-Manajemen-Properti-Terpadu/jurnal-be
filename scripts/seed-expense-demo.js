@@ -45,6 +45,9 @@ const daysAgo = (n) => moment().subtract(n, 'days').startOf('day').toDate();
   const admin = (await findUser({ email: 'test.admin.admin@proapps.id' })) || (await findUser({ site: siteId }));
   if (!admin) throw new Error('Site belum punya user.');
   const actor = String(admin._id);
+  // an expense waits for approval and is journaled only then: a super admin other than the maker approves it
+  const approver = await User.findOne({ site: siteId, role: 'superadmin', _id: { $ne: admin._id } });
+  if (!approver) throw new Error('Butuh satu user super admin selain pembuat untuk menyetujui biaya demo');
 
   if (await Expense.exists({ site: siteId, referenceNumber: new RegExp(`^${DEMO_PREFIX}`) })) {
     console.log('Data demo biaya sudah ada.');
@@ -96,6 +99,7 @@ const daysAgo = (n) => moment().subtract(n, 'days').startOf('day').toDate();
       siteId,
       actor
     );
+    expense = await expenseService.approveExpense(expense._id, '', siteId, approver);
     if (item.paid > 0) {
       expense = await expenseService.payExpense(
         expense._id,

@@ -13,6 +13,8 @@ const {
   EXPENSE_PAYMENT_STATUS,
   EXPENSE_JOURNAL_SOURCE,
   EXPENSE_CATEGORY_IDS,
+  EXPENSE_POSTED_STATUSES,
+  EXPENSE_APPROVAL_STEP,
 } = require('./expense.constant');
 const {
   calculateExpense,
@@ -22,7 +24,9 @@ const {
   expenseStatusAfterPayment,
   isOverdue,
 } = require('./expense.calc');
+const { buildExpenseReport, listPeriods, periodSql, GROUP_BY } = require('./expense.report');
 const { Account } = require('../account/account.model');
+const { User } = require('../../models/user.model');
 const { Contact } = require('../contact/contact.model');
 const { Tax } = require('../tax/tax.model');
 const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
@@ -31,6 +35,10 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const settingService = require('../setting/setting.service');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
+const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
+
+const APP_TIMEZONE = 'Asia/Jakarta';
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount', 'dueDate'];
 
@@ -85,11 +93,29 @@ const baseView = (doc) => ({
   isOverdue: isOverdue(doc),
 });
 
-/** The expense with the payments recorded for it. */
-const toView = async (doc, site) => {
+/** The expense with the payments recorded for it and, for the screen of an actor, the state of its approval. */
+const toView = async (doc, site, actor = null) => {
   const payments = await ExpensePayment.find({ site, expense: doc._id }).sort({ transactionDate: 1, createdAt: 1 });
+  const userIds = [
+    ...new Set([doc.createdBy, doc.rejectedBy, ...(doc.approvals || []).map((a) => a.by)].filter(Boolean).map(String)),
+  ];
+  const users =
+    userIds.length > 0
+      ? await User.find({ _id: { $in: userIds } })
+          .setOptions({ autopopulate: false })
+          .select('name email')
+          .lean()
+      : [];
+  const userOf = (id) => {
+    const user = id ? users.find((u) => String(u._id) === String(id)) : null;
+    return user ? { id: String(user._id), name: user.name || user.email } : null;
+  };
   return {
     ...baseView(doc),
+    ...(actor && engine.approvalView(doc, actor, { segregation: await common.getSegregationOfDuties(site) })),
+    createdByUser: userOf(doc.createdBy),
+    rejectedByUser: userOf(doc.rejectedBy),
+    approvalHistory: (doc.approvals || []).map((a) => ({ level: a.level, by: userOf(a.by), at: a.at, note: a.note })),
     payments: payments.map((p) => p.toJSON()),
     // decimal places of the site, so the screen shows the amounts the same way
     precision: await settingService.getDecimalPrecision(site),
@@ -110,8 +136,80 @@ const assertPaymentMethod = async (paymentMethod, site) => {
 };
 
 /**
- * Record an expense. Paid at once: the money leaves cash/bank now (Dr expense, Cr cash/bank). Pay later: it is booked to
- * accounts payable (Dr expense, Cr accounts payable) and paid with `payExpense`. All in one transaction.
+ * Book an approved expense: make its journal and set what is owed. Paid at once: Dr expense, Cr cash/bank. Pay later:
+ * Dr expense, Cr accounts payable (paid with `payExpense`). Accounts are checked again, they may have changed since the
+ * request was made. Runs in the transaction of the approval.
+ */
+const postExpense = async (doc, site, userId, session) => {
+  const contact = await withSession(Contact.findOne({ _id: idOf(doc.contact), site }), session);
+  const taxIds = uniq(doc.lines.map((l) => idOf(l.tax)));
+  const taxes =
+    taxIds.length > 0
+      ? await withSession(Tax.find({ _id: { $in: taxIds }, site }).setOptions({ autopopulate: false }), session)
+      : [];
+  const taxAccountOf = new Map(taxes.map((t) => [String(t._id), idOf(t.purchaseAccount)]));
+  if (taxIds.some((id) => !taxAccountOf.get(id))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pajak tidak ditemukan atau belum punya akun pajak pembelian');
+  }
+  const creditAccount = idOf(doc.depositAccount) || idOf(doc.payableAccount);
+  const deductions = doc.deductions.map((d) => ({ account: idOf(d.account), amount: d.amount }));
+  await assertExpenseAccounts(
+    doc.lines.map((l) => idOf(l.expenseAccount)),
+    site
+  );
+  await assertAccounts(
+    [creditAccount, ...deductions.map((d) => d.account), ...taxAccountOf.values()],
+    site,
+    'Akun kas/bank, hutang, potongan, atau pajak tidak ditemukan'
+  );
+  await common.assertPeriodOpen(doc.transactionDate, site);
+
+  const description = `Biaya ${doc.transactionNumber}${
+    contact ? ` - ${contact.companyName || contact.displayName || ''}` : ''
+  }`.trim();
+  let transactionDetail;
+  try {
+    transactionDetail = buildExpenseJournalLines({
+      lines: doc.lines.map((l) => ({
+        expenseAccount: idOf(l.expenseAccount),
+        taxAccount: l.tax ? taxAccountOf.get(String(idOf(l.tax))) : null,
+        amount: l.amount,
+        taxAmount: l.taxAmount,
+      })),
+      deductions,
+      creditAccount,
+      netAmount: doc.netAmount,
+      description,
+    });
+  } catch (error) {
+    throw new ApiError(httpStatus.BAD_REQUEST, error.message);
+  }
+  const journal = await journalService.createJournalTransaction(
+    {
+      site,
+      transactionDate: doc.transactionDate,
+      notes: doc.referenceNumber ? `${description} (${doc.referenceNumber})` : description,
+      transactionDetail,
+      sourceType: EXPENSE_JOURNAL_SOURCE.EXPENSE,
+      sourceId: doc._id,
+      tags: doc.tags,
+    },
+    session,
+    userId
+  );
+  Object.assign(doc, {
+    journalTransaction: journal._id,
+    paidAmount: doc.payLater ? 0 : doc.netAmount,
+    remainingAmount: doc.payLater ? doc.netAmount : 0,
+    status: doc.payLater ? EXPENSE_STATUS.UNPAID : EXPENSE_STATUS.PAID,
+    approvalStage: null,
+    updatedBy: userId,
+  });
+};
+
+/**
+ * Request an expense. It waits for approval (Settings > Alur Persetujuan) and has no journal before that: nothing is
+ * booked, no money moves. The accounts to credit are fixed now; the journal is made by `approveExpense`.
  * @param {Object} data - `{ transactionDate, payLater, dueDate, contact, paymentMethod, depositAccount, referenceNumber,
  *   lines: [{ expenseAccount, description, amount, tax, tags }], deductions: [{ account, description, amount }], tags, memo }`
  */
@@ -154,94 +252,52 @@ const createExpense = async (data, site, userId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, error.message);
   }
   await common.assertPeriodOpen(data.transactionDate, site);
+  const plan = await approvalService.getPlanFor(site, EXPENSE_APPROVAL_STEP, totals.totalAmount);
+
+  let depositAccount = null;
+  let payableAccount = null;
+  if (data.payLater) {
+    payableAccount =
+      idOf(contact.mappingAccount && contact.mappingAccount.apAccount) ||
+      (await common.getMappedAccount(site, 'accounts_payable'));
+    await assertPostableAccounts([payableAccount]);
+  } else {
+    depositAccount = await resolveDepositAccount(data.depositAccount, data.paymentMethod, site);
+    await assertAccounts([depositAccount], site, 'Akun kas/bank tidak ditemukan');
+  }
 
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
-    let depositAccount = null;
-    let payableAccount = null;
-    if (data.payLater) {
-      payableAccount =
-        idOf(contact && contact.mappingAccount && contact.mappingAccount.apAccount) ||
-        (await common.getMappedAccount(site, 'accounts_payable'));
-      await assertPostableAccounts([payableAccount]);
-    } else {
-      depositAccount = await resolveDepositAccount(data.depositAccount, data.paymentMethod, site);
-      await assertAccounts([depositAccount], site, 'Akun kas/bank tidak ditemukan');
-    }
-
     const transactionNumber = await generatePurchaseNumber(site, 'expense', { session });
-    const expenseObjectId = new mongoose.Types.ObjectId();
-    const description = `Biaya ${transactionNumber}${
-      contact ? ` - ${contact.companyName || contact.displayName || ''}` : ''
-    }`.trim();
-    let transactionDetail;
-    try {
-      transactionDetail = buildExpenseJournalLines({
-        lines: totals.lines.map((l) => ({
-          expenseAccount: l.expenseAccount,
-          taxAccount: l.tax ? idOf(taxOf.get(String(l.tax)).purchaseAccount) : null,
-          amount: l.amount,
-          taxAmount: l.taxAmount,
-        })),
-        deductions: data.deductions,
-        creditAccount: depositAccount || payableAccount,
-        netAmount: totals.netAmount,
-        description,
-      });
-    } catch (error) {
-      throw new ApiError(httpStatus.BAD_REQUEST, error.message);
-    }
-    const journal = await journalService.createJournalTransaction(
-      {
-        site,
-        transactionDate: data.transactionDate,
-        notes: data.referenceNumber ? `${description} (${data.referenceNumber})` : description,
-        transactionDetail,
-        sourceType: EXPENSE_JOURNAL_SOURCE.EXPENSE,
-        sourceId: expenseObjectId,
-        tags: data.tags,
-      },
-      session,
-      userId
-    );
-
-    const [doc] = await Expense.create(
-      [
-        {
-          _id: expenseObjectId,
-          site,
-          transactionNumber,
-          transactionDate: data.transactionDate,
-          payLater: !!data.payLater,
-          dueDate: data.payLater ? data.dueDate || data.transactionDate : null,
-          contact: contact ? contact._id : null,
-          paymentMethod: data.paymentMethod || null,
-          depositAccount,
-          payableAccount,
-          referenceNumber: data.referenceNumber,
-          lines: totals.lines.map(({ taxRate, ...line }) => line),
-          deductions: data.deductions,
-          subtotal: totals.subtotal,
-          taxAmount: totals.taxAmount,
-          totalAmount: totals.totalAmount,
-          deductionAmount: totals.deductionAmount,
-          netAmount: totals.netAmount,
-          paidAmount: data.payLater ? 0 : totals.netAmount,
-          remainingAmount: data.payLater ? totals.netAmount : 0,
-          status: data.payLater ? EXPENSE_STATUS.UNPAID : EXPENSE_STATUS.PAID,
-          journalTransaction: journal._id,
-          tags: data.tags,
-          memo: data.memo,
-          createdBy: userId,
-          updatedBy: userId,
-        },
-      ],
-      { session }
-    );
-
+    const doc = new Expense({
+      site,
+      transactionNumber,
+      transactionDate: data.transactionDate,
+      payLater: !!data.payLater,
+      dueDate: data.payLater ? data.dueDate || data.transactionDate : null,
+      contact: contact._id,
+      paymentMethod: data.paymentMethod || null,
+      depositAccount,
+      payableAccount,
+      referenceNumber: data.referenceNumber,
+      lines: totals.lines.map(({ taxRate, ...line }) => line),
+      deductions: data.deductions,
+      subtotal: totals.subtotal,
+      taxAmount: totals.taxAmount,
+      totalAmount: totals.totalAmount,
+      deductionAmount: totals.deductionAmount,
+      netAmount: totals.netAmount,
+      status: EXPENSE_STATUS.PENDING_APPROVAL,
+      tags: data.tags,
+      memo: data.memo,
+      createdBy: userId,
+      updatedBy: userId,
+    });
+    engine.submitForApproval(doc, plan);
+    await doc.save({ session });
     await session.commitTransaction();
-    logger.info('Biaya dicatat dan dijurnal', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
+    logger.info('Biaya diajukan', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
     return doc;
   } catch (error) {
     await session.abortTransaction();
@@ -249,6 +305,45 @@ const createExpense = async (data, site, userId) => {
   } finally {
     session.endSession();
   }
+};
+
+/**
+ * Approve the waiting level. After the last level the expense is booked (journal) in the same transaction, so an
+ * approved expense never lacks its journal. Refused when the period of the expense is closed.
+ * @param {Object} actor - the user (with `accessRole`)
+ */
+const approveExpense = async (expenseId, note, site, actor) => {
+  const segregation = await common.getSegregationOfDuties(site);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getExpenseById(expenseId, site, { session });
+    common.assertStatus(doc, [EXPENSE_STATUS.PENDING_APPROVAL], 'Biaya tidak sedang menunggu persetujuan');
+    if (engine.recordApproval(doc, actor, note, { segregation })) {
+      await postExpense(doc, site, actor.id, session);
+    }
+    await doc.save({ session });
+    await session.commitTransaction();
+    logger.info('Biaya disetujui', { id: doc.id, status: doc.status, by: actor.id });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** Reject a waiting expense with a reason. It never got a journal; a new request can be made. */
+const rejectExpense = async (expenseId, reason, site, actor) => {
+  const doc = await getExpenseById(expenseId, site);
+  common.assertStatus(doc, [EXPENSE_STATUS.PENDING_APPROVAL], 'Biaya tidak sedang menunggu persetujuan');
+  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  doc.status = EXPENSE_STATUS.REJECTED;
+  doc.updatedBy = actor.id;
+  await doc.save();
+  logger.info('Biaya ditolak', { id: doc.id, by: actor.id });
+  return doc;
 };
 
 const getExpenses = async (site, query = {}) => {
@@ -279,15 +374,15 @@ const getExpenses = async (site, query = {}) => {
 };
 
 /**
- * Change what does not touch the journal: reference, memo and tags. Amounts and accounts cannot change once posted;
+ * Change what does not touch the journal: reference, memo and tags. Amounts and accounts cannot change once requested;
  * void the expense and record it again.
  */
 const updateExpense = async (expenseId, data, site, userId) => {
   const doc = await getExpenseById(expenseId, site);
   common.assertStatus(
     doc,
-    Object.values(EXPENSE_STATUS).filter((s) => s !== EXPENSE_STATUS.VOID),
-    'Biaya yang dibatalkan tidak bisa diubah'
+    Object.values(EXPENSE_STATUS).filter((s) => ![EXPENSE_STATUS.VOID, EXPENSE_STATUS.REJECTED].includes(s)),
+    'Biaya yang dibatalkan atau ditolak tidak bisa diubah'
   );
   Object.assign(doc, data);
   doc.updatedBy = userId;
@@ -382,7 +477,10 @@ const payExpense = async (expenseId, data, site, userId) => {
   }
 };
 
-/** Void an expense: its journal is reversed. An expense with payments must have them voided first. */
+/**
+ * Void an expense. One that still waits for approval is simply withdrawn (it has no journal). A booked one has its
+ * journal reversed, and must have its payments voided first.
+ */
 const voidExpense = async (expenseId, reason, site, userId) => {
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -390,9 +488,10 @@ const voidExpense = async (expenseId, reason, site, userId) => {
     const doc = await getExpenseById(expenseId, site, { session });
     common.assertStatus(
       doc,
-      Object.values(EXPENSE_STATUS).filter((s) => s !== EXPENSE_STATUS.VOID),
-      'Biaya sudah dibatalkan'
+      Object.values(EXPENSE_STATUS).filter((s) => ![EXPENSE_STATUS.VOID, EXPENSE_STATUS.REJECTED].includes(s)),
+      'Biaya sudah dibatalkan atau ditolak'
     );
+    const withdrawn = doc.status === EXPENSE_STATUS.PENDING_APPROVAL;
     const payments = await ExpensePayment.countDocuments({
       site,
       expense: doc._id,
@@ -404,9 +503,12 @@ const voidExpense = async (expenseId, reason, site, userId) => {
         'Biaya ini sudah ada pembayarannya. Batalkan pembayarannya terlebih dahulu'
       );
     }
-    await common.assertPeriodOpen(doc.transactionDate, site);
-    await journalService.voidJournalTransaction(doc.journalTransaction, userId, { session, bypassSourceBlock: true });
+    if (!withdrawn) {
+      await common.assertPeriodOpen(doc.transactionDate, site);
+      await journalService.voidJournalTransaction(doc.journalTransaction, userId, { session, bypassSourceBlock: true });
+    }
 
+    doc.approvalStage = null;
     Object.assign(doc, {
       status: EXPENSE_STATUS.VOID,
       remainingAmount: 0,
@@ -485,8 +587,68 @@ const addExpenseAttachments = async (expenseId, files, site) => {
   return common.addAttachments(doc, files, site);
 };
 
+/**
+ * Expense per category and period: the lines (before tax) of booked expenses by the date of the expense, grouped by the
+ * category of their account and by month, quarter or year. Expenses that wait, are rejected or void are not counted.
+ * @param {Object} [query] - `{ startDate, endDate, groupBy }`; this year to today, by month, when not given
+ */
+const getExpenseReport = async (site, query = {}) => {
+  const groupBy = GROUP_BY.includes(query.groupBy) ? query.groupBy : 'month';
+  const end = query.endDate ? moment.tz(query.endDate, APP_TIMEZONE).endOf('day') : moment.tz(APP_TIMEZONE).endOf('day');
+  const start = query.startDate ? moment.tz(query.startDate, APP_TIMEZONE).startOf('day') : end.clone().startOf('year');
+  const periods = listPeriods(start, end, groupBy);
+  if (periods.length > 120)
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Rentang waktu terlalu panjang untuk pengelompokan ini');
+
+  const period = periodSql(groupBy, '$transactionDate', APP_TIMEZONE);
+  const [rows, precision] = await Promise.all([
+    Expense.aggregate([
+      {
+        $match: {
+          site: new mongoose.Types.ObjectId(String(site)),
+          deleted: false,
+          status: { $in: EXPENSE_POSTED_STATUSES },
+          transactionDate: { $gte: start.toDate(), $lte: end.toDate() },
+        },
+      },
+      { $unwind: '$lines' },
+      { $group: { _id: { account: '$lines.expenseAccount', period }, amount: { $sum: '$lines.amount' } } },
+      { $project: { _id: 0, account: '$_id.account', period: '$_id.period', amount: 1 } },
+    ]),
+    settingService.getDecimalPrecision(site),
+  ]);
+
+  const accountDocs = await Account.find({ _id: { $in: uniq(rows.map((r) => r.account)) }, site })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } })
+    .lean();
+  const accounts = new Map(
+    accountDocs
+      .filter((a) => a.category)
+      .map((a) => [
+        String(a._id),
+        {
+          id: String(a._id),
+          accountNumber: a.accountNumber,
+          name: a.name,
+          category: { id: String(a.category._id), categoryID: a.category.categoryID, name: a.category.name },
+        },
+      ])
+  );
+  return {
+    startDate: start.format('YYYY-MM-DD'),
+    endDate: end.format('YYYY-MM-DD'),
+    groupBy,
+    precision,
+    ...buildExpenseReport({ rows, accounts, periods, precision }),
+  };
+};
+
 module.exports = {
   toView,
+  approveExpense,
+  rejectExpense,
+  getExpenseReport,
   getExpenseById,
   createExpense,
   getExpenses,

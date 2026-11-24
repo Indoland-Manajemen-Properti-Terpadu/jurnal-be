@@ -43,7 +43,7 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
-    description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, biaya (mencatat, membayar, membatalkan), dan kas kecil.
+    description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, biaya (mencatat, membayar, membatalkan, laporan), dan kas kecil.
 • Lock Period dan Tutup Buku: bisa membuat dan mengubah, tapi tidak bisa membuka kembali (reopen) Tutup Buku; itu hak Super Admin
 • Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
@@ -72,7 +72,7 @@ const dataAccessRole = [
     isDefault: true,
     description: `Mengelola kontak dan menjalankan kas kecil sebagai custodian.
 • Kas kecil: membuat voucher, opname, mengajukan reimbursement, menyerahkan dan memeriksa kasbon
-• Biaya: mencatat biaya dan melihat pembayarannya (membayar dan membatalkan biaya oleh Accountant atau Banker)
+• Biaya: mengajukan biaya dan melihat pembayarannya (persetujuan diatur di Pengaturan > Alur Persetujuan; membayar dan membatalkan biaya oleh Accountant atau Banker)
 • Bisa mengajukan permintaan pembelian`,
   },
   {
@@ -98,6 +98,7 @@ const dataAccessRole = [
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
 • Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat pertama (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
+• Default menyetujui biaya sebelum dibukukan (diatur di Pengaturan > Alur Persetujuan) dan melihat laporan biaya
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
 ];
@@ -148,6 +149,8 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      // approving an expense sits under Biaya, whose rights it does not inherit from the others: Super Admin gets it itself
+      { menuId: MENU.EXPENSE_APPROVAL, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       // the approval menu sits under Pindah Barang, whose rights it does not inherit from Gudang: Super Admin gets it itself
       { menuId: MENU.STOCK_TRANSFER_APPROVAL, ...allTrue },
@@ -186,8 +189,9 @@ const dataPermission = [
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
       ...noPurchaseApprovals,
-      // expenses: records, pays and voids them
+      // expenses: records, pays and voids them, and reads the report; approving is given by the approval rule
       { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.EXPENSE_APPROVAL },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
       // the sub menus of Asset follow it (submitting a berita acara: create and read); approving is given by the approval rule
       { menuId: MENU.ASSET_WRITE_OFF_APPROVAL },
@@ -208,6 +212,9 @@ const dataPermission = [
       // the cashier pays expenses recorded as pay later
       { menuId: MENU.EXPENSE, read: tr },
       { menuId: MENU.EXPENSE_PAYMENT, ...allTrue },
+      // the cashier neither approves expenses nor reads the expense report
+      { menuId: MENU.EXPENSE_APPROVAL },
+      { menuId: MENU.EXPENSE_REPORT },
       purchaseRequester,
     ])
   ),
@@ -251,6 +258,8 @@ const dataPermission = [
       // records expenses and sees their payments; paying and voiding stay with the cashier and accounting
       { menuId: MENU.EXPENSE, create: tr, read: tr, update: tr },
       { menuId: MENU.EXPENSE_PAYMENT, read: tr },
+      { menuId: MENU.EXPENSE_APPROVAL },
+      { menuId: MENU.EXPENSE_REPORT },
       advanceRequester,
       purchaseRequester,
     ])
@@ -297,6 +306,8 @@ const dataPermission = [
       { menuId: MENU.PURCHASE, read: tr },
       { menuId: MENU.PURCHASE_REPORT, read: tr },
       { menuId: MENU.SALES_REPORT, read: tr },
+      // reads the expense report; approving expenses is given by the approval rule
+      { menuId: MENU.EXPENSE_REPORT, read: tr },
       advanceRequester,
       purchaseRequester,
     ])

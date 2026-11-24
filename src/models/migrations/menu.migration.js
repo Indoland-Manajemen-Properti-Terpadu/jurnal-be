@@ -769,15 +769,15 @@ const data = [
     menuId: MENU.EXPENSE,
     name: 'Biaya',
     description:
-      'Pencatatan biaya operasional di luar pembelian barang dagangan, misalnya listrik, internet, atau gaji: dibayar langsung dari kas/bank, atau dicatat dulu sebagai hutang lalu dibayar belakangan. Setiap biaya otomatis dijurnal ke akun biaya. Sub menu Pembayaran Biaya mengatur siapa yang boleh mengeluarkan uang untuk biaya yang dibayar nanti.',
+      'Pencatatan biaya operasional di luar pembelian barang dagangan, misalnya listrik, internet, atau gaji: dibayar langsung dari kas/bank, atau dicatat dulu sebagai hutang lalu dibayar belakangan. Biaya menunggu persetujuan lebih dulu (Pengaturan > Alur Persetujuan); setelah disetujui otomatis dijurnal ke akun biaya. Sub menu Pembayaran Biaya mengatur siapa yang boleh mengeluarkan uang untuk biaya yang dibayar nanti.',
     actions: {
       create:
-        'Mencatat biaya baru. Jika dibayar langsung, uang keluar dari kas/bank saat itu juga; jika dibayar nanti, dicatat sebagai hutang usaha. Dijurnal otomatis (debit akun biaya dan pajak, kredit kas/bank atau hutang).',
+        'Mengajukan biaya baru. Setelah disetujui: jika dibayar langsung, uang keluar dari kas/bank saat itu juga; jika dibayar nanti, dicatat sebagai hutang usaha. Dijurnal otomatis saat disetujui (debit akun biaya dan pajak, kredit kas/bank atau hutang).',
       read: 'Melihat daftar dan detail biaya beserta status bayar, jatuh tempo, dan pembayarannya.',
       update:
-        'Mengubah keterangan, nomor referensi, tag, dan lampiran biaya. Nominal dan akun tidak bisa diubah setelah dijurnal; batalkan lalu catat ulang.',
+        'Mengubah keterangan, nomor referensi, tag, dan lampiran biaya. Nominal dan akun tidak bisa diubah setelah diajukan; batalkan lalu catat ulang.',
       delete:
-        'Membatalkan (void) biaya: jurnalnya dibalik. Biaya yang sudah ada pembayarannya harus dibatalkan pembayarannya lebih dulu.',
+        'Membatalkan (void) biaya: biaya yang masih menunggu persetujuan ditarik kembali, biaya yang sudah dijurnal jurnalnya dibalik. Biaya yang sudah ada pembayarannya harus dibatalkan pembayarannya lebih dulu.',
     },
     enabled: allEnabled,
   },
@@ -794,6 +794,29 @@ const data = [
       delete: 'Membatalkan (void) pembayaran biaya: jurnalnya dibalik dan biayanya kembali belum lunas.',
     },
     enabled: ['c', 'r', 'd'],
+  },
+  {
+    menuId: MENU.EXPENSE_APPROVAL,
+    name: 'Persetujuan Biaya',
+    parentMenuId: MENU.EXPENSE,
+    description:
+      'Persetujuan biaya sebelum dibukukan. Biaya yang baru dicatat menunggu persetujuan dan belum dijurnal. Role penyetuju dan batas nominalnya diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui biaya yang dicatat sendiri.',
+    actions: {
+      read: 'Melihat biaya yang menunggu persetujuan.',
+      update: 'Menyetujui biaya (biaya dijurnal dan dibukukan) atau menolaknya dengan alasan.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.EXPENSE_REPORT,
+    name: 'Laporan Biaya',
+    parentMenuId: MENU.EXPENSE,
+    description:
+      'Laporan biaya per kategori akun dan periode (bulan, kuartal, atau tahun). Hanya menghitung biaya yang sudah disetujui dan dibukukan, tanpa biaya yang dibatalkan.',
+    actions: {
+      read: 'Melihat laporan biaya per kategori dan periode.',
+    },
+    enabled: ['r'],
   },
 ];
 
