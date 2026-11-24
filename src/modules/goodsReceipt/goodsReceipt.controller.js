@@ -8,7 +8,7 @@ const id = (req) => req.params.receiptId;
 const view = (doc, req) => service.toView(doc, req.user, req.site.id);
 
 module.exports.createGoodsReceipt = catchAsync(async (req, res) => {
-  const doc = await service.createGoodsReceipt(req.body, req.site.id, req.user.id);
+  const doc = await service.createGoodsReceipt(req.body, req.site.id, req.user.id, req.files || []);
   return ApiResponse.success(res, httpStatus.CREATED, 'Penerimaan berhasil dicatat', await view(doc, req));
 });
 

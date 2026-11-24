@@ -203,10 +203,11 @@ const printPurchaseRequest = async (requestId, site, actor) => {
   // eslint-disable-next-line global-require
   const requestService = require('../purchaseRequest/purchaseRequest.service');
   const doc = await requestService.getVisibleRequest(requestId, site, actor);
-  const [company, users, orders] = await Promise.all([
+  const [company, users, orders, warehouses] = await Promise.all([
     companyOf(site),
     usersOf([doc.requester || doc.createdBy, doc.verifiedBy]),
     refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
+    refsOf('Warehouse', [doc.deliveryWarehouse], site),
   ]);
   const request = doc.toObject();
   const html = buildPurchaseRequestHtml({
@@ -217,6 +218,7 @@ const printPurchaseRequest = async (requestId, site, actor) => {
     verifiedBy: pick(users, doc.verifiedBy),
     departmentName: doc.department && doc.department.name,
     orderNumbers: [...orders.values()].map((o) => o.transactionNumber),
+    deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
   });
   return {
     buffer: await renderLayoutPdf(html, doc.transactionNumber),

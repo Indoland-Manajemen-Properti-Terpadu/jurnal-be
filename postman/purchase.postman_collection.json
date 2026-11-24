@@ -2704,15 +2704,10 @@
           ]
         },
         {
-          "name": "BAPP termin 1: ajukan (PIC jasa)",
+          "name": "BAPP termin 1: catat + berkas BAPP bertanda tangan (pilih berkas)",
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "header": [],
             "url": {
               "raw": "{{baseUrl}}/goods-receipts",
               "host": [
@@ -2733,13 +2728,36 @@
               ]
             },
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 1\n    }\n  ],\n  \"deliveryNote\": \"BAPP-RNV-01\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "transactionDate",
+                  "value": "2026-11-03",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveryNote",
+                  "value": "BAPP-RNV-01",
+                  "type": "text"
+                },
+                {
+                  "key": "items",
+                  "value": "[{\"purchaseOrderItem\": \"{{poItemId}}\", \"receivedQty\": 1}]",
+                  "type": "text",
+                  "description": "string JSON"
+                },
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": [],
+                  "description": "wajib untuk BAPP, maks 5 file"
                 }
-              }
+              ]
             }
           },
           "event": [
@@ -2763,7 +2781,7 @@
           ]
         },
         {
-          "name": "BAPP: unggah BAPP bertanda tangan (pilih berkas)",
+          "name": "BAPP: tambah lampiran lain (opsional, pilih berkas)",
           "request": {
             "method": "POST",
             "header": [],

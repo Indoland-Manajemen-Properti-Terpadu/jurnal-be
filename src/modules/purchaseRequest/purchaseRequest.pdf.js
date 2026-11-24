@@ -19,6 +19,7 @@ const ROUTE_LABEL = { BIDDING: 'Bidding', SINGLE: 'Vendor tunggal' };
  * @param {{name: string, title?: string}} [data.verifiedBy]
  * @param {string} [data.departmentName]
  * @param {string[]} [data.orderNumbers] - orders made from it
+ * @param {{code?: string, name: string}} [data.deliveryWarehouse] - where the goods go (none for services only)
  * @returns {string}
  */
 const buildPurchaseRequestHtml = ({
@@ -29,6 +30,7 @@ const buildPurchaseRequestHtml = ({
   verifiedBy,
   departmentName,
   orderNumbers = [],
+  deliveryWarehouse,
 }) => {
   const proc = request.procurement || {};
   const items = request.items || [];
@@ -68,6 +70,7 @@ const buildPurchaseRequestHtml = ({
       rows: [
         ['Jabatan', requester && requester.title],
         ['Departemen', departmentName],
+        ['Gudang tujuan', deliveryWarehouse && [deliveryWarehouse.code, deliveryWarehouse.name].filter(Boolean).join(' · ')],
       ],
     }),
     L.card({

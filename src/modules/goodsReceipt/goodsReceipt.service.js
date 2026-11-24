@@ -18,6 +18,7 @@ const journalService = require('../journal/journal.service');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const MediasModule = require('../medias');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { Warehouse } = require('../warehouse/warehouse.model');
@@ -256,8 +257,9 @@ const holdPending = (po, receipt, sign) => {
 /**
  * Record a goods receipt (FPB) or submit a service acceptance (BAPP) for a sent order that is received. A FPB is
  * posted at once with its accrual journal; a BAPP waits for approval with its quantities held on the order.
+ * `files` are the uploaded attachments (multipart field `attachments`): the signed BAPP is required for a BAPP.
  */
-const createGoodsReceipt = async (data, site, userId) => {
+const createGoodsReceipt = async (data, site, userId, files = []) => {
   const precision = await common.getPrecision(site);
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -273,7 +275,7 @@ const createGoodsReceipt = async (data, site, userId) => {
     }
     const kind = po.isService ? GR_KIND.SERVICE : GR_KIND.GOODS;
     common.assertComplete(
-      required.receiptErrors({ isService: kind === GR_KIND.SERVICE, ...data }),
+      required.receiptErrors({ isService: kind === GR_KIND.SERVICE, ...data, fileCount: files.length }),
       `Lengkapi ${kind === GR_KIND.SERVICE ? 'BAPP' : 'FPB'} terlebih dahulu`
     );
     if (data.warehouse && !(await Warehouse.exists({ _id: data.warehouse, site }))) {
@@ -300,6 +302,8 @@ const createGoodsReceipt = async (data, site, userId) => {
       createdBy: userId,
       updatedBy: userId,
     });
+    // stored last, once the receipt is valid (the media records are outside the transaction)
+    if (files.length) receipt.attachments = (await MediasModule.service.uploadFiles(files, site)).map((m) => m._id);
 
     if (kind === GR_KIND.SERVICE) {
       engine.submitForApproval(receipt, await approvalService.getPlanFor(site, APPROVAL_KEY, receipt.amount));
@@ -403,8 +407,9 @@ const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
     });
     if (!data.items) buildLines(po, receipt.items);
     const { deliveryNote, transactionDate } = receipt;
+    const fileCount = (receipt.attachments || []).length;
     common.assertComplete(
-      required.receiptErrors({ isService: true, deliveryNote, transactionDate }),
+      required.receiptErrors({ isService: true, deliveryNote, transactionDate, fileCount }),
       'Lengkapi BAPP terlebih dahulu'
     );
     receipt.amount = valueOf(po, receipt.items, precision);

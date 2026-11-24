@@ -71,14 +71,16 @@ const quoteSubmitErrors = (items, quotes, nameOf = () => '') => {
 };
 
 /**
- * FPB / BAPP, when it is recorded: the delivery note (or BAPP) number and a date that is not in the future.
- * @param {{isService: boolean, deliveryNote?: string, transactionDate: Date}} data
+ * FPB / BAPP, when it is recorded: the delivery note (or BAPP) number, a date that is not in the future and, for a
+ * BAPP, the signed BAPP file (a FPB needs no file).
+ * @param {{isService: boolean, deliveryNote?: string, transactionDate: Date, fileCount?: number}} data
  */
-const receiptErrors = ({ isService, deliveryNote, transactionDate }, now = new Date()) => {
+const receiptErrors = ({ isService, deliveryNote, transactionDate, fileCount = 0 }, now = new Date()) => {
   const errors = [];
   if (blank(deliveryNote)) {
     errors.push({ field: 'deliveryNote', message: isService ? 'Isi no. BAPP' : 'Isi no. surat jalan' });
   }
+  if (isService && !(fileCount > 0)) errors.push({ field: 'attachments', message: 'Unggah BAPP bertanda tangan' });
   if (isAfterToday(transactionDate, now)) {
     errors.push({
       field: 'transactionDate',

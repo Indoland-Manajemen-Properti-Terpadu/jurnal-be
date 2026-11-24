@@ -44,7 +44,10 @@ describe('purchase request (FPPBJ) PDF', () => {
       verifiedBy: { name: 'Maya', title: 'Staff Accounting' },
       departmentName: 'Umum',
       orderNumbers: ['PO/2026/11/011'],
+      deliveryWarehouse: { code: 'GD-01', name: 'Gudang Utama' },
     });
+    expect(html).toContain('Gudang tujuan');
+    expect(html).toContain('GD-01 · Gudang Utama');
     expect(html).toContain('FORMULIR PERMINTAAN<br>PEMBELIAN BARANG / JASA');
     expect(html).toContain('Dokumen internal');
     expect(html).toContain('Dalam pengadaan');

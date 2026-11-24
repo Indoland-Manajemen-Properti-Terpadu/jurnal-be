@@ -64,13 +64,13 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 
 **PO / SPK** dibuat otomatis sebagai draf saat approval pengadaan tingkat terakhir, dalam transaksi yang sama (seperti prototipe); FPPBJ langsung `COMPLETED` dan respons approval berisi `purchaseOrders`. "Buat pesanan" (`POST /purchase-requests/:id/procurement/orders`) hanya cadangan untuk pengadaan disetujui yang belum punya pesanan (`GET /purchase-requests?readyForOrder=true`). Tidak ada PO manual tanpa pengadaan. SPK bila semua item jasa. Baris dipecah menurut termin (`paymentTerm.schedule.js`): sekali tagih (`FULL`), termin (`TERM`), berkala (`PERIOD` dengan tanggal periode), retensi (`RETENTION`, ditagih setelah masa pemeliharaan), dan uang muka di luar termin (`ADVANCE`). Ongkos kirim menjadi baris `billOnly` ke akun `purchase_shipping`. PO draf hanya bisa diubah tanggal, gudang, alamat, dan catatan; harga mengikuti pengadaan. Void PO mengembalikan FPPBJ ke pengadaan (draf).
 
-**PDF dokumen pembelian** (`GET /:id/print` pada `/purchase-orders`, `/purchase-requests`, `/goods-receipts`, `/purchase-bills`) memakai satu tata letak (`purchase/purchase.pdfLayout.js`), nomor halaman di footer setiap halaman. FPPBJ tanpa harga; FPB berisi qty dipesan/diterima/ditolak; BAPP berisi nilai lingkup pekerjaan dan status persetujuan; faktur berisi dokumen sumber per baris, potongan retur/uang muka, Payment Request, dan sisa hutang. FPPBJ hanya bisa dicetak pemohonnya kecuali punya hak lihat semua.
+**PDF dokumen pembelian** (`GET /:id/print` pada `/purchase-orders`, `/purchase-requests`, `/goods-receipts`, `/purchase-bills`) memakai satu tata letak (`purchase/purchase.pdfLayout.js`), nomor halaman di footer setiap halaman. FPPBJ tanpa harga, dengan gudang tujuan; FPB berisi qty dipesan/diterima/ditolak; BAPP berisi nilai lingkup pekerjaan dan status persetujuan; faktur berisi dokumen sumber per baris, potongan retur/uang muka, Payment Request, dan sisa hutang. FPPBJ hanya bisa dicetak pemohonnya kecuali punya hak lihat semua.
 
 **PDF PO/SPK** (`GET /purchase-orders/:id/print`, `purchaseOrder.pdf.js`) mengikuti cetakan prototipe: identitas perusahaan dari Pengaturan > Profil Perusahaan (`/settings/company-profile`, menu `JP-SETT-COMPANY`: nama, alamat, kota, NPWP, telepon, logo; logo menggantikan kotak inisial), tanggal, termin, no. permintaan, vendor, gudang tujuan (PO) atau lingkup pekerjaan (SPK), baris, terbilang, ketentuan, tanda tangan (pembuat, peran approver terakhir pengadaan, PIC vendor), dan nomor halaman.
 
 **Kirim ke vendor** (`POST /purchase-orders/:id/send`) punya dua opsi. `{ sendEmail: false, note? }` hanya mengubah status menjadi `SENT` (PDF dikirim ke vendor dengan cara lain). `{ sendEmail: true (default), to?, cc?, note? }` mengirim email berisi PDF PO/SPK ke email vendor di Kontak (atau alamat `to`) dengan CC dan pesan opsional, lalu mengubah status menjadi `SENT`; bila email vendor kosong, SMTP belum diatur, atau email gagal, PO tetap draf dan respons menjelaskan sebabnya. `sentByEmail` di PO menunjukkan cara mana yang dipakai.
 
-**Penerimaan.** Hanya untuk PO/SPK yang sudah dikirim dan `withReceipt = true`. FPB langsung terjurnal. BAPP menunggu approval (`PURCHASE_RECEIPT_SERVICE`) dengan qty yang ditahan di PO (`pendingQty`) dan baru terjurnal setelah approval terakhir. Qty ditolak dicatat, tidak diakrualkan.
+**Penerimaan.** Hanya untuk PO/SPK yang sudah dikirim dan `withReceipt = true`. FPB langsung terjurnal. `POST /goods-receipts` menerima JSON atau multipart (`attachments` maks 5 file, `items` sebagai string JSON); BAPP tanpa berkas ditolak 400. BAPP menunggu approval (`PURCHASE_RECEIPT_SERVICE`) dengan qty yang ditahan di PO (`pendingQty`) dan baru terjurnal setelah approval terakhir. Qty ditolak dicatat, tidak diakrualkan.
 
 **Faktur** (`purchaseBill.sources.js`). Satu faktur satu vendor.
 - `RECEIPT`: dari satu atau beberapa FPB/BAPP vendor yang sama dengan termin yang sama; boleh ditambah baris `billOnly` PO-nya.
@@ -95,8 +95,8 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 |---|---|
 | Ajukan FPPBJ | departemen, keperluan, gudang tujuan (barang), tanggal dibutuhkan (tidak sebelum tanggal permintaan), tanggal IOM tidak setelah tanggal permintaan |
 | Ajukan pengadaan | tiap penawaran: no. penawaran, berlaku s/d, estimasi hari, syarat pembayaran, berkas penawaran, harga > 0 dan spesifikasi untuk semua item |
-| Catat FPB / BAPP | no. surat jalan / no. BAPP |
-| Setujui BAPP | berkas BAPP bertanda tangan |
+| Catat FPB / BAPP | no. surat jalan / no. BAPP; BAPP juga berkas BAPP bertanda tangan (multipart `attachments` saat create) |
+| Setujui / ajukan ulang BAPP | berkas BAPP bertanda tangan (tetap dicek) |
 | Verifikasi faktur | no. invoice vendor, berkas invoice vendor, total faktur vendor (dari penerimaan), berkas faktur pajak (ber-PPN) (`purchaseBill.verification.js`); baris faktur tanpa PO harga > 0 (saat simpan) |
 | Ajukan Payment Request DP | berkas invoice proforma |
 | Terbitkan PV | rekening bank vendor di Kontak |

@@ -88,13 +88,23 @@ describe('receiptErrors and BAPP approval', () => {
     expect(required.receiptErrors({ isService: false, transactionDate: '2026-11-23' }, NOW)[0].message).toBe(
       'Isi no. surat jalan'
     );
-    expect(required.receiptErrors({ isService: true, transactionDate: '2026-11-23' }, NOW)[0].message).toBe('Isi no. BAPP');
+    expect(required.receiptErrors({ isService: true, transactionDate: '2026-11-23', fileCount: 1 }, NOW)[0].message).toBe(
+      'Isi no. BAPP'
+    );
   });
 
   test('the receipt date may not be in the future', () => {
     expect(fields(required.receiptErrors({ deliveryNote: 'SJ-1', transactionDate: '2026-11-24' }, NOW))).toEqual([
       'transactionDate',
     ]);
+  });
+
+  test('a BAPP is recorded only with its signed file, a FPB needs none', () => {
+    const base = { deliveryNote: 'BAPP-1', transactionDate: '2026-11-23' };
+    expect(fields(required.receiptErrors({ ...base, isService: true }, NOW))).toEqual(['attachments']);
+    expect(required.receiptErrors({ ...base, isService: true }, NOW)[0].message).toBe('Unggah BAPP bertanda tangan');
+    expect(required.receiptErrors({ ...base, isService: true, fileCount: 1 }, NOW)).toEqual([]);
+    expect(required.receiptErrors({ ...base, isService: false }, NOW)).toEqual([]);
   });
 
   test('a BAPP is approved only with its signed file', () => {
