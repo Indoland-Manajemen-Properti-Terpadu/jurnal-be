@@ -153,7 +153,7 @@ const approvalPreview = async (doc, amount, site) => {
  * The procurement as the frontend compares it: totals and score of each quotation, the cheapest one, how many
  * quotations the bidding needs and what still blocks submitting it.
  */
-const procurementView = async (doc, site) => {
+const procurementView = async (doc, site, users = new Map()) => {
   const proc = doc.procurement || {};
   const precision = await common.getPrecision(site);
   const rateOf = await taxRatesOf(doc, site);
@@ -192,6 +192,8 @@ const procurementView = async (doc, site) => {
       reason: r.reason,
       rejectedAt: r.rejectedAt,
       rejectedBy: r.rejectedBy ? String(idOf(r.rejectedBy)) : null,
+      // `{ id, name, email, title }` of who rejected it, for "Ditolak oleh ..."
+      rejectedByInfo: pick(users, r.rejectedBy),
     })),
     cheapestVendor: cheapest ? cheapest.vendor : null,
     highestScoreVendor: best ? best.vendor : null,
@@ -208,7 +210,14 @@ const procurementView = async (doc, site) => {
 /** A request as the frontend needs it: labels, the approval of the procurement and the comparison. */
 const toView = async (doc, actor, site) => {
   const [users, orders, warehouses] = await Promise.all([
-    usersOf([doc.requester, doc.createdBy, doc.verifiedBy, doc.returnedBy]),
+    usersOf([
+      doc.requester,
+      doc.createdBy,
+      doc.verifiedBy,
+      doc.returnedBy,
+      doc.rejectedBy,
+      ...((doc.procurement && doc.procurement.rejectedWinners) || []).map((r) => r.rejectedBy),
+    ]),
     refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
     refsOf('Warehouse', [doc.deliveryWarehouse], site),
   ]);
@@ -221,10 +230,12 @@ const toView = async (doc, actor, site) => {
     requesterInfo: pick(users, doc.requester || doc.createdBy),
     verifiedByInfo: pick(users, doc.verifiedBy),
     returnedByInfo: pick(users, doc.returnedBy),
+    // who rejected the procurement (approval), while it stays rejected
+    rejectedByInfo: pick(users, doc.rejectedBy),
     purchaseOrderRefs: (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
     // approved and waiting for accounting to make its order
     readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
-    procurementView: await procurementView(doc, site),
+    procurementView: await procurementView(doc, site, users),
   };
 };
 

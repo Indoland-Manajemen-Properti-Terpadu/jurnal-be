@@ -146,7 +146,7 @@ Role default: Accountant dan Payable Clerk (Accounting), Warehousing (Gudang/PIC
 ## 7. Data pendukung di respons
 
 - Referensi dokumen terkait selalu disertakan sebagai `{ id, transactionNumber, status, ... }`: `purchaseOrderRefs` (FPPBJ, faktur), `purchaseRequestRef` (PO), `purchaseOrderRef` dan `billRefs` (penerimaan), `goodsReceiptRefs`, `paymentRequestRefs`, `returnRefs` (faktur), `purchaseOrderRef`, `itemRefs`, `paymentVoucherRef` (payment request), `itemRefs` (PV), `billRef` (retur).
-- FPPBJ: `requesterInfo` / `verifiedByInfo` `{ id, name, email, title }` (title = nama role), `readyForOrder`; `procurementView.biddingNumber`, `quotes[].vendorHistory { orders, lastOrderDate }`, `approvalPreview` (tingkat approver untuk nilai saat ini).
+- FPPBJ: `requesterInfo` / `verifiedByInfo` / `returnedByInfo` / `rejectedByInfo` (penolak pengadaan) `{ id, name, email, title }` (title = nama role), `readyForOrder`; `procurementView.biddingNumber`, `quotes[].vendorHistory { orders, lastOrderDate }`, `approvalPreview` (tingkat approver untuk nilai saat ini), `rejectedWinners[].rejectedByInfo`.
 - PO: `payableAmount` (hutang ke vendor), `billedAmount`, `advance { amount, requested, paid, used, available }`.
 - Faktur: `heldAmount` (sudah diajukan di payment request berjalan) dan `requestableAmount`. Sumber faktur (`/purchase-bills/sources`) menyertakan harga, pajak (`taxRate`), diskon per unit, dan untuk sumber penerimaan juga `orderLines` (baris tambahan PO seperti ongkir).
 - Filter faktur `displayStatus` berlaku untuk semua nilai (DRAFT/UNPAID/OVERDUE/PAID/VOID); retur menerima `startDate`/`endDate`.
