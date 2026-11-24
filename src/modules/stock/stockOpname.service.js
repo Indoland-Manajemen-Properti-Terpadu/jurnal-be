@@ -481,6 +481,22 @@ const cancelOpname = async (id, reason, site, userId) => {
   return doc;
 };
 
+/**
+ * Delete a draft that is no longer needed. It holds no stock and no journal, so nothing else changes; an opname that
+ * was started is cancelled instead (its history stays).
+ */
+const deleteOpname = async (id, site, userId) => {
+  const doc = await getOpname(id, site);
+  if (doc.status !== OPNAME_STATUS.DRAFT) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Hanya opname berstatus draf yang bisa dihapus. Batalkan opname yang sudah dimulai'
+    );
+  }
+  await StockOpname.deleteOne({ _id: doc._id, site, status: OPNAME_STATUS.DRAFT });
+  logger.info('Draf stok opname dihapus', { id: doc.id, number: doc.number, by: userId });
+};
+
 // ---------------------------------------------------------------------------------------------- views
 
 const usersOf = async (ids) => {
@@ -567,7 +583,7 @@ const describe = async (site, doc, { canSeeValues }) => {
 const getOpnames = async (site, query = {}, { canSeeValues }) => {
   const filter = { site };
   if (query.warehouse) filter.warehouse = query.warehouse;
-  if (query.status) filter.status = query.status;
+  if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.q) filter.number = { $regex: escapeRegex(String(query.q)), $options: 'i' };
   if (query.startDate || query.endDate) {
     filter.date = {};
@@ -729,6 +745,7 @@ module.exports = {
   rejectOpname,
   approveOpname,
   cancelOpname,
+  deleteOpname,
   getOpname,
   describe,
   getOpnames,

@@ -90,3 +90,8 @@ module.exports.getReasonAccounts = catchAsync(async (req, res) =>
 module.exports.setReasonAccounts = catchAsync(async (req, res) =>
   ok(res, 'Akun selisih opname disimpan', await service.setReasonAccounts(req.site.id, req.body.accounts))
 );
+
+module.exports.deleteOpname = catchAsync(async (req, res) => {
+  await service.deleteOpname(req.params.opnameId, req.site.id, req.user.id);
+  return ok(res, 'Draf opname dihapus', null);
+});

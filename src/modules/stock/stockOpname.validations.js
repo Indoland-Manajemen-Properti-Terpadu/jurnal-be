@@ -59,7 +59,13 @@ module.exports.getOpnames = {
     limit: Joi.number().integer().min(1).max(100),
     q: Joi.string().trim().allow(''),
     warehouse: id,
-    status: Joi.string().valid(...Object.values(OPNAME_STATUS)),
+    // one or several, e.g. `status=counting&status=pending_approval`
+    status: Joi.alternatives().try(
+      Joi.string().valid(...Object.values(OPNAME_STATUS)),
+      Joi.array()
+        .items(Joi.string().valid(...Object.values(OPNAME_STATUS)))
+        .min(1)
+    ),
     startDate: day,
     endDate: day,
   }),
@@ -68,6 +74,7 @@ module.exports.getOpnames = {
 module.exports.getRunning = { query: Joi.object().keys({ warehouseId: id.required() }) };
 module.exports.getOpname = idParam;
 module.exports.opnameAction = idParam;
+module.exports.deleteOpname = idParam;
 module.exports.approveOpname = { ...idParam, body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }) };
 module.exports.rejectOpname = {
   ...idParam,

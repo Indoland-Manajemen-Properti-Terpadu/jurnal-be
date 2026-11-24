@@ -211,17 +211,25 @@ const getProductById = async (productId, siteId, { populate = true } = {}) => {
  * Whether the stock tracking or the base unit of a product is changed, while a stock opname is counting it.
  * Changing them in the middle of a count would make the counted quantities mean something else.
  */
+/** The opname that is counting the product (counting or waiting for approval), `{ id, number }`, or null. */
+const getCountingOpname = async (siteId, productId) => {
+  const opname = await StockOpname.findOne({
+    site: toObjectId(siteId, 'siteId'),
+    status: { $in: ['counting', 'pending_approval'] },
+    'lines.product': productId,
+  })
+    .select('number')
+    .lean();
+  return opname ? { id: String(opname._id), number: opname.number } : null;
+};
+
 const assertNotBeingCounted = async (siteId, product, payload) => {
   const tracked = payload.inventoryInfo && payload.inventoryInfo.isTracked;
   const trackingChanged =
     tracked !== undefined && !!tracked !== !!(product.inventoryInfo && product.inventoryInfo.isTracked);
   const unitChanged = payload.unit !== undefined && String(payload.unit || '') !== String(product.unit || '');
   if (!trackingChanged && !unitChanged) return;
-  const opname = await StockOpname.findOne({
-    site: toObjectId(siteId, 'siteId'),
-    status: { $in: ['counting', 'pending_approval'] },
-    'lines.product': product._id,
-  }).select('number');
+  const opname = await getCountingOpname(siteId, product._id);
   if (opname) throw new ApiError(httpStatus.CONFLICT, `Produk sedang dihitung di ${opname.number}`);
 };
 
@@ -255,6 +263,7 @@ const deleteProductById = async (productId, siteId) => {
 };
 
 module.exports = {
+  getCountingOpname,
   createProduct,
   getProducts,
   getProductById,
