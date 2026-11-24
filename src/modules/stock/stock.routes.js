@@ -78,6 +78,8 @@ router.post('/opnames/:opnameId/submit', ...reviewOpname, validate(opnameValidat
 router.post('/opnames/:opnameId/approve', ...approveOpname, validate(opnameValidation.approveOpname), opname.approveOpname);
 router.post('/opnames/:opnameId/reject', ...approveOpname, validate(opnameValidation.rejectOpname), opname.rejectOpname);
 router.post('/opnames/:opnameId/cancel', ...cancelOpname, validate(opnameValidation.cancelOpname), opname.cancelOpname);
+// berita acara (PDF): shows the books and values, so only reviewers and approvers
+router.get('/opnames/:opnameId/print', ...readValues, validate(opnameValidation.getOpname), opname.printOpnameReport);
 router.get(
   '/opnames/:opnameId/journal-preview',
   ...readValues,

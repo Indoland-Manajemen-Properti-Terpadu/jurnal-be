@@ -4,6 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const service = require('./stockOpname.service');
+const { printOpnameReport } = require('./stockOpname.print');
 
 const ok = (res, message, data) => ApiResponse.success(res, httpStatus.OK, message, data);
 
@@ -94,4 +95,14 @@ module.exports.setReasonAccounts = catchAsync(async (req, res) =>
 module.exports.deleteOpname = catchAsync(async (req, res) => {
   await service.deleteOpname(req.params.opnameId, req.site.id, req.user.id);
   return ok(res, 'Draf opname dihapus', null);
+});
+
+module.exports.printOpnameReport = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printOpnameReport(req.params.opnameId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
 });
