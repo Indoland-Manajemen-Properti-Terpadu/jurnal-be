@@ -73,7 +73,8 @@ const quote = Joi.object().keys({
   termOverrides: Joi.object().keys({
     advancePercent: Joi.number().min(0).max(100).allow(null),
     installments: Joi.number().integer().min(2).allow(null),
-    installmentPercents: Joi.array().items(Joi.number().greater(0)),
+    installmentPercents: Joi.array().items(Joi.number().greater(0).precision(2)),
+    periodUnit: Joi.string().valid('monthly', 'quarterly', 'semiannual', 'yearly').allow(null),
     dueDays: Joi.number().integer().min(0).allow(null),
     periods: Joi.number().integer().min(2).allow(null),
     retentionPercent: Joi.number().min(0).max(100).allow(null),

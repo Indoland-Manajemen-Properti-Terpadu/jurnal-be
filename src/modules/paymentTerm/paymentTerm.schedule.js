@@ -40,8 +40,8 @@ const idOf = (value) => (value && value._id ? value._id : value) || null;
 
 /**
  * The copy of a payment term kept on a document. `overrides` are the values agreed for this document
- * (`advancePercent`, `installments`, `installmentPercents`, `dueDays`, `periods`, `retentionPercent`,
- * `maintenanceMonths`); the term's `default*` values fill the rest. Checked with the rules of the term master.
+ * (`advancePercent`, `installments`, `installmentPercents`, `dueDays`, `periodUnit`, `periods`, `retentionPercent`,
+ * `maintenanceMonths`); the term's `default*` values fill the rest. `periodUnit` only counts for recurring billing. Checked with the rules of the term master.
  * @param {Object} term - PaymentTerm (plain object or document)
  * @param {Object} [overrides]
  * @returns {{ value: Object, errors: string[] }}
@@ -56,7 +56,8 @@ const snapshotOf = (term, overrides = {}) => {
     dueBasis: source.dueBasis,
     hasRetention: source.hasRetention,
     advanceOutsideInstallments: source.advanceOutsideInstallments,
-    periodUnit: source.periodUnit,
+    periodUnit:
+      source.billingSplit === BILLING_SPLIT.RECURRING ? pick(overrides.periodUnit, source.periodUnit) : source.periodUnit,
     defaultAdvancePercent: pick(overrides.advancePercent, source.defaultAdvancePercent),
     defaultInstallments: pick(overrides.installments, source.defaultInstallments),
     defaultDueDays: pick(overrides.dueDays, source.defaultDueDays),
@@ -67,7 +68,11 @@ const snapshotOf = (term, overrides = {}) => {
 
   const installments = normalized.defaultInstallments || null;
   let installmentPercents = [];
-  if (installments && Array.isArray(overrides.installmentPercents) && overrides.installmentPercents.length > 0) {
+  const askedPercents = Array.isArray(overrides.installmentPercents) && overrides.installmentPercents.length > 0;
+  if (askedPercents && !installments) {
+    errors.push('Persen tiap termin hanya untuk termin bertahap');
+  }
+  if (installments && askedPercents) {
     const percents = overrides.installmentPercents.map(Number);
     const total = round(
       percents.reduce((sum, p) => sum + p, 0),
@@ -188,6 +193,8 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
     ...(retention > 0 ? [retention] : []),
   ];
   const shares = allocate(amount, weights, precision);
+  // percent of the item each line is, so the lines of an item add up to 100 exactly as their amounts add up to it
+  const effective = allocate(100, weights, 2);
   const base = item.description || '';
   const lines = [];
   let index = 0;
@@ -206,14 +213,15 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
         kind: SCHEDULE_KIND.ADVANCE,
         seq: 0,
         of: count,
-        percent: outsideAdvance,
+        percent: effective[index],
       })
     );
     index += 1;
   }
 
-  percents.forEach((percent, i) => {
+  percents.forEach((_, i) => {
     const seq = i + 1;
+    const percent = effective[index];
     if (isRecurring) {
       const months = PERIOD_MONTHS[snapshot.periodUnit] || 1;
       const periodFrom = addMonths(startDate, months * i);
@@ -223,6 +231,7 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
           kind: SCHEDULE_KIND.PERIOD,
           seq,
           of: count,
+          percent,
           periodFrom,
           periodTo,
         })
@@ -249,7 +258,7 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
           kind: SCHEDULE_KIND.RETENTION,
           seq: count + 1,
           of: count + 1,
-          percent: retention,
+          percent: effective[index],
           dueAfterMonths: snapshot.maintenanceMonths || 0,
         }
       )
@@ -305,6 +314,37 @@ const dueDateFor = (snapshot, { invoiceDate, receiptDate } = {}) => {
   return addDays(base, days);
 };
 
+/**
+ * The billing schedule of an amount under a term, as the quotation form shows it: one row per DP / termin / periode /
+ * retensi with its percent and amount. The percents always add up to 100 and the amounts to `amount` exactly (the
+ * same split as the order lines, see `expandOrderLine`).
+ * @param {Object} snapshot - see `snapshotOf`
+ * @param {number} amount
+ * @param {Object} [options] - `{ startDate, precision }`
+ * @returns {{rows: Array<{kind: string, seq: number, of: number, label: string, percent: number, amount: number,
+ *   periodFrom?: Date, periodTo?: Date, dueAfterMonths?: number}>, percent: number, amount: number}}
+ */
+const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } = {}) => {
+  const lines = expandOrderLine({ description: '', quantity: 1, unitPrice: amount }, snapshot, { startDate, precision });
+  const rows = lines.map((l) => ({
+    ...l.schedule,
+    label: l.description.replace(/^ — /, '') || 'Sekali bayar',
+    percent: l.schedule.kind === SCHEDULE_KIND.FULL ? 100 : l.schedule.percent,
+    amount: round(l.unitPrice, precision),
+  }));
+  return {
+    rows,
+    percent: round(
+      rows.reduce((sum, r) => sum + r.percent, 0),
+      2
+    ),
+    amount: round(
+      rows.reduce((sum, r) => sum + r.amount, 0),
+      precision
+    ),
+  };
+};
+
 module.exports = {
   SCHEDULE_KIND,
   snapshotOf,
@@ -312,6 +352,7 @@ module.exports = {
   termKey,
   equalPercents,
   expandOrderLine,
+  scheduleOf,
   advanceAmountFor,
   advanceToApply,
   dueDateFor,

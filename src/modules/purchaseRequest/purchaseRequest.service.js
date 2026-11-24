@@ -23,7 +23,7 @@ const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
 const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
-const { snapshotOf } = require('../paymentTerm/paymentTerm.schedule');
+const { snapshotOf, scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
 const { APPLIES_TO } = require('../paymentTerm/paymentTerm.constant');
 const { Tax } = require('../tax/tax.model');
 const { refsOf, usersOf, pick } = require('../purchase/purchase.refs');
@@ -157,14 +157,19 @@ const procurementView = async (doc, site) => {
   const proc = doc.procurement || {};
   const precision = await common.getPrecision(site);
   const rateOf = await taxRatesOf(doc, site);
-  const quotes = (proc.quotes || []).map((q) => ({
-    id: String(q._id),
-    vendor: String(idOf(q.vendor)),
-    ...rules.quoteTotals(doc.items, q, rateOf, precision),
-    score: rules.scoreOf(q.scores),
-    // won a rejected submission: cannot be chosen as the winner again
-    rejected: rules.isRejectedVendor(proc, q.vendor),
-  }));
+  const quotes = (proc.quotes || []).map((q) => {
+    const totals = rules.quoteTotals(doc.items, q, rateOf, precision);
+    return {
+      id: String(q._id),
+      vendor: String(idOf(q.vendor)),
+      ...totals,
+      // DP / termin / periode / retensi of the total: percents add up to 100, amounts to the total
+      termSchedule: q.termSnapshot ? scheduleOf(q.termSnapshot, totals.total, { precision }) : null,
+      score: rules.scoreOf(q.scores),
+      // won a rejected submission: cannot be chosen as the winner again
+      rejected: rules.isRejectedVendor(proc, q.vendor),
+    };
+  });
   const complete = quotes.filter((q) => q.complete);
   const cheapest = complete.length ? complete.reduce((a, b) => (b.total < a.total ? b : a)) : null;
   // the best scored quotation (label "TERTINGGI" in the comparison); null until a quotation is scored

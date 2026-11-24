@@ -3,6 +3,7 @@ const {
   snapshotOf,
   termKey,
   expandOrderLine,
+  scheduleOf,
   advanceAmountFor,
   advanceToApply,
   dueDateFor,
@@ -166,5 +167,65 @@ describe('dueDateFor', () => {
 
   test('null without a snapshot', () => {
     expect(dueDateFor(null, { invoiceDate: '2026-02-10' })).toBeNull();
+  });
+});
+
+describe('period unit override and matching totals', () => {
+  const recurring = {
+    name: 'Sewa berkala',
+    billingSplit: 'recurring',
+    periodUnit: 'monthly',
+    defaultPeriods: 12,
+    defaultDueDays: 30,
+  };
+
+  test('the period unit can be agreed per quotation for recurring billing', () => {
+    const { value, errors } = snapshotOf(recurring, { periodUnit: 'quarterly', periods: 4 });
+    expect(errors).toEqual([]);
+    expect(value).toMatchObject({ periodUnit: 'quarterly', periods: 4 });
+    const lines = expandOrderLine({ description: 'Sewa', quantity: 1, unitPrice: 1000 }, value, { startDate: '2026-01-01' });
+    expect(lines[1].description).toBe('Sewa — Triwulan ke-2 dari 4');
+    expect(lines[3].schedule.periodTo.toISOString().slice(0, 10)).toBe('2026-12-31');
+  });
+
+  test('the period unit is ignored for a term that does not recur', () => {
+    expect(snapshotOf(milestone, { periodUnit: 'yearly' }).value.periodUnit).toBeNull();
+  });
+
+  test('percents per termin only for milestones, positive, as many as the termin and adding up to 100', () => {
+    expect(snapshotOf(recurring, { installmentPercents: [50, 50] }).errors).toHaveLength(1);
+    expect(snapshotOf(milestone, { installments: 4, installmentPercents: [25, 25, 25] }).errors).toHaveLength(1);
+    expect(snapshotOf(milestone, { installments: 4, installmentPercents: [25, 25, 25, 24.99] }).errors).toHaveLength(1);
+    expect(snapshotOf(milestone, { installments: 4, installmentPercents: [10, 20, 30, 40] }).errors).toEqual([]);
+  });
+
+  test.each([
+    ['4 termin typed, retention 5%', { installments: 4, installmentPercents: [10, 20, 30, 40] }, milestone],
+    ['3 equal termin, retention 7%', { retentionPercent: 7 }, milestone],
+    ['12 monthly periods', {}, recurring],
+    ['7 periods', { periods: 7 }, recurring],
+  ])('%s: percents add up to 100 and amounts to the total', (name, overrides, term) => {
+    [0, 2].forEach((precision) => {
+      const total = precision ? 123456789.37 : 123456789;
+      const snapshot = snapshotOf(term, overrides).value;
+      const schedule = scheduleOf(snapshot, total, { precision, startDate: '2026-01-01' });
+      expect(schedule.percent).toBe(100);
+      expect(schedule.amount).toBe(total);
+      expect(schedule.rows.every((r) => r.percent > 0 && r.amount > 0)).toBe(true);
+    });
+  });
+
+  test('a termin line shows its percent of the item, retention included', () => {
+    const snapshot = snapshotOf(milestone, { installments: 4, installmentPercents: [10, 20, 30, 40] }).value;
+    const { rows } = scheduleOf(snapshot, 100000000);
+    expect(rows.map((r) => r.percent)).toEqual([9.5, 19, 28.5, 38, 5]);
+    expect(rows.map((r) => r.amount)).toEqual([9500000, 19000000, 28500000, 38000000, 5000000]);
+    expect(rows[0].label).toBe('Termin 1 dari 4 · 9.5%');
+  });
+
+  test('a single bill is one row of 100 percent', () => {
+    expect(scheduleOf(snapshotOf({}).value, 5000).rows).toEqual([
+      expect.objectContaining({ kind: 'FULL', percent: 100, amount: 5000, label: 'Sekali bayar' }),
+    ]);
   });
 });
