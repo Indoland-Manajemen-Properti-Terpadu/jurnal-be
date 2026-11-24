@@ -20,6 +20,8 @@ const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { User } = require('../../models/user.model');
 const { isHeadAccount } = require('../account/account.hierarchy');
 const journalService = require('../journal/journal.service');
+const { JournalTransaction } = require('../journal/journal.model');
+const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const common = require('../purchase/purchase.common');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 
@@ -639,8 +641,70 @@ const getRunning = async (site, warehouse) => {
 };
 
 /** Preview of the journal per account before posting; the numbers equal the journals made by posting. */
+/**
+ * What a posted opname really booked: the lines of its journals, added up per account. The reason accounts were locked
+ * on the movements when it was posted, so this does not change when the mapping in Settings does.
+ */
+const postedJournalPreview = async (site, doc) => {
+  const precision = await common.getPrecision(site);
+  const movements = await StockMovement.find({
+    site,
+    sourceType: STOCK_SOURCE.OPNAME,
+    sourceId: doc._id,
+    isReversal: false,
+    journalTransaction: { $ne: null },
+  })
+    .select('adjustmentReason adjustmentAccount journalTransaction')
+    .lean();
+  const journals = await JournalTransaction.find({ _id: { $in: movements.map((m) => m.journalTransaction) } })
+    .setOptions({ autopopulate: false })
+    .select('transactionDetail')
+    .lean();
+  const details = await JournalTransactionDetail.find({ _id: { $in: journals.flatMap((j) => j.transactionDetail) } })
+    .setOptions({ autopopulate: false })
+    .select('account debit credit')
+    .lean();
+  const detailOf = new Map(details.map((d) => [String(d._id), d]));
+  const reasonOf = new Map(movements.map((m) => [String(m.journalTransaction), m]));
+
+  const byAccount = new Map();
+  journals.forEach((journal) => {
+    const movement = reasonOf.get(String(journal._id));
+    journal.transactionDetail.forEach((detailId) => {
+      const detail = detailOf.get(String(detailId));
+      if (!detail) return;
+      const key = String(detail.account);
+      const entry = byAccount.get(key) || { account: key, debit: 0, credit: 0, reasons: new Set(), count: 0 };
+      entry.debit += detail.debit || 0;
+      entry.credit += detail.credit || 0;
+      entry.count += 1;
+      if (movement && String(movement.adjustmentAccount) === key) entry.reasons.add(movement.adjustmentReason);
+      byAccount.set(key, entry);
+    });
+  });
+  const accounts = await Account.find({ _id: { $in: [...byAccount.keys()] }, site })
+    .setOptions({ autopopulate: false })
+    .select('accountNumber name')
+    .lean();
+  const named = new Map(accounts.map((a) => [String(a._id), a]));
+  return {
+    precision,
+    entries: [...byAccount.values()].map((e) => ({
+      account: e.account,
+      accountNumber: named.has(e.account) ? named.get(e.account).accountNumber : null,
+      accountName: named.has(e.account) ? named.get(e.account).name : null,
+      reasons: [...e.reasons],
+      count: e.count,
+      debit: roundMoney(e.debit, precision),
+      credit: roundMoney(e.credit, precision),
+    })),
+    missing: [],
+  };
+};
+
 const getJournalPreview = async (id, site) => {
   const doc = await getOpname(id, site);
+  if (doc.status === OPNAME_STATUS.POSTED) return postedJournalPreview(site, doc);
   const { accountOf, inventories, precision } = await planOf(site, doc);
   const plan = rules.postingPlan(
     doc.lines.filter(rules.isCounted),
