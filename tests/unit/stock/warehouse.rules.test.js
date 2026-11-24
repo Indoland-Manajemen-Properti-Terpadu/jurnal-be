@@ -41,7 +41,15 @@ describe('warehouse.rules', () => {
       openPurchaseOrders: 2,
       openTransfers: [{ id: 't1', number: 'PDH/2026/11/0002' }],
     });
-    expect(reasons.map((r) => r.code)).toEqual(['DEFAULT', 'HAS_STOCK', 'OPEN_PURCHASE_ORDER', 'OPEN_TRANSFER']);
+    expect(reasons.map((r) => r.code)).toEqual(['IS_DEFAULT', 'HAS_STOCK', 'OPEN_PO', 'OPEN_TRANSFER']);
+  });
+
+  test('the stock reason carries its value as a money field, never inside the message', () => {
+    const [reason] = deactivationReasons({ isDefault: false, stockedProducts: 3, stockedValue: 1250000 });
+    expect(reason).toMatchObject({ code: 'HAS_STOCK', count: 3, inventoryValue: 1250000 });
+    expect(reason.message).not.toMatch(/1\.?250/);
+    // without a value (a caller that does not know it) the field is absent, not zero
+    expect(deactivationReasons({ isDefault: false, stockedProducts: 3 })[0]).not.toHaveProperty('inventoryValue');
   });
 
   test('changed fields report only what differs', () => {

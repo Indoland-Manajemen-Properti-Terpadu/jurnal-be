@@ -372,11 +372,23 @@ const setDefaultWarehouse = async (warehouseId, site, userId) => {
 
 /** Reasons the warehouse cannot be switched off now. */
 const getDeactivationReasons = async (warehouse, session) => {
-  const stocked = await StockBalance.countDocuments({
-    site: warehouse.site,
-    warehouse: warehouse._id,
-    $or: [{ quantity: { $ne: 0 } }, { value: { $ne: 0 } }],
-  }).session(session || null);
+  const [stockedRows, precision] = await Promise.all([
+    StockBalance.find({
+      site: warehouse.site,
+      warehouse: warehouse._id,
+      $or: [{ quantity: { $ne: 0 } }, { value: { $ne: 0 } }],
+    })
+      .select('value')
+      .session(session || null)
+      .lean(),
+    settingService.getDecimalPrecision(warehouse.site),
+  ]);
+  const stocked = stockedRows.length;
+  // summed raw, rounded once; the screens drop it for a role without Nilai Persediaan
+  const stockedValue = roundMoney(
+    stockedRows.reduce((sum, row) => sum + row.value, 0),
+    precision
+  );
   // purchase orders that wait for goods and name this warehouse; a transfer that waits for approval is counted below
   const openPurchaseOrders = await PurchaseOrder.countDocuments({
     site: warehouse.site,
@@ -399,6 +411,7 @@ const getDeactivationReasons = async (warehouse, session) => {
   return deactivationReasons({
     isDefault: warehouse.isDefault,
     stockedProducts: stocked,
+    stockedValue,
     openPurchaseOrders,
     openTransfers,
     runningOpname,
