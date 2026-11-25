@@ -29,7 +29,7 @@ const errorHandler = (err, req, res, next) => {
     code: statusCode,
     message,
     ...(err.data && { data: err.data }),
-    ...(config.env === 'development' && { stack: err.stack }),
+    ...(config.exposeErrorStack && { stack: err.stack }),
   };
 
   if (config.env === 'development' || !err.isOperational) {

@@ -43,6 +43,8 @@ const stockMovementSchema = mongoose.Schema(
 );
 
 stockMovementSchema.index({ site: 1, product: 1, warehouse: 1, movementDate: 1, createdAt: 1 });
+// "is this warehouse used" and the stock of a warehouse read by warehouse first
+stockMovementSchema.index({ site: 1, warehouse: 1 });
 stockMovementSchema.index({ site: 1, sourceType: 1, sourceId: 1 });
 // a document line moves the stock of a warehouse once (makes posting idempotent)
 stockMovementSchema.index(

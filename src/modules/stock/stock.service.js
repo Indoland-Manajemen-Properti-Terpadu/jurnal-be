@@ -234,6 +234,19 @@ const issue = async ({
 };
 
 /**
+ * After a journal was voided, the reversal movements that copied its id point at the journal that undid it (the
+ * reversal journal), so the journal icon of a "Pembatalan" row opens the reversal and not the original.
+ */
+const pointReversalsToJournal = async ({ site, source, from, to, session }) => {
+  if (!from || !to) return;
+  await StockMovement.updateMany(
+    { site, sourceType: source.type, sourceId: source.id, isReversal: true, journalTransaction: from },
+    { $set: { journalTransaction: to } },
+    { session }
+  );
+};
+
+/**
  * Undo every movement of a document (or of one line of it) with the opposite movement of the same quantity and
  * value, so the reversed journal and the stock value stay equal. A movement already undone is skipped, so calling it
  * again does nothing. Refused when it would take stock that was already used (the balance would go negative).
@@ -308,4 +321,4 @@ const getBalance = async (site, product, warehouse, { session } = {}) => {
   return doc ? { quantity: doc.quantity, value: doc.value, avgCost: doc.avgCost } : { quantity: 0, value: 0, avgCost: 0 };
 };
 
-module.exports = { runInTransaction, receive, issue, reverse, getBalance };
+module.exports = { runInTransaction, receive, issue, reverse, getBalance, pointReversalsToJournal };

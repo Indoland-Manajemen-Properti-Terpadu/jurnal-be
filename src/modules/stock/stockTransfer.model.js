@@ -39,6 +39,8 @@ const stockTransferSchema = mongoose.Schema(
 
 stockTransferSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 stockTransferSchema.index({ site: 1, transactionDate: -1 });
+stockTransferSchema.index({ site: 1, fromWarehouse: 1 });
+stockTransferSchema.index({ site: 1, toWarehouse: 1 });
 
 stockTransferSchema.plugin(toJSON);
 stockTransferSchema.plugin(paginate);

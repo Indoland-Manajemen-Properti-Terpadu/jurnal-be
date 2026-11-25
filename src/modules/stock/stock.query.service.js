@@ -150,8 +150,8 @@ const getReconciliation = async (site, balances, trackedProducts, asOf, precisio
  * @param {string} [query.asOf] - `YYYY-MM-DD`, default now
  * @param {string} [query.warehouse] - only this warehouse
  * @param {string} [query.q] - product name or SKU
- * @param {string} [query.categoryId] - product category: only its products are listed (the cards and the
- *   reconciliation stay over the whole site)
+ * @param {string} [query.categoryId] - product category: only its products are listed and counted in the cards
+ *   (the reconciliation stays over the whole site)
  */
 const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
   const [balances, allBalances, precision, warehouses, mins, tracked] = await Promise.all([
@@ -170,25 +170,30 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
   if (strays.length > 0)
     (await loadProducts(site, { _id: { $in: strays } })).forEach((p) => products.set(String(p._id), productInfo(p)));
 
-  let rows = buildBalanceRows(balances, products);
-  if (categoryId) {
-    const inCategory = new Set(
-      (await Product.distinct('_id', { site, deleted: false, productCategory: categoryId })).map(String)
-    );
-    rows = rows.filter((r) => inCategory.has(String(r.id)));
-  }
-  if (q) {
-    const needle = String(q).toLowerCase();
-    rows = rows.filter((r) => `${r.name} ${r.sku || ''}`.toLowerCase().includes(needle));
-  }
+  // the table, the cards and "Habis" all look at the same products: the ones that pass the category and search filters
+  const inCategory = categoryId
+    ? new Set((await Product.distinct('_id', { site, deleted: false, productCategory: categoryId })).map(String))
+    : null;
+  const needle = q ? String(q).toLowerCase() : null;
+  const matches = (id, name, sku) =>
+    (!inCategory || inCategory.has(String(id))) && (!needle || `${name} ${sku || ''}`.toLowerCase().includes(needle));
+  const rows = buildBalanceRows(balances, products).filter((r) => matches(r.id, r.name, r.sku));
+  const scoped = tracked.filter((p) => {
+    const info = products.get(String(p._id));
+    return matches(p._id, info.name, info.sku);
+  });
   const holding = new Set(balances.filter((b) => b.quantity > 0).map((b) => String(b.warehouse)));
   const columns = warehouses
     .filter((w) => w.isActive || holding.has(String(w._id)))
     .map((w) => ({ id: String(w._id), code: w.code, name: w.name, isActive: w.isActive, isDefault: w.isDefault }));
 
-  const below = productsBelowMin(siteBalances, mins);
-  const stocked = new Set(siteBalances.filter((b) => b.quantity > 0).map((b) => String(b.product)));
-  const totalValue = balances.reduce((sum, b) => sum + b.value, 0);
+  const scopedIds = new Set(scoped.map((p) => String(p._id)));
+  const below = productsBelowMin(
+    balances,
+    mins.filter((m) => scopedIds.has(String(m.product)) && (!warehouse || String(m.warehouse) === String(warehouse)))
+  );
+  const stocked = new Set(balances.filter((b) => b.quantity > 0).map((b) => String(b.product)));
+  const totalValue = rows.reduce((sum, r) => sum + r.value, 0);
   const reconciliation = await getReconciliation(site, siteBalances, tracked, asOf, precision);
 
   return {
@@ -202,9 +207,9 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
     })),
     summary: {
       inventoryValue: roundMoney(totalValue, precision),
-      trackedProducts: tracked.length,
+      trackedProducts: scoped.length,
       belowMinCount: below.size,
-      emptyCount: tracked.filter((p) => !stocked.has(String(p._id))).length,
+      emptyCount: scoped.filter((p) => !stocked.has(String(p._id))).length,
     },
     reconciliation,
   };

@@ -175,7 +175,8 @@ const startOpname = async (id, site, userId) => {
     const current = await getOpname(id, site, { session });
     assertAction(current, 'start', 'Hanya opname berstatus draf yang bisa dimulai');
     const warehouse = await Warehouse.findOne({ _id: current.warehouse, site }).session(session);
-    if (!warehouse || !warehouse.isActive) throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak aktif');
+    if (!warehouse || !warehouse.isActive)
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak ditemukan atau tidak aktif');
     await assertWarehouseFree(site, current.warehouse, session);
     await assertDateAllowed(site, current.warehouse, current.date, session);
 
@@ -208,10 +209,45 @@ const startOpname = async (id, site, userId) => {
   return doc;
 };
 
+const SUBMIT_ACTION = 'Dikirim untuk persetujuan';
+
 const lineOf = (doc, productId) => {
   const line = doc.lines.find((l) => String(l.product) === String(productId));
   if (!line) throw new ApiError(httpStatus.BAD_REQUEST, 'Produk tidak ada di opname ini');
   return line;
+};
+
+/** A product on the shelf that was not in the list (isFound): its book is the frozen balance here, usually 0. */
+const addFoundProduct = async (doc, data, site, actor) => {
+  assertCounting(doc, 'Produk hanya bisa ditambah selama opname berstatus menghitung');
+  const product = await Product.findOne({
+    _id: data.product,
+    site,
+    deleted: false,
+    'inventoryInfo.isTracked': true,
+  }).setOptions({ autopopulate: false });
+  if (!product)
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Produk jasa atau yang tidak dilacak stoknya tidak bisa dihitung');
+  if (data.countedQty !== undefined && data.countedQty !== null && !(Number(data.countedQty) >= 0))
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Qty tidak boleh negatif');
+  if (doc.lines.some((l) => String(l.product) === String(product._id)))
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Produk sudah ada di opname ini');
+  const [average, books] = await Promise.all([
+    averageCostsAt(site, doc.date),
+    queryService.loadBalances(site, { asOf: dayOf(doc.date), warehouse: doc.warehouse }),
+  ]);
+  const cost = average.get(String(product._id)) || 0;
+  const book = books.find((b) => String(b.product) === String(product._id));
+  doc.lines.push({
+    product: product._id,
+    bookQty: book ? book.quantity : 0,
+    unitCost: round(cost, 4),
+    costFromBooks: cost > 0,
+    isFound: true,
+    countedQty: data.countedQty === undefined ? null : data.countedQty,
+    countedBy: actor.id,
+    countedAt: data.countedQty === undefined ? undefined : new Date(),
+  });
 };
 
 /**
@@ -220,8 +256,18 @@ const lineOf = (doc, productId) => {
  * @param {Array<{product: string, countedQty?: number|null, reason?: string|null, note?: string, unitCost?: number, needsRecount?: boolean}>} items
  * @param {{id: string, canReview: boolean}} actor
  */
-const saveLines = async (doc, items, actor) => {
+const saveLines = async (doc, items, actor, site) => {
   assertCounting(doc, 'Hitungan hanya bisa diisi selama opname berstatus menghitung');
+  // a product that is not in the list yet is one found on the shelf: it joins the list (isFound) with this count
+  // eslint-disable-next-line no-restricted-syntax
+  for (const item of items) {
+    if (!doc.lines.some((l) => String(l.product) === String(item.product))) {
+      if (item.countedQty === undefined || item.countedQty === null)
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Produk tidak ada di opname ini. Isi qty hitungnya untuk menambahkannya');
+      // eslint-disable-next-line no-await-in-loop
+      await addFoundProduct(doc, { product: item.product, countedQty: Number(item.countedQty) }, site, actor);
+    }
+  }
   items.forEach((item) => {
     const line = lineOf(doc, item.product);
     const reviewing = ['reason', 'note', 'unitCost', 'needsRecount'].some((key) => item[key] !== undefined);
@@ -258,37 +304,12 @@ const saveLines = async (doc, items, actor) => {
   });
 };
 
-/** A product on the shelf that was not in the list: book 0, so the whole count is a gain (isFound). */
-const addFoundProduct = async (doc, data, site, actor) => {
-  assertCounting(doc, 'Produk hanya bisa ditambah selama opname berstatus menghitung');
-  const product = await Product.findOne({
-    _id: data.product,
-    site,
-    deleted: false,
-    'inventoryInfo.isTracked': true,
-  }).setOptions({ autopopulate: false });
-  if (!product) throw new ApiError(httpStatus.BAD_REQUEST, 'Produk tidak ditemukan atau tidak dilacak stoknya');
-  if (doc.lines.some((l) => String(l.product) === String(product._id)))
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Produk sudah ada di opname ini');
-  const cost = (await averageCostsAt(site, doc.date)).get(String(product._id)) || 0;
-  doc.lines.push({
-    product: product._id,
-    bookQty: 0,
-    unitCost: round(cost, 4),
-    costFromBooks: cost > 0,
-    isFound: true,
-    countedQty: data.countedQty === undefined ? null : data.countedQty,
-    countedBy: actor.id,
-    countedAt: data.countedQty === undefined ? undefined : new Date(),
-  });
-};
-
 /** Update an opname: the header of a draft and/or the lines while counting. */
 const updateOpname = async (id, data, site, actor) => {
   const doc = await getOpname(id, site);
   const { lines, found, ...header } = data;
   if (Object.keys(header).length > 0) await updateHeader(doc, header, site);
-  if (lines) await saveLines(doc, lines, actor);
+  if (lines) await saveLines(doc, lines, actor, site);
   if (found) await addFoundProduct(doc, found, site, actor);
   await doc.save();
   return doc;
@@ -302,7 +323,7 @@ const submitOpname = async (id, site, userId) => {
   if (uncounted > 0) throw new ApiError(httpStatus.BAD_REQUEST, `${uncounted} produk belum dihitung`, { uncounted });
   if (problems.length > 0) throw new ApiError(httpStatus.BAD_REQUEST, problems[0].message, { problems });
   doc.status = OPNAME_STATUS.PENDING_APPROVAL;
-  log(doc, userId, 'Dikirim untuk persetujuan');
+  log(doc, userId, SUBMIT_ACTION);
   await doc.save();
   return doc;
 };
@@ -364,6 +385,13 @@ const approveOpname = async (id, note, site, userId) => {
   const doc = await stockService.runInTransaction(async (session) => {
     const current = await getOpname(id, site, { session });
     assertAction(current, 'approve', 'Hanya opname yang menunggu persetujuan yang bisa disetujui');
+    // with segregation of duties on, who made or sent the count cannot approve it
+    if (await common.getSegregationOfDuties(site)) {
+      const submitter = [...current.history].reverse().find((h) => h.action === SUBMIT_ACTION);
+      const involved = [current.createdBy, submitter && submitter.user].filter(Boolean).map(String);
+      if (involved.includes(String(userId)))
+        throw new ApiError(httpStatus.FORBIDDEN, 'Pembuat atau pengirim opname tidak boleh menyetujuinya sendiri');
+    }
     const { accountOf, inventories, precision } = await planOf(site, current, session);
     const plan = rules.postingPlan(
       current.lines,
@@ -435,6 +463,7 @@ const approveOpname = async (id, note, site, userId) => {
     }
     current.status = OPNAME_STATUS.POSTED;
     current.postedAt = new Date();
+    current.approvedBy = userId;
     log(current, userId, 'Disetujui dan diposting', note || `${plan.length} mutasi penyesuaian`);
     await current.save({ session });
     return current;
@@ -466,10 +495,18 @@ const cancelOpname = async (id, reason, site, userId) => {
       // eslint-disable-next-line no-restricted-syntax
       for (const journalId of journals.filter(Boolean)) {
         // eslint-disable-next-line no-await-in-loop
-        await journalService.voidJournalTransaction(journalId, userId, {
+        const voided = await journalService.voidJournalTransaction(journalId, userId, {
           session,
           bypassSourceBlock: true,
           reversalDate: new Date(),
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await stockService.pointReversalsToJournal({
+          site,
+          source,
+          from: journalId,
+          to: voided && voided.reversedBy,
+          session,
         });
       }
     }
@@ -554,7 +591,7 @@ const describe = async (site, doc, { canSeeValues }) => {
   const precision = await common.getPrecision(site);
   const [warehouse, users, lines] = await Promise.all([
     Warehouse.findOne({ _id: doc.warehouse }).select('code name').lean(),
-    usersOf([doc.counterUser, doc.createdBy, ...doc.history.map((h) => h.user)]),
+    usersOf([doc.counterUser, doc.createdBy, doc.approvedBy, ...doc.history.map((h) => h.user)]),
     describeLines(site, doc, { canSeeValues, precision }),
   ]);
   const progress = progressOf(doc.lines);
@@ -568,6 +605,7 @@ const describe = async (site, doc, { canSeeValues }) => {
     notes: doc.notes,
     counterUser: users.get(String(doc.counterUser)) || null,
     createdBy: users.get(String(doc.createdBy)) || null,
+    approvedBy: users.get(String(doc.approvedBy)) || null,
     createdAt: doc.createdAt,
     startedAt: doc.startedAt,
     postedAt: doc.postedAt,

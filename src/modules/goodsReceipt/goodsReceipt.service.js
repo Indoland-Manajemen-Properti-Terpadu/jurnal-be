@@ -555,12 +555,20 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
       if (advanceBack > 0)
         po.advanceRecognizedAmount = Math.max(0, round((po.advanceRecognizedAmount || 0) - advanceBack, 2));
       // the stock that came in is taken out again; refused when it was used meanwhile
-      await stockService.reverse({ site, source: { type: STOCK_SOURCE.RECEIPT, id: receipt._id }, userId, session });
+      const grSource = { type: STOCK_SOURCE.RECEIPT, id: receipt._id };
+      await stockService.reverse({ site, source: grSource, userId, session });
       if (receipt.journalTransaction) {
         await common.assertPeriodOpen(receipt.transactionDate, site);
-        await journalService.voidJournalTransaction(receipt.journalTransaction, userId, {
+        const voided = await journalService.voidJournalTransaction(receipt.journalTransaction, userId, {
           session,
           bypassSourceBlock: true,
+        });
+        await stockService.pointReversalsToJournal({
+          site,
+          source: grSource,
+          from: receipt.journalTransaction,
+          to: voided && voided.reversedBy,
+          session,
         });
       }
     }

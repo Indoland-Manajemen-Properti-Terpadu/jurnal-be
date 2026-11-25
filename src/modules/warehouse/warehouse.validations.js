@@ -23,11 +23,12 @@ module.exports.createWarehouse = {
   }),
 };
 
-// the default and active state have their own calls (PATCH .../default and .../status)
+// the default and active state have their own calls (PATCH .../default and .../status); `isDefault` is accepted
+// here so the edit form can send the whole warehouse, and ignored
 module.exports.updateWarehouse = {
   params: idParam,
   body: Joi.object()
-    .keys({ code: Joi.string().trim().max(20), ...fields })
+    .keys({ code: Joi.string().trim().max(20), ...fields, isDefault: Joi.boolean() })
     .min(1),
 };
 

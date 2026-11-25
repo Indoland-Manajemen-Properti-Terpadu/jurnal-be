@@ -108,9 +108,49 @@ const makeDefault = async (warehouse, session) => {
   warehouse.isDefault = true;
 };
 
-/** Whether a warehouse was ever used in a document (it has stock movements). Used ones cannot be deleted and keep their code. */
-const isUsed = async (warehouse, session) =>
-  !!(await StockMovement.exists({ site: warehouse.site, warehouse: warehouse._id }).session(session || null));
+/**
+ * Whether a warehouse was ever named by a document: stock movements, transfers (also the rejected or cancelled ones,
+ * which moved nothing), stock opnames (also drafts), purchase requests, orders and goods receipts. A used warehouse
+ * cannot be deleted and keeps its code, or those documents would point at a warehouse that does not exist.
+ */
+const isUsed = async (warehouse, session) => {
+  const { site, _id: id } = warehouse;
+  const { PurchaseRequest, GoodsReceipt } = mongoose.models;
+  const asked = [
+    StockMovement.exists({ site, warehouse: id }),
+    StockTransfer.exists({ site, $or: [{ fromWarehouse: id }, { toWarehouse: id }] }),
+    StockOpname.exists({ site, warehouse: id }),
+    PurchaseOrder.exists({ site, warehouse: id }),
+    GoodsReceipt && GoodsReceipt.exists({ site, warehouse: id }),
+    PurchaseRequest && PurchaseRequest.exists({ site, deliveryWarehouse: id }),
+  ]
+    .filter(Boolean)
+    .map((query) => query.session(session || null));
+  return (await Promise.all(asked)).some(Boolean);
+};
+
+/** Ids of the warehouses of the site that some document names (see `isUsed`), for the list. */
+const usedWarehouseIds = async (site) => {
+  const { PurchaseRequest, GoodsReceipt } = mongoose.models;
+  const lists = await Promise.all([
+    StockMovement.distinct('warehouse', { site }),
+    StockTransfer.distinct('fromWarehouse', { site }),
+    StockTransfer.distinct('toWarehouse', { site }),
+    StockOpname.distinct('warehouse', { site }),
+    PurchaseOrder.distinct('warehouse', { site }),
+    GoodsReceipt ? GoodsReceipt.distinct('warehouse', { site }) : [],
+    PurchaseRequest ? PurchaseRequest.distinct('deliveryWarehouse', { site }) : [],
+  ]);
+  return lists.flat().filter(Boolean);
+};
+
+/** Every code ever given to a warehouse of the site, deleted ones too, so a deleted code is not handed out again. */
+const allCodesOf = async (site, session) =>
+  (
+    await Warehouse.collection
+      .find({ site: new mongoose.Types.ObjectId(String(site)) }, { projection: { code: 1 }, session: session || undefined })
+      .toArray()
+  ).map((w) => w.code);
 
 /**
  * Create a warehouse. The code is generated (`GDG-###`) when not given. The first warehouse of a site becomes its default one.
@@ -122,8 +162,7 @@ const isUsed = async (warehouse, session) =>
 const createWarehouse = async (data, site, userId) => {
   await assertPic(site, data.picUserId);
   const doc = await inTransaction(async (session) => {
-    const code =
-      data.code || nextCode((await Warehouse.find({ site }).select('code').lean().session(session)).map((w) => w.code));
+    const code = data.code || nextCode(await allCodesOf(site, session));
     await assertCodeFree(site, code, null, session);
     await assertNameFree(site, data.name, null, session);
     const hasAny = await Warehouse.findOne({ site }).session(session);
@@ -187,7 +226,7 @@ const getWarehouses = async (site, query = {}) => {
     loadStockFigures(site),
     settingService.getDecimalPrecision(site),
     Promise.all([Warehouse.countDocuments({ site }), Warehouse.countDocuments({ site, isActive: true })]),
-    StockMovement.distinct('warehouse', { site }),
+    usedWarehouseIds(site),
   ]);
   const used = new Set(usedIds.map(String));
   const users = await loadUsers(result.results.map((doc) => doc.picUserId));

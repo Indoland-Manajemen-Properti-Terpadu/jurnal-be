@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const mongoose = require('mongoose');
 const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
@@ -197,6 +198,11 @@ const voidTransfer = async (transferId, reason, site, userId) => {
   return transfer;
 };
 
+const lastApproval = (doc) =>
+  doc.status === TRANSFER_STATUS.POSTED || (doc.status === TRANSFER_STATUS.VOID && doc.postedAt)
+    ? (doc.approvals || [])[(doc.approvals || []).length - 1]
+    : null;
+
 /** One transfer with names of the warehouses and products, for the detail screen. */
 const describeTransfers = async (site, docs, actor = null) => {
   const segregation = actor ? await common.getSegregationOfDuties(site) : true;
@@ -230,6 +236,16 @@ const describeTransfers = async (site, docs, actor = null) => {
     return user ? { id: String(user._id), name: user.name || user.email } : null;
   };
   const warehouseOf = new Map(warehouses.map((w) => [String(w._id), { id: String(w._id), code: w.code, name: w.name }]));
+  // a warehouse deleted after the document was made (before deleting was refused for used ones) still has a name to show
+  const missing = [...new Set(docs.flatMap((d) => [d.fromWarehouse, d.toWarehouse]).map(String))].filter(
+    (id) => !warehouseOf.has(id)
+  );
+  if (missing.length > 0) {
+    const gone = await Warehouse.collection
+      .find({ _id: { $in: missing.map((id) => new mongoose.Types.ObjectId(id)) } }, { projection: { code: 1, name: 1 } })
+      .toArray();
+    gone.forEach((w) => warehouseOf.set(String(w._id), { id: String(w._id), code: w.code, name: w.name, deleted: true }));
+  }
   const productOf = new Map(products.map((p) => [String(p._id), p]));
   return docs.map((doc) => ({
     ...doc.toJSON(),
@@ -237,6 +253,9 @@ const describeTransfers = async (site, docs, actor = null) => {
     createdByUser: userOf(doc.createdBy),
     rejectedByUser: userOf(doc.rejectedBy),
     voidedByUser: userOf(doc.voidedBy),
+    // the approver is who gave the last approval, the day is when the stock moved
+    approvedByUser: lastApproval(doc) ? userOf(lastApproval(doc).by) : null,
+    approvedAt: lastApproval(doc) ? lastApproval(doc).at : null,
     approvalHistory: (doc.approvals || []).map((a) => ({ level: a.level, by: userOf(a.by), at: a.at, note: a.note })),
     precision,
     from: warehouseOf.get(String(doc.fromWarehouse)) || null,
