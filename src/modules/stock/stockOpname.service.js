@@ -385,13 +385,11 @@ const approveOpname = async (id, note, site, userId) => {
   const doc = await stockService.runInTransaction(async (session) => {
     const current = await getOpname(id, site, { session });
     assertAction(current, 'approve', 'Hanya opname yang menunggu persetujuan yang bisa disetujui');
-    // with segregation of duties on, who made or sent the count cannot approve it
-    if (await common.getSegregationOfDuties(site)) {
-      const submitter = [...current.history].reverse().find((h) => h.action === SUBMIT_ACTION);
-      const involved = [current.createdBy, submitter && submitter.user].filter(Boolean).map(String);
-      if (involved.includes(String(userId)))
-        throw new ApiError(httpStatus.FORBIDDEN, 'Pembuat atau pengirim opname tidak boleh menyetujuinya sendiri');
-    }
+    // who made or sent the count never approves it, whatever the segregation setting says
+    const submitter = [...current.history].reverse().find((h) => h.action === SUBMIT_ACTION);
+    const involved = [current.createdBy, submitter && submitter.user].filter(Boolean).map(String);
+    if (involved.includes(String(userId)))
+      throw new ApiError(httpStatus.FORBIDDEN, 'Pembuat atau pengirim opname tidak boleh menyetujuinya sendiri');
     const { accountOf, inventories, precision } = await planOf(site, current, session);
     const plan = rules.postingPlan(
       current.lines,
