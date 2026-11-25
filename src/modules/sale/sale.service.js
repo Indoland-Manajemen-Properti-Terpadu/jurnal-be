@@ -547,9 +547,10 @@ const createSale = async (data, performedBy = null) => {
     await saleOrderService.claimForInvoice(saleData.saleOrder, saleId, customer._id, saleData.site, saleData.items);
   }
 
-  // Sales with an externalId come from an external system and must not exist without their journals,
-  // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
-  const isAtomic = Boolean(saleData.externalId);
+  // An invoice that is issued must never exist without its journals (it would sit in the receivables with no revenue
+  // behind it), so sale + journals are written in one transaction and a failing journal rejects the invoice. A draft
+  // posts nothing yet, its journals are posted when it is sent.
+  const isAtomic = finalSaleData.status !== SALE_STATUS.DRAFT;
 
   let saleSaved = false;
   const persist = async (session = null) => {
@@ -594,7 +595,7 @@ const createSale = async (data, performedBy = null) => {
       }
     }
     // A concurrent request with the same externalId won the race on the unique index
-    if (isAtomic && error.code === 11000) {
+    if (isAtomic && saleData.externalId && error.code === 11000) {
       const existing = await Sale.findOne({ externalId: saleData.externalId, site: saleData.site });
       if (existing) return existing;
     }
