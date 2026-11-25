@@ -13,7 +13,8 @@ const canSeeValues = (user) =>
   menuAccess.can(user, [MENU.STOCK_OPNAME_REVIEW, MENU.STOCK_OPNAME_APPROVAL], ACCESS_METHOD.READ);
 const canReview = (user) => menuAccess.can(user, MENU.STOCK_OPNAME_REVIEW, ACCESS_METHOD.UPDATE);
 
-const view = async (req, doc) => service.describe(req.site.id, doc, { canSeeValues: canSeeValues(req.user) });
+const view = async (req, doc) =>
+  service.describe(req.site.id, doc, { canSeeValues: canSeeValues(req.user), userId: req.user.id });
 
 module.exports.createOpname = catchAsync(async (req, res) => {
   const doc = await service.createOpname(req.body, req.site.id, req.user.id);

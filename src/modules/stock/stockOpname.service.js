@@ -211,6 +211,12 @@ const startOpname = async (id, site, userId) => {
 
 const SUBMIT_ACTION = 'Dikirim untuk persetujuan';
 
+/** Ids of who made the opname and who sent it for approval. */
+const involvedIn = (doc) => {
+  const submitter = [...doc.history].reverse().find((h) => h.action === SUBMIT_ACTION);
+  return [doc.createdBy, submitter && submitter.user].filter(Boolean).map(String);
+};
+
 const lineOf = (doc, productId) => {
   const line = doc.lines.find((l) => String(l.product) === String(productId));
   if (!line) throw new ApiError(httpStatus.BAD_REQUEST, 'Produk tidak ada di opname ini');
@@ -386,9 +392,7 @@ const approveOpname = async (id, note, site, userId) => {
     const current = await getOpname(id, site, { session });
     assertAction(current, 'approve', 'Hanya opname yang menunggu persetujuan yang bisa disetujui');
     // who made or sent the count never approves it, whatever the segregation setting says
-    const submitter = [...current.history].reverse().find((h) => h.action === SUBMIT_ACTION);
-    const involved = [current.createdBy, submitter && submitter.user].filter(Boolean).map(String);
-    if (involved.includes(String(userId)))
+    if (involvedIn(current).includes(String(userId)))
       throw new ApiError(httpStatus.FORBIDDEN, 'Pembuat atau pengirim opname tidak boleh menyetujuinya sendiri');
     const { accountOf, inventories, precision } = await planOf(site, current, session);
     const plan = rules.postingPlan(
@@ -585,7 +589,7 @@ const describeLines = async (site, doc, { canSeeValues, precision }) => {
 
 const progressOf = (lines) => ({ counted: lines.filter(rules.isCounted).length, total: lines.length });
 
-const describe = async (site, doc, { canSeeValues }) => {
+const describe = async (site, doc, { canSeeValues, userId = null }) => {
   const precision = await common.getPrecision(site);
   const [warehouse, users, lines] = await Promise.all([
     Warehouse.findOne({ _id: doc.warehouse }).select('code name').lean(),
@@ -604,6 +608,8 @@ const describe = async (site, doc, { canSeeValues }) => {
     counterUser: users.get(String(doc.counterUser)) || null,
     createdBy: users.get(String(doc.createdBy)) || null,
     approvedBy: users.get(String(doc.approvedBy)) || null,
+    // the one who made or sent the count cannot approve it (also refused when approving)
+    canDecide: !!userId && !involvedIn(doc).includes(String(userId)),
     createdAt: doc.createdAt,
     startedAt: doc.startedAt,
     postedAt: doc.postedAt,
