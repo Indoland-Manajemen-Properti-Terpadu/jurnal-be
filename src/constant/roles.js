@@ -66,6 +66,8 @@ const MENU = {
   PURCHASE_APPROVAL_PROC: 'JP-PURCH-APR-PROC',
   PURCHASE_APPROVAL_BAPP: 'JP-PURCH-APR-BAPP',
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
+  // releasing the retention of an order after its maintenance period (pays out money held back from the vendor)
+  PURCHASE_RETENTION_RELEASE: 'JP-PURCH-RETREL',
   PURCHASE_REPORT: 'JP-PURCH-RPT',
   ASSET: 'JP-ASSET',
   // submitting an asset release report (berita acara: sold, scrapped, fully depreciated, damaged, lost); the Asset right to

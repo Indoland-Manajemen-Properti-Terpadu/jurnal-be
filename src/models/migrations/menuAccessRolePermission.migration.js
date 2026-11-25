@@ -45,7 +45,7 @@ const dataAccessRole = [
     isDefault: true,
     description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
 • Lock Period dan Tutup Buku: bisa membuat dan mengubah, tapi tidak bisa membuka kembali (reopen) Tutup Buku; itu hak Super Admin
-• Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
+• Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, pelepasan retensi, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
@@ -65,7 +65,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.PAY_CLERK,
     isDefault: true,
     description: `Menyiapkan dokumen pembelian (verifikasi permintaan, pengadaan, PO/SPK, faktur, payment request, retur), kontak, dan produk. Bisa mengajukan kasbon.
-• Tidak bisa menyetujui pengadaan, BAPP, atau payment request, dan tidak bisa membatalkan dokumen pembelian`,
+• Tidak bisa menyetujui pengadaan, BAPP, atau payment request, tidak bisa melepas retensi, dan tidak bisa membatalkan dokumen pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.EXP_CLERK,
@@ -223,6 +223,8 @@ const dataPermission = [
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, create: tr, read: tr, update: tr },
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
+      // releasing retention pays out held money: not for the clerk (a sub menu would otherwise inherit Pembelian)
+      { menuId: MENU.PURCHASE_RETENTION_RELEASE },
       { menuId: MENU.STOCK, read: tr },
       // reading stock does not show the opname books or values
       { menuId: MENU.STOCK_TRANSFER_APPROVAL },

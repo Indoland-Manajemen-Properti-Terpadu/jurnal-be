@@ -22,6 +22,10 @@ const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
 const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
 const report = [auth(), menuAccess(MENU.PURCHASE_REPORT, ACCESS_METHOD.READ)];
+// releasing the retention pays out held money, so it has its own permission
+const releaseCreate = [auth(), menuAccess(MENU.PURCHASE_RETENTION_RELEASE, ACCESS_METHOD.CREATE)];
+// the reminders are for whoever works the bills or reads the payables report
+const retentionTasks = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_REPORT], ACCESS_METHOD.READ)];
 // credit moves money between accounts, so it follows the payment permission
 const creditRead = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_PAYMENT], ACCESS_METHOD.READ)];
 const creditApply = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.CREATE)];
@@ -36,6 +40,23 @@ router
 router.post('/preview', ...create, validate(validation.previewPurchaseBill), controller.previewPurchaseBill);
 router.get('/sources', ...read, validate(validation.getBillableSources), controller.getBillableSources);
 router.get('/vendor-credits', ...creditRead, validate(validation.getVendorCredits), controller.getVendorCredits);
+
+// retention (retensi): held payable, reminders and the release document; declared before `/:billId`
+router.get('/retention', ...report, validate(validation.getRetention), controller.getRetentionPayables);
+router.get('/retention/tasks', ...retentionTasks, controller.getRetentionTasks);
+router.post(
+  '/retention-releases/preview',
+  ...releaseCreate,
+  validate(validation.previewRetentionRelease),
+  controller.previewRetentionRelease
+);
+router.post(
+  '/retention-releases',
+  ...releaseCreate,
+  validate(validation.createRetentionRelease),
+  checkPeriodLock,
+  controller.createRetentionRelease
+);
 
 // reports: declared before `/:billId` so the path is not taken as a bill id
 router.get('/payables/by-supplier', ...report, validate(validation.getPayablesBySupplier), controller.getPayablesBySupplier);

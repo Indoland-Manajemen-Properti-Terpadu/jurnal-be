@@ -76,9 +76,46 @@ const linesOf = async (vouchers, site) => {
 const baseView = (doc) => ({ ...doc.toJSON(), statusLabel: PAYMENT_STATUS_LABEL[doc.status] });
 
 /** One voucher as the screens need it, with its payment journal (and its reversal when voided after paying). */
+/**
+ * When this voucher paid the last termin of an order that holds retention, tell it: the termin is paid, the retention is
+ * still held and may be released from a date (the order is then in its maintenance period).
+ */
+const retentionNoticesOf = async (doc, site) => {
+  if (doc.status !== PAYMENT_STATUS.PAID) return [];
+  const bills = await PurchaseBill.find({ _id: { $in: doc.items.filter((i) => i.bill).map((i) => idOf(i.bill)) }, site })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber kind purchaseOrders')
+    .lean();
+  const orderIds = [
+    ...new Set(bills.filter((b) => b.kind !== 'RETENTION_RELEASE').flatMap((b) => b.purchaseOrders.map(String))),
+  ];
+  if (orderIds.length === 0) return [];
+  // eslint-disable-next-line global-require
+  const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+  // eslint-disable-next-line global-require
+  const release = require('../purchaseBill/purchaseBill.release');
+  const orders = await PurchaseOrder.find({ _id: { $in: orderIds }, site, status: 'MAINTENANCE' })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber isService retention')
+    .lean();
+  const states = await release.retentionStatesOf(orders, site);
+  return orders.map((order) => {
+    const state = states.get(String(order._id));
+    return {
+      purchaseOrder: String(order._id),
+      transactionNumber: order.transactionNumber,
+      balance: state.balance,
+      releasableFrom: state.releasableFrom,
+      maintenanceMonths: order.retention.maintenanceMonths || 0,
+      message: `Termin terakhir ${order.transactionNumber} lunas, retensi masih ditahan`,
+    };
+  });
+};
+
 const toView = async (doc, site) => ({
   ...baseView(doc),
   ...(await linesOf([doc], site)).get(String(doc._id)),
+  retentionNotices: await retentionNoticesOf(doc, site),
   journals: await journalsOf([{ id: doc.journalTransaction, role: 'PAYMENT', label: 'Pembayaran' }], site),
 });
 

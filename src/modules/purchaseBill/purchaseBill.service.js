@@ -4,10 +4,12 @@ const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const retryOnVersionConflict = require('../../utils/retryOnVersionConflict');
 const { PurchaseBill } = require('./purchaseBill.model');
 const {
   BILL_STATUS,
   BILL_STATUS_LABEL,
+  BILL_KIND,
   BILL_SOURCE,
   BILL_EDITABLE_STATUSES,
   BILL_PAYABLE_STATUSES,
@@ -34,7 +36,7 @@ const { Contact } = require('../contact/contact.model');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { snapshotOf, termKey, dueDateFor, advanceToApply, SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
-const { AMOUNT_TYPE, proportionalAmount } = require('../purchase/purchase.calc');
+const { AMOUNT_TYPE, allocate, proportionalAmount } = require('../purchase/purchase.calc');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
@@ -241,6 +243,58 @@ const addAdvancePosted = (lines, docs, sign) => {
   });
 };
 
+/** What a bill line of `quantity` holds back of the retention of its termin line. */
+const retentionOfLine = (poItem, quantity) => {
+  const held = poItem && poItem.schedule && poItem.schedule.retentionAmount;
+  if (!(held > 0) || !(poItem.quantity > 0)) return 0;
+  return proportionalAmount(held, poItem.quantity, quantity);
+};
+
+/**
+ * Add (`sign` 1, verify) or take back (-1, void) what a termin bill holds back as retention on its orders, with the PPh it
+ * withheld and the base of it (the release is withheld at the same rate). Taking it back is refused once a release
+ * paid out more than would be left.
+ * @throws {ApiError} 400
+ */
+const addRetentionHeld = (bill, docs, sign, precision = 2) => {
+  const perOrder = new Map();
+  bill.items.forEach((line) => {
+    if (!line.purchaseOrder) return;
+    const orderKey = key(line.purchaseOrder);
+    const entry = perOrder.get(orderKey) || { held: 0, base: 0 };
+    entry.held = round(entry.held + (line.retentionAmount || 0), precision);
+    entry.base = round(
+      entry.base + (line.amount || 0) - (line.discountAmount || 0) - (line.retentionAmount || 0),
+      precision
+    );
+    perOrder.set(orderKey, entry);
+  });
+  const orderKeys = [...perOrder.keys()];
+  const withholdingShares = allocate(
+    bill.withholdingAmount || 0,
+    orderKeys.map((k) => perOrder.get(k).base),
+    precision
+  );
+  orderKeys.forEach((orderKey, index) => {
+    const order = docs.orders.get(orderKey);
+    if (!order || !order.retention || !(order.retention.totalAmount > 0)) return;
+    const { held, base } = perOrder.get(orderKey);
+    const heldAmount = round(order.retention.heldAmount + sign * held, precision);
+    if (sign < 0 && heldAmount < round(order.retention.releasedAmount || 0, precision)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Retensi faktur ini sudah dilepas lewat pelepasan retensi ${order.transactionNumber}. Batalkan pelepasan itu terlebih dahulu`
+      );
+    }
+    order.retention.heldAmount = Math.max(0, heldAmount);
+    order.retention.withheldWithholding = Math.max(
+      0,
+      round((order.retention.withheldWithholding || 0) + sign * withholdingShares[index], precision)
+    );
+    order.retention.withholdingBase = Math.max(0, round((order.retention.withholdingBase || 0) + sign * base, precision));
+  });
+};
+
 /** Build the bill lines and check them. @throws {ApiError} 400 with what is wrong */
 const buildLines = (source, request, docs) => {
   const checks = [];
@@ -281,6 +335,7 @@ const buildLines = (source, request, docs) => {
         quantity,
         unitPrice: line.unitPrice ?? poItem.unitPrice,
         tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
+        retentionAmount: retentionOfLine(poItem, quantity),
       };
     }
     if (line.purchaseOrder || line.purchaseOrderItem) {
@@ -315,6 +370,7 @@ const buildLines = (source, request, docs) => {
         quantity,
         unitPrice: line.unitPrice ?? poItem.unitPrice,
         tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
+        retentionAmount: retentionOfLine(poItem, quantity),
       };
     }
     checks.push({ label, quantity: line.quantity, product: line.product, account: line.account, unitPrice: line.unitPrice });
@@ -557,6 +613,7 @@ const resolveBillAccounts = async (bill, vendor, { itemAccounts, expensedDiscoun
       ? idOf(bill.withholdingAccount) || (await common.getMappedAccount(site, 'purchase_withholding_payable'))
       : null,
   accrual: accrued ? await common.getMappedAccount(site, 'purchase_unbilled_payable') : null,
+  retention: bill.retentionAmount > 0 ? await common.getMappedAccount(site, 'purchase_retention_payable') : null,
 });
 
 /**
@@ -684,6 +741,7 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
       : 0;
   });
   addAdvancePosted(bill.items, docs, 1);
+  addRetentionHeld(bill, docs, 1, await common.getPrecision(site));
   const expensedDiscount = round(
     bill.items.reduce(
       (sum, item, index) =>
@@ -860,6 +918,8 @@ const previewPurchaseBill = async (data, site) => {
     taxBase: round(priced.total - priced.taxAmount, precision),
     taxAmount: priced.taxAmount,
     total: priced.total,
+    // held back until the maintenance period is over (Cr Hutang Retensi); the PPh is worked out on the base less it
+    retentionAmount: priced.retentionAmount || 0,
     withholdingType: priced.withholdingType,
     withholdingValue: priced.withholdingValue,
     withholdingAmount: priced.withholdingAmount,
@@ -1216,6 +1276,12 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
     if (wasVerified) restoreAccrual(bill.items, docs);
     // a faktur DP takes its DP back off Uang Muka Pembelian (refused once receipts moved it to the cost)
     if (wasVerified) addAdvancePosted(bill.items, docs, -1);
+    if (wasVerified) addRetentionHeld(bill, docs, -1, await common.getPrecision(site));
+    // a release document gives its retention back to the order (held again)
+    if (wasVerified && bill.kind === BILL_KIND.RETENTION_RELEASE) {
+      // eslint-disable-next-line global-require
+      await require('./purchaseBill.release').takeBackRelease(bill, site, session);
+    }
     await saveDocuments(docs, session);
 
     bill.status = BILL_STATUS.VOID;
@@ -1249,14 +1315,20 @@ const addPurchaseBillAttachments = async (billId, files, kind, site) => {
   const error = attachmentKindError(kind, files.length);
   if (error) throw new ApiError(httpStatus.BAD_REQUEST, error);
   const medias = await MediasModule.service.uploadFiles(files, site);
-  const next = addKindedAttachments(
-    { attachments: doc.attachments, attachmentKinds: doc.attachmentKinds },
-    medias.map((m) => m._id),
-    kind
-  );
-  doc.attachments = next.attachments;
-  doc.attachmentKinds = next.attachmentKinds;
-  await doc.save();
+  // two uploads to one bill at the same time (invoice and tax invoice) must both stay: the bill is read again and the
+  // change made on what the other request saved
+  const { next } = await retryOnVersionConflict(async () => {
+    const fresh = await getPurchaseBillById(billId, site);
+    const added = addKindedAttachments(
+      { attachments: fresh.attachments, attachmentKinds: fresh.attachmentKinds },
+      medias.map((m) => m._id),
+      kind
+    );
+    fresh.attachments = added.attachments;
+    fresh.attachmentKinds = added.attachmentKinds;
+    await fresh.save();
+    return { next: added };
+  });
   logger.info('Lampiran faktur vendor ditambahkan', { id: doc.id, kind, files: medias.length, replaced: next.replaced });
   return getPurchaseBillById(billId, site);
 };

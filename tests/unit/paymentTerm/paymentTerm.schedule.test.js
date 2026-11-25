@@ -73,12 +73,24 @@ describe('expandOrderLine', () => {
     expect(lines[0]).toMatchObject({ quantity: 50, unitPrice: 56000, schedule: { kind: SCHEDULE_KIND.FULL } });
   });
 
-  test('milestones with retention: terms of what is left and a retention line', () => {
+  test('milestones with retention: every termin holds back its share, there is no retention line', () => {
     const lines = expandOrderLine(item, snapshotOf(milestone).value);
-    expect(lines.map((l) => l.schedule.kind)).toEqual(['TERM', 'TERM', 'TERM', 'RETENTION']);
-    expect(lines[3].unitPrice).toBe(5000000);
-    expect(lines[3].schedule.dueAfterMonths).toBe(6);
+    expect(lines.map((l) => l.schedule.kind)).toEqual(['TERM', 'TERM', 'TERM']);
+    // the termin add up to the whole item; the retention (5%) is withheld from them, in proportion
     expect(sumOf(lines)).toBe(100000000);
+    const held = lines.map((l) => l.schedule.retentionAmount);
+    expect(held.reduce((sum, v) => sum + v, 0)).toBe(5000000);
+    expect(held[0]).toBe(1665000);
+  });
+
+  test('retention follows the percents of the termin: 30/40/30 holds 15/20/15 of 50', () => {
+    const snapshot = snapshotOf(
+      { ...milestone, advanceType: 'partial', advanceOutsideInstallments: true, defaultAdvancePercent: 20 },
+      { installments: 3, installmentPercents: [30, 40, 30] }
+    ).value;
+    const lines = expandOrderLine({ description: 'Kontrak', quantity: 1, unitPrice: 1000000000 }, snapshot);
+    expect(lines.map((l) => l.unitPrice)).toEqual([200000000, 240000000, 320000000, 240000000]);
+    expect(lines.map((l) => l.schedule.retentionAmount)).toEqual([undefined, 15000000, 20000000, 15000000]);
   });
 
   test('a down payment billed apart from the instalments gives an ADVANCE line first', () => {
@@ -153,7 +165,7 @@ describe('down payment with progress terms', () => {
     expect(Math.round(schedule.afterAdvanceAmount * factor)).toBe(Math.round((rounded - schedule.advanceAmount) * factor));
   });
 
-  test('with retention, the terms and the retention add up to the quotation less the DP', () => {
+  test('with retention, the DP and the terms add up to the quotation and the retention is withheld from them', () => {
     const snapshot = snapshotOf(
       { ...dpProgress, hasRetention: true, defaultRetentionPercent: 5, defaultMaintenanceMonths: 6 },
       { installmentPercents: [25, 25, 25, 25] }
@@ -161,7 +173,11 @@ describe('down payment with progress terms', () => {
     const schedule = scheduleOf(snapshot, 100000000, { precision: 0 });
     expect(schedule.advanceAmount).toBe(30000000);
     expect(schedule.afterAdvanceAmount).toBe(70000000);
-    expect(schedule.rows.map((r) => r.amount)).toEqual([30000000, 16250000, 16250000, 16250000, 16250000, 5000000]);
+    // the retention is withheld from the termin: a last row for the form, outside the totals
+    expect(schedule.rows.map((r) => r.amount)).toEqual([30000000, 17500000, 17500000, 17500000, 17500000, 5000000]);
+    expect(schedule.rows[5]).toMatchObject({ kind: 'RETENTION', withheld: true });
+    expect(schedule.retentionAmount).toBe(5000000);
+    expect(schedule.amount).toBe(100000000);
   });
 
   test('a term without DP has no DP amount', () => {
@@ -262,12 +278,12 @@ describe('period unit override and matching totals', () => {
     });
   });
 
-  test('a termin line shows its percent of the item, retention included', () => {
+  test('a termin line shows its percent of the item; the retention row is withheld, not added', () => {
     const snapshot = snapshotOf(milestone, { installments: 4, installmentPercents: [10, 20, 30, 40] }).value;
     const { rows } = scheduleOf(snapshot, 100000000);
-    expect(rows.map((r) => r.percent)).toEqual([9.5, 19, 28.5, 38, 5]);
-    expect(rows.map((r) => r.amount)).toEqual([9500000, 19000000, 28500000, 38000000, 5000000]);
-    expect(rows[0].label).toBe('Termin 1 dari 4 · 9.5%');
+    expect(rows.map((r) => r.percent)).toEqual([10, 20, 30, 40, 5]);
+    expect(rows.map((r) => r.amount)).toEqual([10000000, 20000000, 30000000, 40000000, 5000000]);
+    expect(rows[0].label).toBe('Termin 1 dari 4 · 10%');
   });
 
   test('a single bill is one row of 100 percent', () => {

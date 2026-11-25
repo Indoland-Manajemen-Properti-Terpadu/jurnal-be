@@ -2,7 +2,14 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
-const { BILL_STATUS, BILL_SOURCE, VARIANCE_TYPE, CREDIT_SOURCE, ATTACHMENT_KIND } = require('./purchaseBill.constant');
+const {
+  BILL_STATUS,
+  BILL_KIND,
+  BILL_SOURCE,
+  VARIANCE_TYPE,
+  CREDIT_SOURCE,
+  ATTACHMENT_KIND,
+} = require('./purchaseBill.constant');
 
 const attachmentKindSchema = mongoose.Schema(
   {
@@ -38,6 +45,8 @@ const billItemSchema = mongoose.Schema({
   accrualCleared: { type: Number, default: 0 },
   // a down payment line (faktur DP): what it debited to Uang Muka Pembelian when the bill was verified
   advanceCost: { type: Number, default: 0 },
+  // what this line holds back as retention (retensi): its termin's share, in proportion to the quantity billed
+  retentionAmount: { type: Number, default: 0, min: 0 },
   // quantity returned to the vendor (purchase returns)
   returnedQty: { type: Number, default: 0, min: 0 },
 });
@@ -83,13 +92,25 @@ const purchaseBillSchema = mongoose.Schema(
     freightAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
+    // retention held back from this bill (Cr Hutang Retensi); the PPh is worked out on the base less the retention
+    retentionAmount: { type: Number, default: 0, min: 0 },
     withholdingType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },
     withholdingValue: { type: Number, default: 0, min: 0 },
     withholdingAmount: { type: Number, default: 0 },
     // account the PPh is credited to (default: the `purchase_withholding_payable` mapping) and its code, e.g. PPh23
     withholdingAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
     withholdingTaxCode: { type: String, trim: true, default: '' },
-    // total - withholding: what the vendor is finally owed
+    // BILL: a vendor bill; RETENTION_RELEASE: pays out the retention of an order after its maintenance period
+    kind: { type: String, enum: Object.values(BILL_KIND), default: BILL_KIND.BILL },
+    // release of retention: the order, the final handover (BAST) it needs and its date
+    retentionRelease: {
+      purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false },
+      bastNumber: { type: String, trim: true },
+      bastDate: { type: Date },
+      // PPh rate of the release, in percent (that of the termin bills)
+      withholdingPercent: { type: Number, default: 0 },
+    },
+    // total - retention - withholding: what the vendor is finally owed
     finalAmount: { type: Number, default: 0 },
     paidAmount: { type: Number, default: 0, min: 0 },
     // returns applied to this bill (what the return took off what is owed)
@@ -150,6 +171,7 @@ const purchaseBillSchema = mongoose.Schema(
 purchaseBillSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseBillSchema.index({ site: 1, status: 1, dueDate: 1 });
 purchaseBillSchema.index({ site: 1, vendor: 1 });
+purchaseBillSchema.index({ site: 1, kind: 1, 'retentionRelease.purchaseOrder': 1 });
 purchaseBillSchema.index({ site: 1, purchaseOrders: 1 });
 purchaseBillSchema.index({ site: 1, 'items.purchaseOrder': 1 });
 purchaseBillSchema.index({ site: 1, goodsReceipts: 1 });

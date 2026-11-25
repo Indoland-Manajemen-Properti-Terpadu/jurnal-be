@@ -626,6 +626,18 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.PURCHASE_RETENTION_RELEASE,
+    name: 'Pelepasan Retensi',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Pelepasan retensi: uang vendor yang ditahan di tiap termin sampai masa pemeliharaan selesai. Melepasnya membuat dokumen pelepasan di Tagihan Vendor (hutang retensi menjadi hutang usaha, dipotong PPh) yang lalu dibayar lewat payment request biasa.',
+    actions: {
+      create:
+        'Melepas retensi sebuah PO/SPK yang masa pemeliharaannya sudah selesai: mengisi No. BAST akhir, tanggal, dan berkas, lalu membuat dokumen pelepasan beserta jurnalnya.',
+    },
+    enabled: ['c'],
+  },
+  {
     menuId: MENU.PURCHASE_REPORT,
     name: 'Laporan Pembelian',
     parentMenuId: MENU.PURCHASE,

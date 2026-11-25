@@ -12,6 +12,7 @@ const {
   PROCUREMENT_ROUTE_LABEL,
 } = require('../purchaseRequest/purchaseRequest.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { getRetentionPayables } = require('../purchaseBill/purchaseBill.release');
 const { PO_STATUS, PO_RECEIVABLE_STATUSES, PO_BILLABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
@@ -367,9 +368,10 @@ const getSummary = async (site, actor, now = new Date()) => {
       PurchaseRequest.find({ site, status: { $ne: PR_STATUS.CANCELLED } }).select('status procurement.route requiredDate')
     ),
     lean(
-      PurchaseOrder.find({ site, status: { $nin: [PO_STATUS.VOID, PO_STATUS.COMPLETED, PO_STATUS.CLOSED] } }).select(
-        'status'
-      )
+      PurchaseOrder.find({
+        site,
+        status: { $nin: [PO_STATUS.VOID, PO_STATUS.COMPLETED, PO_STATUS.CLOSED, PO_STATUS.MAINTENANCE] },
+      }).select('status')
     ),
     lean(
       GoodsReceipt.find({ site, status: { $in: [GR_STATUS.POSTED, GR_STATUS.PENDING_APPROVAL] } }).select('status items')
@@ -424,6 +426,23 @@ const getSummary = async (site, actor, now = new Date()) => {
   };
   if (menuAccess.can(actor, MENU.PURCHASE_REPORT, READ)) {
     summary.payables = payablesSummary(bills, now, precision);
+    // retention held back from the vendors until the maintenance period ends: not part of the payables above
+    const held = await getRetentionPayables(site, { today: now });
+    summary.retention = {
+      total: held.total,
+      count: held.count,
+      releasableCount: held.releasableCount,
+      orders: held.rows.map((r) => ({
+        purchaseOrder: r.purchaseOrder,
+        transactionNumber: r.transactionNumber,
+        vendorName: r.vendorName,
+        balance: r.balance,
+        state: r.state,
+        stateLabel: r.stateLabel,
+        releasableFrom: r.releasableFrom,
+        daysLeft: r.daysLeft,
+      })),
+    };
   }
   return summary;
 };

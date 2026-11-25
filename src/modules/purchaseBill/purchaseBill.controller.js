@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseBill.service');
 const report = require('./purchaseBill.report');
+const release = require('./purchaseBill.release');
 const credit = require('./purchaseBill.credit');
 const { printPurchaseBill } = require('../purchase/purchase.print');
 
@@ -119,4 +120,28 @@ module.exports.printPurchaseBill = catchAsync(async (req, res) => {
     'Content-Length': buffer.length,
   });
   return res.send(buffer);
+});
+
+module.exports.previewRetentionRelease = catchAsync(async (req, res) => {
+  const { order, state, ...preview } = await release.previewRetentionRelease(req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau pelepasan retensi', {
+    purchaseOrder: { id: order.id, transactionNumber: order.transactionNumber },
+    state,
+    ...preview,
+  });
+});
+
+module.exports.createRetentionRelease = catchAsync(async (req, res) => {
+  const doc = await release.createRetentionRelease(req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Retensi berhasil dilepas', await service.toView(doc, req.site.id));
+});
+
+module.exports.getRetentionPayables = catchAsync(async (req, res) => {
+  const result = await release.getRetentionPayables(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Hutang retensi berhasil diambil', result);
+});
+
+module.exports.getRetentionTasks = catchAsync(async (req, res) => {
+  const result = await release.getRetentionTasks(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Tugas retensi berhasil diambil', result);
 });

@@ -34,3 +34,25 @@ describe('deriveOrderStatus', () => {
     expect(deriveOrderStatus(order, { billsSettled: true })).toBe('COMPLETED');
   });
 });
+
+describe('deriveOrderStatus with retention', () => {
+  const billed = {
+    status: 'RECEIVED',
+    withReceipt: true,
+    items: [{ quantity: 1, receivedQty: 1, billedQty: 1, schedule: { kind: 'TERM' } }],
+  };
+
+  test('fully billed and settled, retention still held: masa pemeliharaan', () => {
+    expect(deriveOrderStatus(billed, { billsSettled: true, retentionOpen: true })).toBe('MAINTENANCE');
+  });
+
+  test('retention released and paid: completed', () => {
+    expect(deriveOrderStatus({ ...billed, status: 'MAINTENANCE' }, { billsSettled: true, retentionOpen: false })).toBe(
+      'COMPLETED'
+    );
+  });
+
+  test('retention held but a termin is still unpaid: not in maintenance yet', () => {
+    expect(deriveOrderStatus(billed, { billsSettled: false, retentionOpen: true })).toBe('RECEIVED');
+  });
+});

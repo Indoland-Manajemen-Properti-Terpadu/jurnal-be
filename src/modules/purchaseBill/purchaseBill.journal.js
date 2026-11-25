@@ -12,15 +12,16 @@ const cents = (value) => Math.round(value * 100);
  *     Cr accounts payable       final amount (total - withholding)
  *     Cr purchase discount      discount of items that are not stocked
  *     Cr withholding payable    PPh withheld from the vendor
+ *     Cr retention payable      retention (retensi) the termin holds back until the maintenance period is over
  *
  * The cost of a stocked item is its amount less its share of the discount (the discount lowers the cost of
  * the inventory); the discount of any other item is shown on the discount account. It balances because
- * `finalAmount = subtotal - discount + tax - withholding`.
+ * `finalAmount = subtotal - discount + tax - retention - withholding`.
  * @param {Object} params
  * @param {Array<{expenseAccount, taxAccount, amount: number, discountAmount: number, freightAmount?: number, taxAmount: number,
  *   capitalizeDiscount: boolean, accrualCleared: number}>} params.items
- * @param {Object} params.accounts - `{ payable, discount, withholding, accrual }` (`null` when not needed)
- * @param {Object} params.amounts - `{ withholdingAmount, finalAmount }`
+ * @param {Object} params.accounts - `{ payable, discount, withholding, accrual, retention }` (`null` when not needed)
+ * @param {Object} params.amounts - `{ withholdingAmount, retentionAmount, finalAmount }`
  * @param {string} params.description
  * @returns {Array<{account, description, debit: number, credit: number}>}
  * @throws {Error} when an account is missing or the lines do not balance
@@ -51,6 +52,7 @@ const buildBillJournalLines = ({ items, accounts, amounts, description }) => {
   post(accounts.payable, -amounts.finalAmount, 'hutang usaha');
   post(accounts.discount, -expensedDiscount, 'diskon pembelian');
   post(accounts.withholding, -(amounts.withholdingAmount || 0), 'hutang PPh');
+  post(accounts.retention, -(amounts.retentionAmount || 0), 'hutang retensi');
 
   const lines = [...net.values()]
     .filter((entry) => entry.amount !== 0)

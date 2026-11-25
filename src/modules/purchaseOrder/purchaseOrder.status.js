@@ -3,7 +3,7 @@
  *   - an order with receipts (`withReceipt`) is SENT until something is received, PARTIAL_RECEIVED until every
  *     receivable line is received, then RECEIVED;
  *   - an order without receipts stays SENT until it is billed;
- *   - either becomes COMPLETED when every line is billed and every bill of it is settled.
+ *   - either is fully billed and settled: COMPLETED, or MAINTENANCE while its retention is not released and paid.
  * Bill-only lines (the down payment line, shipping) are never received, only billed. DRAFT, CLOSED and VOID are kept.
  */
 const { PO_STATUS } = require('./purchaseOrder.constant');
@@ -22,13 +22,14 @@ const receivableLines = (order) => (order.items || []).filter((i) => !isBillOnly
  * @param {Object} order - `{ status, withReceipt, items: [{ quantity, receivedQty, billedQty, schedule }] }`
  * @param {Object} [context]
  * @param {boolean} [context.billsSettled] - every bill of the order is paid (or credited) in full
+ * @param {boolean} [context.retentionOpen] - retention is still held, or its release is not paid yet
  * @returns {string} PO_STATUS
  */
-const deriveOrderStatus = (order, { billsSettled = false } = {}) => {
+const deriveOrderStatus = (order, { billsSettled = false, retentionOpen = false } = {}) => {
   if ([PO_STATUS.DRAFT, PO_STATUS.CLOSED, PO_STATUS.VOID].includes(order.status)) return order.status;
   const items = order.items || [];
   const allBilled = items.length > 0 && items.every((i) => done(i.billedQty, i.quantity));
-  if (allBilled && billsSettled) return PO_STATUS.COMPLETED;
+  if (allBilled && billsSettled) return retentionOpen ? PO_STATUS.MAINTENANCE : PO_STATUS.COMPLETED;
   if (order.withReceipt === false) return PO_STATUS.SENT;
 
   const lines = receivableLines(order);

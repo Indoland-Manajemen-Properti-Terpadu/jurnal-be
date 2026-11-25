@@ -1,6 +1,8 @@
 /**
  * Purchase order (PO) or work order (SPK, every item a service). Made from an approved procurement.
  * DRAFT -> (sent to the vendor) SENT -> PARTIAL_RECEIVED -> RECEIVED -> COMPLETED (fully billed and paid).
+ * MAINTENANCE: fully billed and paid except the retention, which is held until the maintenance period is over and
+ * released (then COMPLETED).
  * CLOSED: what is left is not awaited any more. VOID: cancelled.
  * After DRAFT the status follows the receipts, bills and payments (`deriveOrderStatus`).
  */
@@ -9,6 +11,7 @@ const PO_STATUS = {
   SENT: 'SENT',
   PARTIAL_RECEIVED: 'PARTIAL_RECEIVED',
   RECEIVED: 'RECEIVED',
+  MAINTENANCE: 'MAINTENANCE',
   COMPLETED: 'COMPLETED',
   CLOSED: 'CLOSED',
   VOID: 'VOID',
@@ -19,6 +22,7 @@ const PO_STATUS_LABEL = {
   [PO_STATUS.SENT]: 'Dikirim ke vendor',
   [PO_STATUS.PARTIAL_RECEIVED]: 'Diterima sebagian',
   [PO_STATUS.RECEIVED]: 'Diterima penuh',
+  [PO_STATUS.MAINTENANCE]: 'Masa pemeliharaan',
   [PO_STATUS.COMPLETED]: 'Selesai',
   [PO_STATUS.CLOSED]: 'Ditutup',
   [PO_STATUS.VOID]: 'Dibatalkan',
@@ -35,6 +39,7 @@ const PO_BILLABLE_STATUSES = [
   PO_STATUS.SENT,
   PO_STATUS.PARTIAL_RECEIVED,
   PO_STATUS.RECEIVED,
+  PO_STATUS.MAINTENANCE,
   PO_STATUS.COMPLETED,
   PO_STATUS.CLOSED,
 ];
@@ -46,7 +51,13 @@ const PO_CLOSABLE_STATUSES = [PO_STATUS.SENT, PO_STATUS.PARTIAL_RECEIVED, PO_STA
 const PO_VOIDABLE_STATUSES = [PO_STATUS.DRAFT, PO_STATUS.SENT];
 
 /** Statuses the service derives again after a receipt, bill or payment changes. */
-const PO_OPEN_STATUSES = [PO_STATUS.SENT, PO_STATUS.PARTIAL_RECEIVED, PO_STATUS.RECEIVED, PO_STATUS.COMPLETED];
+const PO_OPEN_STATUSES = [
+  PO_STATUS.SENT,
+  PO_STATUS.PARTIAL_RECEIVED,
+  PO_STATUS.RECEIVED,
+  PO_STATUS.MAINTENANCE,
+  PO_STATUS.COMPLETED,
+];
 
 module.exports = {
   PO_STATUS,

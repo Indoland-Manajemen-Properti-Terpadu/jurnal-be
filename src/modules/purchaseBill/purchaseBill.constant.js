@@ -14,6 +14,12 @@ const BILL_STATUS_LABEL = {
   [BILL_STATUS.VOID]: 'Dibatalkan',
 };
 
+/** What a bill document is: a vendor bill, or the release of the retention of an order (pelepasan retensi). */
+const BILL_KIND = {
+  BILL: 'BILL',
+  RETENTION_RELEASE: 'RETENTION_RELEASE',
+};
+
 /**
  * Where the lines of a bill come from:
  *   RECEIPT  goods receipts / service acceptances (FPB/BAPP) of one vendor with the same payment term (3-way match);
@@ -89,6 +95,7 @@ const ATTACHMENT_KIND_LABEL = {
 const SINGLE_ATTACHMENT_KINDS = [ATTACHMENT_KIND.VENDOR_INVOICE, ATTACHMENT_KIND.TAX_INVOICE];
 
 module.exports = {
+  BILL_KIND,
   BILL_STATUS,
   BILL_STATUS_LABEL,
   BILL_SOURCE,

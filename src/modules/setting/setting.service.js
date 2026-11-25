@@ -433,6 +433,13 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     accountNumber: '2-10150',
   },
   {
+    key: 'purchase_retention_payable',
+    label: 'Hutang Retensi Pembelian',
+    group: 'purchase',
+    isDebit: false,
+    accountNumber: '2-10151',
+  },
+  {
     key: 'purchase_tax',
     label: 'Pajak Pembelian',
     group: 'purchase',

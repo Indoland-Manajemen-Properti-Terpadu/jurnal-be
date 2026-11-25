@@ -26,6 +26,7 @@ const { emailFailureStatus } = require('../saleQuote/saleQuote.email');
 const { resolveOrderRecipients, invalidEmails, buildOrderEmail } = require('./purchaseOrder.email');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { round } = require('../../utils/math');
+const { balanceOf } = require('../purchase/purchase.retention');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount', 'expectedDate'];
 
@@ -97,9 +98,36 @@ const assertAdvancePaid = async (order, site, session) => {
  *   - `billedAmount` / `payableAmount`: what its bills hold (with tax) and what is still owed to the vendor for it
  *     ("Hutang ke vendor"; a bill of several orders is shared by what each order holds of it);
  *   - `advance`: the down payment of its term and how much is requested, paid, used by bills and still to request;
+ *   - `retention`: what is held back from the termin, the maintenance period and the release day (`null` without retention);
  *   - `advanceState`: the faktur DP, payment requests and vouchers of the DP and whether a FPB/BAPP may be recorded
  *     (`null` without DP, see `purchaseOrder.advance.js`).
  */
+/**
+ * The retention of an order for its detail screen (information only, nothing to press): what is held, the maintenance
+ * period and the day it may be released. `null` for an order without retention.
+ */
+const retentionViewOf = (order, state) => {
+  if (!order.retention || !(order.retention.totalAmount > 0) || !state) return null;
+  const release = state.releaseBill;
+  return {
+    percent: order.retention.percent || 0,
+    maintenanceMonths: order.retention.maintenanceMonths || 0,
+    totalAmount: order.retention.totalAmount,
+    heldAmount: order.retention.heldAmount || 0,
+    releasedAmount: order.retention.releasedAmount || 0,
+    balance: state.balance,
+    state: state.state,
+    stateLabel: state.label,
+    maintenanceFrom: order.retention.maintenanceFrom || null,
+    releasableFrom: state.releasableFrom,
+    reminderDate: state.reminderDate,
+    daysLeft: state.daysLeft,
+    releaseBill: release
+      ? { id: release.id, transactionNumber: release.transactionNumber, status: release.status, total: release.total }
+      : null,
+  };
+};
+
 const summariesOf = async (orders, site) => {
   const ids = orders.map((o) => o._id);
   const precision = await common.getPrecision(site);
@@ -112,6 +140,8 @@ const summariesOf = async (orders, site) => {
     advanceDocsOf(ids, site),
   ]);
   const { bills } = related;
+  // eslint-disable-next-line global-require
+  const retentionStates = await require('../purchaseBill/purchaseBill.release').retentionStatesOf(orders, site);
   const advances = related.requests.filter((r) => r.kind === 'DP' && !['CANCELLED', 'REJECTED'].includes(r.status));
   const result = new Map();
   orders.forEach((order) => {
@@ -141,6 +171,7 @@ const summariesOf = async (orders, site) => {
         available: round(Math.max((order.advanceAmount || 0) - requested, 0), precision),
       },
       advanceState: advanceStateOf(order, related, precision),
+      retention: retentionViewOf(order, retentionStates.get(key)),
       precision,
     });
   });
@@ -158,7 +189,7 @@ const toView = async (doc, site) => ({ ...baseView(doc), ...(await summariesOf([
 
 /**
  * Make the order of an approved procurement: the winning quotation's prices (the final prices where negotiated),
- * taxes, discount and shipping, with each item split by the payment term (termin, periode, retensi). A request
+ * taxes, discount and shipping, with each item split by the payment term (DP, termin with their share of the retention, periode). A request
  * of services only becomes a work order (SPK). Runs inside the approval's transaction.
  * @param {PurchaseRequest} request - with the procurement just approved
  * @returns {Promise<PurchaseOrder[]>}
@@ -241,6 +272,14 @@ const createFromProcurement = async (request, site, userId, session) => {
         discountType: discount ? discount.type : null,
         discountValue: discount ? discount.value : 0,
         advanceAmount: advanceAmountFor(priced.total, snapshot, precision),
+        retention: {
+          percent: snapshot && snapshot.hasRetention ? snapshot.retentionPercent || 0 : 0,
+          maintenanceMonths: snapshot && snapshot.hasRetention ? snapshot.maintenanceMonths || 0 : 0,
+          totalAmount: round(
+            items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),
+            precision
+          ),
+        },
         status: PO_STATUS.DRAFT,
         memo: request.purpose || '',
         createdBy: userId,
@@ -446,7 +485,7 @@ const refreshOrderStatus = async (orderIds, site, session) => {
   // eslint-disable-next-line global-require
   const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
   // eslint-disable-next-line global-require
-  const { BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
+  const { BILL_STATUS, BILL_KIND } = require('../purchaseBill/purchaseBill.constant');
   const ids = [...new Set(orderIds.filter(Boolean).map(String))];
   // eslint-disable-next-line no-restricted-syntax
   for (const orderId of ids) {
@@ -456,11 +495,40 @@ const refreshOrderStatus = async (orderIds, site, session) => {
       // eslint-disable-next-line no-await-in-loop
       const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': order._id, status: { $ne: BILL_STATUS.VOID } })
         .setOptions({ autopopulate: false })
-        .select('status remainingAmount')
+        .select('status remainingAmount updatedAt')
         .session(session || null);
       const billsSettled =
         bills.length > 0 && bills.every((b) => b.status !== BILL_STATUS.DRAFT && (b.remainingAmount || 0) <= 0);
-      const status = deriveOrderStatus(order, { billsSettled });
+      // the release documents of the retention: not part of the termin bills, but the order is not done until they are paid
+      // eslint-disable-next-line no-await-in-loop
+      const releases = await PurchaseBill.find({
+        site,
+        kind: BILL_KIND.RETENTION_RELEASE,
+        'retentionRelease.purchaseOrder': order._id,
+        status: { $ne: BILL_STATUS.VOID },
+      })
+        .setOptions({ autopopulate: false })
+        .select('status remainingAmount')
+        .session(session || null);
+      const retentionOpen =
+        balanceOf(order.retention || {}) > 0 ||
+        releases.some((b) => b.status === BILL_STATUS.DRAFT || (b.remainingAmount || 0) > 0);
+      const status = deriveOrderStatus(order, { billsSettled, retentionOpen });
+      // the maintenance period counts from the day the last termin was paid
+      const terminPaid = billsSettled && (order.retention || {}).heldAmount > 0 && status === PO_STATUS.MAINTENANCE;
+      let changed = false;
+      if (terminPaid && !order.retention.maintenanceFrom) {
+        order.retention.maintenanceFrom = new Date();
+        changed = true;
+      }
+      if (!billsSettled && order.retention && order.retention.maintenanceFrom && releases.length === 0) {
+        order.retention.maintenanceFrom = null;
+        changed = true;
+      }
+      if (changed && status === order.status) {
+        // eslint-disable-next-line no-await-in-loop
+        await order.save({ session });
+      }
       if (status !== order.status) {
         order.status = status;
         // eslint-disable-next-line no-await-in-loop

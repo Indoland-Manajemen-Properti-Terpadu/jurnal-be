@@ -6,6 +6,10 @@ const ApiError = require('../utils/ApiError');
 
 const errorConverter = (err, req, res, next) => {
   let error = err;
+  // another request saved the same document first: the caller can simply try again
+  if (error instanceof mongoose.Error.VersionError) {
+    error = new ApiError(httpStatus.CONFLICT, 'Data baru saja diubah di tempat lain. Muat ulang atau coba lagi');
+  }
   if (!(error instanceof ApiError)) {
     const statusCode =
       error.statusCode || error instanceof mongoose.Error ? httpStatus.BAD_REQUEST : httpStatus.INTERNAL_SERVER_ERROR;

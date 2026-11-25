@@ -158,15 +158,15 @@ const addDays = (date, days) => new Date(new Date(date).getTime() + days * 86400
 
 /**
  * The PO lines of one item under a term. A single bill keeps the item as it is (`FULL`). Milestones give one
- * `TERM` line per instalment, recurring billing one `PERIOD` line per period (with its dates), and retention a
- * last `RETENTION` line billed after the maintenance months. A down payment billed apart from the instalments
+ * `TERM` line per instalment (holding back its share of the retention, `retentionAmount`, which is released after the
+ * maintenance months) and recurring billing one `PERIOD` line per period (with its dates). A down payment billed apart from the instalments
  * gives an `ADVANCE` line first. Split lines have quantity 1 and the share as unit price.
  * @param {Object} item - `{ description, quantity, unitPrice, ... }` (other fields are copied)
  * @param {Object} snapshot - see `snapshotOf`
  * @param {Object} [options]
  * @param {Date|string} [options.startDate] - first day of the first period
  * @param {number} [options.precision=2]
- * @returns {Array<Object>} lines with `schedule: { kind, seq, of, percent, periodFrom, periodTo, dueAfterMonths }`
+ * @returns {Array<Object>} lines with `schedule: { kind, seq, of, percent, periodFrom, periodTo, retentionAmount }`
  */
 const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2 } = {}) => {
   const full = [{ ...item, schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1 } }];
@@ -187,12 +187,12 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
     snapshot.installmentPercents && snapshot.installmentPercents.length === count
       ? snapshot.installmentPercents
       : equalPercents(count);
-  const scheduled = 100 - retention - outsideAdvance;
-  const weights = [
-    ...(outsideAdvance > 0 ? [outsideAdvance] : []),
-    ...percents.map((p) => (scheduled * p) / 100),
-    ...(retention > 0 ? [retention] : []),
-  ];
+  // the retention is not a line of its own: each termin holds back its share of it (`retentionAmount`) and the
+  // whole is released after the maintenance months
+  const scheduled = 100 - outsideAdvance;
+  const weights = [...(outsideAdvance > 0 ? [outsideAdvance] : []), ...percents.map((p) => (scheduled * p) / 100)];
+  const retentionTotal = retention > 0 ? round((amount * retention) / 100, precision) : 0;
+  const retentionShares = allocate(retentionTotal, percents, precision);
   const shares = allocate(amount, weights, precision);
   // percent of the item each line is, so the lines of an item add up to 100 exactly as their amounts add up to it
   const effective = allocate(100, weights, 2);
@@ -244,27 +244,14 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
           seq,
           of: count,
           percent,
+          // withheld from this termin (Cr Hutang Retensi) and paid out when the retention is released
+          retentionAmount: retentionShares[i],
         })
       );
     }
     index += 1;
   });
 
-  if (retention > 0) {
-    lines.push(
-      line(
-        `${base} — Retensi ${retention}% (ditagih setelah pemeliharaan ${snapshot.maintenanceMonths || 0} bulan)`,
-        shares[index],
-        {
-          kind: SCHEDULE_KIND.RETENTION,
-          seq: count + 1,
-          of: count + 1,
-          percent: effective[index],
-          dueAfterMonths: snapshot.maintenanceMonths || 0,
-        }
-      )
-    );
-  }
   return lines;
 };
 
@@ -341,8 +328,29 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
     );
   const advance = rows.filter((r) => r.kind === SCHEDULE_KIND.ADVANCE);
   const rest = rows.filter((r) => r.kind !== SCHEDULE_KIND.ADVANCE);
+  // the retention is held back from the termin rows, not billed on top: shown as a last row for the form, outside the totals
+  const retentionAmount = sumOf(rest, 'retentionAmount', precision);
+  const retentionPercent = snapshot && snapshot.hasRetention ? Number(snapshot.retentionPercent) || 0 : 0;
+  const withheld =
+    retentionAmount > 0
+      ? [
+          {
+            kind: SCHEDULE_KIND.RETENTION,
+            seq: rows.length + 1,
+            of: rows.length + 1,
+            label: `Retensi ${retentionPercent}% (ditahan di tiap termin, dilepas setelah pemeliharaan ${
+              snapshot.maintenanceMonths || 0
+            } bulan)`,
+            percent: retentionPercent,
+            amount: retentionAmount,
+            dueAfterMonths: snapshot.maintenanceMonths || 0,
+            withheld: true,
+          },
+        ]
+      : [];
   return {
-    rows,
+    rows: [...rows, ...withheld],
+    retentionAmount,
     percent: sumOf(rows, 'percent', 2),
     amount: sumOf(rows, 'amount', precision),
     // the faktur DP, and the termin / retensi that follow it: they add up to the amount less the DP exactly
