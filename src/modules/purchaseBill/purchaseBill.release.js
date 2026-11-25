@@ -15,7 +15,7 @@ const { round } = require('../../utils/math');
 const { PurchaseBill } = require('./purchaseBill.model');
 const { BILL_STATUS, BILL_KIND, BILL_SOURCE } = require('./purchaseBill.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
-const { PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
+const { PO_STATUS, PO_OPEN_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { Contact } = require('../contact/contact.model');
 const journalService = require('../journal/journal.service');
@@ -250,9 +250,7 @@ const heldOrdersOf = async (site, { vendor } = {}) =>
     site,
     'retention.totalAmount': { $gt: 0 },
     'retention.heldAmount': { $gt: 0 },
-    status: {
-      $in: [PO_STATUS.SENT, PO_STATUS.PARTIAL_RECEIVED, PO_STATUS.RECEIVED, PO_STATUS.MAINTENANCE, PO_STATUS.COMPLETED],
-    },
+    status: { $in: PO_OPEN_STATUSES },
     ...(vendor ? { vendor } : {}),
   })
     .setOptions({ autopopulate: false })

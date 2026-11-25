@@ -167,7 +167,7 @@ const getActions = async (site, actor, now = new Date()) => {
   });
 
   // orders
-  const orders = await lean(PurchaseOrder.find({ site, status: { $in: [PO_STATUS.DRAFT, ...PO_BILLABLE_STATUSES] } }));
+  const orders = await lean(PurchaseOrder.find({ site, status: { $in: PO_BILLABLE_STATUSES } }));
   const advanceRequests = await lean(
     PurchasePaymentRequest.find({
       site,
@@ -194,23 +194,7 @@ const getActions = async (site, actor, now = new Date()) => {
 
   orders.forEach((o) => {
     const label = o.isService ? 'SPK' : 'PO';
-    if (o.status === PO_STATUS.DRAFT && can(MENU.PURCHASE, UPDATE)) {
-      add({
-        key: `s-${o._id}`,
-        title: 'Kirim ke vendor',
-        subtitle: `${o.transactionNumber} · ${vendor(o)}`,
-        cta: 'Buka',
-        target: open('purchaseOrder', o),
-        since: o.transactionDate,
-        limit: SLA_DAYS.send,
-      });
-    }
-    if (
-      o.advanceAmount > 0 &&
-      o.status !== PO_STATUS.DRAFT &&
-      !withAdvance.has(String(o._id)) &&
-      can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)
-    ) {
+    if (o.advanceAmount > 0 && !withAdvance.has(String(o._id)) && can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)) {
       add({
         key: `d-${o._id}`,
         title: 'Ajukan DP / CBD',
@@ -234,7 +218,7 @@ const getActions = async (site, actor, now = new Date()) => {
       });
     }
     const toBill = (o.items || []).some((i) => (o.withReceipt === false || isBillOnly(i)) && i.quantity - i.billedQty > 0);
-    if (o.status !== PO_STATUS.DRAFT && toBill && can(MENU.PURCHASE, CREATE)) {
+    if (toBill && can(MENU.PURCHASE, CREATE)) {
       add({
         key: `fo-${o._id}`,
         title: `Catat faktur dari ${label}`,

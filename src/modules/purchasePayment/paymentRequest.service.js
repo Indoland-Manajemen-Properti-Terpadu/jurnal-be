@@ -19,7 +19,7 @@ const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { BILL_PAYABLE_STATUSES, BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { advanceLinesOf } = require('../purchaseOrder/purchaseOrder.advance');
-const { PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
+const { PO_ADVANCE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const engine = require('../approval/approval.engine');
@@ -32,8 +32,6 @@ const { vendorTotalsOf, vendorsOf } = require('./paymentRequest.vouchers');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
-// an order can take a down payment once it is sent to the vendor and until it is completed, closed or void
-const DP_ORDER_STATUSES = [PO_STATUS.SENT, PO_STATUS.PARTIAL_RECEIVED, PO_STATUS.RECEIVED];
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 const toObjectId = (value) => new mongoose.Types.ObjectId(String(idOf(value)));
@@ -228,8 +226,8 @@ const prepareAdvance = async ({ purchaseOrder, amount, site, excludeId, session 
   if (!order) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK tidak ditemukan');
   common.assertStatus(
     order,
-    DP_ORDER_STATUSES,
-    'Uang muka hanya bisa diajukan untuk PO/SPK yang sudah dikirim ke vendor dan masih berjalan'
+    PO_ADVANCE_STATUSES,
+    'Uang muka hanya bisa diajukan untuk PO/SPK yang masih berjalan (belum selesai, ditutup, atau dibatalkan)'
   );
   if (!(order.advanceAmount > 0)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Termin PO/SPK ini tidak memakai uang muka (DP/CBD)');

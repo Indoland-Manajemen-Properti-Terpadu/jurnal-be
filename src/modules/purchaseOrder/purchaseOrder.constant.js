@@ -1,16 +1,20 @@
 /**
- * Purchase order (PO) or work order (SPK, every item a service). Made from an approved procurement.
- * DRAFT -> (sent to the vendor) SENT -> PARTIAL_RECEIVED -> RECEIVED -> COMPLETED (fully billed and paid).
- * MAINTENANCE: fully billed and paid except the retention, which is held until the maintenance period is over and
- * released (then COMPLETED).
+ * Purchase order (PO) or work order (SPK, every item a service). Made from an approved procurement. Sending it to the
+ * vendor is optional and is not a status (only `sentAt` and the note on the order).
+ * The status follows the down payment (DP), receipts, bills and payments (`deriveOrderStatus`):
+ *   with FPB/BAPP:    WAITING_ADVANCE -> WAITING_RECEIPT -> PARTIAL_RECEIVED -> RECEIVED -> (MAINTENANCE) -> COMPLETED
+ *   without FPB/BAPP: WAITING_ADVANCE -> WAITING_BILL -> BILLED -> (MAINTENANCE) -> COMPLETED
+ * WAITING_ADVANCE only for an order with a DP that is not paid yet. MAINTENANCE: fully billed and paid except the
+ * retention, which is held until the maintenance period is over and released (then COMPLETED).
  * CLOSED: what is left is not awaited any more. VOID: cancelled.
- * After DRAFT the status follows the receipts, bills and payments (`deriveOrderStatus`).
  */
 const PO_STATUS = {
-  DRAFT: 'DRAFT',
-  SENT: 'SENT',
+  WAITING_ADVANCE: 'WAITING_ADVANCE',
+  WAITING_RECEIPT: 'WAITING_RECEIPT',
+  WAITING_BILL: 'WAITING_BILL',
   PARTIAL_RECEIVED: 'PARTIAL_RECEIVED',
   RECEIVED: 'RECEIVED',
+  BILLED: 'BILLED',
   MAINTENANCE: 'MAINTENANCE',
   COMPLETED: 'COMPLETED',
   CLOSED: 'CLOSED',
@@ -18,43 +22,56 @@ const PO_STATUS = {
 };
 
 const PO_STATUS_LABEL = {
-  [PO_STATUS.DRAFT]: 'Draf',
-  [PO_STATUS.SENT]: 'Dikirim ke vendor',
+  [PO_STATUS.WAITING_ADVANCE]: 'Menunggu uang muka',
+  [PO_STATUS.WAITING_RECEIPT]: 'Menunggu penerimaan',
+  [PO_STATUS.WAITING_BILL]: 'Menunggu tagihan',
   [PO_STATUS.PARTIAL_RECEIVED]: 'Diterima sebagian',
   [PO_STATUS.RECEIVED]: 'Diterima penuh',
+  [PO_STATUS.BILLED]: 'Ditagih penuh',
   [PO_STATUS.MAINTENANCE]: 'Masa pemeliharaan',
   [PO_STATUS.COMPLETED]: 'Selesai',
   [PO_STATUS.CLOSED]: 'Ditutup',
   [PO_STATUS.VOID]: 'Dibatalkan',
 };
 
-/** A PO can be edited (date, warehouse, notes) only before it is sent. */
-const PO_EDITABLE_STATUSES = [PO_STATUS.DRAFT];
+/** Statuses of an order still waiting for its DP, goods/services or bills. */
+const PO_WAITING_STATUSES = [PO_STATUS.WAITING_ADVANCE, PO_STATUS.WAITING_RECEIPT, PO_STATUS.WAITING_BILL];
 
-/** Goods or services can be received against a PO in these statuses. */
-const PO_RECEIVABLE_STATUSES = [PO_STATUS.SENT, PO_STATUS.PARTIAL_RECEIVED];
+/** A PO can be edited (date, warehouse, notes) while it is only waiting. */
+const PO_EDITABLE_STATUSES = PO_WAITING_STATUSES;
 
-/** A sent PO that is not void can be billed (a closed PO still for what was received). */
+/** Goods or services can be received against a PO in these statuses (before the DP is paid the DP gate answers). */
+const PO_RECEIVABLE_STATUSES = [PO_STATUS.WAITING_RECEIPT, PO_STATUS.PARTIAL_RECEIVED];
+
+/** A PO that is not void can be billed (a closed PO still for what was received). */
 const PO_BILLABLE_STATUSES = [
-  PO_STATUS.SENT,
+  ...PO_WAITING_STATUSES,
   PO_STATUS.PARTIAL_RECEIVED,
   PO_STATUS.RECEIVED,
+  PO_STATUS.BILLED,
   PO_STATUS.MAINTENANCE,
   PO_STATUS.COMPLETED,
   PO_STATUS.CLOSED,
 ];
 
 /** A PO can be closed (nothing more is awaited) in these statuses. */
-const PO_CLOSABLE_STATUSES = [PO_STATUS.SENT, PO_STATUS.PARTIAL_RECEIVED, PO_STATUS.RECEIVED];
+const PO_CLOSABLE_STATUSES = [...PO_WAITING_STATUSES, PO_STATUS.PARTIAL_RECEIVED, PO_STATUS.RECEIVED, PO_STATUS.BILLED];
 
 /** A PO can be voided until something was received, billed or paid for it (checked by the service). */
-const PO_VOIDABLE_STATUSES = [PO_STATUS.DRAFT, PO_STATUS.SENT];
+const PO_VOIDABLE_STATUSES = PO_WAITING_STATUSES;
 
-/** Statuses the service derives again after a receipt, bill or payment changes. */
+/** The order can be (re)sent to the vendor until everything is received or billed. */
+const PO_SENDABLE_STATUSES = [...PO_WAITING_STATUSES, PO_STATUS.PARTIAL_RECEIVED];
+
+/** A PO can take a down payment until it is completed, closed or void. */
+const PO_ADVANCE_STATUSES = [...PO_CLOSABLE_STATUSES];
+
+/** Statuses the service derives again after a DP, receipt, bill or payment changes. */
 const PO_OPEN_STATUSES = [
-  PO_STATUS.SENT,
+  ...PO_WAITING_STATUSES,
   PO_STATUS.PARTIAL_RECEIVED,
   PO_STATUS.RECEIVED,
+  PO_STATUS.BILLED,
   PO_STATUS.MAINTENANCE,
   PO_STATUS.COMPLETED,
 ];
@@ -62,10 +79,13 @@ const PO_OPEN_STATUSES = [
 module.exports = {
   PO_STATUS,
   PO_STATUS_LABEL,
+  PO_WAITING_STATUSES,
   PO_EDITABLE_STATUSES,
   PO_RECEIVABLE_STATUSES,
   PO_BILLABLE_STATUSES,
   PO_CLOSABLE_STATUSES,
   PO_VOIDABLE_STATUSES,
+  PO_SENDABLE_STATUSES,
+  PO_ADVANCE_STATUSES,
   PO_OPEN_STATUSES,
 };

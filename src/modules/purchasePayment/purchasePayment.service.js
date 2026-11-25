@@ -462,8 +462,9 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
     await doc.save({ session });
     // a request is PAID when every voucher of it (one per vendor) is paid
     await syncRequests(requests, actor.id, session);
+    // a DP request has no bill: its order leaves "menunggu uang muka" when the DP is paid
     await orderService.refreshOrderStatus(
-      bills.flatMap((b) => b.purchaseOrders),
+      [...bills.flatMap((b) => b.purchaseOrders), ...requests.map((r) => idOf(r.purchaseOrder))],
       site,
       session
     );
@@ -540,7 +541,7 @@ const voidPurchasePayment = async (paymentId, reason, site, userId) => {
       if (sameId(request.paymentVoucher, doc._id)) request.paymentVoucher = request.paymentVouchers[0] || null;
     });
     await syncRequests(requests, userId, session);
-    await orderService.refreshOrderStatus(orderIds, site, session);
+    await orderService.refreshOrderStatus([...orderIds, ...requests.map((r) => idOf(r.purchaseOrder))], site, session);
 
     await session.commitTransaction();
     logger.info('Payment voucher dibatalkan', { id: doc.id, by: userId });

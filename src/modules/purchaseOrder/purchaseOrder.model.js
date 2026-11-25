@@ -110,7 +110,7 @@ const purchaseOrderSchema = mongoose.Schema(
       // the day the last termin bill was paid: the maintenance months count from it
       maintenanceFrom: { type: Date, default: null },
     },
-    status: { type: String, enum: Object.values(PO_STATUS), default: PO_STATUS.DRAFT },
+    status: { type: String, enum: Object.values(PO_STATUS), default: PO_STATUS.WAITING_RECEIPT },
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     // sent to the vendor by email (with the PDF): when, by whom, to which addresses and with which note

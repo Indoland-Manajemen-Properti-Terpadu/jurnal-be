@@ -9,9 +9,10 @@ const {
   PO_EDITABLE_STATUSES,
   PO_CLOSABLE_STATUSES,
   PO_VOIDABLE_STATUSES,
+  PO_SENDABLE_STATUSES,
   PO_OPEN_STATUSES,
 } = require('./purchaseOrder.constant');
-const { deriveOrderStatus, isBillOnly } = require('./purchaseOrder.status');
+const { deriveOrderStatus, initialOrderStatus, isBillOnly } = require('./purchaseOrder.status');
 const { advanceStateOf } = require('./purchaseOrder.advance');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
@@ -249,6 +250,8 @@ const createFromProcurement = async (request, site, userId, session) => {
     site
   );
 
+  const withReceipt = quote.withReceipt !== false;
+  const advanceAmount = advanceAmountFor(priced.total, snapshot, precision);
   const transactionNumber = await generatePurchaseNumber(site, isService ? 'workOrder' : 'purchaseOrder', { session });
   const [order] = await PurchaseOrder.create(
     [
@@ -264,14 +267,14 @@ const createFromProcurement = async (request, site, userId, session) => {
         isService,
         // goods go where the request says; a work order has no stock, so no warehouse
         warehouse: isService ? null : idOf(request.deliveryWarehouse),
-        withReceipt: quote.withReceipt !== false,
+        withReceipt,
         paymentTerm: quote.paymentTerm || null,
         termSnapshot: snapshot,
         warranty: quote.warranty || '',
         isPriceIncludeTax: !!quote.isPriceIncludeTax,
         discountType: discount ? discount.type : null,
         discountValue: discount ? discount.value : 0,
-        advanceAmount: advanceAmountFor(priced.total, snapshot, precision),
+        advanceAmount,
         retention: {
           percent: snapshot && snapshot.hasRetention ? snapshot.retentionPercent || 0 : 0,
           maintenanceMonths: snapshot && snapshot.hasRetention ? snapshot.maintenanceMonths || 0 : 0,
@@ -280,7 +283,7 @@ const createFromProcurement = async (request, site, userId, session) => {
             precision
           ),
         },
-        status: PO_STATUS.DRAFT,
+        status: initialOrderStatus({ withReceipt, advanceAmount, items }),
         memo: request.purpose || '',
         createdBy: userId,
         updatedBy: userId,
@@ -325,12 +328,16 @@ const getPurchaseOrders = async (site, query = {}) => {
 };
 
 /**
- * Change a draft order: dates, warehouse, delivery address and memo. Prices and lines come from the approved
+ * Change an order that is only waiting (no goods, bill or payment yet): dates, warehouse, delivery address and memo. Prices and lines come from the approved
  * procurement and cannot change; the withholding (PPh) is set on the bill.
  */
 const updatePurchaseOrder = async (orderId, data, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, PO_EDITABLE_STATUSES, 'Hanya PO/SPK draf (belum dikirim) yang bisa diubah');
+  common.assertStatus(
+    doc,
+    PO_EDITABLE_STATUSES,
+    'Hanya PO/SPK yang masih menunggu (belum diterima atau ditagih) yang bisa diubah'
+  );
   if (data.warehouse && !(await Warehouse.exists({ _id: data.warehouse, site }))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak ditemukan');
   }
@@ -348,10 +355,9 @@ const assertEmailConfigured = () => {
   }
 };
 
-/** Mark the order SENT: from now on it can be received and billed. */
+/** Note that the order was sent to the vendor (optional, the status does not change). */
 const markSent = (doc, { userId, to = [], cc = [], note, byEmail }) => {
   /* eslint-disable no-param-reassign */
-  doc.status = PO_STATUS.SENT;
   doc.sentAt = new Date();
   doc.sentBy = userId;
   doc.sentByEmail = byEmail;
@@ -363,16 +369,21 @@ const markSent = (doc, { userId, to = [], cc = [], note, byEmail }) => {
 };
 
 /**
- * Send a draft order to the vendor. Two ways:
+ * Send an order to the vendor (optional, any time until everything is received or billed; the status does not
+ * change). Two ways:
  *   - `sendEmail: false`: only mark it sent (the PDF went to the vendor another way, e.g. printed or by chat);
  *   - `sendEmail: true` (default): email it with its PDF attached to the addresses given, else the vendor's emails,
- *     with an optional CC and note, and mark it sent only after the email went out (when the email fails the order
- *     stays a draft and the reason is returned).
+ *     with an optional CC and note, and mark it sent only after the email went out (when the email fails nothing
+ *     is recorded and the reason is returned).
  * @param {Object} data - `{ sendEmail?, to?, cc?, note? }` (addresses as a list or comma separated)
  */
 const sendPurchaseOrder = async (orderId, data, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, [PO_STATUS.DRAFT], 'PO/SPK sudah dikirim ke vendor');
+  common.assertStatus(
+    doc,
+    PO_SENDABLE_STATUSES,
+    'PO/SPK yang sudah diterima penuh, ditagih penuh, selesai, ditutup, atau dibatalkan tidak bisa dikirim ke vendor'
+  );
   if (data.sendEmail === false) {
     markSent(doc, { userId, note: data.note, byEmail: false });
     await doc.save();
@@ -478,7 +489,7 @@ const voidPurchaseOrder = async (orderId, reason, site, userId) => {
 
 /**
  * Set the status of open orders again from their receipts, bills and payments (after a receipt, bill, payment or
- * return changed). Draft, closed and void orders keep their status.
+ * return changed). Closed and void orders keep their status.
  * @param {Array<string>} orderIds
  */
 const refreshOrderStatus = async (orderIds, site, session) => {
@@ -513,7 +524,10 @@ const refreshOrderStatus = async (orderIds, site, session) => {
       const retentionOpen =
         balanceOf(order.retention || {}) > 0 ||
         releases.some((b) => b.status === BILL_STATUS.DRAFT || (b.remainingAmount || 0) > 0);
-      const status = deriveOrderStatus(order, { billsSettled, retentionOpen });
+      // eslint-disable-next-line no-await-in-loop
+      const advance = await advanceStateFor(order, site, session);
+      const advancePending = !!advance && !advance.paid;
+      const status = deriveOrderStatus(order, { billsSettled, retentionOpen, advancePending });
       // the maintenance period counts from the day the last termin was paid
       const terminPaid = billsSettled && (order.retention || {}).heldAmount > 0 && status === PO_STATUS.MAINTENANCE;
       let changed = false;

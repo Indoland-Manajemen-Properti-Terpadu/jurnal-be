@@ -305,10 +305,11 @@ const createGoodsReceipt = async (data, site, userId, files = []) => {
   session.startTransaction();
   try {
     const po = await getOrder(data.purchaseOrder, site, session);
+    // a PO waiting for its DP passes here: `assertAdvancePaid` below says what is still to do for the DP
     common.assertStatus(
       po,
-      PO_RECEIVABLE_STATUSES,
-      'Penerimaan hanya bisa untuk PO/SPK yang sudah dikirim dan belum ditutup'
+      [...PO_RECEIVABLE_STATUSES, PO_STATUS.WAITING_ADVANCE],
+      'Penerimaan hanya bisa untuk PO/SPK yang masih berjalan (belum ditutup atau dibatalkan)'
     );
     if (po.withReceipt === false) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK ini tidak memakai FPB/BAPP: catat fakturnya langsung dari PO/SPK');
@@ -477,7 +478,7 @@ const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
     const receipt = await getGoodsReceiptById(receiptId, site, { session });
     common.assertStatus(receipt, [GR_STATUS.REJECTED], 'Hanya BAPP yang ditolak yang bisa diajukan ulang');
     const po = await getOrder(receipt.purchaseOrder, site, session);
-    common.assertStatus(po, PO_RECEIVABLE_STATUSES, 'PO/SPK sudah ditutup atau dibatalkan');
+    common.assertStatus(po, [...PO_RECEIVABLE_STATUSES, PO_STATUS.WAITING_ADVANCE], 'PO/SPK sudah ditutup atau dibatalkan');
     if (data.items) receipt.items = buildLines(po, data.items);
     ['transactionDate', 'deliveryNote', 'warehouse', 'memo'].forEach((field) => {
       if (data[field] !== undefined) receipt[field] = data[field];

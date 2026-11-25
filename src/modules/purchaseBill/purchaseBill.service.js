@@ -343,7 +343,7 @@ const buildLines = (source, request, docs) => {
       const poItem = order && order.items.id(line.purchaseOrderItem);
       if (!poItem) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: baris PO/SPK tidak ditemukan`);
       if (!PO_BILLABLE_STATUSES.includes(order.status)) {
-        throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${order.transactionNumber} belum dikirim atau dibatalkan`);
+        throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${order.transactionNumber} sudah dibatalkan`);
       }
       const dup = `o:${poItem._id}`;
       if (seen.has(dup)) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: baris PO/SPK dobel`);
