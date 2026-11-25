@@ -201,6 +201,6 @@ describe('exports', () => {
     const html = exporter.toHtml({ ...report, statement: { ...report.statement, compare } });
     expect(html).toContain('Okt 2026');
     expect(html).toContain('Perubahan');
-    expect(html).toContain('dibandingkan dengan Okt 2026');
+    expect(html).toContain('dibandingkan 1 Okt 2026 s.d. 31 Okt 2026');
   });
 });

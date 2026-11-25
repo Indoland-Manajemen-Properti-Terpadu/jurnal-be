@@ -41,7 +41,11 @@ const layoutOf = (report, { mode = 'rinci', hideZero = true } = {}) => {
     columns: compare
       ? ['Kode', 'Akun', statement.label, compare.label, 'Perubahan', '%']
       : ['Kode', 'Akun', statement.label],
-    heading: [report.companyName || '', TITLE, compare ? `${period} dibandingkan dengan ${compare.label}` : period],
+    heading: [
+      report.companyName || '',
+      TITLE,
+      compare ? `${period} dibandingkan ${longDay(compare.from)} s.d. ${longDay(compare.to)}` : period,
+    ],
     footnote: footnoteOf(statement),
   };
 };
