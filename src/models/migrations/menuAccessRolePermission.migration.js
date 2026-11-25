@@ -91,6 +91,7 @@ const dataAccessRole = [
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat pertama (diatur di Pengaturan > Alur Persetujuan).
 • Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat akhir, setelah Chief Finance (diatur di Pengaturan > Alur Persetujuan)
+• Stok: menyetujui stok opname, melihat Gudang, Mutasi Stok, dan nilai stok (hanya baca)
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
   {
@@ -277,6 +278,9 @@ const dataPermission = [
       // approves the stock opname: sees it with its books and values, then approves or rejects
       { menuId: MENU.STOCK_OPNAME, read: tr },
       { menuId: MENU.STOCK_OPNAME_APPROVAL, read: tr, update: tr },
+      // opens Gudang and Mutasi Stok (saldo, riwayat, kartu stok) to see what the documents he approves are about
+      { menuId: MENU.STOCK, read: tr },
+      { menuId: MENU.STOCK_CARD, read: tr },
       // sees the value of stock without managing warehouses
       { menuId: MENU.STOCK_VALUE, read: tr },
       advanceRequester,

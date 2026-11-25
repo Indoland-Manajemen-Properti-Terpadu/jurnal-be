@@ -116,8 +116,9 @@ describe('Error middlewares', () => {
       expect(res.locals.errorMessage).toBe(error.message);
     });
 
-    test('should put the error stack in the response if in development mode', () => {
+    test('should put the error stack in the response only when EXPOSE_ERROR_STACK is on in development', () => {
       config.env = 'development';
+      config.exposeErrorStack = true;
       const error = new ApiError(httpStatus.BAD_REQUEST, 'Any error');
       const res = httpMocks.createResponse();
       const sendSpy = jest.spyOn(res, 'send');
@@ -127,6 +128,19 @@ describe('Error middlewares', () => {
       expect(sendSpy).toHaveBeenCalledWith(
         expect.objectContaining({ code: error.statusCode, message: error.message, stack: error.stack })
       );
+      config.env = process.env.NODE_ENV;
+      config.exposeErrorStack = false;
+    });
+
+    test('should not put the stack in a development response without EXPOSE_ERROR_STACK', () => {
+      config.env = 'development';
+      config.exposeErrorStack = false;
+      const res = httpMocks.createResponse();
+      const sendSpy = jest.spyOn(res, 'send');
+
+      errorHandler(new ApiError(httpStatus.BAD_REQUEST, 'Any error'), httpMocks.createRequest(), res);
+
+      expect(sendSpy.mock.calls[0][0].stack).toBeUndefined();
       config.env = process.env.NODE_ENV;
     });
 
