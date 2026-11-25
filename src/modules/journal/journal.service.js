@@ -204,10 +204,11 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
  * Turn list filters into a mongo filter, resolving the account and search lookups against the detail lines.
  * Shared by the paginated list and the export so both always match the same journals.
  * @param {String} site
- * @param {Object} filters - startDate, endDate, status, transactionType, source, tags, search, accounts
+ * @param {Object} filters - startDate, endDate, status, transactionType, source, modules, tags, search, accounts;
+ *   `searchAccounts: true` also matches `search` against the number and name of the accounts of the lines
  */
 const resolveJournalFilter = async (site, filters = {}) => {
-  const { accounts, search, ...rest } = filters;
+  const { accounts, search, searchAccounts, ...rest } = filters;
   let detailIds;
   let searchDetailIds;
 
@@ -232,8 +233,12 @@ const resolveJournalFilter = async (site, filters = {}) => {
   }
 
   if (search) {
+    const keyword = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
+    const byAccount = searchAccounts
+      ? await Account.find({ site, $or: [{ name: keyword }, { accountNumber: keyword }] }, { _id: 1 }, { autopopulate: false }).distinct('_id')
+      : [];
     searchDetailIds = await JournalTransactionDetail.find(
-      { site, deleted: false, description: { $regex: escapeRegex(String(search).trim()), $options: 'i' } },
+      { site, deleted: false, $or: [{ description: keyword }, ...(byAccount.length ? [{ account: { $in: byAccount } }] : [])] },
       { _id: 1 },
       { autopopulate: false }
     ).distinct('_id');
@@ -345,6 +350,8 @@ module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy, 
   return attachJournalDetails(docs.map((doc) => doc.toJSON()));
 };
 
+module.exports.resolveJournalFilter = resolveJournalFilter;
+module.exports.attachJournalDetails = attachJournalDetails;
 module.exports.EXPORT_MAX_JOURNALS = EXPORT_MAX_JOURNALS;
 module.exports.EXPORT_MAX_JOURNALS_PDF = EXPORT_MAX_JOURNALS_PDF;
 

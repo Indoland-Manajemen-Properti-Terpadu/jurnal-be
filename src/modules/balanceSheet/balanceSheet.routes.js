@@ -11,5 +11,9 @@ const router = express.Router();
 const readAccess = (...middlewares) => [auth(), menuAccess(MENU.GENLEDGER_BB, ACCESS_METHOD.READ), ...middlewares];
 
 router.route('/balance-sheet').get(readAccess(validate(validations.getBalanceSheet), controller.getBalanceSheet));
+router.route('/balance-sheet/export/pdf').get(readAccess(validate(validations.exportBalanceSheet), controller.exportPdf));
+router.route('/balance-sheet/export/xlsx').get(readAccess(validate(validations.exportBalanceSheet), controller.exportXlsx));
+router.route('/balance-sheet/export/csv').get(readAccess(validate(validations.exportBalanceSheet), controller.exportCsv));
+router.route('/balance-sheet/print').get(readAccess(validate(validations.exportBalanceSheet), controller.printPdf));
 
 module.exports = router;

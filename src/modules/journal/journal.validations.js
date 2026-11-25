@@ -9,6 +9,8 @@ const {
   MESSAGES: JOURNAL_RULE_MESSAGES,
 } = require('./journal.rules');
 const { TRANSACTION_TYPES, MANUAL_TRANSACTION_TYPES } = require('./journal.constant');
+const { MODULE_KEYS } = require('./journal.source');
+const { PERIOD, maxOneYear: reportMaxOneYear } = require('../../utils/reportFilter');
 
 const SORT_OPTIONS = ['transactionDate', 'transactionNumber', 'createdAt'].flatMap((f) => [f, `${f}:asc`, `${f}:desc`]);
 
@@ -17,6 +19,11 @@ module.exports.getJournalDetail = {
     id: Joi.string().required().custom(objectId),
   }),
 };
+
+const moduleKeys = Joi.alternatives().try(
+  Joi.string().valid(...MODULE_KEYS),
+  Joi.array().items(Joi.string().valid(...MODULE_KEYS))
+);
 
 module.exports.getJournals = {
   query: Joi.object().keys({
@@ -33,6 +40,8 @@ module.exports.getJournals = {
     ),
     transactionType: Joi.string().valid(...TRANSACTION_TYPES),
     source: Joi.string().valid('manual', 'system'),
+    // module that posted the journal (Penjualan, Pembelian, Gudang, ...), one or several
+    module: moduleKeys,
     account: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
     tags: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
     search: Joi.string().trim().max(100),
@@ -66,6 +75,7 @@ module.exports.exportJournals = {
       ),
       transactionType: Joi.string().valid(...TRANSACTION_TYPES),
       source: Joi.string().valid('manual', 'system'),
+      module: moduleKeys,
       account: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
       tags: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
       search: Joi.string().trim().max(100),
@@ -158,4 +168,41 @@ module.exports.createJournal = {
 
 module.exports.importJournal = {
   datas: Joi.array().required().min(2),
+};
+
+// General journal report (Laporan > Jurnal Umum): the period is a preset (default this month) or custom dates
+const generalJournalQuery = {
+  period: Joi.string()
+    .valid(...Object.values(PERIOD))
+    .default(PERIOD.THIS_MONTH),
+  // dates are only used (and then required) for the custom period
+  startDate: Joi.date().format('YYYY-MM-DD').when('period', { is: PERIOD.CUSTOM, then: Joi.required() }),
+  endDate: Joi.date()
+    .format('YYYY-MM-DD')
+    .when('period', { is: PERIOD.CUSTOM, then: Joi.date().min(Joi.ref('startDate')).required() }),
+  // number of the journal (also `#17050`), document number, account (number or name) or description of a line
+  search: Joi.string().trim().max(100),
+  module: moduleKeys,
+  status: Joi.alternatives().try(
+    Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'),
+    Joi.array().items(Joi.string().valid('ACTIVE', 'VOID', 'REVERSAL'))
+  ),
+  account: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId))),
+  // chronological by default
+  order: Joi.string().valid('asc', 'desc').default('asc'),
+};
+
+module.exports.getGeneralJournal = {
+  query: Joi.object()
+    .keys({
+      ...generalJournalQuery,
+      page: Joi.number().integer().min(1).default(1),
+      limit: Joi.number().integer().min(1).max(200).default(50),
+    })
+    .custom(reportMaxOneYear),
+};
+
+// the exports always contain every journal of the filters
+module.exports.exportGeneralJournal = {
+  query: Joi.object().keys(generalJournalQuery).custom(reportMaxOneYear),
 };

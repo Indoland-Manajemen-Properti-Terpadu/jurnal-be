@@ -24,7 +24,7 @@ const data = [
     actions: {
       create:
         'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi saldo awal, dan reset akun; import bank statement dan menyimpan pemetaan kas.',
-      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, bank statement, dan laporan Buku Besar; juga mengekspor daftar jurnal dan Buku Besar ke PDF/Excel/CSV.',
+      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, bank statement, laporan Buku Besar, dan laporan Jurnal Umum; juga mengekspor daftar jurnal, Buku Besar, dan Jurnal Umum ke PDF/Excel/CSV.',
       update: 'Mengubah atau mengarsipkan akun dan mencocokkan rekonsiliasi bank.',
       delete: 'Membatalkan (void) jurnal dan menghapus akun.',
     },
@@ -35,7 +35,7 @@ const data = [
     name: 'Balance Sheet',
     parentMenuId: MENU.GENLEDGER,
     description: 'Laporan Neraca (Balance Sheet). Hanya untuk dilihat, tidak ada aksi ubah data.',
-    actions: { read: 'Melihat laporan Balance Sheet.' },
+    actions: { read: 'Melihat laporan Balance Sheet, membandingkannya dengan periode lain, dan mengekspornya ke PDF/Excel/CSV.' },
     enabled: ['r'],
   },
   {

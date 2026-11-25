@@ -1,0 +1,237 @@
+const {
+  headPathResolver,
+  buildPeriodLines,
+  buildBalanceSheet,
+} = require('../../../src/modules/balanceSheet/balanceSheet.calc');
+
+const categories = new Map(
+  Object.entries({
+    kb: { categoryID: 'KB', name: 'Kas & Bank', isDebit: true },
+    ar: { categoryID: 'AR', name: 'Akun Piutang', isDebit: true },
+    at: { categoryID: 'AT', name: 'Aktiva Tetap', isDebit: true },
+    ap: { categoryID: 'AP', name: 'Akun Hutang', isDebit: false },
+    kjp: { categoryID: 'KJP', name: 'Kewajiban Jangka Panjang', isDebit: false },
+    eku: { categoryID: 'EKU', name: 'Ekuitas', isDebit: false },
+    pdp: { categoryID: 'PDP', name: 'Pendapatan', isDebit: false },
+    bop: { categoryID: 'BOP', name: 'Beban', isDebit: true },
+  })
+);
+const account = (id, accountNumber, category, extra = {}) => ({
+  _id: id,
+  accountNumber,
+  name: `Akun ${id}`,
+  category,
+  subAccount: [],
+  ...extra,
+});
+const accounts = [
+  account('bank', '1-10001', 'kb'),
+  account('bank2', '1-10002', 'kb'),
+  account('ar', '1-10100', 'ar'),
+  account('unused', '1-10999', 'ar'),
+  account('fixed', '1-20000', 'at'),
+  account('ap', '2-10000', 'ap'),
+  account('loan', '2-90000', 'kjp'),
+  account('eku', '3-10000', 'eku'),
+  account('rev', '4-10000', 'pdp'),
+  account('exp', '6-10000', 'bop'),
+];
+const headPathOf = headPathResolver(accounts);
+const period = (totals, includeAll = false) =>
+  buildPeriodLines({
+    accounts,
+    categoriesById: categories,
+    totalsById: new Map(Object.entries(totals)),
+    headPathOf,
+    includeAll,
+  });
+
+// October: assets 1000+500+2000 = 3500, liabilities 800+200, equity 2000 + profit (700 - 200) = 2500 -> 3500
+const october = period({
+  bank: { debit: 1000, credit: 0 },
+  ar: { debit: 500, credit: 0 },
+  fixed: { debit: 2000, credit: 0 },
+  ap: { debit: 0, credit: 800 },
+  loan: { debit: 0, credit: 200 },
+  eku: { debit: 0, credit: 2000 },
+  rev: { debit: 0, credit: 700 },
+  exp: { debit: 200, credit: 0 },
+});
+// September: half of everything
+const september = period({
+  bank: { debit: 400, credit: 0 },
+  ar: { debit: 250, credit: 0 },
+  ap: { debit: 0, credit: 400 },
+  eku: { debit: 0, credit: 1000 },
+  rev: { debit: 0, credit: 100 },
+});
+
+describe('buildPeriodLines', () => {
+  test('the net profit is revenue minus expense and revenue and expense are no lines', () => {
+    expect(october.netProfit).toBe(500);
+    expect(october.lines.map((l) => l.accountNumber)).not.toContain('4-10000');
+  });
+
+  test('groups: current / non current assets, short / long term liabilities', () => {
+    const groupOf = (n) => october.lines.find((l) => l.accountNumber === n).group;
+    expect(groupOf('1-10001')).toBe('currentAssets');
+    expect(groupOf('1-20000')).toBe('nonCurrentAssets');
+    expect(groupOf('2-10000')).toBe('currentLiabilities');
+    expect(groupOf('2-90000')).toBe('longTermLiabilities');
+    expect(groupOf('3-10000')).toBe('equity');
+  });
+
+  test('a bank account with a negative balance becomes Cerukan Bank under the short term liabilities', () => {
+    const { lines } = period({ bank: { debit: 0, credit: 300 } });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      group: 'currentLiabilities',
+      section: 'liabilities',
+      balance: 300,
+      reclassified: true,
+      categoryName: 'Cerukan Bank',
+    });
+  });
+
+  test('only accounts with postings, unless every account is asked for', () => {
+    expect(october.lines.map((l) => l.accountNumber)).not.toContain('1-10999');
+    expect(period({}, true).lines.map((l) => l.accountNumber)).toContain('1-10999');
+  });
+});
+
+describe('buildBalanceSheet', () => {
+  test('without comparison: totals balance, no comparison fields', () => {
+    const report = buildBalanceSheet({ current: october, precision: 2 });
+    expect(report.totalAssets).toBe(3500);
+    expect(report.totalLiabilities).toBe(1000);
+    expect(report.totalEquity).toBe(2500);
+    expect(report.totalLiabilitiesAndEquity).toBe(3500);
+    expect(report.assets.currentAssets[0]).not.toHaveProperty('compareBalance');
+    expect(report.totals.assets).toEqual({ balance: 3500 });
+    expect(report.equity[report.equity.length - 1]).toMatchObject({ accountName: 'Laba Tahun Berjalan', balance: 500 });
+  });
+
+  test('with comparison: every line and total has the other balance, the change and the percentage', () => {
+    const report = buildBalanceSheet({ current: october, compare: september, precision: 2 });
+    const bank = report.assets.currentAssets.find((l) => l.accountNumber === '1-10001');
+    expect(bank).toMatchObject({ balance: 1000, compareBalance: 400, change: 600, changePercent: 150 });
+    // no balance on the comparison date: no percentage
+    const fixed = report.assets.nonCurrentAssets[0];
+    expect(fixed).toMatchObject({ balance: 2000, compareBalance: 0, change: 2000, changePercent: null });
+    expect(report.totals.assets).toMatchObject({ balance: 3500, compareBalance: 650, change: 2850 });
+    const profit = report.equity.find((l) => l.accountId === null);
+    expect(profit).toMatchObject({ balance: 500, compareBalance: 100, change: 400, changePercent: 400 });
+  });
+
+  test('a decrease has a negative change and percentage', () => {
+    const report = buildBalanceSheet({ current: september, compare: october, precision: 2 });
+    const bank = report.assets.currentAssets.find((l) => l.accountNumber === '1-10001');
+    expect(bank).toMatchObject({ balance: 400, compareBalance: 1000, change: -600, changePercent: -60 });
+  });
+
+  test('a line that only exists on the comparison date is listed with balance 0', () => {
+    const report = buildBalanceSheet({ current: september, compare: october, precision: 2 });
+    const fixed = report.assets.nonCurrentAssets[0];
+    expect(fixed).toMatchObject({ balance: 0, compareBalance: 2000, change: -2000, changePercent: -100 });
+  });
+
+  test('an account can be a bank on one date and Cerukan Bank on the other', () => {
+    const report = buildBalanceSheet({
+      current: period({ bank: { debit: 100, credit: 0 } }),
+      compare: period({ bank: { debit: 0, credit: 50 } }),
+      precision: 2,
+    });
+    expect(report.assets.currentAssets[0]).toMatchObject({ balance: 100, compareBalance: 0 });
+    expect(report.liabilities[0]).toMatchObject({ balance: 0, compareBalance: 50, reclassified: true });
+  });
+
+  test('zero balances are hidden unless showZero is on', () => {
+    const hidden = buildBalanceSheet({
+      current: period({ ar: { debit: 5, credit: 5 }, bank: { debit: 10, credit: 0 } }),
+      precision: 2,
+    });
+    expect(hidden.assets.currentAssets.map((l) => l.accountNumber)).toEqual(['1-10001']);
+
+    const shown = buildBalanceSheet({
+      current: period({ ar: { debit: 5, credit: 5 }, bank: { debit: 10, credit: 0 } }, true),
+      precision: 2,
+      showZero: true,
+    });
+    expect(shown.assets.currentAssets.map((l) => l.accountNumber)).toEqual(['1-10001', '1-10002', '1-10100', '1-10999']);
+  });
+
+  test('with a comparison a line is hidden only when both dates are 0', () => {
+    const report = buildBalanceSheet({
+      current: period({ ar: { debit: 0, credit: 0 } }),
+      compare: period({ ar: { debit: 7, credit: 0 } }),
+      precision: 2,
+    });
+    expect(report.assets.currentAssets.map((l) => l.accountNumber)).toEqual(['1-10100']);
+  });
+
+  test('the net profit stays even when it is 0', () => {
+    const report = buildBalanceSheet({ current: period({ bank: { debit: 1, credit: 0 } }), precision: 2 });
+    expect(report.equity).toHaveLength(1);
+    expect(report.equity[0].balance).toBe(0);
+  });
+
+  test('summary lists the categories only', () => {
+    const report = buildBalanceSheet({ current: october, compare: september, precision: 2, summary: true });
+    expect(report.assets.currentAssets).toEqual([]);
+    expect(report.liabilities).toEqual([]);
+    expect(report.equity).toEqual([]);
+    expect(report.headAccounts).toEqual([]);
+    expect(report.categories.map((c) => [c.group, c.categoryName, c.balance, c.compareBalance])).toEqual([
+      ['currentAssets', 'Kas & Bank', 1000, 400],
+      ['currentAssets', 'Akun Piutang', 500, 250],
+      ['nonCurrentAssets', 'Aktiva Tetap', 2000, 0],
+      ['currentLiabilities', 'Akun Hutang', 800, 400],
+      ['longTermLiabilities', 'Kewajiban Jangka Panjang', 200, 0],
+      ['equity', 'Ekuitas', 2500, 1100],
+    ]);
+    expect(report.totalAssets).toBe(3500);
+  });
+
+  test('the categories are also in the full report', () => {
+    expect(buildBalanceSheet({ current: october, precision: 2 }).categories).toHaveLength(6);
+  });
+
+  test('totals add up the raw balances and round at the end', () => {
+    const report = buildBalanceSheet({
+      current: period({ bank: { debit: 0.4, credit: 0 }, ar: { debit: 0.4, credit: 0 }, fixed: { debit: 0.4, credit: 0 } }),
+      precision: 0,
+      showZero: true,
+    });
+    expect(report.assets.currentAssets.map((l) => l.balance)).toEqual([0, 0]);
+    expect(report.totalAssets).toBe(1);
+  });
+
+  test('head accounts carry the comparison subtotal', () => {
+    const tree = [
+      account('head', '1-10000', 'kb', { subAccount: ['s1', 's2'] }),
+      account('s1', '1-10001', 'kb'),
+      account('s2', '1-10002', 'kb'),
+    ];
+    const path = headPathResolver(tree);
+    const lines = (totals) =>
+      buildPeriodLines({
+        accounts: tree,
+        categoriesById: categories,
+        totalsById: new Map(Object.entries(totals)),
+        headPathOf: path,
+      });
+    const report = buildBalanceSheet({
+      current: lines({ s1: { debit: 100, credit: 0 }, s2: { debit: 50, credit: 0 } }),
+      compare: lines({ s1: { debit: 40, credit: 0 } }),
+      precision: 2,
+    });
+    expect(report.headAccounts).toHaveLength(1);
+    expect(report.headAccounts[0]).toMatchObject({
+      accountNumber: '1-10000',
+      balance: 150,
+      compareBalance: 40,
+      change: 110,
+    });
+    expect(report.assets.currentAssets[0]).toMatchObject({ headAccountNumber: '1-10000' });
+  });
+});

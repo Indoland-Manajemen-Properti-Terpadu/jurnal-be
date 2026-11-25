@@ -3,26 +3,54 @@ const moment = require('moment');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { JournalTransaction } = require('../journal/journal.model');
 const { Account } = require('../account/account.model');
+const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const settingService = require('../setting/setting.service');
-const { roundMoney } = require('../../utils/money');
-const { headPathResolver, accumulateHeadTotals } = require('./balanceSheet.calc');
+const { headPathResolver, buildPeriodLines, buildBalanceSheet } = require('./balanceSheet.calc');
+const { COMPARE, resolveComparison, defaultStartDate } = require('./balanceSheet.compare');
 
-const ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL', 'AT', 'DA', 'ALN'];
-const CURRENT_ASSET_CATEGORY_IDS = ['KB', 'AR', 'PSD', 'ALL'];
-const NON_CURRENT_ASSET_CATEGORY_IDS = ['AT', 'ALN'];
-const DEPRECIATION_CATEGORY_IDS = ['DA'];
-const LIABILITY_CATEGORY_IDS = ['AP', 'KLL', 'KJP'];
-const EQUITY_CATEGORY_IDS = ['EKU'];
-const REVENUE_CATEGORY_IDS = ['PDP', 'PLN'];
-const EXPENSE_CATEGORY_IDS = ['HPP', 'BOP', 'BLN'];
-const RETAINED_EARNINGS_CATEGORY_ID = 'EKU';
-const RETAINED_EARNINGS_CATEGORY_NAME = 'Ekuitas';
-const RETAINED_EARNINGS_ACCOUNT_NAME = 'Laba Tahun Berjalan';
+/** Posted debit and credit of every account up to the cut-off date. */
+const loadTotals = async (siteId, cutoffDate) => {
+  const rows = await JournalTransactionDetail.aggregate([
+    { $match: { site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } } },
+    {
+      $group: {
+        _id: '$account',
+        debit: { $sum: { $ifNull: ['$debit', 0] } },
+        credit: { $sum: { $ifNull: ['$credit', 0] } },
+      },
+    },
+  ]);
+  return new Map(rows.map((row) => [String(row._id), { debit: row.debit, credit: row.credit }]));
+};
 
-const normalizeCategoryId = (value) => (value ? `${value}`.trim().toUpperCase() : null);
+const countJournals = (siteId, cutoffDate) =>
+  JournalTransaction.countDocuments({ site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } });
 
-module.exports.getBalanceSheet = async ({ site, endDate }) => {
+/**
+ * Balance sheet up to `endDate`, optionally compared with another date.
+ * @param {Object} params
+ * @param {string} params.site
+ * @param {Date|string} params.endDate cut-off of the report
+ * @param {Date|string} [params.startDate] start of the period, shown in headings (default: first day of the month)
+ * @param {boolean} [params.showZero] list the accounts whose balance is 0 (all accounts that can be posted)
+ * @param {boolean} [params.summary] only the categories
+ * @param {string} [params.compare] none | previous_year | previous_period | custom
+ * @param {Date|string} [params.compareStartDate] custom period
+ * @param {Date|string} [params.compareEndDate] custom period
+ * @returns {Promise<Object>}
+ */
+module.exports.getBalanceSheet = async ({
+  site,
+  endDate,
+  startDate,
+  showZero = false,
+  summary = false,
+  compare = COMPARE.NONE,
+  compareStartDate,
+  compareEndDate,
+}) => {
   if (!site || !mongoose.Types.ObjectId.isValid(site)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid site id');
   }
@@ -33,261 +61,69 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
 
   const siteId = new mongoose.Types.ObjectId(site);
   const cutoffDate = moment(endDate).endOf('day').toDate();
-  const precision = await settingService.getDecimalPrecision(site);
+  const periodStart = moment(startDate || defaultStartDate(endDate))
+    .startOf('day')
+    .toDate();
 
-  const accountBalances = await JournalTransactionDetail.aggregate([
-    {
-      $match: {
-        site: siteId,
-        deleted: false,
-        transactionDate: { $lte: cutoffDate },
-      },
-    },
-    {
-      $group: {
-        _id: '$account',
-        totalDebit: { $sum: { $ifNull: ['$debit', 0] } },
-        totalCredit: { $sum: { $ifNull: ['$credit', 0] } },
-      },
-    },
-    {
-      $lookup: {
-        from: 'accounts',
-        localField: '_id',
-        foreignField: '_id',
-        as: 'account',
-      },
-    },
-    {
-      $unwind: {
-        path: '$account',
-        preserveNullAndEmptyArrays: false,
-      },
-    },
-    {
-      $match: {
-        'account.deleted': false,
-      },
-    },
-    {
-      $lookup: {
-        from: 'categoryaccounts',
-        localField: 'account.category',
-        foreignField: '_id',
-        as: 'category',
-      },
-    },
-    {
-      $unwind: {
-        path: '$category',
-        preserveNullAndEmptyArrays: true,
-      },
-    },
-    {
-      $addFields: {
-        normalizedCategoryId: {
-          $toUpper: {
-            $trim: {
-              input: { $ifNull: ['$category.categoryID', ''] },
-            },
-          },
-        },
-      },
-    },
-    {
-      $addFields: {
-        section: {
-          $switch: {
-            branches: [
-              {
-                case: { $in: ['$normalizedCategoryId', ASSET_CATEGORY_IDS] },
-                then: 'assets',
-              },
-              {
-                case: { $in: ['$normalizedCategoryId', LIABILITY_CATEGORY_IDS] },
-                then: 'liabilities',
-              },
-              {
-                case: { $in: ['$normalizedCategoryId', EQUITY_CATEGORY_IDS] },
-                then: 'equity',
-              },
-              {
-                case: { $in: ['$normalizedCategoryId', REVENUE_CATEGORY_IDS] },
-                then: 'revenue',
-              },
-              {
-                case: { $in: ['$normalizedCategoryId', EXPENSE_CATEGORY_IDS] },
-                then: 'expense',
-              },
-            ],
-            default: {
-              $cond: [{ $eq: ['$category.isDebit', true] }, 'assets', 'liabilities'],
-            },
-          },
-        },
-      },
-    },
-    {
-      $addFields: {
-        balance: {
-          $switch: {
-            branches: [
-              {
-                case: { $eq: ['$section', 'assets'] },
-                then: { $subtract: ['$totalDebit', '$totalCredit'] },
-              },
-              {
-                case: { $in: ['$section', ['liabilities', 'equity', 'revenue']] },
-                then: { $subtract: ['$totalCredit', '$totalDebit'] },
-              },
-              {
-                case: { $eq: ['$section', 'expense'] },
-                then: { $subtract: ['$totalDebit', '$totalCredit'] },
-              },
-            ],
-            default: {
-              $cond: [
-                { $eq: ['$category.isDebit', true] },
-                { $subtract: ['$totalDebit', '$totalCredit'] },
-                { $subtract: ['$totalCredit', '$totalDebit'] },
-              ],
-            },
-          },
-        },
-      },
-    },
-    {
-      $project: {
-        _id: 0,
-        accountId: '$account._id',
-        accountNumber: '$account.accountNumber',
-        accountName: '$account.name',
-        categoryId: '$category.categoryID',
-        categoryName: '$category.name',
-        section: 1,
-        totalDebit: 1,
-        totalCredit: 1,
-        balance: 1,
-      },
-    },
-    {
-      $sort: {
-        accountNumber: 1,
-      },
-    },
+  let comparison = null;
+  try {
+    comparison = resolveComparison({
+      mode: compare,
+      startDate: periodStart,
+      endDate: cutoffDate,
+      compareStartDate,
+      compareEndDate,
+    });
+  } catch (error) {
+    throw new ApiError(httpStatus.BAD_REQUEST, error.message);
+  }
+
+  const [precision, accounts, categories, totals, journalCount] = await Promise.all([
+    settingService.getDecimalPrecision(site),
+    Account.find({ site: siteId, deleted: false }, 'accountNumber name category subAccount isArchived')
+      .setOptions({ autopopulate: false })
+      .lean(),
+    CategoryAccount.find({}, 'categoryID name isDebit').setOptions({ autopopulate: false }).lean(),
+    loadTotals(siteId, cutoffDate),
+    countJournals(siteId, cutoffDate),
   ]);
+  accounts.sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber)));
 
   // Postings sit on sub accounts. Each line says which head account it belongs to (`headAccountId`, the direct head,
   // and `headPath`, every head from the top level down), and `headAccounts` holds the subtotal of every head at every
   // level, so the report can nest sub accounts under their heads without counting a head twice.
-  const siteAccounts = await Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
-    .setOptions({ autopopulate: false })
-    .lean();
-  const headPathOf = headPathResolver(siteAccounts);
-  const accountLines = [];
+  const headPathOf = headPathResolver(accounts);
+  const categoriesById = new Map(categories.map((category) => [String(category._id), category]));
+  const linesOf = (totalsById) =>
+    buildPeriodLines({ accounts, categoriesById, totalsById, headPathOf, includeAll: showZero });
 
-  const currentAssets = [];
-  const nonCurrentAssets = [];
-  const depreciationAmortization = [];
-  const liabilities = [];
-  const equity = [];
-  let revenueTotal = 0;
-  let expenseTotal = 0;
+  let compareLines = null;
+  let compareJournalCount = null;
+  if (comparison) {
+    const [compareTotals, journals] = await Promise.all([
+      loadTotals(siteId, comparison.endDate),
+      countJournals(siteId, comparison.endDate),
+    ]);
+    compareLines = linesOf(compareTotals);
+    compareJournalCount = journals;
+  }
 
-  accountBalances.forEach((item) => {
-    const { section } = item;
-    const normalizedCategoryId = normalizeCategoryId(item.categoryId);
-    const accountItem = {
-      accountId: item.accountId,
-      accountNumber: item.accountNumber,
-      accountName: item.accountName,
-      categoryId: normalizedCategoryId,
-      categoryName: item.categoryName || null,
-      balance: item.balance || 0,
-      headAccountId: null,
-      headAccountNumber: null,
-      headAccountName: null,
-      headPath: headPathOf(item.accountId),
-    };
-    const head = accountItem.headPath[accountItem.headPath.length - 1];
-    if (head) {
-      accountItem.headAccountId = head.accountId;
-      accountItem.headAccountNumber = head.accountNumber;
-      accountItem.headAccountName = head.accountName;
-    }
-    accountLines.push({ section, balance: accountItem.balance, headPath: accountItem.headPath });
-
-    if (section === 'assets') {
-      if (CURRENT_ASSET_CATEGORY_IDS.includes(normalizedCategoryId)) {
-        currentAssets.push(accountItem);
-      } else if (NON_CURRENT_ASSET_CATEGORY_IDS.includes(normalizedCategoryId)) {
-        nonCurrentAssets.push(accountItem);
-      } else if (DEPRECIATION_CATEGORY_IDS.includes(normalizedCategoryId)) {
-        depreciationAmortization.push(accountItem);
-      } else {
-        currentAssets.push(accountItem);
-      }
-      return;
-    }
-
-    if (section === 'liabilities') {
-      liabilities.push(accountItem);
-      return;
-    }
-
-    if (section === 'equity') {
-      equity.push(accountItem);
-      return;
-    }
-
-    if (section === 'revenue') {
-      revenueTotal += accountItem.balance;
-      return;
-    }
-
-    if (section === 'expense') {
-      expenseTotal += accountItem.balance;
-    }
-  });
-
-  const netProfit = revenueTotal - expenseTotal;
-
-  equity.push({
-    accountId: null,
-    accountNumber: null,
-    accountName: RETAINED_EARNINGS_ACCOUNT_NAME,
-    categoryId: RETAINED_EARNINGS_CATEGORY_ID,
-    categoryName: RETAINED_EARNINGS_CATEGORY_NAME,
-    balance: netProfit,
-  });
-
-  const totalCurrentAssets = currentAssets.reduce((sum, item) => sum + item.balance, 0);
-  const totalNonCurrentAssets = nonCurrentAssets.reduce((sum, item) => sum + item.balance, 0);
-  const totalDepreciationAmortization = depreciationAmortization.reduce((sum, item) => sum + item.balance, 0);
-  const totalAssets = totalCurrentAssets + totalNonCurrentAssets + totalDepreciationAmortization;
-  const totalLiabilities = liabilities.reduce((sum, item) => sum + item.balance, 0);
-  const totalEquity = equity.reduce((sum, item) => sum + item.balance, 0);
-
-  // totals above add up the raw balances; every amount is rounded to the precision of the site only here
-  const round = (value) => roundMoney(value, precision);
-  const rounded = (items) => items.map((item) => ({ ...item, balance: round(item.balance) }));
+  const report = buildBalanceSheet({ current: linesOf(totals), compare: compareLines, precision, showZero, summary });
 
   return {
+    startDate: moment(periodStart).format('YYYY-MM-DD'),
     endDate: moment(cutoffDate).format('YYYY-MM-DD'),
     precision,
-    assets: {
-      currentAssets: rounded(currentAssets),
-      nonCurrentAssets: rounded(nonCurrentAssets),
-      depreciationAmortization: rounded(depreciationAmortization),
-      totalCurrentAssets: round(totalCurrentAssets),
-      totalNonCurrentAssets: round(totalNonCurrentAssets),
-      totalDepreciationAmortization: round(totalDepreciationAmortization),
-    },
-    liabilities: rounded(liabilities),
-    equity: rounded(equity),
-    headAccounts: rounded(accumulateHeadTotals(accountLines)),
-    totalAssets: round(totalAssets),
-    totalLiabilities: round(totalLiabilities),
-    totalEquity: round(totalEquity),
+    filters: { showZero, summary, compare },
+    journalCount,
+    comparison: comparison
+      ? {
+          mode: comparison.mode,
+          startDate: moment(comparison.startDate).format('YYYY-MM-DD'),
+          endDate: moment(comparison.endDate).format('YYYY-MM-DD'),
+          journalCount: compareJournalCount,
+        }
+      : null,
+    ...report,
   };
 };
