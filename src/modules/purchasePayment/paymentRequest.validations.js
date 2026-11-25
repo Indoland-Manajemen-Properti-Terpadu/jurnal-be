@@ -22,7 +22,12 @@ module.exports.createPaymentRequest = {
     purchaseOrder: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: id.required(), otherwise: Joi.forbidden() }),
     amount: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: Joi.number().min(0.01), otherwise: Joi.forbidden() }),
     advanceAccount: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: id.allow(null), otherwise: Joi.forbidden() }),
-    // a settlement: bills of one vendor
+    // a settlement: bills of one or more vendors; `vendors` are the vendors chosen on the form (each needs a bill)
+    vendors: Joi.when('kind', {
+      is: PAYMENT_REQUEST_KIND.SETTLEMENT,
+      then: Joi.array().items(id).min(1),
+      otherwise: Joi.forbidden(),
+    }),
     items: Joi.when('kind', {
       is: PAYMENT_REQUEST_KIND.SETTLEMENT,
       then: Joi.array().items(item).min(1).required(),
@@ -40,6 +45,7 @@ module.exports.updatePaymentRequest = {
       dueDate: Joi.date(),
       amount: Joi.number().min(0.01),
       advanceAccount: id.allow(null),
+      vendors: Joi.array().items(id).min(1),
       items: Joi.array().items(item).min(1),
       memo: Joi.string().trim().max(2000).allow('', null),
     })

@@ -16,6 +16,14 @@ module.exports.createPurchasePayment = catchAsync(async (req, res) => {
   );
 });
 
+module.exports.createPurchasePaymentsByVendor = catchAsync(async (req, res) => {
+  const docs = await service.createPurchasePaymentsByVendor(req.body, req.site.id, req.user.id);
+  const payments = await Promise.all(docs.map((doc) => service.toView(doc, req.site.id)));
+  return ApiResponse.success(res, httpStatus.CREATED, `${payments.length} payment voucher berhasil diterbitkan`, {
+    payments,
+  });
+});
+
 module.exports.getPurchasePayments = catchAsync(async (req, res) => {
   const result = await service.getPurchasePayments(req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Daftar payment voucher berhasil diambil', result);

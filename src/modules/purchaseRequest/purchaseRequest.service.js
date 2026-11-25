@@ -2,6 +2,8 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_ACTION, ACTIVITY_DOC_TYPE, ACTIVITY_STAGE } = require('../purchaseActivity/purchaseActivity.constant');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { PurchaseRequest } = require('./purchaseRequest.model');
@@ -270,6 +272,10 @@ const createPurchaseRequest = async (data, site, actor) => {
       ],
       { session }
     );
+    await activity.record(
+      { site, documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST, document: doc, action: ACTIVITY_ACTION.CREATE, actor },
+      { session }
+    );
     await session.commitTransaction();
     logger.info('Permintaan pembelian dibuat', { id: doc.id, transactionNumber });
     return doc;
@@ -374,6 +380,13 @@ const submitPurchaseRequest = async (requestId, site, actor) => {
   doc.submittedOn = new Date();
   doc.updatedBy = actorId(actor);
   await doc.save();
+  await activity.record({
+    site,
+    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+    document: doc,
+    action: ACTIVITY_ACTION.SUBMIT,
+    actor,
+  });
   logger.info('Permintaan pembelian diajukan', { id: doc.id, transactionNumber: doc.transactionNumber });
   return doc;
 };
@@ -388,6 +401,14 @@ const verifyPurchaseRequest = async (requestId, note, site, actor) => {
   if (note) doc.memo = [doc.memo, note].filter(Boolean).join('\n');
   doc.updatedBy = actorId(actor);
   await doc.save();
+  await activity.record({
+    site,
+    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+    document: doc,
+    action: ACTIVITY_ACTION.VERIFY,
+    actor,
+    note,
+  });
   logger.info('Permintaan pembelian diverifikasi', { id: doc.id, by: actorId(actor) });
   return doc;
 };
@@ -409,6 +430,14 @@ const returnPurchaseRequest = async (requestId, note, site, actor) => {
   doc.verifiedBy = undefined;
   doc.updatedBy = actorId(actor);
   await doc.save();
+  await activity.record({
+    site,
+    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+    document: doc,
+    action: ACTIVITY_ACTION.RETURN,
+    actor,
+    note,
+  });
   logger.info('Permintaan pembelian dikembalikan', { id: doc.id, by: actorId(actor) });
   return doc;
 };
@@ -431,6 +460,14 @@ const cancelPurchaseRequest = async (requestId, reason, site, actor) => {
   doc.cancelReason = reason;
   doc.updatedBy = actorId(actor);
   await doc.save();
+  await activity.record({
+    site,
+    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+    document: doc,
+    action: ACTIVITY_ACTION.CANCEL,
+    actor,
+    note: reason,
+  });
   logger.info('Permintaan pembelian dibatalkan', { id: doc.id, by: actorId(actor) });
   return doc;
 };
@@ -593,6 +630,15 @@ const submitProcurement = async (requestId, site, actor) => {
   doc.markModified('procurement');
   doc.updatedBy = actorId(actor);
   await doc.save();
+  await activity.record({
+    site,
+    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+    document: doc,
+    action: ACTIVITY_ACTION.SUBMIT,
+    stage: ACTIVITY_STAGE.PROCUREMENT,
+    actor,
+    totalLevels: (doc.approvalPlan || []).length || null,
+  });
   logger.info('Pengadaan diajukan', { id: doc.id, amount });
   return doc;
 };
@@ -638,6 +684,18 @@ const approveProcurement = async (requestId, site, actor, note) => {
     doc.markModified('procurement');
     doc.updatedBy = actorId(actor);
     await doc.save({ session });
+    await activity.recordApproval(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+        document: doc,
+        action: ACTIVITY_ACTION.APPROVE,
+        stage: ACTIVITY_STAGE.PROCUREMENT,
+        actor,
+        note,
+      },
+      { session }
+    );
     await session.commitTransaction();
     logger.info('Pengadaan disetujui', { id: doc.id, by: actorId(actor), final: isLast });
     return doc;
@@ -680,6 +738,7 @@ const rejectProcurement = async (requestId, site, actor, reason) => {
   if (doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
   }
+  const rejectionMeta = activity.rejectionMeta(doc, actor);
   engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
   // the rejected winner cannot win this request again
   rules.recordRejectedWinner(doc.procurement, { by: actorId(actor), reason });
@@ -687,6 +746,16 @@ const rejectProcurement = async (requestId, site, actor, reason) => {
   doc.markModified('procurement');
   doc.updatedBy = actorId(actor);
   await doc.save();
+  await activity.record({
+    site,
+    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+    document: doc,
+    action: ACTIVITY_ACTION.REJECT,
+    stage: ACTIVITY_STAGE.PROCUREMENT,
+    actor,
+    note: reason,
+    ...rejectionMeta,
+  });
   logger.info('Pengadaan ditolak', { id: doc.id, by: actorId(actor) });
   return doc;
 };

@@ -30,6 +30,8 @@ router
   .get(...read, validate(validation.getPaymentRequest), controller.getPaymentRequest)
   .put(...update, validate(validation.updatePaymentRequest), controller.updatePaymentRequest);
 
+// log of the actions (buat, ajukan, setuju, tolak, batal) with role, step, time and note
+router.get('/:requestId/activity', ...read, validate(validation.getPaymentRequest), controller.getPaymentRequestActivity);
 router.post('/:requestId/submit', ...update, validate(validation.submitPaymentRequest), controller.submitPaymentRequest);
 router.post('/:requestId/approve', ...decide, validate(validation.approvePaymentRequest), controller.approvePaymentRequest);
 router.post('/:requestId/reject', ...decide, validate(validation.rejectPaymentRequest), controller.rejectPaymentRequest);

@@ -1,6 +1,8 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const service = require('./goodsReceipt.service');
 const { printGoodsReceipt } = require('../purchase/purchase.print');
 
@@ -55,4 +57,10 @@ module.exports.printGoodsReceipt = catchAsync(async (req, res) => {
     'Content-Length': buffer.length,
   });
   return res.send(buffer);
+});
+
+module.exports.getGoodsReceiptActivity = catchAsync(async (req, res) => {
+  const doc = await service.getGoodsReceiptById(id(req), req.site.id);
+  const log = await activity.listFor(req.site.id, ACTIVITY_DOC_TYPE.GOODS_RECEIPT, doc._id);
+  return ApiResponse.success(res, httpStatus.OK, 'Riwayat tindakan penerimaan', log);
 });

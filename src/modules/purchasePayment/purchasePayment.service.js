@@ -9,6 +9,7 @@ const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL, PAYMENT_VOIDABLE_STATUSES } = requ
 const { PurchasePaymentRequest } = require('./paymentRequest.model');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
 const { buildPaymentJournalLines } = require('./purchasePayment.journal');
+const { pendingLines, voucherIdsOf, statusFromVouchers } = require('./paymentRequest.vouchers');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
 const { billRemaining, billStatusAfterSettlement } = require('../purchaseBill/purchaseBill.calc');
@@ -131,80 +132,165 @@ const assertAccountsExist = async ({ depositAccount, paymentMethod }, site) => {
   }
 };
 
-/** Voucher lines of the requests: one per down payment, one per bill of a settlement. */
-const itemsOf = (requests) =>
+/** Voucher lines of the requests for one vendor: one per down payment, one per bill of a settlement not on a voucher yet. */
+const itemsOf = (requests, vendorId) =>
   requests.flatMap((request) =>
-    request.kind === PAYMENT_REQUEST_KIND.DP
-      ? [
-          {
-            paymentRequest: request._id,
-            kind: request.kind,
-            purchaseOrder: idOf(request.purchaseOrder),
-            amount: request.amount,
-          },
-        ]
-      : request.items.map((i) => ({ paymentRequest: request._id, kind: request.kind, bill: idOf(i.bill), amount: i.amount }))
+    pendingLines(request)
+      .filter((line) => sameId(line.vendor, vendorId))
+      .map((line) =>
+        line.dp
+          ? { paymentRequest: request._id, kind: request.kind, purchaseOrder: line.purchaseOrder, amount: line.amount }
+          : { paymentRequest: request._id, kind: request.kind, bill: line.bill, amount: line.amount }
+      )
   );
 
+/** The requests of a voucher request, approved and found. @throws {ApiError} 404 / 400 */
+const loadApprovedRequests = async (paymentRequests, site, session) => {
+  const ids = [...new Set(paymentRequests.map(String))];
+  const requests = await PurchasePaymentRequest.find({ _id: { $in: ids }, site }).session(session);
+  if (requests.length !== ids.length) throw new ApiError(httpStatus.NOT_FOUND, 'Payment request tidak ditemukan');
+  requests.forEach((r) => {
+    if (r.status !== PAYMENT_REQUEST_STATUS.APPROVED) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Payment request ${r.transactionNumber} belum disetujui atau sudah diproses`
+      );
+    }
+  });
+  return requests;
+};
+
+/** Set the status of requests from their vouchers (a voucher issued, paid or voided) and save them. */
+const syncRequests = async (requests, userId, session) => {
+  const voucherIds = [...new Set(requests.flatMap((r) => voucherIdsOf(r)))];
+  const vouchers = voucherIds.length
+    ? await PurchasePayment.find({ _id: { $in: voucherIds } })
+        .setOptions({ autopopulate: false })
+        .select('status')
+        .session(session)
+    : [];
+  const statusOf = new Map(vouchers.map((v) => [String(v._id), v.status]));
+  // eslint-disable-next-line no-restricted-syntax
+  for (const request of requests) {
+    const status = statusFromVouchers(request, statusOf);
+    request.status = status;
+    request.paidAt = status === PAYMENT_REQUEST_STATUS.PAID ? request.paidAt || new Date() : null;
+    request.updatedBy = userId;
+    // eslint-disable-next-line no-await-in-loop
+    await request.save({ session });
+  }
+};
+
 /**
- * The cashier issues a voucher for approved payment requests of one vendor; they become PROCESSED (held by it).
+ * Issue the voucher of one vendor from the lines of the requests that are for that vendor. The lines are marked as held by
+ * the voucher; a request is PROCESSED when every line (of every vendor) has a voucher.
+ */
+const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, session }) => {
+  const vendor = await Contact.findOne({ _id: vendorId, site }).session(session);
+  common.assertComplete(
+    required.voucherIssueErrors(data, vendor),
+    `Payment voucher belum bisa diterbitkan${vendor ? ` (${vendor.displayName})` : ''}`
+  );
+  const items = itemsOf(requests, vendorId);
+  if (items.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada tagihan vendor ini yang siap dibayar');
+  const involved = requests.filter((r) => items.some((i) => String(i.paymentRequest) === String(r._id)));
+  const transactionNumber = await generatePurchaseNumber(site, 'paymentVoucher', { session });
+  const [doc] = await PurchasePayment.create(
+    [
+      {
+        site,
+        transactionNumber,
+        transactionDate: data.transactionDate,
+        vendor: vendorId,
+        paymentRequests: involved.map((r) => r._id),
+        items,
+        totalAmount: round(
+          items.reduce((sum, i) => sum + i.amount, 0),
+          2
+        ),
+        paymentMethod: data.paymentMethod || null,
+        depositAccount: data.depositAccount || null,
+        referenceNumber: data.referenceNumber,
+        tags: data.tags,
+        memo: data.memo,
+        status: PAYMENT_STATUS.DRAFT,
+        createdBy: userId,
+        updatedBy: userId,
+      },
+    ],
+    { session }
+  );
+  involved.forEach((request) => {
+    if (request.kind === PAYMENT_REQUEST_KIND.DP) {
+      // eslint-disable-next-line no-param-reassign
+      request.paymentVoucher = doc._id;
+    } else {
+      request.items.forEach((item) => {
+        const own = !item.voucher && sameId(item.vendor || request.vendor, vendorId);
+        // eslint-disable-next-line no-param-reassign
+        if (own) item.voucher = doc._id;
+      });
+      if (!request.paymentVoucher) request.paymentVoucher = doc._id;
+    }
+    request.paymentVouchers.push(doc._id);
+  });
+  await syncRequests(involved, userId, session);
+  logger.info('Payment voucher diterbitkan', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
+  return doc;
+};
+
+/**
+ * The cashier issues a voucher of one vendor for approved payment requests. A request of several vendors needs `vendor`
+ * (only that vendor's bills go on the voucher); `createPurchasePaymentsByVendor` issues one voucher per vendor at once.
  */
 const createPurchasePayment = async (data, site, userId) => {
   await assertAccountsExist(data, site);
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
-    const ids = [...new Set(data.paymentRequests.map(String))];
-    const requests = await PurchasePaymentRequest.find({ _id: { $in: ids }, site }).session(session);
-    if (requests.length !== ids.length) throw new ApiError(httpStatus.NOT_FOUND, 'Payment request tidak ditemukan');
-    requests.forEach((r) => {
-      if (r.status !== PAYMENT_REQUEST_STATUS.APPROVED) {
+    const requests = await loadApprovedRequests(data.paymentRequests, site, session);
+    const vendors = [...new Set(requests.flatMap((r) => pendingLines(r).map((l) => String(l.vendor))))];
+    let vendorId = data.vendor;
+    if (!vendorId) {
+      if (vendors.length > 1) {
         throw new ApiError(
           httpStatus.BAD_REQUEST,
-          `Payment request ${r.transactionNumber} belum disetujui atau sudah diproses`
+          'Payment request ini untuk beberapa vendor. Pilih vendornya, atau terbitkan satu payment voucher per vendor sekaligus'
         );
       }
-      if (!sameId(r.vendor, requests[0].vendor)) {
-        throw new ApiError(httpStatus.BAD_REQUEST, 'Satu payment voucher hanya untuk payment request vendor yang sama');
-      }
-    });
-    const vendor = await Contact.findOne({ _id: idOf(requests[0].vendor), site }).session(session);
-    common.assertComplete(required.voucherIssueErrors(data, vendor), 'Payment voucher belum bisa diterbitkan');
-    const items = itemsOf(requests);
-    const transactionNumber = await generatePurchaseNumber(site, 'paymentVoucher', { session });
-    const [doc] = await PurchasePayment.create(
-      [
-        {
-          site,
-          transactionNumber,
-          transactionDate: data.transactionDate,
-          vendor: idOf(requests[0].vendor),
-          paymentRequests: requests.map((r) => r._id),
-          items,
-          totalAmount: round(
-            items.reduce((sum, i) => sum + i.amount, 0),
-            2
-          ),
-          paymentMethod: data.paymentMethod || null,
-          depositAccount: data.depositAccount || null,
-          referenceNumber: data.referenceNumber,
-          tags: data.tags,
-          memo: data.memo,
-          status: PAYMENT_STATUS.DRAFT,
-          createdBy: userId,
-          updatedBy: userId,
-        },
-      ],
-      { session }
-    );
-    await PurchasePaymentRequest.updateMany(
-      { _id: { $in: requests.map((r) => r._id) } },
-      { $set: { status: PAYMENT_REQUEST_STATUS.PROCESSED, paymentVoucher: doc._id, updatedBy: userId } },
-      { session }
-    );
+      [vendorId] = vendors;
+    }
+    const doc = await issueVoucherInSession({ vendorId, requests, data, site, userId, session });
     await session.commitTransaction();
-    logger.info('Payment voucher diterbitkan', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
     return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/**
+ * Issue one voucher for each vendor of the payment requests, in one transaction (all or none). The payment stays per
+ * vendor even when the vendors share one request.
+ * @returns {Promise<PurchasePayment[]>} the vouchers, one per vendor
+ */
+const createPurchasePaymentsByVendor = async (data, site, userId) => {
+  await assertAccountsExist(data, site);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const requests = await loadApprovedRequests(data.paymentRequests, site, session);
+    const vendors = [...new Set(requests.flatMap((r) => pendingLines(r).map((l) => String(l.vendor))))];
+    const docs = [];
+    // eslint-disable-next-line no-restricted-syntax
+    for (const vendorId of vendors) {
+      // eslint-disable-next-line no-await-in-loop
+      docs.push(await issueVoucherInSession({ vendorId, requests, data, site, userId, session }));
+    }
+    await session.commitTransaction();
+    return docs;
   } catch (error) {
     await session.abortTransaction();
     throw error;
@@ -363,11 +449,6 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       await bill.save({ session });
     }
     const paidAt = new Date();
-    await PurchasePaymentRequest.updateMany(
-      { _id: { $in: doc.paymentRequests } },
-      { $set: { status: PAYMENT_REQUEST_STATUS.PAID, paidAt, updatedBy: actor.id } },
-      { session }
-    );
 
     Object.assign(doc, {
       depositAccount,
@@ -379,6 +460,8 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       updatedBy: actor.id,
     });
     await doc.save({ session });
+    // a request is PAID when every voucher of it (one per vendor) is paid
+    await syncRequests(requests, actor.id, session);
     await orderService.refreshOrderStatus(
       bills.flatMap((b) => b.purchaseOrders),
       site,
@@ -441,16 +524,22 @@ const voidPurchasePayment = async (paymentId, reason, site, userId) => {
       }
       orderIds = bills.flatMap((b) => b.purchaseOrders);
     }
-    await PurchasePaymentRequest.updateMany(
-      { _id: { $in: requests.map((r) => r._id) } },
-      { $set: { status: PAYMENT_REQUEST_STATUS.APPROVED, paymentVoucher: null, paidAt: null, updatedBy: userId } },
-      { session }
-    );
-
     doc.status = PAYMENT_STATUS.VOID;
     doc.voidReason = reason;
     doc.updatedBy = userId;
     await doc.save({ session });
+    // the lines of this voucher are ready to be paid again; the other vouchers of the request stay
+    requests.forEach((request) => {
+      request.items.forEach((item) => {
+        // eslint-disable-next-line no-param-reassign
+        if (sameId(item.voucher, doc._id)) item.voucher = null;
+      });
+      // eslint-disable-next-line no-param-reassign
+      request.paymentVouchers = request.paymentVouchers.filter((v) => !sameId(v, doc._id));
+      // eslint-disable-next-line no-param-reassign
+      if (sameId(request.paymentVoucher, doc._id)) request.paymentVoucher = request.paymentVouchers[0] || null;
+    });
+    await syncRequests(requests, userId, session);
     await orderService.refreshOrderStatus(orderIds, site, session);
 
     await session.commitTransaction();
@@ -477,6 +566,7 @@ module.exports = {
   toView,
   getPurchasePaymentById,
   createPurchasePayment,
+  createPurchasePaymentsByVendor,
   getPurchasePayments,
   updatePurchasePayment,
   payPurchasePayment,

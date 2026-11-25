@@ -20,6 +20,14 @@ router
   .post(...create, validate(validation.createPurchasePayment), controller.createPurchasePayment)
   .get(...read, validate(validation.getPurchasePayments), controller.getPurchasePayments);
 
+// one voucher per vendor of the payment requests (a request may hold several vendors); before `/:paymentId`
+router.post(
+  '/by-vendor',
+  ...create,
+  validate(validation.createPurchasePaymentsByVendor),
+  controller.createPurchasePaymentsByVendor
+);
+
 router
   .route('/:paymentId')
   .get(...read, validate(validation.getPurchasePayment), controller.getPurchasePayment)

@@ -36,6 +36,8 @@ router
   .get(...read, validate(validation.getPurchaseRequests), controller.getPurchaseRequests);
 
 router.get('/:requestId/print', ...read, validate(validation.getPurchaseRequest), controller.printPurchaseRequest);
+// log of the actions (ajukan, verifikasi, kembalikan, setuju, tolak, batal) with role, step, time and note
+router.get('/:requestId/activity', ...read, validate(validation.getPurchaseRequest), controller.getPurchaseRequestActivity);
 router
   .route('/:requestId')
   .get(...read, validate(validation.getPurchaseRequest), controller.getPurchaseRequest)

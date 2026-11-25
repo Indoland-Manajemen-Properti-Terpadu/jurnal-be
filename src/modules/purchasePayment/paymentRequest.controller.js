@@ -1,6 +1,8 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const service = require('./paymentRequest.service');
 
 const id = (req) => req.params.requestId;
@@ -49,4 +51,10 @@ module.exports.cancelPaymentRequest = catchAsync(async (req, res) => {
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
   const doc = await service.addPaymentRequestAttachments(id(req), req.files, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', await view(doc, req));
+});
+
+module.exports.getPaymentRequestActivity = catchAsync(async (req, res) => {
+  const doc = await service.getPaymentRequestById(id(req), req.site.id);
+  const log = await activity.listFor(req.site.id, ACTIVITY_DOC_TYPE.PAYMENT_REQUEST, doc._id);
+  return ApiResponse.success(res, httpStatus.OK, 'Riwayat tindakan payment request', log);
 });

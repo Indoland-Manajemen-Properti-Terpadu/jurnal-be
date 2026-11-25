@@ -2,6 +2,8 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_ACTION, ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const { round } = require('../../utils/math');
 const { GoodsReceipt } = require('./goodsReceipt.model');
 const { GR_STATUS, GR_STATUS_LABEL, GR_KIND, GR_KIND_LABEL } = require('./goodsReceipt.constant');
@@ -356,6 +358,17 @@ const createGoodsReceipt = async (data, site, userId, files = []) => {
     await po.save({ session });
     await receipt.save({ session });
     await orderService.refreshOrderStatus([po._id], site, session);
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.GOODS_RECEIPT,
+        document: receipt,
+        action: kind === GR_KIND.SERVICE ? ACTIVITY_ACTION.SUBMIT : ACTIVITY_ACTION.CREATE,
+        actor: userId,
+        totalLevels: (receipt.approvalPlan || []).length || null,
+      },
+      { session }
+    );
 
     await session.commitTransaction();
     logger.info(`${GR_KIND_LABEL[kind]} dicatat`, {
@@ -394,6 +407,17 @@ const approveGoodsReceipt = async (receiptId, site, actor, note) => {
     receipt.updatedBy = actor.id;
     await receipt.save({ session });
     if (isLast) await orderService.refreshOrderStatus([receipt.purchaseOrder], site, session);
+    await activity.recordApproval(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.GOODS_RECEIPT,
+        document: receipt,
+        action: ACTIVITY_ACTION.APPROVE,
+        actor,
+        note,
+      },
+      { session }
+    );
     await session.commitTransaction();
     logger.info('BAPP disetujui', { id: receipt.id, by: actor.id, final: isLast });
     return receipt;
@@ -413,6 +437,7 @@ const rejectGoodsReceipt = async (receiptId, site, actor, reason) => {
   try {
     const receipt = await getGoodsReceiptById(receiptId, site, { session });
     common.assertStatus(receipt, [GR_STATUS.PENDING_APPROVAL], 'BAPP tidak sedang menunggu persetujuan');
+    const rejectionMeta = activity.rejectionMeta(receipt, actor);
     engine.recordRejection(receipt, actor, reason, { segregation });
     const po = await getOrder(receipt.purchaseOrder, site, session);
     holdPending(po, receipt, -1);
@@ -420,6 +445,18 @@ const rejectGoodsReceipt = async (receiptId, site, actor, reason) => {
     receipt.status = GR_STATUS.REJECTED;
     receipt.updatedBy = actor.id;
     await receipt.save({ session });
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.GOODS_RECEIPT,
+        document: receipt,
+        action: ACTIVITY_ACTION.REJECT,
+        actor,
+        note: reason,
+        ...rejectionMeta,
+      },
+      { session }
+    );
     await session.commitTransaction();
     logger.info('BAPP ditolak', { id: receipt.id, by: actor.id });
     return receipt;
@@ -459,6 +496,17 @@ const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
     await po.save({ session });
     receipt.updatedBy = userId;
     await receipt.save({ session });
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.GOODS_RECEIPT,
+        document: receipt,
+        action: ACTIVITY_ACTION.SUBMIT,
+        actor: userId,
+        totalLevels: (receipt.approvalPlan || []).length || null,
+      },
+      { session }
+    );
     await session.commitTransaction();
     logger.info('BAPP diajukan ulang', { id: receipt.id, by: userId });
     return receipt;
@@ -581,6 +629,17 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
     receipt.updatedBy = userId;
     await receipt.save({ session });
     await orderService.refreshOrderStatus([po._id], site, session);
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.GOODS_RECEIPT,
+        document: receipt,
+        action: ACTIVITY_ACTION.VOID,
+        actor: userId,
+        note: reason,
+      },
+      { session }
+    );
 
     await session.commitTransaction();
     logger.info('Penerimaan dibatalkan', { id: receipt.id, by: userId });

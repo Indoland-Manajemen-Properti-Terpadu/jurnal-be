@@ -1,6 +1,8 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const service = require('./purchaseRequest.service');
 const { printPurchaseRequest } = require('../purchase/purchase.print');
 
@@ -89,4 +91,10 @@ module.exports.printPurchaseRequest = catchAsync(async (req, res) => {
     'Content-Length': buffer.length,
   });
   return res.send(buffer);
+});
+
+module.exports.getPurchaseRequestActivity = catchAsync(async (req, res) => {
+  const doc = await service.getVisibleRequest(id(req), req.site.id, req.user);
+  const log = await activity.listFor(req.site.id, ACTIVITY_DOC_TYPE.PURCHASE_REQUEST, doc._id);
+  return ApiResponse.success(res, httpStatus.OK, 'Riwayat tindakan permintaan pembelian', log);
 });

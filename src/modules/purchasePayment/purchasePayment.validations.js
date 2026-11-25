@@ -18,7 +18,17 @@ module.exports.createPurchasePayment = {
   body: Joi.object().keys({
     ...paymentFields,
     transactionDate: Joi.date().required(),
-    // approved payment requests of one vendor
+    // approved payment requests; a request of several vendors needs `vendor` (the voucher pays that vendor's bills only)
+    paymentRequests: Joi.array().items(id.required()).min(1).required(),
+    vendor: id,
+  }),
+};
+
+/** One voucher per vendor of the payment requests, issued together. */
+module.exports.createPurchasePaymentsByVendor = {
+  body: Joi.object().keys({
+    ...paymentFields,
+    transactionDate: Joi.date().required(),
     paymentRequests: Joi.array().items(id.required()).min(1).required(),
   }),
 };

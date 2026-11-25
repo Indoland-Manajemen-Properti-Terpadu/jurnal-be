@@ -39,6 +39,8 @@ router
 
 router.get('/:receiptId', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceipt);
 router.get('/:receiptId/print', ...read, validate(validation.getGoodsReceipt), controller.printGoodsReceipt);
+// log of the actions (catat, ajukan, setuju, tolak, batal) with role, step, time and note
+router.get('/:receiptId/activity', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceiptActivity);
 router.post('/:receiptId/approve', ...decide, validate(validation.approveGoodsReceipt), controller.approveGoodsReceipt);
 router.post('/:receiptId/reject', ...decide, validate(validation.rejectGoodsReceipt), controller.rejectGoodsReceipt);
 router.post('/:receiptId/resubmit', ...update, validate(validation.resubmitGoodsReceipt), controller.resubmitGoodsReceipt);
