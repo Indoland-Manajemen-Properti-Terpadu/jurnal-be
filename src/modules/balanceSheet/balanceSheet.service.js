@@ -20,6 +20,8 @@ const EXPENSE_CATEGORY_IDS = ['HPP', 'BOP', 'BLN'];
 const RETAINED_EARNINGS_CATEGORY_ID = 'EKU';
 const RETAINED_EARNINGS_CATEGORY_NAME = 'Ekuitas';
 const RETAINED_EARNINGS_ACCOUNT_NAME = 'Laba Tahun Berjalan';
+// profit of periods before the running year that no closing journal has moved to retained earnings yet
+const EARLIER_PROFIT_ACCOUNT_NAME = 'Laba Periode Lalu (belum ditutup)';
 
 const normalizeCategoryId = (value) => (value ? `${value}`.trim().toUpperCase() : null);
 
@@ -242,9 +244,20 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     // loss so that both reports can never differ (§3.4 of the profit & loss specification)
   });
 
-  // every journal up to the cutoff, closing journals included: those move the profit of the closed periods to retained
-  // earnings, so what is left is the profit of the running year
-  const netProfit = await profitLossService.getNetProfit({ site, endDate: cutoffDate, includeClosing: true });
+  // The profit of the nominal accounts, split in two lines of the equity. Both come from the profit & loss, so the
+  // report and the balance sheet can never differ (§3.4 of the profit & loss specification):
+  // - "Laba Tahun Berjalan" = the profit & loss of 1 January up to the cutoff, exactly what the report shows;
+  // - the rest = profit of earlier periods that no closing journal has moved to retained earnings yet, so that the
+  //   two lines together still equal every journal up to the cutoff and the sheet keeps balancing.
+  const [totalProfit, currentYearProfit] = await Promise.all([
+    profitLossService.getNetProfit({ site, endDate: cutoffDate, includeClosing: true }),
+    profitLossService.getNetProfit({
+      site,
+      startDate: moment(cutoffDate).startOf('year').toDate(),
+      endDate: cutoffDate,
+    }),
+  ]);
+  const earlierProfit = totalProfit - currentYearProfit;
 
   equity.push({
     accountId: null,
@@ -252,8 +265,18 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
     accountName: RETAINED_EARNINGS_ACCOUNT_NAME,
     categoryId: RETAINED_EARNINGS_CATEGORY_ID,
     categoryName: RETAINED_EARNINGS_CATEGORY_NAME,
-    balance: netProfit,
+    balance: currentYearProfit,
   });
+  if (roundMoney(earlierProfit, precision) !== 0) {
+    equity.push({
+      accountId: null,
+      accountNumber: null,
+      accountName: EARLIER_PROFIT_ACCOUNT_NAME,
+      categoryId: RETAINED_EARNINGS_CATEGORY_ID,
+      categoryName: RETAINED_EARNINGS_CATEGORY_NAME,
+      balance: earlierProfit,
+    });
+  }
 
   const totalCurrentAssets = currentAssets.reduce((sum, item) => sum + item.balance, 0);
   const totalNonCurrentAssets = nonCurrentAssets.reduce((sum, item) => sum + item.balance, 0);

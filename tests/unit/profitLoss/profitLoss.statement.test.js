@@ -172,7 +172,7 @@ describe('exports', () => {
     expect(exporter.display(1878378, 2)).toBe('1.878.378,00');
     expect(exporter.display(-91000, 2)).toBe('(91.000,00)');
     expect(exporter.display(0, 2)).toBe('–');
-    expect(exporter.displayPercent(null)).toBe('–');
+    expect(exporter.displayPercent(null)).toBe('');
     expect(exporter.displayPercent(-0.083)).toBe('(8,3%)');
   });
 

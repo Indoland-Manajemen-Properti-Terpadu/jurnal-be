@@ -58,9 +58,9 @@ const display = (value, precision) => {
   return amount < 0 ? `(${formatMoney(-amount, precision)})` : formatMoney(amount, precision);
 };
 
-/** @returns {string} the change in percent: `12,5%`, `(8,3%)`, `–` when the comparison is 0 */
+/** @returns {string} the change in percent: `12,5%`, `(8,3%)`, empty when the comparison is 0 (as on the screen) */
 const displayPercent = (value) => {
-  if (value === null || value === undefined) return ZERO;
+  if (value === null || value === undefined) return '';
   const percent = Math.round(value * 1000) / 10;
   if (!percent) return ZERO;
   const text = `${Math.abs(percent).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`;

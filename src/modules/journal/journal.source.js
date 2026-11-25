@@ -23,6 +23,10 @@ const MODULE_LABEL = {
   SALE_ADJUSTMENT: 'Penjualan',
   SALE_RETURN: 'Retur Penjualan',
   BANK_RECONCILIATION: 'Rekonsiliasi Bank',
+  STOCK_OPNAME: 'Gudang',
+  STOCK: 'Gudang',
+  EXPENSE_PAYMENT: 'Pembayaran Biaya',
+  EXPENSE: 'Biaya',
   OPENING_BALANCE: 'Saldo Awal',
   PERIOD_CLOSING: 'Tutup Periode',
 };
