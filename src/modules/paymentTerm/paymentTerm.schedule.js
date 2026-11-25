@@ -6,7 +6,7 @@
  * Money is split with `allocate`, so the lines of an item always add up to the item exactly.
  */
 const { ADVANCE_TYPE, BILLING_SPLIT, DUE_BASIS, PERIOD_UNIT } = require('./paymentTerm.constant');
-const { normalizePaymentTerm } = require('./paymentTerm.rules');
+const { normalizePaymentTerm, isAdvanceBilledApart } = require('./paymentTerm.rules');
 const { allocate } = require('../purchase/purchase.calc');
 const { round } = require('../../utils/math');
 
@@ -178,7 +178,8 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
   if (isMilestone) count = Math.max(snapshot.installments || 1, 1);
   if (isRecurring) count = Math.max(snapshot.periods || 1, 1);
   const retention = snapshot.hasRetention ? Number(snapshot.retentionPercent) || 0 : 0;
-  const outsideAdvance = isMilestone && snapshot.advanceOutsideInstallments ? advancePercentOf(snapshot) : 0;
+  // a partial advance with milestones is its own line (faktur DP), also on a snapshot saved before that was the rule
+  const outsideAdvance = isAdvanceBilledApart(snapshot) ? advancePercentOf(snapshot) : 0;
   if (count <= 1 && retention === 0 && outsideAdvance === 0) return full;
 
   const amount = round(Number(item.quantity) * Number(item.unitPrice), precision);
@@ -322,7 +323,8 @@ const dueDateFor = (snapshot, { invoiceDate, receiptDate } = {}) => {
  * @param {number} amount
  * @param {Object} [options] - `{ startDate, precision }`
  * @returns {{rows: Array<{kind: string, seq: number, of: number, label: string, percent: number, amount: number,
- *   periodFrom?: Date, periodTo?: Date, dueAfterMonths?: number}>, percent: number, amount: number}}
+ *   periodFrom?: Date, periodTo?: Date, dueAfterMonths?: number}>, percent: number, amount: number,
+ *   advanceAmount: number, advancePercent: number, afterAdvanceAmount: number, afterAdvancePercent: number}}
  */
 const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } = {}) => {
   const lines = expandOrderLine({ description: '', quantity: 1, unitPrice: amount }, snapshot, { startDate, precision });
@@ -332,16 +334,22 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
     percent: l.schedule.kind === SCHEDULE_KIND.FULL ? 100 : l.schedule.percent,
     amount: round(l.unitPrice, precision),
   }));
+  const sumOf = (list, field, digits) =>
+    round(
+      list.reduce((sum, r) => sum + r[field], 0),
+      digits
+    );
+  const advance = rows.filter((r) => r.kind === SCHEDULE_KIND.ADVANCE);
+  const rest = rows.filter((r) => r.kind !== SCHEDULE_KIND.ADVANCE);
   return {
     rows,
-    percent: round(
-      rows.reduce((sum, r) => sum + r.percent, 0),
-      2
-    ),
-    amount: round(
-      rows.reduce((sum, r) => sum + r.amount, 0),
-      precision
-    ),
+    percent: sumOf(rows, 'percent', 2),
+    amount: sumOf(rows, 'amount', precision),
+    // the faktur DP, and the termin / retensi that follow it: they add up to the amount less the DP exactly
+    advanceAmount: sumOf(advance, 'amount', precision),
+    advancePercent: sumOf(advance, 'percent', 2),
+    afterAdvanceAmount: sumOf(rest, 'amount', precision),
+    afterAdvancePercent: sumOf(rest, 'percent', 2),
   };
 };
 

@@ -43,6 +43,7 @@ const journalService = require('../journal/journal.service');
 const { assertDifferentUser } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
 const { refsOf, pick } = require('../purchase/purchase.refs');
+const { journalsOf } = require('../purchase/purchase.journals');
 const { Tax } = require('../tax/tax.model');
 
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'];
@@ -136,8 +137,27 @@ const linksOf = async (bills, site) => {
   );
 };
 
-/** One bill as the screens need it (see `linksOf`). */
-const toView = async (doc, site) => ({ ...baseView(doc), ...(await linksOf([doc], site)).get(String(doc._id)) });
+/**
+ * The journals of a bill: its verification journal and the journals of the down payments it used, each voided one
+ * with its reversal.
+ */
+const billJournalsOf = (doc, site) =>
+  journalsOf(
+    [
+      { id: doc.journalTransaction, role: 'BILL', label: 'Verifikasi faktur' },
+      ...(doc.creditApplications || [])
+        .filter((a) => a.journalTransaction)
+        .map((a) => ({ id: a.journalTransaction, role: 'ADVANCE', label: 'Potongan uang muka' })),
+    ],
+    site
+  );
+
+/** One bill as the screens need it (see `linksOf`), with its journals. */
+const toView = async (doc, site) => ({
+  ...baseView(doc),
+  ...(await linksOf([doc], site)).get(String(doc._id)),
+  journals: await billJournalsOf(doc, site),
+});
 
 /** Orders and receipts a bill (or its request) refers to, loaded once and kept by id. */
 const loadDocuments = async (lines, site, session) => {
@@ -859,10 +879,18 @@ const openOrderLines = (order, rateOf, which) =>
 /**
  * What can still be billed for a vendor: posted receipts with open lines (`RECEIPT`), or sent orders without
  * receipts and the bill-only lines of other orders (`ORDER`), each with its term so the frontend can keep one term.
+ * `purchaseOrder` (ORDER only, the "Catat faktur DP" button of an order): that order first and `selected`, with the
+ * other orders of its vendor and term that may be billed with it.
  */
-const getBillableSources = async (site, { vendor, source }) => {
+const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
   const filter = { site };
   if (vendor) filter.vendor = vendor;
+  let picked = null;
+  if (purchaseOrder && source === BILL_SOURCE.ORDER) {
+    picked = await PurchaseOrder.findOne({ _id: purchaseOrder, site }).setOptions({ autopopulate: false });
+    if (!picked) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK tidak ditemukan');
+    filter.vendor = idOf(picked.vendor);
+  }
   if (source === BILL_SOURCE.RECEIPT) {
     const receipts = await GoodsReceipt.find({ ...filter, status: GR_STATUS.POSTED }).sort({ transactionDate: 1 });
     const orderIds = [...new Set(receipts.map((r) => String(r.purchaseOrder)))];
@@ -925,8 +953,16 @@ const getBillableSources = async (site, { vendor, source }) => {
       ...sourceTermOf(o.termSnapshot, { description: descriptionOf(o.termSnapshot) }),
       isPriceIncludeTax: !!o.isPriceIncludeTax,
       lines: openOrderLines(o, rateOf, (i) => o.withReceipt === false || isBillOnly(i)),
+      selected: !!picked && String(o._id) === String(picked._id),
     }))
-    .filter((o) => o.lines.length > 0);
+    .map((o) => ({
+      ...o,
+      // open DP lines (faktur DP): paid before anything of the order is received
+      hasAdvance: o.lines.some((l) => l.schedule && l.schedule.kind === SCHEDULE_KIND.ADVANCE),
+    }))
+    .filter((o) => o.lines.length > 0)
+    .filter((o) => !picked || o.termKey === termKey(picked.termSnapshot))
+    .sort((a, b) => Number(b.selected) - Number(a.selected));
 };
 
 /** List bills. `overdue` lists unpaid bills past their due date; `payable` the ones that can still be paid. */

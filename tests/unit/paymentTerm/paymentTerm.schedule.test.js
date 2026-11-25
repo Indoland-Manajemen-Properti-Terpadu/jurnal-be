@@ -124,6 +124,53 @@ describe('expandOrderLine', () => {
   });
 });
 
+describe('down payment with progress terms', () => {
+  const dpProgress = {
+    name: 'DP + termin',
+    advanceType: 'partial',
+    billingSplit: 'milestone',
+    // stored false on an old term: still billed apart
+    advanceOutsideInstallments: false,
+    defaultAdvancePercent: 30,
+    defaultInstallments: 4,
+    defaultDueDays: 30,
+  };
+
+  test.each([0, 2])('the terms add up to the quotation less the DP at precision %p', (precision) => {
+    const snapshot = snapshotOf(dpProgress, { installmentPercents: [10, 20, 30, 40] }).value;
+    const total = 123456789.37;
+    const schedule = scheduleOf(snapshot, total, { precision });
+    const factor = 10 ** precision;
+    const rounded = Math.round(total * factor) / factor;
+    expect(schedule.rows.map((r) => r.kind)).toEqual(['ADVANCE', 'TERM', 'TERM', 'TERM', 'TERM']);
+    expect(schedule.advancePercent).toBe(30);
+    expect(schedule.afterAdvancePercent).toBe(70);
+    expect(schedule.percent).toBe(100);
+    expect(Math.round((schedule.advanceAmount + schedule.afterAdvanceAmount) * factor)).toBe(Math.round(rounded * factor));
+    const terms = schedule.rows.filter((r) => r.kind === 'TERM');
+    const termSum = terms.reduce((sum, r) => sum + r.amount, 0);
+    expect(Math.round(termSum * factor)).toBe(Math.round(schedule.afterAdvanceAmount * factor));
+    expect(Math.round(schedule.afterAdvanceAmount * factor)).toBe(Math.round((rounded - schedule.advanceAmount) * factor));
+  });
+
+  test('with retention, the terms and the retention add up to the quotation less the DP', () => {
+    const snapshot = snapshotOf(
+      { ...dpProgress, hasRetention: true, defaultRetentionPercent: 5, defaultMaintenanceMonths: 6 },
+      { installmentPercents: [25, 25, 25, 25] }
+    ).value;
+    const schedule = scheduleOf(snapshot, 100000000, { precision: 0 });
+    expect(schedule.advanceAmount).toBe(30000000);
+    expect(schedule.afterAdvanceAmount).toBe(70000000);
+    expect(schedule.rows.map((r) => r.amount)).toEqual([30000000, 16250000, 16250000, 16250000, 16250000, 5000000]);
+  });
+
+  test('a term without DP has no DP amount', () => {
+    const schedule = scheduleOf(snapshotOf(milestone).value, 1000, { precision: 0 });
+    expect(schedule.advanceAmount).toBe(0);
+    expect(schedule.afterAdvanceAmount).toBe(1000);
+  });
+});
+
 describe('down payment', () => {
   test('amount is the percent of the order', () => {
     expect(advanceAmountFor(12500000, snapshotOf({ advanceType: 'partial', defaultAdvancePercent: 30 }).value)).toBe(

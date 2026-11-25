@@ -16,6 +16,7 @@ const {
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { advanceLinesOf } = require('../purchaseOrder/purchaseOrder.advance');
 const { PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
@@ -160,6 +161,12 @@ const prepareAdvance = async ({ purchaseOrder, amount, site, excludeId, session 
   );
   if (!(order.advanceAmount > 0)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Termin PO/SPK ini tidak memakai uang muka (DP/CBD)');
+  }
+  if (advanceLinesOf(order).length > 0) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'DP PO/SPK ini ditagih lewat faktur DP: catat faktur dari PO/SPK, lalu ajukan payment request pelunasan faktur itu'
+    );
   }
   const others = await PurchasePaymentRequest.find({
     site,

@@ -12,6 +12,7 @@ const {
   PO_OPEN_STATUSES,
 } = require('./purchaseOrder.constant');
 const { deriveOrderStatus, isBillOnly } = require('./purchaseOrder.status');
+const { advanceStateOf } = require('./purchaseOrder.advance');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
 const rules = require('../purchaseRequest/procurement.rules');
@@ -38,39 +39,80 @@ const getPurchaseOrderById = async (orderId, site, { session } = {}) => {
 };
 
 /**
- * What the order lists and screens show besides the order itself, for several orders at once:
- *   - `purchaseRequestRef`: its request (number, purpose);
- *   - `billedAmount` / `payableAmount`: what its bills hold (with tax) and what is still owed to the vendor for it
- *     ("Hutang ke vendor"; a bill of several orders is shared by what each order holds of it);
- *   - `advance`: the down payment of its term and how much is requested, paid, used by bills and still to request.
+ * The bills, payment requests and vouchers that decide the down payment of orders (see `purchaseOrder.advance.js`).
+ * @returns {Promise<{bills: Array, requests: Array, vouchers: Array}>}
  */
-const summariesOf = async (orders, site) => {
+const advanceDocsOf = async (orderIds, site, session) => {
   // eslint-disable-next-line global-require
   const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
   // eslint-disable-next-line global-require
   const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  // eslint-disable-next-line global-require
+  const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
+  const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': { $in: orderIds }, status: { $ne: 'VOID' } })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber status items total remainingAmount')
+    .session(session || null)
+    .lean();
+  const requests = await PurchasePaymentRequest.find({
+    site,
+    $or: [{ purchaseOrder: { $in: orderIds } }, { 'items.bill': { $in: bills.map((b) => b._id) } }],
+  })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber kind status amount purchaseOrder items paymentVoucher advanceAppliedAmount')
+    .session(session || null)
+    .lean();
+  const voucherIds = requests.map((r) => r.paymentVoucher).filter(Boolean);
+  const vouchers = voucherIds.length
+    ? await PurchasePayment.find({ site, _id: { $in: voucherIds } })
+        .setOptions({ autopopulate: false })
+        .select('transactionNumber status paidAt')
+        .session(session || null)
+        .lean()
+    : [];
+  return { bills, requests, vouchers };
+};
+
+/**
+ * The down payment state of one order: whether a FPB/BAPP may be recorded, and its faktur DP, payment requests and
+ * vouchers. `null` when the order has no DP.
+ */
+const advanceStateFor = async (order, site, session) => {
+  const precision = await common.getPrecision(site);
+  return advanceStateOf(order, await advanceDocsOf([order._id], site, session), precision);
+};
+
+/**
+ * Nothing is received on an order with a down payment before the DP is paid.
+ * @throws {ApiError} 400 with what is still to do for the DP
+ */
+const assertAdvancePaid = async (order, site, session) => {
+  const state = await advanceStateFor(order, site, session);
+  if (state && !state.receiptAllowed) throw new ApiError(httpStatus.BAD_REQUEST, state.receiptBlockReason);
+};
+
+/**
+ * What the order lists and screens show besides the order itself, for several orders at once:
+ *   - `purchaseRequestRef`: its request (number, purpose);
+ *   - `billedAmount` / `payableAmount`: what its bills hold (with tax) and what is still owed to the vendor for it
+ *     ("Hutang ke vendor"; a bill of several orders is shared by what each order holds of it);
+ *   - `advance`: the down payment of its term and how much is requested, paid, used by bills and still to request;
+ *   - `advanceState`: the faktur DP, payment requests and vouchers of the DP and whether a FPB/BAPP may be recorded
+ *     (`null` without DP, see `purchaseOrder.advance.js`).
+ */
+const summariesOf = async (orders, site) => {
   const ids = orders.map((o) => o._id);
   const precision = await common.getPrecision(site);
-  const [requests, bills, advances] = await Promise.all([
+  const [requests, related] = await Promise.all([
     refsOf(
       'PurchaseRequest',
       orders.map((o) => o.purchaseRequest),
       site
     ),
-    PurchaseBill.find({ site, 'items.purchaseOrder': { $in: ids }, status: { $ne: 'VOID' } })
-      .setOptions({ autopopulate: false })
-      .select('status items total remainingAmount')
-      .lean(),
-    PurchasePaymentRequest.find({
-      site,
-      purchaseOrder: { $in: ids },
-      kind: 'DP',
-      status: { $nin: ['CANCELLED', 'REJECTED'] },
-    })
-      .setOptions({ autopopulate: false })
-      .select('status amount advanceAppliedAmount')
-      .lean(),
+    advanceDocsOf(ids, site),
   ]);
+  const { bills } = related;
+  const advances = related.requests.filter((r) => r.kind === 'DP' && !['CANCELLED', 'REJECTED'].includes(r.status));
   const result = new Map();
   orders.forEach((order) => {
     const key = String(order._id);
@@ -98,6 +140,7 @@ const summariesOf = async (orders, site) => {
         used: round(used, precision),
         available: round(Math.max((order.advanceAmount || 0) - requested, 0), precision),
       },
+      advanceState: advanceStateOf(order, related, precision),
       precision,
     });
   });
@@ -438,6 +481,8 @@ const addPurchaseOrderAttachments = async (orderId, files, site) => {
 
 module.exports = {
   toView,
+  advanceStateFor,
+  assertAdvancePaid,
   isBillOnly,
   getPurchaseOrderById,
   createFromProcurement,

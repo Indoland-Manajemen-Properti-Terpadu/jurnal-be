@@ -21,6 +21,13 @@ const isNil = (value) => value === null || value === undefined || value === '';
 const isInt = (value) => Number.isInteger(value);
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
+/**
+ * Whether the advance of a term is its own line (faktur DP) before the instalments: a partial advance with milestones.
+ * @param {{advanceType: string, billingSplit: string}} term
+ */
+const isAdvanceBilledApart = (term = {}) =>
+  term.advanceType === ADVANCE_TYPE.PARTIAL && term.billingSplit === BILLING_SPLIT.MILESTONE;
+
 /** Mechanism fields that `normalizePaymentTerm` returns (besides the descriptive ones it copies). */
 const MECHANISM_FIELDS = [
   'appliesTo',
@@ -126,10 +133,10 @@ const normalizePaymentTerm = (input = {}) => {
     value.defaultPeriods = null;
   }
 
-  // the instalments are split from what is left after the advance: only for an advance plus milestones
-  if (value.advanceType !== ADVANCE_TYPE.PARTIAL || value.billingSplit !== BILLING_SPLIT.MILESTONE) {
-    value.advanceOutsideInstallments = false;
-  }
+  // an advance plus milestones: the advance is billed on its own (faktur DP, paid before the work is received) and the
+  // instalments split what is left after it, so they add up to the order less the advance. Always so, whatever the
+  // input says; any other term has no separate advance line.
+  value.advanceOutsideInstallments = isAdvanceBilledApart(value);
 
   // retention
   if (value.hasRetention && value.billingSplit !== BILLING_SPLIT.MILESTONE) {
@@ -190,7 +197,7 @@ const buildSummary = (term = {}, context) => {
   let billingLabel = 'Sekali tagih';
   if (term.billingSplit === BILLING_SPLIT.MILESTONE) {
     billingLabel = isNil(term.defaultInstallments) ? 'Beberapa termin' : `${term.defaultInstallments} termin`;
-    if (term.advanceOutsideInstallments) billingLabel += ' (di luar uang muka)';
+    if (isAdvanceBilledApart(term)) billingLabel += ' (di luar uang muka)';
     if (term.hasRetention) {
       const months = isNil(term.defaultMaintenanceMonths) ? '' : ` selama ${term.defaultMaintenanceMonths} bulan`;
       billingLabel += ` + retensi ${isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`}${months}`;
@@ -240,4 +247,5 @@ module.exports = {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  isAdvanceBilledApart,
 };

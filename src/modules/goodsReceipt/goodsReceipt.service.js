@@ -21,6 +21,7 @@ const common = require('../purchase/purchase.common');
 const MediasModule = require('../medias');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
+const { journalsOf } = require('../purchase/purchase.journals');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const warehouseService = require('../warehouse/warehouse.service');
 const settingService = require('../setting/setting.service');
@@ -74,6 +75,11 @@ const toView = async (doc, actor, site) => ({
   statusLabel: GR_STATUS_LABEL[doc.status],
   documentLabel: GR_KIND_LABEL[doc.kind],
   ...(await linksOf([doc], site)).get(String(doc._id)),
+  // the accrual journal (a BAPP has one only once approved), and its reversal when the receipt was voided
+  journals: await journalsOf(
+    [{ id: doc.journalTransaction, role: 'RECEIPT', label: `Akrual ${GR_KIND_LABEL[doc.kind] || 'penerimaan'}` }],
+    site
+  ),
 });
 
 const getOrder = async (orderId, site, session) => {
@@ -258,6 +264,7 @@ const holdPending = (po, receipt, sign) => {
  * Record a goods receipt (FPB) or submit a service acceptance (BAPP) for a sent order that is received. A FPB is
  * posted at once with its accrual journal; a BAPP waits for approval with its quantities held on the order.
  * `files` are the uploaded attachments (multipart field `attachments`): the signed BAPP is required for a BAPP.
+ * An order with a down payment is received only after its DP is paid.
  */
 const createGoodsReceipt = async (data, site, userId, files = []) => {
   const precision = await common.getPrecision(site);
@@ -273,6 +280,8 @@ const createGoodsReceipt = async (data, site, userId, files = []) => {
     if (po.withReceipt === false) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK ini tidak memakai FPB/BAPP: catat fakturnya langsung dari PO/SPK');
     }
+    // an order with a down payment is received only after the DP is paid (faktur DP or DP payment request)
+    await orderService.assertAdvancePaid(po, site, session);
     const kind = po.isService ? GR_KIND.SERVICE : GR_KIND.GOODS;
     common.assertComplete(
       required.receiptErrors({ isService: kind === GR_KIND.SERVICE, ...data, fileCount: files.length }),

@@ -24,6 +24,7 @@ const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
+const { journalsOf } = require('../purchase/purchase.journals');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'];
 
@@ -74,7 +75,12 @@ const linesOf = async (vouchers, site) => {
 
 const baseView = (doc) => ({ ...doc.toJSON(), statusLabel: PAYMENT_STATUS_LABEL[doc.status] });
 
-const toView = async (doc, site) => ({ ...baseView(doc), ...(await linesOf([doc], site)).get(String(doc._id)) });
+/** One voucher as the screens need it, with its payment journal (and its reversal when voided after paying). */
+const toView = async (doc, site) => ({
+  ...baseView(doc),
+  ...(await linesOf([doc], site)).get(String(doc._id)),
+  journals: await journalsOf([{ id: doc.journalTransaction, role: 'PAYMENT', label: 'Pembayaran' }], site),
+});
 
 const assertAccountsExist = async ({ depositAccount, paymentMethod }, site) => {
   if (depositAccount) {

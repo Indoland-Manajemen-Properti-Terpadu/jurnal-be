@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Jurnal BE - Pembelian (FPPBJ sampai Payment Voucher)",
-    "description": "FPPBJ -> verifikasi Accounting -> pengadaan (bidding/vendor tunggal) -> approval pengadaan (Chief Finance, lalu Building Manager) -> PO/SPK otomatis -> kirim ke vendor -> FPB (barang) / BAPP (jasa, dengan approval) -> faktur (dari penerimaan, dari PO/SPK, atau tanpa PO) -> Payment Request (DP atau pelunasan, dengan approval) -> Payment Voucher -> bayar (jurnal).\n\nPakai environment \"Jurnal BE - Pembelian\". Isi `token` (pemohon/Accounting), `approverToken` (Chief Finance, juga dipakai sebagai kasir/verifikator) dan `approver2Token` (Building Manager), serta id master data: `vendorId` dan `vendor2Id` (Supplier), `productId`, `taxId`, `paymentTermId` (sekali tagih), `dpTermId` (DP + termin), `paymentMethodId`, `expenseAccountId`, `bankAccountId`. Bila pemisahan tugas (Pengaturan > Umum) aktif, pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri. Jangan menyimpan token di file ini.\n\nJalankan tiap folder berurutan dengan Collection Runner; id antar request diteruskan lewat variabel koleksi. Data pembelian lama dibersihkan dengan `npm run purchase:reset -- --apply`.\n\nField wajib mengikuti prototipe: draf boleh belum lengkap, langkah berikutnya (ajukan, setujui, verifikasi, bayar) menolak dengan 400 dan `data: [{ field, message }]`. Request bertanda \"(pilih berkas)\" butuh berkas yang dipilih manual sebelum dikirim; PV juga butuh rekening bank vendor di Kontak.",
+    "description": "FPPBJ -> verifikasi Accounting -> pengadaan (bidding/vendor tunggal) -> approval pengadaan (Chief Finance, lalu Building Manager) -> PO/SPK otomatis -> kirim ke vendor -> FPB (barang) / BAPP (jasa, dengan approval) -> faktur (dari penerimaan, dari PO/SPK, atau tanpa PO) -> faktur DP dari PO/SPK (DP + termin: dibayar sebelum FPB/BAPP) -> Payment Request (pelunasan, atau DP untuk termin lain; dengan approval) -> Payment Voucher -> bayar (jurnal).\n\nPakai environment \"Jurnal BE - Pembelian\". Isi `token` (pemohon/Accounting), `approverToken` (Chief Finance, juga dipakai sebagai kasir/verifikator) dan `approver2Token` (Building Manager), serta id master data: `vendorId` dan `vendor2Id` (Supplier), `productId`, `taxId`, `paymentTermId` (sekali tagih), `dpTermId` (DP + termin), `paymentMethodId`, `expenseAccountId`, `bankAccountId`. Bila pemisahan tugas (Pengaturan > Umum) aktif, pembuat dokumen tidak boleh menyetujui, memverifikasi, membayar, atau memposting dokumennya sendiri. Jangan menyimpan token di file ini.\n\nJalankan tiap folder berurutan dengan Collection Runner; id antar request diteruskan lewat variabel koleksi. Data pembelian lama dibersihkan dengan `npm run purchase:reset -- --apply`.\n\nField wajib mengikuti prototipe: draf boleh belum lengkap, langkah berikutnya (ajukan, setujui, verifikasi, bayar) menolak dengan 400 dan `data: [{ field, message }]`. Request bertanda \"(pilih berkas)\" butuh berkas yang dipilih manual sebelum dikirim; PV juga butuh rekening bank vendor di Kontak.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -1953,6 +1953,11 @@
                   "  const q = pm.response.json().data.procurement.quotes;",
                   "  pm.collectionVariables.set('quoteId', q[0].id || q[0]._id);",
                   "  if (q[1]) pm.collectionVariables.set('quote2Id', q[1].id || q[1]._id);",
+                  "}",
+                  "{",
+                  "  const s = pm.response.json().data.procurementView.quotes[0].termSchedule;",
+                  "  pm.test('termin = nilai penawaran - DP', () => pm.expect(s.afterAdvanceAmount).to.eql(s.amount - s.advanceAmount));",
+                  "  pm.test('baris DP pertama', () => pm.expect(s.rows[0].kind).to.eql('ADVANCE'));",
                   "}"
                 ]
               }
@@ -2285,7 +2290,338 @@
           ]
         },
         {
-          "name": "Payment Request: DP SPK",
+          "name": "BAPP sebelum DP dibayar: ditolak 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/goods-receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "goods-receipts"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"transactionDate\": \"2026-11-03\",\n  \"deliveryNote\": \"BAPP-RNV-00\",\n  \"items\": [\n    {\n      \"purchaseOrderItem\": \"{{poItemId}}\",\n      \"receivedQty\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Catat FPB/BAPP baru bisa setelah faktur DP PO/SPK dibayar."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('menyebut faktur DP', () => pm.expect(pm.response.json().message).to.include('faktur DP'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SPK: info DP (belum ditagih)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "{",
+                  "  const s = pm.response.json().data.advanceState;",
+                  "  pm.test('DP ditagih lewat faktur', () => pm.expect(s.mode).to.eql('BILL'));",
+                  "  pm.test('langkah: catat faktur DP', () => pm.expect(s.step).to.eql('CREATE_BILL'));",
+                  "  pm.test('tombol Catat faktur DP aktif', () => pm.expect(s.canCreateBill).to.eql(true));",
+                  "  pm.test('BAPP belum boleh', () => pm.expect(s.receiptAllowed).to.eql(false));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur DP: sumber dari SPK (tombol Catat faktur DP)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/sources?source=ORDER&purchaseOrder={{poId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "sources"
+              ],
+              "query": [
+                {
+                  "key": "source",
+                  "value": "ORDER"
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "Dipanggil saat tombol \"Catat faktur DP\" di detail PO/SPK diklik: sumber ORDER, SPK ini otomatis terpilih, PO/SPK lain dengan vendor dan termin yang sama boleh dicentang."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "{",
+                  "  const list = pm.response.json().data;",
+                  "  pm.test('SPK ini paling atas dan terpilih', () => pm.expect(list[0].selected).to.eql(true));",
+                  "  pm.test('berisi baris DP', () => pm.expect(list[0].hasAdvance).to.eql(true));",
+                  "  pm.test('PO/SPK lain di daftar: vendor dan termin sama', () => list.forEach((o) => pm.expect(o.termKey).to.eql(list[0].termKey)));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur DP (draf) dari SPK",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"ORDER\",\n  \"transactionDate\": \"2026-11-03\",\n  \"purchaseOrders\": [\n    \"{{poId}}\"\n  ],\n  \"vendorInvoiceNumber\": \"INV-RNV-DP\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "{",
+                  "  const idOf = (o) => (o && (o.id || o._id));",
+                  "  const d = pm.response.json().data;",
+                  "  const v = idOf(d);",
+                  "  pm.test('menyimpan dpBillId', () => pm.expect(v, 'dpBillId').to.be.ok);",
+                  "  pm.collectionVariables.set('dpBillId', v);",
+                  "}",
+                  "pm.test('baris DP', () => pm.expect(pm.response.json().data.items.length).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur DP: unggah invoice vendor (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{dpBillId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{dpBillId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "attachments",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "VENDOR_INVOICE",
+                  "type": "text"
+                }
+              ]
+            },
+            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur DP: verifikasi (jurnal hutang)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{dpBillId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{dpBillId}}",
+                "verify"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('jurnal verifikasi tampil', () => pm.expect(pm.response.json().data.journals[0].role).to.eql('BILL'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Payment Request: pelunasan faktur DP",
           "request": {
             "method": "POST",
             "header": [
@@ -2315,7 +2651,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"kind\": \"DP\",\n  \"transactionDate\": \"2026-11-03\",\n  \"purchaseOrder\": \"{{poId}}\"\n}",
+              "raw": "{\n  \"kind\": \"SETTLEMENT\",\n  \"transactionDate\": \"2026-11-03\",\n  \"items\": [\n    {\n      \"bill\": \"{{dpBillId}}\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2343,57 +2679,7 @@
           ]
         },
         {
-          "name": "Payment Request DP: unggah invoice proforma (pilih berkas)",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/purchase-payment-requests/{{dpRequestId}}/attachments",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "purchase-payment-requests",
-                "{{dpRequestId}}",
-                "attachments"
-              ]
-            },
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
-            },
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                {
-                  "key": "attachments",
-                  "type": "file",
-                  "src": []
-                }
-              ]
-            },
-            "description": "Pilih berkas di field `attachments` sebelum mengirim (tidak bisa otomatis di Collection Runner). Invoice proforma wajib sebelum Payment Request DP diajukan."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Payment Request DP: ajukan",
+          "name": "Payment Request faktur DP: ajukan",
           "request": {
             "method": "POST",
             "header": [
@@ -2437,7 +2723,7 @@
           ]
         },
         {
-          "name": "Payment Request DP: setujui 1",
+          "name": "Payment Request faktur DP: setujui 1",
           "request": {
             "method": "POST",
             "header": [
@@ -2490,7 +2776,7 @@
           ]
         },
         {
-          "name": "Payment Request DP: setujui 2",
+          "name": "Payment Request faktur DP: setujui 2",
           "request": {
             "method": "POST",
             "header": [
@@ -2543,7 +2829,7 @@
           ]
         },
         {
-          "name": "PV DP: terbitkan",
+          "name": "PV faktur DP: terbitkan",
           "request": {
             "method": "POST",
             "header": [
@@ -2601,7 +2887,7 @@
           ]
         },
         {
-          "name": "PV DP: unggah bukti transfer (pilih berkas)",
+          "name": "PV faktur DP: unggah bukti transfer (pilih berkas)",
           "request": {
             "method": "POST",
             "header": [],
@@ -2651,7 +2937,7 @@
           ]
         },
         {
-          "name": "PV DP: bayar (Dr Uang Muka, Cr Kas)",
+          "name": "PV faktur DP: bayar (Dr Hutang, Cr Kas)",
           "request": {
             "method": "POST",
             "header": [
@@ -2697,7 +2983,57 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('jurnal pembayaran tampil', () => pm.expect(pm.response.json().data.journals[0].role).to.eql('PAYMENT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SPK: info DP (lunas, BAPP boleh dicatat)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "{",
+                  "  const s = pm.response.json().data.advanceState;",
+                  "  pm.test('DP lunas', () => pm.expect(s.paid).to.eql(true));",
+                  "  pm.test('BAPP boleh dicatat', () => pm.expect(s.receiptAllowed).to.eql(true));",
+                  "  pm.test('faktur, PR, dan PV DP tercantum', () => { pm.expect(s.bills.length).to.eql(1); pm.expect(s.paymentRequests.length).to.eql(1); pm.expect(s.paymentVouchers.length).to.eql(1); });",
+                  "}"
                 ]
               }
             }
@@ -2931,7 +3267,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('status dokumen POSTED', () => pm.expect(pm.response.json().data.status).to.eql('POSTED'));"
+                  "pm.test('status dokumen POSTED', () => pm.expect(pm.response.json().data.status).to.eql('POSTED'));",
+                  "pm.test('jurnal akrual BAPP tampil', () => pm.expect(pm.response.json().data.journals[0].role).to.eql('RECEIPT'));"
                 ]
               }
             }
@@ -3111,7 +3448,7 @@
           ]
         },
         {
-          "name": "Faktur termin 1: verifikasi, DP dipotong otomatis",
+          "name": "Faktur termin 1: verifikasi (DP sudah ditagih terpisah)",
           "request": {
             "method": "POST",
             "header": [
@@ -3158,7 +3495,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('uang muka terpakai', () => pm.expect(pm.response.json().data.creditAppliedAmount).to.be.above(0));"
+                  "pm.test('tidak ada potongan DP', () => pm.expect(pm.response.json().data.creditAppliedAmount || 0).to.eql(0));",
+                  "pm.test('jurnal verifikasi tampil', () => pm.expect(pm.response.json().data.journals.length).to.be.above(0));"
                 ]
               }
             }

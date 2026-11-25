@@ -60,7 +60,8 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 - Harga final (`lines[].finalPrice`) hanya untuk vendor tunggal; pada bidding harga final dikosongkan saat disimpan dan pemenang diputuskan dari harga penawaran. Alasan pemilihan dan catatan negosiasi bidding masuk ke `reason`; bukti negosiasi diunggah dengan `POST /purchase-requests/:id/attachments` (`target: negotiation`, boleh beberapa berkas) dan tampil di `procurement.negotiationAttachments`.
 - Diskon penawaran: `discountType` (`nominal` rupiah / `percentage` persen dari subtotal) + `discountValue`; `discountAmount` lama (rupiah) tetap dibaca bila `discountType` tidak dikirim.
 - Penawaran menyimpan salinan termin pembayaran (`termSnapshot`) dan `withReceipt` (apakah pakai FPB/BAPP).
-- `termOverrides` per penawaran: DP, jumlah termin + persen tiap termin (harus berjumlah 100, hanya termin bertahap), tempo, jumlah periode dan `periodUnit` (termin berulang), retensi. `procurementView.quotes[].termSchedule` (`scheduleOf`) memberi jadwal tiap DP/termin/periode/retensi: persen dari total (jumlahnya tepat 100) dan nominal (jumlahnya tepat total, pembulatan sama dengan baris PO/SPK).
+- `termOverrides` per penawaran: DP, jumlah termin + persen tiap termin (harus berjumlah 100, hanya termin bertahap), tempo, jumlah periode dan `periodUnit` (termin berulang), retensi. `procurementView.quotes[].termSchedule` (`scheduleOf`) memberi jadwal tiap DP/termin/periode/retensi: persen dari total (jumlahnya tepat 100) dan nominal (jumlahnya tepat total, pembulatan sama dengan baris PO/SPK), plus `advanceAmount`/`advancePercent` (DP) dan `afterAdvanceAmount`/`afterAdvancePercent` (termin + retensi setelah DP).
+- **DP + termin progres** (DP sebagian dengan termin bertahap): DP selalu menjadi baris `ADVANCE` tersendiri (faktur DP) dan termin membagi sisanya, jadi total termin + retensi = nilai penawaran - DP. `advanceOutsideInstallments` di master tidak lagi bisa dimatikan untuk kombinasi ini (`isAdvanceBilledApart`), termasuk snapshot lama.
 - Detail FPPBJ mengembalikan `procurementView`: total dan skor tiap penawaran, termurah, minimal penawaran, dan `submitErrors`.
 
 **PO / SPK** dibuat otomatis sebagai draf saat approval pengadaan tingkat terakhir, dalam transaksi yang sama (seperti prototipe); FPPBJ langsung `COMPLETED` dan respons approval berisi `purchaseOrders`. "Buat pesanan" (`POST /purchase-requests/:id/procurement/orders`) hanya cadangan untuk pengadaan disetujui yang belum punya pesanan (`GET /purchase-requests?readyForOrder=true`). Tidak ada PO manual tanpa pengadaan. SPK bila semua item jasa. Baris dipecah menurut termin (`paymentTerm.schedule.js`): sekali tagih (`FULL`), termin (`TERM`), berkala (`PERIOD` dengan tanggal periode), retensi (`RETENTION`, ditagih setelah masa pemeliharaan), dan uang muka di luar termin (`ADVANCE`). Ongkos kirim menjadi baris `billOnly` ke akun `purchase_shipping`. PO draf hanya bisa diubah tanggal, gudang, alamat, dan catatan; harga mengikuti pengadaan. Void PO mengembalikan FPPBJ ke pengadaan (draf).
@@ -71,12 +72,18 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 
 **Kirim ke vendor** (`POST /purchase-orders/:id/send`) punya dua opsi. `{ sendEmail: false, note? }` hanya mengubah status menjadi `SENT` (PDF dikirim ke vendor dengan cara lain). `{ sendEmail: true (default), to?, cc?, note? }` mengirim email berisi PDF PO/SPK ke email vendor di Kontak (atau alamat `to`) dengan CC dan pesan opsional, lalu mengubah status menjadi `SENT`; bila email vendor kosong, SMTP belum diatur, atau email gagal, PO tetap draf dan respons menjelaskan sebabnya. `sentByEmail` di PO menunjukkan cara mana yang dipakai.
 
-**Penerimaan.** Hanya untuk PO/SPK yang sudah dikirim dan `withReceipt = true`. FPB langsung terjurnal. `POST /goods-receipts` menerima JSON atau multipart (`attachments` maks 5 file, `items` sebagai string JSON); BAPP tanpa berkas ditolak 400. BAPP menunggu approval (`PURCHASE_RECEIPT_SERVICE`) dengan qty yang ditahan di PO (`pendingQty`) dan baru terjurnal setelah approval terakhir. Qty ditolak dicatat, tidak diakrualkan.
+**DP PO/SPK** (`purchaseOrder.advance.js`, `advanceState` di list dan detail PO/SPK). PO/SPK yang punya DP tidak bisa dibuatkan FPB/BAPP sebelum DP dibayar (400 dengan langkah yang kurang).
+- `mode: BILL` (DP + termin progres): DP ditagih lewat faktur dari PO/SPK (sumber `ORDER`, baris `ADVANCE`), lalu Payment Request pelunasan faktur itu dan PV. Lunas = semua baris DP sudah difaktur dan fakturnya `PAID`. Payment Request DP untuk PO/SPK ini ditolak.
+- `mode: REQUEST` (CBD, DP sekali tagih, DP berkala): tetap lewat Payment Request DP; lunas = PR DP yang `PAID` mencapai DP PO/SPK.
+- `advanceState`: `amount`, `paidAmount`, `billed`, `paid`, `step`/`stepLabel` (langkah berikutnya), `canCreateBill` (tombol "Catat faktur DP"), `receiptAllowed`, `receiptBlockReason`, dan ringkasan `bills`, `paymentRequests`, `paymentVouchers` DP.
+
+**Penerimaan.** Hanya untuk PO/SPK yang sudah dikirim, `withReceipt = true`, dan DP-nya (bila ada) sudah dibayar. FPB langsung terjurnal. `POST /goods-receipts` menerima JSON atau multipart (`attachments` maks 5 file, `items` sebagai string JSON); BAPP tanpa berkas ditolak 400. BAPP menunggu approval (`PURCHASE_RECEIPT_SERVICE`) dengan qty yang ditahan di PO (`pendingQty`) dan baru terjurnal setelah approval terakhir. Qty ditolak dicatat, tidak diakrualkan.
 
 **Faktur** (`purchaseBill.sources.js`). Satu faktur satu vendor.
 - `RECEIPT`: dari satu atau beberapa FPB/BAPP vendor yang sama dengan termin yang sama; boleh ditambah baris `billOnly` PO-nya.
 - `ORDER`: dari PO/SPK `withReceipt = false` (pencocokan 2 arah).
 - `MANUAL`: tanpa PO (listrik, sewa); baris berisi produk atau akun; respons `noMatch: true`.
+- `GET /purchase-bills/sources?source=ORDER&purchaseOrder=` (tombol "Catat faktur DP"): PO/SPK itu paling atas dengan `selected: true`, ditambah PO/SPK lain dengan vendor dan termin yang sama; `hasAdvance` menandai PO/SPK yang masih punya baris DP terbuka.
 - `GET /purchase-bills/sources?source=RECEIPT|ORDER&vendor=` mengembalikan dokumen yang siap difaktur beserta sisa qty, kunci termin, termin terstruktur (`term`: nama, keterangan, `dueDays`, `dueBasis`, `hasDueTerm`, `dueText`) dan `dueDate` (hanya bila termin dihitung dari tanggal penerimaan; selain itu `null` dan dihitung dari tanggal faktur).
 - Jatuh tempo dari termin (dari tanggal penerimaan terakhir atau tanggal faktur), atau hari termin kontak.
 - Qty sebagian: kirim `items: [{ goodsReceipt, goodsReceiptItem, quantity }]` (atau `purchaseOrder` + `purchaseOrderItem`) alih-alih daftar `goodsReceipts`/`purchaseOrders`; batas atas sisa yang belum difaktur.
@@ -116,7 +123,11 @@ Semua lewat `journalService.createJournalTransaction`; periode dicek dengan `com
 | Retur diposting | jurnal faktur bagian yang diretur, dibalik | `PURCHASE_RETURN` |
 | Refund retur | Dr Kas/Bank, Cr Hutang Usaha | `PURCHASE_RETURN_REFUND` |
 
-Potongan DP per faktur: bagian faktur terhadap total PO dikali DP yang dibayar (`advanceToApply`), tidak melebihi sisa DP. Bila DP ditagih di luar termin (`advanceOutsideInstallments`), DP hanya memotong faktur yang memuat baris `ADVANCE`.
+**Info jurnal di detail.** Respons detail FPB/BAPP, faktur, dan PV berisi `journals[]` (`purchase.journals.js`): `{ id, role, label, transactionNumber, transactionDate, status, statusLabel, reversedBy, lines: [{ accountNumber, accountName, description, debit, credit }], totalDebit, totalCredit }`. `role`: `RECEIPT` (akrual FPB/BAPP), `BILL` (verifikasi faktur), `ADVANCE` (potongan uang muka), `PAYMENT` (PV dibayar), `REVERSAL` (jurnal balik setelah dokumen dibatalkan). Angka mengikuti presisi desimal site.
+
+Faktur DP (baris `ADVANCE` dari PO/SPK) dijurnal seperti baris PO tanpa penerimaan: Dr beban/persediaan produknya, Cr Hutang Usaha; tidak ada potongan uang muka karena DP tidak lewat Payment Request DP.
+
+Potongan DP per faktur (hanya DP lewat Payment Request DP): bagian faktur terhadap total PO dikali DP yang dibayar (`advanceToApply`), tidak melebihi sisa DP. Bila DP ditagih di luar termin (`advanceOutsideInstallments`), DP hanya memotong faktur yang memuat baris `ADVANCE`.
 
 ## 5. Hak akses (RBAC) dan Alur Persetujuan
 

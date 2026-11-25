@@ -132,8 +132,9 @@ describe('normalizePaymentTerm', () => {
     expect(recurring.defaultInstallments).toBeNull();
   });
 
-  it('keeps advanceOutsideInstallments only for an advance with milestones', () => {
+  it('bills the advance of milestones apart always, and never for other terms', () => {
     expect(ok(EXAMPLES.dpProgress).advanceOutsideInstallments).toBe(true);
+    expect(ok({ ...EXAMPLES.dpProgress, advanceOutsideInstallments: false }).advanceOutsideInstallments).toBe(true);
     expect(ok({ ...EXAMPLES.progress, advanceOutsideInstallments: true }).advanceOutsideInstallments).toBe(false);
     expect(ok({ ...EXAMPLES.dpSettle, advanceOutsideInstallments: true }).advanceOutsideInstallments).toBe(false);
   });

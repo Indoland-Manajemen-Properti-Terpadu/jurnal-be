@@ -84,6 +84,8 @@ module.exports.getBillableSources = {
   query: Joi.object().keys({
     source: Joi.string().valid(BILL_SOURCE.RECEIPT, BILL_SOURCE.ORDER).required(),
     vendor: id,
+    // ORDER only: the order of the "Catat faktur DP" button, listed first with the orders it may be billed with
+    purchaseOrder: id,
   }),
 };
 
