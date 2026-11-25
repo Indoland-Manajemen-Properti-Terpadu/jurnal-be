@@ -338,6 +338,8 @@ const submitOpname = async (id, site, userId) => {
 const rejectOpname = async (id, reason, site, userId) => {
   const doc = await getOpname(id, site);
   assertAction(doc, 'reject', 'Hanya opname yang menunggu persetujuan yang bisa ditolak');
+  if (involvedIn(doc).includes(String(userId)))
+    throw new ApiError(httpStatus.FORBIDDEN, 'Pembuat atau pengirim opname tidak boleh memutuskan opnamenya sendiri');
   doc.status = OPNAME_STATUS.COUNTING;
   log(doc, userId, 'Ditolak, dikembalikan ke petugas', reason);
   await doc.save();
