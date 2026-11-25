@@ -5,6 +5,7 @@ const ApiError = require('../../utils/ApiError');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const settingService = require('../setting/setting.service');
+const profitLossService = require('../profitLoss/profitLoss.service');
 const { roundMoney } = require('../../utils/money');
 const { headPathResolver, accumulateHeadTotals } = require('./balanceSheet.calc');
 
@@ -191,8 +192,6 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
   const depreciationAmortization = [];
   const liabilities = [];
   const equity = [];
-  let revenueTotal = 0;
-  let expenseTotal = 0;
 
   accountBalances.forEach((item) => {
     const { section } = item;
@@ -237,20 +236,15 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
 
     if (section === 'equity') {
       equity.push(accountItem);
-      return;
     }
 
-    if (section === 'revenue') {
-      revenueTotal += accountItem.balance;
-      return;
-    }
-
-    if (section === 'expense') {
-      expenseTotal += accountItem.balance;
-    }
+    // the profit of the nominal accounts is not listed here: it is one line of the equity, computed by the profit &
+    // loss so that both reports can never differ (§3.4 of the profit & loss specification)
   });
 
-  const netProfit = revenueTotal - expenseTotal;
+  // every journal up to the cutoff, closing journals included: those move the profit of the closed periods to retained
+  // earnings, so what is left is the profit of the running year
+  const netProfit = await profitLossService.getNetProfit({ site, endDate: cutoffDate, includeClosing: true });
 
   equity.push({
     accountId: null,

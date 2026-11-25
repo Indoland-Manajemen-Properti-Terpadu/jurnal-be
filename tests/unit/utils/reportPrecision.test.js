@@ -7,7 +7,7 @@ const XLSX = require('xlsx');
 // Jest 26 cannot load puppeteer-core; the PDF is the HTML tested here
 jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn() }));
 
-const { buildProfitLoss, buildRows, ROW } = require('../../../src/modules/profitLoss/profitLoss.calc');
+const { buildProfitLoss, buildRows, buildStatement, ROW } = require('../../../src/modules/profitLoss/profitLoss.calc');
 const profitLossExport = require('../../../src/modules/profitLoss/profitLoss.export');
 const { buildTrialBalance } = require('../../../src/modules/trialBalance/trialBalance.calc');
 const trialBalanceExport = require('../../../src/modules/trialBalance/trialBalance.export');
@@ -63,22 +63,31 @@ describe('profit & loss', () => {
   });
 
   test('exports format with the precision of the report', async () => {
-    const exported = {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
-      precision: 4,
-      rows: buildRows({ ...report, precision: 4 }),
-    };
-    expect(profitLossExport.toHtml(exported, 'PT X')).toContain('1.459.200,5678');
-    expect(profitLossExport.toHtml({ ...exported, precision: 0 }, 'PT X')).toContain('1.459.201');
+    const exported = (precision) => ({
+      precision,
+      companyName: 'PT X',
+      statement: {
+        current: {
+          from: '2026-01-01',
+          to: '2026-01-31',
+          label: 'Jan 2026',
+          ...buildStatement({ ...report, precision }),
+          journal_count: 4,
+          modules: { Manual: 4 },
+        },
+        compare: null,
+      },
+    });
+    expect(profitLossExport.toHtml(exported(4))).toContain('1.459.200,5678');
+    expect(profitLossExport.toHtml(exported(0))).toContain('1.459.201');
 
-    const ws = readSheet(profitLossExport.toXlsx(exported, 'PT X'));
+    const ws = readSheet(profitLossExport.toXlsx(exported(4)));
     const cells = numberCells(ws);
     expect(cells.length).toBeGreaterThan(0);
-    cells.forEach((cell) => expect(cell.z).toBe('#,##0.0000'));
+    cells.forEach((cell) => expect(cell.z).toBe('#,##0.0000;[Red](#,##0.0000);"-"'));
     expect(cells.map((cell) => cell.v)).toContain(1459200.5678);
 
-    expect(await profitLossExport.toCsv(exported)).toContain('1459200.5678');
+    expect(await profitLossExport.toCsv(exported(4))).toContain('1459200.5678');
   });
 });
 

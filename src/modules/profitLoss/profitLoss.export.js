@@ -1,10 +1,18 @@
+/**
+ * Exports of the income statement (§5.6 of the specification): the file follows the screen — mode Rinci / Ringkas and
+ * "Sembunyikan saldo nol" are applied, the search box is not. Amounts are shown without "Rp", thousands separated by a
+ * dot, an amount opposite to the normal balance in parentheses, zero as "–".
+ */
 const moment = require('moment');
 const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney, formatSheetMoney } = require('../../utils/money');
-const { ROW, labelsOf } = require('./profitLoss.calc');
+const { formatMoney, excelMoneyFormat, roundMoney } = require('../../utils/money');
+const { buildStatementRows, STATEMENT_ROW, longDay } = require('./profitLoss.calc');
+
+const TITLE = 'Laba Rugi';
+const ZERO = '–';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -13,105 +21,180 @@ const escapeHtml = (value) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-const numberOf = (row) => (row.account ? row.account.accountNumber : '');
-const day = (d) => moment(d).format('DD/MM/YYYY');
-// nesting of a row in the head account hierarchy; an account row sits one step inside its head
-const indentOf = (row) => (row.depth || 0) + (row.type === ROW.ACCOUNT ? 1 : 0);
-const sheetLabel = (row) => `${'  '.repeat(indentOf(row))}${row.label ?? ''}`;
 
-/** Heading lines of the sheet: title, company, period, currency. */
-const headerLines = (report, companyName) => {
-  const text = labelsOf(report.lang).report;
-  return [
-    text.title,
-    companyName || '',
-    `${text.period} ${day(report.startDate)} ${text.until} ${day(report.endDate)}`,
-    text.currency,
-  ];
+/** Footnote of §5.6, naming how many journals the report was built from. */
+const footnoteOf = (statement) =>
+  `Dihitung dari ${statement.journal_count} jurnal antara ${longDay(statement.from)} dan ${longDay(
+    statement.to
+  )}. Angka dalam kurung berarti berlawanan dari saldo normal. Diekspor ${longDay(new Date())}.`;
+
+/** Rows, columns and heading lines of one export, from the statement of the report. */
+const layoutOf = (report, { mode = 'rinci', hideZero = true } = {}) => {
+  const { current: statement, compare } = report.statement;
+  const rows = buildStatementRows({ statement, compare, mode, hideZero });
+  const period = `${longDay(statement.from)} s.d. ${longDay(statement.to)}`;
+  return {
+    statement,
+    compare,
+    rows,
+    precision: report.precision,
+    columns: compare
+      ? ['Kode', 'Akun', statement.label, compare.label, 'Perubahan', '%']
+      : ['Kode', 'Akun', statement.label],
+    heading: [report.companyName || '', TITLE, compare ? `${period} dibandingkan dengan ${compare.label}` : period],
+    footnote: footnoteOf(statement),
+  };
+};
+
+/** @returns {string} the amount as the report shows it: `1.878.378,00`, `(91.000,00)`, `–` for zero */
+const display = (value, precision) => {
+  if (value === null || value === undefined) return '';
+  const amount = roundMoney(value, precision);
+  if (!amount) return ZERO;
+  return amount < 0 ? `(${formatMoney(-amount, precision)})` : formatMoney(amount, precision);
+};
+
+/** @returns {string} the change in percent: `12,5%`, `(8,3%)`, `–` when the comparison is 0 */
+const displayPercent = (value) => {
+  if (value === null || value === undefined) return ZERO;
+  const percent = Math.round(value * 1000) / 10;
+  if (!percent) return ZERO;
+  const text = `${Math.abs(percent).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`;
+  return percent < 0 ? `(${text})` : text;
+};
+
+/** The cells of a row after Kode and Akun, as text. */
+const amountCells = (row, { precision, compare }) => {
+  const cells = [display(row.amount, precision)];
+  if (!compare) return cells;
+  return [...cells, display(row.compare, precision), display(row.change, precision), displayPercent(row.percent)];
 };
 
 const fileName = (report, ext) =>
-  `profit-loss-${moment(report.startDate).format('YYYYMMDD')}-${moment(report.endDate).format('YYYYMMDD')}.${ext}`;
+  `laba-rugi-${moment(report.statement.current.from).format('YYYY-MM-DD')}_${moment(report.statement.current.to).format(
+    'YYYY-MM-DD'
+  )}.${ext}`;
 
-const toHtml = (report, companyName) => {
-  const [title, company, period, currency] = headerLines(report, companyName);
-  const text = labelsOf(report.lang).report;
-  const body = report.rows
+const toHtml = (report, options) => {
+  const layout = layoutOf(report, options);
+  const [company, title, period] = layout.heading;
+  const body = layout.rows
     .map((row) => {
-      if (row.type === ROW.BLANK) return '<tr class="blank"><td colspan="4">&nbsp;</td></tr>';
-      const cell = (n) => (n === null ? '' : formatMoney(n, report.precision));
-      return `<tr class="${row.type}"><td>${escapeHtml(numberOf(row))}</td><td style="padding-left: ${
-        8 + indentOf(row) * 12
-      }px">${escapeHtml(row.label)}</td><td class="right">${cell(row.debit)}</td><td class="right">${cell(
-        row.credit
-      )}</td></tr>`;
+      if (row.type === STATEMENT_ROW.SECTION) {
+        return `<tr class="section"><td colspan="${layout.columns.length}">${escapeHtml(row.label)}</td></tr>`;
+      }
+      const cells = amountCells(row, layout);
+      const code = row.type === STATEMENT_ROW.ACCOUNT ? row.code : '';
+      return `<tr class="${row.type}"><td>${escapeHtml(code)}</td><td>${escapeHtml(row.label)}</td>${cells
+        .map((cell) => `<td class="right${cell.startsWith('(') ? ' minus' : ''}">${escapeHtml(cell)}</td>`)
+        .join('')}</tr>`;
     })
     .join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  body { font-family: Arial, sans-serif; font-size: 11px; color: #222; margin: 20px; }
-  .head { text-align: center; line-height: 1.5; margin-bottom: 12px; } .head b { font-size: 16px; }
+  body { font-family: Arial, sans-serif; font-size: 10px; color: #222; margin: 0; }
+  .kop { background: ${PDF_COLOR}; color: #fff; padding: 12px 14px; margin-bottom: 12px; }
+  .kop b { font-size: 15px; display: block; } .kop .company { font-size: 12px; } .kop .period { font-size: 10px; }
   table { width: 100%; border-collapse: collapse; }
-  th { background: ${PDF_COLOR}; color: #fff; padding: 6px 8px; text-align: left; }
+  thead th { background: ${PDF_COLOR}; color: #fff; padding: 5px 8px; text-align: left; }
+  thead th.right { text-align: right; }
   td { padding: 3px 8px; border-bottom: 1px solid #eee; }
-  .right { text-align: right; } .center { text-align: center; }
-  tr.head td, tr.title td { font-weight: bold; background: #f0f4fc; }
-  tr.subtotal td, tr.total td { font-weight: bold; }
-  tr.profit td { font-weight: bold; background: #e3eaf8; }
-  tr.blank td { border: none; }
+  .right { text-align: right; } .minus { color: #c0392b; }
+  tr.section td { font-weight: bold; background: #eef2fa; }
+  tr.total td { font-weight: bold; }
+  tr.result td { font-weight: bold; background: #e3eaf8; }
+  tr.grand td { font-weight: bold; background: ${PDF_COLOR}; color: #fff; }
+  tr.grand td.minus { color: #ffb3a7; }
+  .note { margin-top: 10px; font-size: 9px; color: #555; }
 </style></head><body>
-<div class="head"><b>${escapeHtml(title)}</b><br>${escapeHtml(company)}<br>${escapeHtml(period)}<br>${escapeHtml(
-    currency
-  )}</div>
-<table><thead><tr><th rowspan="2">${escapeHtml(text.number)}</th><th rowspan="2">${escapeHtml(
-    text.name
-  )}</th><th colspan="2" class="center">RUPIAH</th></tr><tr><th class="right">${escapeHtml(
-    text.debit
-  )}</th><th class="right">${escapeHtml(text.credit)}</th></tr></thead><tbody>${body}</tbody></table>
+<div class="kop"><span class="company">${escapeHtml(company)}</span><b>${escapeHtml(
+    title
+  )}</b><span class="period">${escapeHtml(period)}</span></div>
+<table><thead><tr>${layout.columns
+    .map((column, index) => `<th class="${index > 1 ? 'right' : ''}">${escapeHtml(column)}</th>`)
+    .join('')}</tr></thead><tbody>${body}</tbody></table>
+<p class="note">${escapeHtml(layout.footnote)}</p>
 </body></html>`;
 };
 
-/** @returns {Promise<Buffer>} */
-const toPdf = (report, companyName) => htmlToPdf(toHtml(report, companyName), { format: 'A4', margin: '10mm' });
+/** @returns {Promise<Buffer>} A4 portrait, the table header repeated on every page, "Halaman x dari y" in the footer */
+const toPdf = (report, options) =>
+  htmlToPdf(toHtml(report, options), {
+    format: 'A4',
+    margin: { top: '10mm', right: '10mm', bottom: '14mm', left: '10mm' },
+    footerTemplate:
+      '<div style="width:100%;font-family:Arial,sans-serif;font-size:8px;color:#555;text-align:center;padding:0 10mm">' +
+      'Halaman <span class="pageNumber"></span> dari <span class="totalPages"></span></div>',
+  });
 
 /** @returns {Buffer} */
-const toXlsx = (report, companyName) => {
-  const text = labelsOf(report.lang).report;
+const toXlsx = (report, options) => {
+  const layout = layoutOf(report, options);
   const sheet = [
-    ...headerLines(report, companyName).map((line) => [line]),
+    ...layout.heading.map((line) => [line]),
     [],
-    ['', '', 'RUPIAH', ''],
-    [text.number, text.name, text.debit, text.credit],
-    ...report.rows.map((row) => [
-      numberOf(row),
-      sheetLabel(row),
-      row.debit === null ? '' : row.debit,
-      row.credit === null ? '' : row.credit,
-    ]),
+    layout.columns,
+    ...layout.rows.map((row) => {
+      const amounts = row.type === STATEMENT_ROW.SECTION ? [] : [row.amount, row.compare, row.change];
+      const cells = layout.compare ? amounts : amounts.slice(0, 1);
+      return [
+        row.type === STATEMENT_ROW.ACCOUNT ? row.code : '',
+        row.label,
+        ...cells.map((value) => (value === null || value === undefined ? '' : roundMoney(value, layout.precision))),
+        ...(layout.compare && row.type !== STATEMENT_ROW.SECTION
+          ? [row.percent === null ? '' : Math.round(row.percent * 1000) / 10]
+          : []),
+      ];
+    }),
+    [],
+    [layout.footnote],
   ];
-  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheet), report.precision);
-  ws['!cols'] = [{ wch: 16 }, { wch: 55 }, { wch: 20 }, { wch: 20 }];
-  ws['!merges'] = [
-    {
-      s: { r: headerLines(report, companyName).length + 1, c: 2 },
-      e: { r: headerLines(report, companyName).length + 1, c: 3 },
-    },
-  ];
+  const ws = XLSX.utils.aoa_to_sheet(sheet);
+  // numbers as numbers: negative in red parentheses, zero as "-" (§5.6)
+  const money = `${excelMoneyFormat(layout.precision)};[Red](${excelMoneyFormat(layout.precision)});"-"`;
+  Object.keys(ws)
+    .filter((ref) => ref[0] !== '!' && ws[ref].t === 'n')
+    .forEach((ref) => {
+      // eslint-disable-next-line no-param-reassign
+      ws[ref].z = ref.startsWith('F') ? '0.0"%"' : money;
+    });
+  const headingRows = layout.heading.length;
+  ws['!cols'] = [{ wch: 14 }, { wch: 48 }, ...layout.columns.slice(2).map(() => ({ wch: 18 }))];
+  ws['!merges'] = layout.heading.map((_, index) => ({
+    s: { r: index, c: 0 },
+    e: { r: index, c: layout.columns.length - 1 },
+  }));
+  // the column header stays visible while scrolling
+  ws['!freeze'] = { xSplit: 0, ySplit: headingRows + 2 };
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'PROFIT LOSS');
+  XLSX.utils.book_append_sheet(wb, ws, 'Laba Rugi');
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
 };
 
 /** @returns {Promise<string>} */
-const toCsv = (report) =>
-  new Promise((resolve, reject) => {
-    const text = labelsOf(report.lang).report;
-    const rows = [
-      [text.number, text.name, text.debit, text.credit],
-      ...report.rows
-        .filter((r) => r.type !== ROW.BLANK)
-        .map((r) => [numberOf(r), r.label, r.debit === null ? '' : r.debit, r.credit === null ? '' : r.credit]),
-    ];
+const toCsv = (report, options) => {
+  const layout = layoutOf(report, options);
+  const rows = [
+    ...layout.heading.map((line) => [line]),
+    layout.columns,
+    ...layout.rows.map((row) => {
+      const amounts = row.type === STATEMENT_ROW.SECTION ? [] : [row.amount, row.compare, row.change];
+      const cells = layout.compare ? amounts : amounts.slice(0, 1);
+      return [
+        row.type === STATEMENT_ROW.ACCOUNT ? row.code : '',
+        row.label,
+        ...cells.map((value) =>
+          value === null || value === undefined ? '' : roundMoney(value, layout.precision).toFixed(layout.precision)
+        ),
+        ...(layout.compare && row.type !== STATEMENT_ROW.SECTION
+          ? [row.percent === null ? '' : (row.percent * 100).toFixed(1)]
+          : []),
+      ];
+    }),
+    [layout.footnote],
+  ];
+  return new Promise((resolve, reject) => {
     stringify(rows, { delimiter: ',' }, (err, output) => (err ? reject(err) : resolve(output)));
   });
+};
 
-module.exports = { toHtml, toPdf, toXlsx, toCsv, fileName };
+module.exports = { layoutOf, display, displayPercent, toHtml, toPdf, toXlsx, toCsv, fileName };
