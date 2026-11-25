@@ -3,6 +3,7 @@
  * amounts and are rounded at the end, so they do not drift by the rounding of every row.
  */
 const XLSX = require('xlsx');
+const { formatSheetMoney } = require('../../../src/utils/money');
 
 // Jest 26 cannot load puppeteer-core; the PDF is the HTML tested here
 jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn() }));
@@ -167,5 +168,36 @@ describe('journal export', () => {
     expect(journalExport.buildCsvRows(journals, 4)[1].slice(9, 11)).toEqual([1459200.5678, 0]);
     expect(journalExport.buildPdfHtml(journals, '2026-11-01', '2026-11-30', 4)).toContain('1.459.200,5678');
     expect(journalExport.buildPdfHtml(journals, '2026-11-01', '2026-11-30')).toContain('1.459.200,57');
+  });
+});
+
+describe('negative number format of the reports', () => {
+  const accounts = [acc('cash', '1-10001', cat('KB', true)), acc('eq', '3-10001', cat('EKU', false))];
+  // the cash account ends with a credit balance: a negative amount in the equity change and the cash flow
+  const periodById = map({ cash: { debit: 0, credit: 1500 }, eq: { debit: 1500, credit: 0 } });
+
+  test('equity change: parentheses by default, a minus sign when the site wants it', () => {
+    const result = buildEquityChange({ accounts, openingById: new Map(), periodById, precision: 2 });
+    const exported = (negativeFormat) => ({
+      startDate: '2026-01-01',
+      endDate: '2026-01-31',
+      precision: 2,
+      negativeFormat,
+      ...result,
+    });
+    expect(equityChangeExport.toHtml(exported('minus'), 'PT X')).toContain('-1.500,00');
+    expect(equityChangeExport.toHtml(exported('minus'), 'PT X')).not.toContain('(1.500,00)');
+    expect(equityChangeExport.toHtml(exported('parentheses'), 'PT X')).toContain('(1.500,00)');
+    // a report from before the setting existed (no format) keeps parentheses
+    expect(equityChangeExport.toHtml(exported(undefined), 'PT X')).toContain('(1.500,00)');
+    const z = (negativeFormat) =>
+      numberCells(readSheet(equityChangeExport.toXlsx(exported(negativeFormat), 'PT X'))).map((c) => c.z);
+    expect(z('minus')).toContain('#,##0.00;-#,##0.00');
+    expect(z('parentheses')).toContain('#,##0.00;(#,##0.00)');
+  });
+
+  test('a sheet without a format keeps the plain number format', () => {
+    const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet([[1, -2]]), 2);
+    expect(numberCells(ws).map((c) => c.z)).toEqual(['#,##0.00', '#,##0.00']);
   });
 });

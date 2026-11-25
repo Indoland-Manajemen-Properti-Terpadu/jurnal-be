@@ -3,7 +3,7 @@ const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney, formatSheetMoney } = require('../../utils/money');
+const { formatSignedMoney, formatSheetMoney } = require('../../utils/money');
 const { COLUMN, COLUMNS } = require('./trialBalance.calc');
 
 // column groups of the sheet, in order
@@ -59,7 +59,8 @@ const sheetRows = (report) => [
 
 const toHtml = (report, companyName) => {
   const [title, company, period, currency] = headerLines(report, companyName);
-  const cell = (n) => `<td class="right">${n === null ? '' : formatMoney(n, report.precision)}</td>`;
+  const cell = (n) =>
+    `<td class="right">${n === null ? '' : formatSignedMoney(n, report.precision, report.negativeFormat)}</td>`;
   const body = sheetRows(report)
     .map(
       (row) =>
@@ -104,7 +105,7 @@ const toXlsx = (report, companyName) => {
     [],
     ...sheetRows(report).map((row) => [row.number, row.name, ...row.cells.map((n) => (n === null ? '' : n))]),
   ];
-  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheet), report.precision);
+  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheet), report.precision, report.negativeFormat);
   const groupRowIndex = heading.length + 1;
   ws['!merges'] = [
     ...COLUMNS.map((_, i) => ({ s: { r: groupRowIndex, c: 2 + i * 2 }, e: { r: groupRowIndex, c: 3 + i * 2 } })),

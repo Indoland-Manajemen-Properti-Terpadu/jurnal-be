@@ -30,12 +30,12 @@ module.exports.getTrialBalance = async ({
   const siteId = new mongoose.Types.ObjectId(site);
   const { startDate: start, endDate: end } = resolvePeriod(period, { startDate, endDate });
 
-  const [accounts, precision] = await Promise.all([
+  const [accounts, { precision, negativeFormat }] = await Promise.all([
     Account.find({ site: siteId, deleted: false })
       .setOptions({ autopopulate: false })
       .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
       .lean(),
-    settingService.getDecimalPrecision(site),
+    settingService.getReportNumberFormat(site),
   ]);
 
   const totalsPipeline = (dateMatch) => [
@@ -70,6 +70,7 @@ module.exports.getTrialBalance = async ({
     startDate: moment(start).format('YYYY-MM-DD'),
     endDate: moment(end).format('YYYY-MM-DD'),
     precision,
+    negativeFormat,
     accounts: items,
     totals,
     balancing,

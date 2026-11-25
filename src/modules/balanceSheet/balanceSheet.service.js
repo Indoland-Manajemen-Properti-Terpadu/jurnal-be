@@ -36,7 +36,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
 
   const siteId = new mongoose.Types.ObjectId(site);
   const cutoffDate = moment(endDate).endOf('day').toDate();
-  const precision = await settingService.getDecimalPrecision(site);
+  const { precision, negativeFormat } = await settingService.getReportNumberFormat(site);
 
   const accountBalances = await JournalTransactionDetail.aggregate([
     {
@@ -292,6 +292,7 @@ module.exports.getBalanceSheet = async ({ site, endDate }) => {
   return {
     endDate: moment(cutoffDate).format('YYYY-MM-DD'),
     precision,
+    negativeFormat,
     assets: {
       currentAssets: rounded(currentAssets),
       nonCurrentAssets: rounded(nonCurrentAssets),

@@ -73,12 +73,19 @@ const excelSignedMoneyFormat = (precision = DEFAULT_PRECISION, negativeFormat) =
 };
 
 /**
- * Give every number cell of a SheetJS worksheet the money format of the precision. Report sheets hold no other
- * numbers (account numbers and dates are text).
+ * Give every number cell of a SheetJS worksheet the money format of the precision, and the sign of the site when
+ * `negativeFormat` is given (`#,##0.00;(#,##0.00)` or `#,##0.00;-#,##0.00`). Report sheets hold no other numbers
+ * (account numbers and dates are text).
  * @returns {Object} the worksheet
  */
-const formatSheetMoney = (ws, precision) => {
-  const format = excelMoneyFormat(precision);
+const formatSheetMoney = (ws, precision, negativeFormat) => {
+  const base = excelMoneyFormat(precision);
+  const format =
+    negativeFormat === undefined
+      ? base
+      : `${base};${normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? '-' : ''}${
+          normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? base : `(${base})`
+        }`;
   Object.keys(ws)
     .filter((ref) => ref[0] !== '!' && ws[ref].t === 'n')
     .forEach((ref) => {
