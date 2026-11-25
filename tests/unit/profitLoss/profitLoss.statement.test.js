@@ -3,6 +3,7 @@
  * exports share (§5.4 / §5.6).
  */
 jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn() }));
+const XLSX = require('xlsx');
 
 const {
   buildProfitLoss,
@@ -174,6 +175,34 @@ describe('exports', () => {
     expect(exporter.display(0, 2)).toBe('–');
     expect(exporter.displayPercent(null)).toBe('');
     expect(exporter.displayPercent(-0.083)).toBe('(8,3%)');
+  });
+
+  test('a site that wants a minus sign gets -91.000,00 and -8,3% instead of parentheses', () => {
+    expect(exporter.display(-91000, 2, 'minus')).toBe('-91.000,00');
+    expect(exporter.display(-91000, 2, 'parentheses')).toBe('(91.000,00)');
+    // an unknown or missing format falls back to parentheses
+    expect(exporter.display(-91000, 2)).toBe('(91.000,00)');
+    expect(exporter.display(-0.001, 2, 'minus')).toBe('–');
+    expect(exporter.displayPercent(-0.083, 'minus')).toBe('-8,3%');
+    expect(exporter.displayPercent(0.125, 'minus')).toBe('12,5%');
+  });
+
+  test('the PDF and the Excel file follow the format of the report', () => {
+    const minus = { ...report, negativeFormat: 'minus' };
+    const html = exporter.toHtml(minus);
+    // the loss of the gross profit in the fixture is shown with a sign, not in parentheses
+    expect(exporter.toHtml(report)).toMatch(/\(\d[\d.]*,\d\d\)/);
+    expect(html).not.toMatch(/\(\d[\d.]*,\d\d\)/);
+    expect(html).toMatch(/-\d[\d.]*,\d\d/);
+    expect(html).toContain('Angka bertanda minus berarti berlawanan');
+    expect(exporter.toHtml(report)).toContain('Angka dalam kurung berarti berlawanan');
+    const read = (buffer) => XLSX.read(buffer, { type: 'buffer', cellNF: true }).Sheets['Laba Rugi'];
+    const z = (ws) =>
+      Object.keys(ws)
+        .filter((k) => k[0] !== '!' && ws[k].t === 'n')
+        .map((k) => ws[k].z);
+    expect(z(read(exporter.toXlsx(minus)))).toContain('#,##0.00;[Red]-#,##0.00;"-"');
+    expect(z(read(exporter.toXlsx(report)))).toContain('#,##0.00;[Red](#,##0.00);"-"');
   });
 
   test('the file is named after the range and carries the heading and the footnote', async () => {

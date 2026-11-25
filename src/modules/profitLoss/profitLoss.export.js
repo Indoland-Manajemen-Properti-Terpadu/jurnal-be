@@ -8,7 +8,13 @@ const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney, excelMoneyFormat, roundMoney } = require('../../utils/money');
+const {
+  formatSignedMoney,
+  excelSignedMoneyFormat,
+  roundMoney,
+  normalizeNegativeFormat,
+  NEGATIVE_FORMAT,
+} = require('../../utils/money');
 const { buildStatementRows, STATEMENT_ROW, longDay } = require('./profitLoss.calc');
 
 const TITLE = 'Laba Rugi';
@@ -22,11 +28,13 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-/** Footnote of §5.6, naming how many journals the report was built from. */
-const footnoteOf = (statement) =>
-  `Dihitung dari ${statement.journal_count} jurnal antara ${longDay(statement.from)} dan ${longDay(
+/** Footnote of §5.6, naming how many journals the report was built from and how a negative amount is written. */
+const footnoteOf = (statement, negativeFormat) => {
+  const sign = normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? 'bertanda minus' : 'dalam kurung';
+  return `Dihitung dari ${statement.journal_count} jurnal antara ${longDay(statement.from)} dan ${longDay(
     statement.to
-  )}. Angka dalam kurung berarti berlawanan dari saldo normal. Diekspor ${longDay(new Date())}.`;
+  )}. Angka ${sign} berarti berlawanan dari saldo normal. Diekspor ${longDay(new Date())}.`;
+};
 
 /** Rows, columns and heading lines of one export, from the statement of the report. */
 const layoutOf = (report, { mode = 'rinci', hideZero = true } = {}) => {
@@ -38,6 +46,7 @@ const layoutOf = (report, { mode = 'rinci', hideZero = true } = {}) => {
     compare,
     rows,
     precision: report.precision,
+    negativeFormat: report.negativeFormat,
     columns: compare
       ? ['Kode', 'Akun', statement.label, compare.label, 'Perubahan', '%']
       : ['Kode', 'Akun', statement.label],
@@ -46,32 +55,37 @@ const layoutOf = (report, { mode = 'rinci', hideZero = true } = {}) => {
       TITLE,
       compare ? `${period} dibandingkan ${longDay(compare.from)} s.d. ${longDay(compare.to)}` : period,
     ],
-    footnote: footnoteOf(statement),
+    footnote: footnoteOf(statement, report.negativeFormat),
   };
 };
 
-/** @returns {string} the amount as the report shows it: `1.878.378,00`, `(91.000,00)`, `–` for zero */
-const display = (value, precision) => {
+/** @returns {string} the amount as the report shows it: `1.878.378,00`, `(91.000,00)` or `-91.000,00`, `–` for zero */
+const display = (value, precision, negativeFormat) => {
   if (value === null || value === undefined) return '';
-  const amount = roundMoney(value, precision);
-  if (!amount) return ZERO;
-  return amount < 0 ? `(${formatMoney(-amount, precision)})` : formatMoney(amount, precision);
+  if (!roundMoney(value, precision)) return ZERO;
+  return formatSignedMoney(value, precision, negativeFormat);
 };
 
-/** @returns {string} the change in percent: `12,5%`, `(8,3%)`, empty when the comparison is 0 (as on the screen) */
-const displayPercent = (value) => {
+/** @returns {string} the change in percent: `12,5%`, `(8,3%)` or `-8,3%`, empty when the comparison is 0 (as on screen) */
+const displayPercent = (value, negativeFormat) => {
   if (value === null || value === undefined) return '';
   const percent = Math.round(value * 1000) / 10;
   if (!percent) return ZERO;
   const text = `${Math.abs(percent).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`;
-  return percent < 0 ? `(${text})` : text;
+  if (percent > 0) return text;
+  return normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? `-${text}` : `(${text})`;
 };
 
 /** The cells of a row after Kode and Akun, as text. */
-const amountCells = (row, { precision, compare }) => {
-  const cells = [display(row.amount, precision)];
+const amountCells = (row, { precision, negativeFormat, compare }) => {
+  const cells = [display(row.amount, precision, negativeFormat)];
   if (!compare) return cells;
-  return [...cells, display(row.compare, precision), display(row.change, precision), displayPercent(row.percent)];
+  return [
+    ...cells,
+    display(row.compare, precision, negativeFormat),
+    display(row.change, precision, negativeFormat),
+    displayPercent(row.percent, negativeFormat),
+  ];
 };
 
 const fileName = (report, ext) =>
@@ -90,7 +104,7 @@ const toHtml = (report, options) => {
       const cells = amountCells(row, layout);
       const code = row.type === STATEMENT_ROW.ACCOUNT ? row.code : '';
       return `<tr class="${row.type}"><td>${escapeHtml(code)}</td><td>${escapeHtml(row.label)}</td>${cells
-        .map((cell) => `<td class="right${cell.startsWith('(') ? ' minus' : ''}">${escapeHtml(cell)}</td>`)
+        .map((cell) => `<td class="right${/^[(-]/.test(cell) ? ' minus' : ''}">${escapeHtml(cell)}</td>`)
         .join('')}</tr>`;
     })
     .join('');
@@ -153,13 +167,15 @@ const toXlsx = (report, options) => {
     [layout.footnote],
   ];
   const ws = XLSX.utils.aoa_to_sheet(sheet);
-  // numbers as numbers: negative in red parentheses, zero as "-" (§5.6)
-  const money = `${excelMoneyFormat(layout.precision)};[Red](${excelMoneyFormat(layout.precision)});"-"`;
+  // numbers as numbers: negative in red (parentheses or minus, as the site wants), zero as "-" (§5.6)
+  const money = excelSignedMoneyFormat(layout.precision, layout.negativeFormat);
+  const minus = normalizeNegativeFormat(layout.negativeFormat) === NEGATIVE_FORMAT.MINUS;
+  const percentFormat = minus ? '0.0"%";[Red]-0.0"%";"-"' : '0.0"%";[Red](0.0"%");"-"';
   Object.keys(ws)
     .filter((ref) => ref[0] !== '!' && ws[ref].t === 'n')
     .forEach((ref) => {
       // eslint-disable-next-line no-param-reassign
-      ws[ref].z = ref.startsWith('F') ? '0.0"%"' : money;
+      ws[ref].z = ref.startsWith('F') ? percentFormat : money;
     });
   const headingRows = layout.heading.length;
   ws['!cols'] = [{ wch: 14 }, { wch: 48 }, ...layout.columns.slice(2).map(() => ({ wch: 18 }))];

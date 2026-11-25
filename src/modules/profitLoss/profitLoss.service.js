@@ -137,12 +137,12 @@ module.exports.getProfitLoss = async ({
         }
       : null;
 
-  const [accounts, allAccounts, precision] = await Promise.all([
+  const [accounts, allAccounts, { precision, negativeFormat }] = await Promise.all([
     loadAccounts(siteId),
     Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
       .setOptions({ autopopulate: false })
       .lean(),
-    settingService.getDecimalPrecision(site),
+    settingService.getReportNumberFormat(site),
   ]);
 
   let reportAccounts = accounts;
@@ -194,6 +194,7 @@ module.exports.getProfitLoss = async ({
     endDate: moment(end).format('YYYY-MM-DD'),
     lang: lang || null,
     precision,
+    negativeFormat,
     sections: report.sections.map(({ key, total }) => ({
       key,
       title: labelsOf(lang).sections[key],

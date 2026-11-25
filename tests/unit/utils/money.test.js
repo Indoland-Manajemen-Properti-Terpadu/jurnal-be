@@ -6,6 +6,9 @@ const {
   formatMoney,
   excelMoneyFormat,
   formatSheetMoney,
+  normalizeNegativeFormat,
+  formatSignedMoney,
+  excelSignedMoneyFormat,
 } = require('../../../src/utils/money');
 
 describe('normalizePrecision', () => {
@@ -84,4 +87,28 @@ test('formatSheetMoney formats only the number cells of a sheet', () => {
     cellNF: true,
   });
   expect(read.Sheets.S.C1.z).toBe('#,##0.000');
+});
+
+describe('negative number format', () => {
+  test('anything but `minus` is parentheses', () => {
+    expect(normalizeNegativeFormat('minus')).toBe('minus');
+    expect(normalizeNegativeFormat('parentheses')).toBe('parentheses');
+    expect([undefined, null, '', 'x', 1].map(normalizeNegativeFormat)).toEqual(Array(5).fill('parentheses'));
+  });
+
+  test('a negative amount is shown with parentheses or a minus sign, positive and zero plain', () => {
+    expect(formatSignedMoney(-1459200.5678, 2, 'parentheses')).toBe('(1.459.200,57)');
+    expect(formatSignedMoney(-1459200.5678, 2, 'minus')).toBe('-1.459.200,57');
+    expect(formatSignedMoney(-1459200.5678, 0, 'minus')).toBe('-1.459.201');
+    expect(formatSignedMoney(1459200.5678, 2, 'minus')).toBe('1.459.200,57');
+    // -0.001 rounds to zero at 2 digits: no "-0,00" and no "(0,00)"
+    expect(formatSignedMoney(-0.001, 2, 'minus')).toBe('0,00');
+    expect(formatSignedMoney(-0.001, 2, 'parentheses')).toBe('0,00');
+  });
+
+  test('the Excel format has the sign of the site, negative in red, zero as a dash', () => {
+    expect(excelSignedMoneyFormat(2, 'parentheses')).toBe('#,##0.00;[Red](#,##0.00);"-"');
+    expect(excelSignedMoneyFormat(2, 'minus')).toBe('#,##0.00;[Red]-#,##0.00;"-"');
+    expect(excelSignedMoneyFormat(0, 'minus')).toBe('#,##0;[Red]-#,##0;"-"');
+  });
 });
