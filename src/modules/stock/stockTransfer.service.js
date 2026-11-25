@@ -136,7 +136,8 @@ const createTransfer = async (data, site, userId) => {
  * @param {Date} [options.date] - day of the movements, today unless a script loads past data
  */
 const approveTransfer = async (transferId, note, site, actor, { date: movementDate = new Date() } = {}) => {
-  const segregation = await common.getSegregationOfDuties(site);
+  // a transfer is never approved by the one who asked for it, whatever the purchase segregation setting says
+  const segregation = true;
   const transfer = await stockService.runInTransaction(async (session) => {
     const doc = await getTransferById(transferId, site, { session });
     common.assertStatus(doc, [TRANSFER_STATUS.PENDING_APPROVAL], 'Pindah barang tidak sedang menunggu persetujuan');
@@ -159,7 +160,7 @@ const approveTransfer = async (transferId, note, site, actor, { date: movementDa
 const rejectTransfer = async (transferId, reason, site, actor) => {
   const doc = await getTransferById(transferId, site);
   common.assertStatus(doc, [TRANSFER_STATUS.PENDING_APPROVAL], 'Pindah barang tidak sedang menunggu persetujuan');
-  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  engine.recordRejection(doc, actor, reason, { segregation: true });
   doc.status = TRANSFER_STATUS.REJECTED;
   await doc.save();
   logger.info('Pindah barang ditolak', { id: doc.id, by: actor.id });
@@ -205,7 +206,7 @@ const lastApproval = (doc) =>
 
 /** One transfer with names of the warehouses and products, for the detail screen. */
 const describeTransfers = async (site, docs, actor = null) => {
-  const segregation = actor ? await common.getSegregationOfDuties(site) : true;
+  const segregation = true;
   const userIds = [
     ...new Set(
       docs
