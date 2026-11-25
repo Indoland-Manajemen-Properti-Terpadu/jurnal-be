@@ -207,6 +207,40 @@ const expandRequest = (data, docs) => {
   return lines;
 };
 
+/** Whether a bill line is a down payment line of its order (faktur DP). */
+const isAdvanceLine = (line, docs) => {
+  if (!line.purchaseOrderItem || line.goodsReceipt) return false;
+  const order = docs.orders.get(key(line.purchaseOrder));
+  const poItem = order && order.items.id(line.purchaseOrderItem);
+  return !!(poItem && poItem.schedule && poItem.schedule.kind === SCHEDULE_KIND.ADVANCE);
+};
+
+/**
+ * Add (`sign` 1, verify) or take back (-1, void) what DP lines put on Uang Muka Pembelian, on their orders. Taking it
+ * back is refused once receipts moved more of the order's DP to the cost than would be left.
+ * @throws {ApiError} 400
+ */
+const addAdvancePosted = (lines, docs, sign) => {
+  const byOrder = new Map();
+  lines.forEach((line) => {
+    if (!(line.advanceCost > 0)) return;
+    const orderKey = key(line.purchaseOrder);
+    byOrder.set(orderKey, round((byOrder.get(orderKey) || 0) + line.advanceCost, 2));
+  });
+  byOrder.forEach((amount, orderKey) => {
+    const order = docs.orders.get(orderKey);
+    if (!order) return;
+    const posted = round((order.advancePostedAmount || 0) + sign * amount, 2);
+    if (posted < round(order.advanceRecognizedAmount || 0, 2)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Uang muka faktur ini sudah dibebankan lewat FPB/BAPP ${order.transactionNumber}. Batalkan FPB/BAPP itu terlebih dahulu`
+      );
+    }
+    order.advancePostedAmount = Math.max(0, posted);
+  });
+};
+
 /** Build the bill lines and check them. @throws {ApiError} 400 with what is wrong */
 const buildLines = (source, request, docs) => {
   const checks = [];
@@ -633,8 +667,29 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
   });
 
   const itemAccounts = await resolveItemAccounts(bill.items, site, session);
+  // faktur DP: a down payment line is a prepayment (Dr Uang Muka Pembelian, its discount lowers it); the receipts of
+  // the order move it to the cost of what they receive
+  const advanceLine = bill.items.map((item) => isAdvanceLine(item, docs));
+  if (advanceLine.some(Boolean)) {
+    const advanceAccount = await common.getMappedAccount(site, 'purchase_advance_payment');
+    advanceLine.forEach((isAdvance, index) => {
+      if (isAdvance)
+        itemAccounts[index] = { ...itemAccounts[index], expenseAccount: advanceAccount, capitalizeDiscount: true };
+    });
+  }
+  bill.items.forEach((item, index) => {
+    // eslint-disable-next-line no-param-reassign
+    item.advanceCost = advanceLine[index]
+      ? round(item.amount - (item.discountAmount || 0) + (item.freightAmount || 0), 2)
+      : 0;
+  });
+  addAdvancePosted(bill.items, docs, 1);
   const expensedDiscount = round(
-    bill.items.reduce((sum, item, index) => sum + (itemAccounts[index].isInventory ? 0 : item.discountAmount), 0),
+    bill.items.reduce(
+      (sum, item, index) =>
+        sum + (itemAccounts[index].isInventory || itemAccounts[index].capitalizeDiscount ? 0 : item.discountAmount),
+      0
+    ),
     2
   );
   const accounts = await resolveBillAccounts(
@@ -656,7 +711,7 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
         discountAmount: item.discountAmount,
         freightAmount: item.freightAmount || 0,
         taxAmount: item.taxAmount,
-        capitalizeDiscount: accounts.items[index].isInventory,
+        capitalizeDiscount: !!(accounts.items[index].isInventory || accounts.items[index].capitalizeDiscount),
         accrualCleared: item.accrualCleared,
       })),
       accounts,
@@ -1159,6 +1214,8 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
     const docs = await loadDocuments(bill.items, site, session);
     holdBilled(bill.items, docs, -1);
     if (wasVerified) restoreAccrual(bill.items, docs);
+    // a faktur DP takes its DP back off Uang Muka Pembelian (refused once receipts moved it to the cost)
+    if (wasVerified) addAdvancePosted(bill.items, docs, -1);
     await saveDocuments(docs, session);
 
     bill.status = BILL_STATUS.VOID;

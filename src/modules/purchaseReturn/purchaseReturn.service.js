@@ -63,6 +63,13 @@ const returnFields = (bill, lines) => {
   const result = compute(bill, lines);
   const items = result.items.map((line) => {
     const billItem = bill.items.id(line.billItem);
+    // a faktur DP is a prepayment held on Uang Muka Pembelian, not goods: it is voided, not returned
+    if (billItem && billItem.advanceCost > 0) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `${billItem.description || 'Baris DP'} adalah uang muka dan tidak bisa diretur`
+      );
+    }
     return {
       ...line,
       product: idOf(billItem.product),

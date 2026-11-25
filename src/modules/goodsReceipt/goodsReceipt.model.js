@@ -17,6 +17,8 @@ const receiptItemSchema = mongoose.Schema({
   accrualAmount: { type: Number, default: 0, min: 0 },
   // part of the accrual that is freight (ongkir), for the tooltip "DPP + ongkir"
   freightAmount: { type: Number, default: 0, min: 0 },
+  // share of the paid down payment (faktur DP) moved from Uang Muka Pembelian to the cost of this line
+  advanceAmount: { type: Number, default: 0, min: 0 },
   // quantity already on bills
   billedQty: { type: Number, default: 0, min: 0 },
 });

@@ -36,6 +36,8 @@ const billItemSchema = mongoose.Schema({
   amount: { type: Number, required: true, min: 0 },
   // unbilled payable this line cleared when the bill was verified (0 for a draft)
   accrualCleared: { type: Number, default: 0 },
+  // a down payment line (faktur DP): what it debited to Uang Muka Pembelian when the bill was verified
+  advanceCost: { type: Number, default: 0 },
   // quantity returned to the vendor (purchase returns)
   returnedQty: { type: Number, default: 0, min: 0 },
 });

@@ -1,4 +1,9 @@
-const { advanceStateOf, ADVANCE_MODE, ADVANCE_STEP } = require('../../../src/modules/purchaseOrder/purchaseOrder.advance');
+const {
+  advanceStateOf,
+  advanceToRecognize,
+  ADVANCE_MODE,
+  ADVANCE_STEP,
+} = require('../../../src/modules/purchaseOrder/purchaseOrder.advance');
 
 const order = {
   _id: 'po1',
@@ -86,6 +91,9 @@ describe('down payment of an order', () => {
       canCreateBill: false,
     });
     expect(state.bills.map((b) => b.id)).toEqual(['b1']);
+    expect(
+      advanceStateOf({ ...billed, advancePostedAmount: 30000000, advanceRecognizedAmount: 7500000 }, {}, 0)
+    ).toMatchObject({ postedAmount: 30000000, recognizedAmount: 7500000, heldAmount: 22500000 });
     expect(state.paymentRequests.map((r) => r.id)).toEqual(['pr1']);
   });
 
@@ -101,5 +109,30 @@ describe('down payment of an order', () => {
     expect(advanceStateOf(cbd, {}, 0)).toMatchObject({ mode: ADVANCE_MODE.REQUEST, step: ADVANCE_STEP.CREATE_REQUEST });
     expect(advanceStateOf(cbd, { requests: [dp('PAID', 400)] }, 0).receiptAllowed).toBe(false);
     expect(advanceStateOf(cbd, { requests: [dp('PAID', 400), dp('PAID', 600)] }, 0).receiptAllowed).toBe(true);
+  });
+});
+
+describe('moving the faktur DP from Uang Muka Pembelian to the cost', () => {
+  test('each receipt moves its share of the DP, the last one the rest', () => {
+    const totals = { posted: 30000000, receivableValue: 70000000 };
+    const first = advanceToRecognize({ ...totals, recognized: 0, accruedValue: 17500000, complete: false }, 0);
+    expect(first).toBe(7500000);
+    const second = advanceToRecognize({ ...totals, recognized: first, accruedValue: 52500000, complete: false }, 0);
+    expect(second).toBe(15000000);
+    const last = advanceToRecognize({ ...totals, recognized: first + second, accruedValue: 70000000, complete: true }, 0);
+    expect(first + second + last).toBe(30000000);
+  });
+
+  test('rounding never leaves DP behind on the last receipt', () => {
+    const totals = { posted: 1000, receivableValue: 3 };
+    const a = advanceToRecognize({ ...totals, recognized: 0, accruedValue: 1, complete: false }, 2);
+    const b = advanceToRecognize({ ...totals, recognized: a, accruedValue: 2, complete: false }, 2);
+    const c = advanceToRecognize({ ...totals, recognized: a + b, accruedValue: 3, complete: true }, 2);
+    expect(a).toBe(333.33);
+    expect(Math.round((a + b + c) * 100)).toBe(100000);
+  });
+
+  test('nothing to move without a paid faktur DP', () => {
+    expect(advanceToRecognize({ posted: 0, receivableValue: 10, accruedValue: 10, complete: true })).toBe(0);
   });
 });

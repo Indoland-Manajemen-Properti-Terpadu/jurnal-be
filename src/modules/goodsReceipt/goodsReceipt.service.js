@@ -8,10 +8,11 @@ const { GR_STATUS, GR_STATUS_LABEL, GR_KIND, GR_KIND_LABEL } = require('./goodsR
 const { buildReceiptJournalLines } = require('./goodsReceipt.journal');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
-const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
+const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
+const { advanceToRecognize } = require('../purchaseOrder/purchaseOrder.advance');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
-const { proportionalAmount } = require('../purchase/purchase.calc');
+const { proportionalAmount, allocate } = require('../purchase/purchase.calc');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
 const journalService = require('../journal/journal.service');
@@ -182,15 +183,44 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   const shippingAccount = split.some((s) => s.expensed > 0)
     ? await common.getMappedAccount(site, 'purchase_shipping')
     : null;
+
+  // faktur DP: this receipt's share of the paid DP moves from Uang Muka Pembelian to the cost of what it received
+  const receivable = receivableLines(po);
+  const advanceShare = advanceToRecognize(
+    {
+      posted: po.advancePostedAmount || 0,
+      recognized: po.advanceRecognizedAmount || 0,
+      receivableValue: receivable.reduce((sum, i) => sum + i.amount + (i.freightAmount || 0), 0),
+      accruedValue: receivable.reduce((sum, i) => sum + (i.accruedAmount || 0), 0),
+      complete: receivable.every((i) => qty(i.receivedQty) >= qty(i.quantity)),
+    },
+    2
+  );
+  const weights = split.map((s) => s.cost);
+  const shares = allocate(advanceShare, weights.some((w) => w > 0) ? weights : weights.map(() => 1), 2);
+  receipt.items.forEach((line, index) => {
+    // eslint-disable-next-line no-param-reassign
+    line.advanceAmount = shares[index];
+  });
+  if (advanceShare > 0) {
+    // eslint-disable-next-line no-param-reassign
+    po.advanceRecognizedAmount = round((po.advanceRecognizedAmount || 0) + advanceShare, 2);
+  }
+  const advanceAccount = advanceShare > 0 ? await common.getMappedAccount(site, 'purchase_advance_payment') : null;
+
   let transactionDetail;
   try {
     transactionDetail = buildReceiptJournalLines({
       items: [
-        ...receipt.items.map((item, index) => ({ account: accounts[index].expenseAccount, amount: split[index].cost })),
+        ...receipt.items.map((item, index) => ({
+          account: accounts[index].expenseAccount,
+          amount: round(split[index].cost + shares[index], 2),
+        })),
         ...split.map((s) => ({ account: shippingAccount, amount: s.expensed })),
       ],
       accrualAccount,
-      description,
+      advance: advanceShare > 0 ? { account: advanceAccount, amount: advanceShare } : null,
+      description: advanceShare > 0 ? `${description} + uang muka` : description,
     });
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, error.message);
@@ -229,9 +259,10 @@ const postReceipt = async (receipt, po, site, userId, session) => {
                 product: idOf(line.product),
                 warehouse: warehouse._id,
                 quantity: line.receivedQty,
-                value: split[index].cost,
+                // the DP share is part of the cost of the stock, as it is of the inventory account
+                value: round(split[index].cost + shares[index], 2),
                 costBreakdown: {
-                  dpp: round(split[index].cost - split[index].freightInCost, 2),
+                  dpp: round(split[index].cost - split[index].freightInCost + shares[index], 2),
                   freight: split[index].freightInCost,
                   vat: 0,
                 },
@@ -516,6 +547,13 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
         poItem.receivedQty = remaining;
         poItem.accruedAmount = Math.max(0, accrued);
       });
+      // the DP share goes back to Uang Muka Pembelian with the reversed journal
+      const advanceBack = round(
+        receipt.items.reduce((sum, line) => sum + (line.advanceAmount || 0), 0),
+        2
+      );
+      if (advanceBack > 0)
+        po.advanceRecognizedAmount = Math.max(0, round((po.advanceRecognizedAmount || 0) - advanceBack, 2));
       // the stock that came in is taken out again; refused when it was used meanwhile
       await stockService.reverse({ site, source: { type: STOCK_SOURCE.RECEIPT, id: receipt._id }, userId, session });
       if (receipt.journalTransaction) {

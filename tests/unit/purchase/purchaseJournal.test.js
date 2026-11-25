@@ -154,6 +154,29 @@ describe('receipt journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
+  test('moves the share of the faktur DP from Uang Muka Pembelian to the cost', () => {
+    const lines = buildReceiptJournalLines({
+      items: [{ account: 'EXP', amount: 17500000 + 7500000 }],
+      accrualAccount: 'ACCR',
+      advance: { account: 'ADV', amount: 7500000 },
+      description: 'BAPP',
+    });
+    expect(line(lines, 'EXP')).toMatchObject({ debit: 25000000, credit: 0 });
+    expect(line(lines, 'ACCR')).toMatchObject({ debit: 0, credit: 17500000 });
+    expect(line(lines, 'ADV')).toMatchObject({ debit: 0, credit: 7500000 });
+    expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
+  });
+
+  test('a DP share needs its account and cannot exceed what is debited', () => {
+    const items = [{ account: 'EXP', amount: 100 }];
+    expect(() =>
+      buildReceiptJournalLines({ items, accrualAccount: 'ACCR', advance: { account: null, amount: 10 }, description: 'x' })
+    ).toThrow('uang muka');
+    expect(() =>
+      buildReceiptJournalLines({ items, accrualAccount: 'ACCR', advance: { account: 'ADV', amount: 101 }, description: 'x' })
+    ).toThrow('melebihi');
+  });
+
   test('makes no journal when nothing is accrued', () => {
     expect(
       buildReceiptJournalLines({ items: [{ account: 'EXP', amount: 0 }], accrualAccount: null, description: 'x' })

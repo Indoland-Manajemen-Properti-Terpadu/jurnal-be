@@ -75,7 +75,7 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 **DP PO/SPK** (`purchaseOrder.advance.js`, `advanceState` di list dan detail PO/SPK). PO/SPK yang punya DP tidak bisa dibuatkan FPB/BAPP sebelum DP dibayar (400 dengan langkah yang kurang).
 - `mode: BILL` (DP + termin progres): DP ditagih lewat faktur dari PO/SPK (sumber `ORDER`, baris `ADVANCE`), lalu Payment Request pelunasan faktur itu dan PV. Lunas = semua baris DP sudah difaktur dan fakturnya `PAID`. Payment Request DP untuk PO/SPK ini ditolak.
 - `mode: REQUEST` (CBD, DP sekali tagih, DP berkala): tetap lewat Payment Request DP; lunas = PR DP yang `PAID` mencapai DP PO/SPK.
-- `advanceState`: `amount`, `paidAmount`, `billed`, `paid`, `step`/`stepLabel` (langkah berikutnya), `canCreateBill` (tombol "Catat faktur DP"), `receiptAllowed`, `receiptBlockReason`, dan ringkasan `bills`, `paymentRequests`, `paymentVouchers` DP.
+- `advanceState`: `amount`, `paidAmount`, `billed`, `paid`, `postedAmount` / `recognizedAmount` / `heldAmount` (faktur DP di Uang Muka Pembelian, yang sudah dibebankan lewat FPB/BAPP, dan sisanya), `step`/`stepLabel` (langkah berikutnya), `canCreateBill` (tombol "Catat faktur DP"), `receiptAllowed`, `receiptBlockReason`, dan ringkasan `bills`, `paymentRequests`, `paymentVouchers` DP.
 
 **Penerimaan.** Hanya untuk PO/SPK yang sudah dikirim, `withReceipt = true`, dan DP-nya (bila ada) sudah dibayar. FPB langsung terjurnal. `POST /goods-receipts` menerima JSON atau multipart (`attachments` maks 5 file, `items` sebagai string JSON); BAPP tanpa berkas ditolak 400. BAPP menunggu approval (`PURCHASE_RECEIPT_SERVICE`) dengan qty yang ditahan di PO (`pendingQty`) dan baru terjurnal setelah approval terakhir. Qty ditolak dicatat, tidak diakrualkan.
 
@@ -116,7 +116,8 @@ Semua lewat `journalService.createJournalTransaction`; periode dicek dengan `com
 
 | Kejadian | Jurnal | `sourceType` |
 |---|---|---|
-| FPB / BAPP disetujui | Dr beban/persediaan, Cr Hutang Belum Ditagih (`purchase_unbilled_payable`) | `PURCHASE_RECEIPT` |
+| FPB / BAPP disetujui | Dr beban/persediaan, Cr Hutang Belum Ditagih (`purchase_unbilled_payable`); bila PO/SPK punya faktur DP: + Dr beban/persediaan, Cr Uang Muka Pembelian sebesar bagian DP penerimaan ini | `PURCHASE_RECEIPT` |
+| Faktur DP diverifikasi (baris `ADVANCE`) | Dr Uang Muka Pembelian (`purchase_advance_payment`), Dr PPN Masukan; Cr Hutang Usaha | `PURCHASE_BILL` |
 | Faktur diverifikasi | Dr beban/persediaan (selisih dari akrual), Dr Hutang Belum Ditagih, Dr PPN Masukan; Cr Hutang Usaha, Cr Diskon, Cr Hutang PPh | `PURCHASE_BILL` |
 | Uang muka dipotong (otomatis saat verifikasi) | Dr Hutang Usaha, Cr Uang Muka Pembelian | `PURCHASE_ADVANCE_APPLICATION` |
 | PV dibayar | Dr Uang Muka (DP) / Dr Hutang Usaha (pelunasan), Dr biaya admin; Cr Kas/Bank | `PURCHASE_ADVANCE` (semua DP) / `PURCHASE_PAYMENT` |
@@ -125,7 +126,7 @@ Semua lewat `journalService.createJournalTransaction`; periode dicek dengan `com
 
 **Info jurnal di detail.** Respons detail FPB/BAPP, faktur, dan PV berisi `journals[]` (`purchase.journals.js`): `{ id, role, label, transactionNumber, transactionDate, status, statusLabel, reversedBy, lines: [{ accountNumber, accountName, description, debit, credit }], totalDebit, totalCredit }`. `role`: `RECEIPT` (akrual FPB/BAPP), `BILL` (verifikasi faktur), `ADVANCE` (potongan uang muka), `PAYMENT` (PV dibayar), `REVERSAL` (jurnal balik setelah dokumen dibatalkan). Angka mengikuti presisi desimal site.
 
-Faktur DP (baris `ADVANCE` dari PO/SPK) dijurnal seperti baris PO tanpa penerimaan: Dr beban/persediaan produknya, Cr Hutang Usaha; tidak ada potongan uang muka karena DP tidak lewat Payment Request DP.
+**Faktur DP** (baris `ADVANCE` dari PO/SPK) adalah uang muka: saat diverifikasi didebit ke Uang Muka Pembelian (diskonnya mengurangi uang muka), dicatat di PO/SPK sebagai `advancePostedAmount`, dan disimpan per baris faktur (`advanceCost`). Setiap FPB/BAPP memindahkan bagiannya ke beban/persediaan (`advanceToRecognize`: DP x nilai diterima / nilai baris yang diterima; penerimaan yang melengkapi PO/SPK mengambil sisanya), dicatat di `advanceRecognizedAmount` PO/SPK dan `items[].advanceAmount` penerimaan; untuk barang persediaan bagian itu ikut menjadi nilai stok. Void FPB/BAPP mengembalikan bagiannya ke uang muka. Void faktur DP ditolak bila uang mukanya sudah dibebankan lewat FPB/BAPP; baris DP tidak bisa diretur. Tidak ada potongan uang muka di faktur termin karena DP tidak lewat Payment Request DP.
 
 Potongan DP per faktur (hanya DP lewat Payment Request DP): bagian faktur terhadap total PO dikali DP yang dibayar (`advanceToApply`), tidak melebihi sisa DP. Bila DP ditagih di luar termin (`advanceOutsideInstallments`), DP hanya memotong faktur yang memuat baris `ADVANCE`.
 

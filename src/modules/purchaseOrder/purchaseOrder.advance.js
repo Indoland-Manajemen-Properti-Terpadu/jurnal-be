@@ -145,6 +145,10 @@ const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}
     paidAmount: round(Math.min(paidAmount, amount || paidAmount), precision),
     billed,
     paid,
+    // faktur DP on Uang Muka Pembelian: posted by verified DP bills, moved to the cost by receipts, still held
+    postedAmount: round(order.advancePostedAmount || 0, precision),
+    recognizedAmount: round(order.advanceRecognizedAmount || 0, precision),
+    heldAmount: round(Math.max((order.advancePostedAmount || 0) - (order.advanceRecognizedAmount || 0), 0), precision),
     step,
     stepLabel: ADVANCE_STEP_LABEL[step],
     // the button "Catat faktur DP": DP lines still to bill
@@ -183,4 +187,27 @@ const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}
   };
 };
 
-module.exports = { ADVANCE_MODE, ADVANCE_STEP, ADVANCE_STEP_LABEL, advanceLinesOf, advanceStateOf };
+/**
+ * How much of the down payment a receipt moves from Uang Muka Pembelian to the cost of what it received: the order's
+ * DP in proportion to what is received of the receivable lines so far, less what earlier receipts moved. The receipt
+ * that completes the order takes the rest, so the order's DP is used up exactly.
+ * @param {Object} data
+ * @param {number} data.posted - DP debited to Uang Muka Pembelian by verified DP bills (`advancePostedAmount`)
+ * @param {number} data.recognized - DP already moved by earlier receipts (`advanceRecognizedAmount`)
+ * @param {number} data.receivableValue - value of the receivable lines of the order (amount + freight)
+ * @param {number} data.accruedValue - value received of them so far, this receipt included
+ * @param {boolean} data.complete - every receivable line is fully received
+ * @param {number} [precision=2]
+ * @returns {number}
+ */
+const advanceToRecognize = ({ posted, recognized = 0, receivableValue, accruedValue, complete }, precision = 2) => {
+  if (!((posted || 0) > 0)) return 0;
+  let target = posted;
+  if (!complete) {
+    target =
+      receivableValue > 0 ? round((posted * Math.min(accruedValue, receivableValue)) / receivableValue, precision) : 0;
+  }
+  return Math.max(0, round(target - (recognized || 0), precision));
+};
+
+module.exports = { advanceToRecognize, ADVANCE_MODE, ADVANCE_STEP, ADVANCE_STEP_LABEL, advanceLinesOf, advanceStateOf };
