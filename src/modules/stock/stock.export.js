@@ -1,21 +1,8 @@
 const moment = require('moment-timezone');
+const mongoose = require('mongoose');
 const XLSX = require('xlsx');
-const { excelMoneyFormat } = require('../../utils/money');
 const queryService = require('./stock.query.service');
-
-const dayText = (date) => moment.tz(date, 'Asia/Jakarta').format('DD/MM/YYYY');
-
-/** Put the money format on the cells of the given columns (quantities keep the general format). */
-const formatMoneyColumns = (ws, columns, firstRow, precision) => {
-  const format = excelMoneyFormat(precision);
-  Object.keys(ws)
-    .filter((ref) => ref[0] !== '!')
-    .forEach((ref) => {
-      const cell = XLSX.utils.decode_cell(ref);
-      if (cell.r >= firstRow && columns.includes(cell.c) && ws[ref].t === 'n') Object.assign(ws[ref], { z: format });
-    });
-  return ws;
-};
+const { dayText, formatMoneyColumns, movementsFilterText, cardSheet, cardFileName, sheetName } = require('./stock.sheets');
 
 /** The "Saldo stok" tab as a sheet: a column per warehouse, then total quantity, average cost and value. */
 const balancesSheet = (report) => {
@@ -54,7 +41,7 @@ const balancesSheet = (report) => {
 };
 
 /** The "Riwayat mutasi" tab as a sheet. */
-const movementsSheet = (report) => {
+const movementsSheet = (report, filterLine) => {
   const header = ['Tanggal', 'No. dokumen', 'Jenis', 'Produk', 'Gudang', 'Masuk', 'Keluar', 'Harga satuan', 'Nilai'];
   const body = report.results.map((m) => [
     dayText(m.date),
@@ -67,7 +54,7 @@ const movementsSheet = (report) => {
     m.unitCost,
     m.value,
   ]);
-  const title = [['Mutasi Stok - Riwayat mutasi'], [], []];
+  const title = [['Mutasi Stok - Riwayat mutasi'], [filterLine], []];
   const ws = XLSX.utils.aoa_to_sheet([
     ...title,
     header,
@@ -90,20 +77,42 @@ const movementsSheet = (report) => {
   return formatMoneyColumns(ws, [7, 8, 1], title.length + 1, report.precision);
 };
 
+/** Names of the warehouse, product and category ids of a history filter, for the line under the title. */
+const filterNames = async (site, query) => {
+  const named = (model, id, fields) =>
+    id ? mongoose.model(model).findOne({ _id: id, site }).setOptions({ autopopulate: false }).select(fields).lean() : null;
+  const [warehouse, product, category] = await Promise.all([
+    named('Warehouse', query.warehouse, 'code name'),
+    named('Product', query.product, 'name'),
+    named('ProductCategory', query.categoryId, 'name'),
+  ]);
+  return { warehouse, product, category };
+};
+
 /**
- * Excel of the Mutasi Stok page. `scope` = balances (the matrix) or movements (the history, every row of the filter).
+ * Excel of the Mutasi Stok page. `scope` = balances (the matrix), movements (the history, every row of the filter) or
+ * card (the Kartu Stok of one product, like the screen).
  * @returns {Promise<{buffer: Buffer, filename: string}>}
  */
 const buildStockWorkbook = async (site, query = {}) => {
   const wb = XLSX.utils.book_new();
   const stamp = moment.tz('Asia/Jakarta').format('YYYYMMDD');
+  if (query.scope === 'card') {
+    const card = await queryService.getStockCard(site, query);
+    XLSX.utils.book_append_sheet(wb, cardSheet(card), sheetName(`Kartu Stok - ${card.product.name}`));
+    return {
+      buffer: XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }),
+      filename: cardFileName(card.product.name, stamp),
+    };
+  }
   if (query.scope === 'movements') {
     const report = await queryService.getMovements(site, { ...query, page: 1, limit: 100 });
     // the history is paged by 100; the export walks every page of the filter
     const pages = Array.from({ length: Math.max(0, report.totalPages - 1) }, (_, i) => i + 2);
     const more = await Promise.all(pages.map((page) => queryService.getMovements(site, { ...query, page, limit: 100 })));
     report.results = [...report.results, ...more.flatMap((r) => r.results)];
-    XLSX.utils.book_append_sheet(wb, movementsSheet(report), 'Riwayat mutasi');
+    const filterLine = movementsFilterText(query, await filterNames(site, query));
+    XLSX.utils.book_append_sheet(wb, movementsSheet(report, filterLine), 'Riwayat mutasi');
     return { buffer: XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }), filename: `mutasi-stok-riwayat-${stamp}.xlsx` };
   }
   const report = await queryService.getBalances(site, query);

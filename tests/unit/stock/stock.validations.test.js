@@ -23,4 +23,12 @@ describe('movement history filters', () => {
   test('balances accept a product category', () => {
     expect(validation.getBalances.query.validate({ categoryId: '6aeedbe7d1d37937a6202bc9' }).error).toBeUndefined();
   });
+
+  test('export: scope=card needs a product, the other scopes do not', () => {
+    const exp = (query) => validation.exportMovements.query.validate(query);
+    expect(exp({ scope: 'card' }).error.message).toMatch(/product/);
+    expect(exp({ scope: 'card', product: '6aeedbe7d1d37937a6202bc9', startDate: '2026-11-01' }).error).toBeUndefined();
+    expect(exp({ scope: 'movements' }).error).toBeUndefined();
+    expect(exp({ scope: 'kartu' }).error).toBeTruthy();
+  });
 });

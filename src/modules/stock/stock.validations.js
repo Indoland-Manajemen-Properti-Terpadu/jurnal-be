@@ -49,11 +49,12 @@ module.exports.getStockCard = {
 
 module.exports.exportMovements = {
   query: Joi.object().keys({
-    scope: Joi.string().valid('balances', 'movements').default('balances'),
+    scope: Joi.string().valid('balances', 'movements', 'card').default('balances'),
     asOf: day,
     startDate: day,
     endDate: day,
-    product: Joi.string().custom(objectId),
+    // the Kartu Stok (scope=card) is of one product
+    product: Joi.string().custom(objectId).when('scope', { is: 'card', then: Joi.required() }),
     categoryId: Joi.string().custom(objectId),
     warehouse: Joi.string().custom(objectId),
     type: Joi.string().valid(...Object.values(MOVEMENT_TYPE)),
