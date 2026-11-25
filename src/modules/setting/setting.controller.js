@@ -27,6 +27,11 @@ module.exports.getNumberFormats = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get number formats success', data);
 });
 
+module.exports.getNumberTypes = catchAsync(async (req, res) => {
+  const data = await settingService.getNumberTypes(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get number format types success', data);
+});
+
 module.exports.getNumberFormatDetail = catchAsync(async (req, res) => {
   const nf = await settingService.getNumberFormatById(req.params.numberFormatId, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Get number format detail success', nf);

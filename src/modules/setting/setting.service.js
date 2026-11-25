@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const { NumberFormat, AccountMapping, GeneralSetting } = require('./setting.model');
 const { Account } = require('../account/account.model');
 const { getNormalBalance, assertPostableAccounts, isHeadAccount, NORMAL_BALANCE } = require('../account/account.hierarchy');
+const { numberTypesOf } = require('./setting.numberTypes');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
@@ -44,6 +45,15 @@ const getNumberFormats = async (siteId, type) => {
     createdAt: -1,
   });
   return data;
+};
+
+/**
+ * Every document type that has a number format, with the default number and the format the site set for it.
+ * @param {string} siteId
+ */
+const getNumberTypes = async (siteId) => {
+  const formats = await NumberFormat.find({ site: toObjectId(siteId, 'siteId') }).lean();
+  return numberTypesOf(formats);
 };
 
 /**
@@ -756,6 +766,7 @@ module.exports = {
   // Number Format
   createNumberFormat,
   getNumberFormats,
+  getNumberTypes,
   getActiveNumberFormat,
   getNumberFormatById,
   updateNumberFormatById,

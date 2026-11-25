@@ -32,7 +32,7 @@ const DEFAULT_NUMBER_PREFIX = {
   goodsReceipt: 'FPB',
   serviceAcceptance: 'BAPP',
   bill: 'FKT',
-  paymentRequest: 'PP',
+  paymentRequest: 'PR',
   paymentVoucher: 'PV',
   purchaseReturn: 'RB',
   stockTransfer: 'PDH',
