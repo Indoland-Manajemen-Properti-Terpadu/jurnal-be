@@ -86,6 +86,14 @@
     {
       "key": "previewTotal",
       "value": ""
+    },
+    {
+      "key": "releaseBillId",
+      "value": ""
+    },
+    {
+      "key": "releaseDate",
+      "value": ""
     }
   ],
   "item": [
@@ -4585,6 +4593,505 @@
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "const ofKind = pm.response.json().data.attachments.filter((a) => a.kind === 'TAX_INVOICE');",
                   "pm.test('satu lampiran aktif TAX_INVOICE', () => pm.expect(ofKind.length).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Retensi: ditahan di termin, masa pemeliharaan, pelepasan",
+      "item": [
+        {
+          "name": "PO/SPK: bagian retensi (hanya info, tanpa tombol)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders/{{poId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders",
+                "{{poId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().data.retention;",
+                  "pm.test('retention ada dan saldo tertahan', () => { pm.expect(r).to.be.an('object'); pm.expect(r.balance).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faktur termin: pratinjau (retentionAmount, PPh dari DPP - retensi)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "preview"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"ORDER\",\n  \"purchaseOrders\": [\n    \"{{poId}}\"\n  ],\n  \"withholdingType\": \"percentage\",\n  \"withholdingValue\": 2.65\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('retensi ditahan dan final = total - retensi - PPh', () => { pm.expect(d.retentionAmount).to.be.above(0); pm.expect(Math.abs(d.finalAmount - (d.total - d.retentionAmount - d.withholdingAmount))).to.be.below(0.01); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PV termin terakhir: banner retensi ditahan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payments/{{paymentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payments",
+                "{{paymentId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('retentionNotices ada', () => pm.expect(pm.response.json().data.retentionNotices).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hutang retensi (tidak ikut total hutang usaha)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/retention",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "retention"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('total dan baris', () => { pm.expect(d.total).to.be.a('number'); pm.expect(d.rows).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tugas pengingat H-30 dan lepas retensi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/retention/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "retention",
+                "tasks"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('daftar tugas', () => pm.expect(pm.response.json().data).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ringkasan pembelian: kartu Retensi ditahan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-dashboard/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-dashboard",
+                "summary"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('retention di ringkasan', () => pm.expect(pm.response.json().data.retention).to.be.an('object'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pelepasan: pratinjau (PPh dan yang dibayar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/retention-releases/preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "retention-releases",
+                "preview"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('angka pelepasan', () => { pm.expect(d.amount).to.be.above(0); pm.expect(Math.abs(d.finalAmount - (d.amount - d.withholdingAmount))).to.be.below(0.01); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pelepasan sebelum masa pemeliharaan selesai: ditolak 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/retention-releases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "retention-releases"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"bastNumber\": \"BAST-AKHIR-001\",\n  \"releaseDate\": \"2020-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('pesan menyebut tanggal', () => pm.expect(pm.response.json().message).to.match(/belum selesai|Masa pemeliharaan/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lepas retensi (setelah tanggal bisa dilepas)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/retention-releases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "retention-releases"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purchaseOrder\": \"{{poId}}\",\n  \"bastNumber\": \"BAST-AKHIR-001\",\n  \"bastDate\": \"{{releaseDate}}\",\n  \"releaseDate\": \"{{releaseDate}}\",\n  \"memo\": \"Retensi dilepas setelah masa pemeliharaan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json().data;",
+                  "pm.collectionVariables.set('releaseBillId', d.id);",
+                  "pm.test('dokumen pelepasan terjurnal', () => { pm.expect(d.kind).to.eql('RETENTION_RELEASE'); pm.expect(d.status).to.eql('VERIFIED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pelepasan: unggah berkas BAST akhir (pilih berkas)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills/{{releaseBillId}}/attachments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills",
+                "{{releaseBillId}}",
+                "attachments"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "OTHER",
+                  "type": "text"
+                },
+                {
+                  "key": "files",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
