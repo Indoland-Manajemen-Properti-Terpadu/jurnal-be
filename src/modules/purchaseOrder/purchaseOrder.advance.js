@@ -42,6 +42,14 @@ const ADVANCE_STEP_LABEL = {
   [ADVANCE_STEP.PAID]: 'DP sudah dibayar',
 };
 
+/** A faktur DP is paid like any bill: the payment request is a settlement of that faktur, not a DP request. */
+const BILL_MODE_STEP_LABEL = {
+  [ADVANCE_STEP.CREATE_REQUEST]: 'Ajukan payment request pelunasan faktur DP',
+  [ADVANCE_STEP.APPROVE_REQUEST]: 'Payment request pelunasan faktur DP menunggu approval',
+};
+
+const stepLabelOf = (step, mode) => (mode === ADVANCE_MODE.BILL && BILL_MODE_STEP_LABEL[step]) || ADVANCE_STEP_LABEL[step];
+
 const key = (value) => String((value && value._id) || value || '');
 const QTY = 4;
 const done = (part, whole) => round(part || 0, QTY) >= round(whole || 0, QTY);
@@ -150,7 +158,9 @@ const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}
     recognizedAmount: round(order.advanceRecognizedAmount || 0, precision),
     heldAmount: round(Math.max((order.advancePostedAmount || 0) - (order.advanceRecognizedAmount || 0), 0), precision),
     step,
-    stepLabel: ADVANCE_STEP_LABEL[step],
+    stepLabel: stepLabelOf(step, mode),
+    // the payment request that pays the DP: a settlement of the faktur DP (BILL) or a DP request of the order
+    requestKind: mode === ADVANCE_MODE.BILL ? PAYMENT_REQUEST_KIND.SETTLEMENT : PAYMENT_REQUEST_KIND.DP,
     // the button "Catat faktur DP": DP lines still to bill
     canCreateBill: mode === ADVANCE_MODE.BILL && !billed,
     receiptAllowed: paid,
@@ -158,7 +168,7 @@ const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}
       ? null
       : `FPB/BAPP baru bisa dicatat setelah ${
           mode === ADVANCE_MODE.BILL ? 'faktur DP' : 'uang muka (DP)'
-        } PO/SPK ini dibayar (${ADVANCE_STEP_LABEL[step].toLowerCase()})`,
+        } PO/SPK ini dibayar (${stepLabelOf(step, mode).toLowerCase()})`,
     bills: dpBills.map(({ bill, amount: held }) => ({
       id: key(bill),
       transactionNumber: bill.transactionNumber,

@@ -52,7 +52,12 @@ describe('down payment of an order', () => {
 
   test('walks the faktur DP, payment request and voucher steps', () => {
     expect(advanceStateOf(billed, { bills: [dpBill('DRAFT', 33300000)] }).step).toBe(ADVANCE_STEP.VERIFY_BILL);
-    expect(advanceStateOf(billed, { bills: [dpBill('VERIFIED', 33300000)] }).step).toBe(ADVANCE_STEP.CREATE_REQUEST);
+    const verified = advanceStateOf(billed, { bills: [dpBill('VERIFIED', 33300000)] });
+    expect(verified).toMatchObject({
+      step: ADVANCE_STEP.CREATE_REQUEST,
+      stepLabel: 'Ajukan payment request pelunasan faktur DP',
+      requestKind: 'SETTLEMENT',
+    });
     expect(
       advanceStateOf(billed, { bills: [dpBill('VERIFIED', 33300000)], requests: [request('PENDING_APPROVAL')] }).step
     ).toBe(ADVANCE_STEP.APPROVE_REQUEST);
@@ -106,7 +111,12 @@ describe('down payment of an order', () => {
   test('a DP paid with a DP payment request (CBD, one bill) lets receipts in once it covers the DP', () => {
     const cbd = { _id: 'po2', advanceAmount: 1000, items: [{ _id: 'a', quantity: 5, schedule: { kind: 'FULL' } }] };
     const dp = (status, amount) => ({ _id: `r${amount}`, kind: 'DP', status, amount, purchaseOrder: 'po2' });
-    expect(advanceStateOf(cbd, {}, 0)).toMatchObject({ mode: ADVANCE_MODE.REQUEST, step: ADVANCE_STEP.CREATE_REQUEST });
+    expect(advanceStateOf(cbd, {}, 0)).toMatchObject({
+      mode: ADVANCE_MODE.REQUEST,
+      step: ADVANCE_STEP.CREATE_REQUEST,
+      stepLabel: 'Ajukan payment request DP',
+      requestKind: 'DP',
+    });
     expect(advanceStateOf(cbd, { requests: [dp('PAID', 400)] }, 0).receiptAllowed).toBe(false);
     expect(advanceStateOf(cbd, { requests: [dp('PAID', 400), dp('PAID', 600)] }, 0).receiptAllowed).toBe(true);
   });

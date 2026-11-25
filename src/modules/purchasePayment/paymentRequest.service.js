@@ -16,7 +16,7 @@ const {
   PAYMENT_REQUEST_CANCELLABLE_STATUSES,
 } = require('./paymentRequest.constant');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
-const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
+const { BILL_PAYABLE_STATUSES, BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { advanceLinesOf } = require('../purchaseOrder/purchaseOrder.advance');
 const { PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
@@ -188,6 +188,41 @@ const prepareSettlement = async ({ items, vendors, site, excludeId, session }) =
  * Check the down payment of an order: its term has an advance, and the amount fits what is left of the order's
  * down payment after other requests (default: all of it).
  */
+/**
+ * A partial DP with progress terms is billed as a faktur DP and paid like any bill, so a DP request is refused with
+ * what to do instead: the faktur DP to settle, or to record it first.
+ */
+const billedAdvanceError = async (order, dpLines, site, session) => {
+  const bills = await PurchaseBill.find({
+    site,
+    status: { $ne: BILL_STATUS.VOID },
+    items: { $elemMatch: { purchaseOrder: order._id, purchaseOrderItem: { $in: dpLines.map((l) => l._id) } } },
+  })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber status')
+    .session(session || null)
+    .lean();
+  const numbersOf = (statuses) =>
+    bills
+      .filter((b) => statuses.includes(b.status))
+      .map((b) => b.transactionNumber)
+      .join(', ');
+  const payable = numbersOf(BILL_PAYABLE_STATUSES);
+  const draft = numbersOf([BILL_STATUS.DRAFT]);
+  const prefix = 'DP PO/SPK ini ditagih lewat faktur DP';
+  let message;
+  if (payable) {
+    message = `${prefix} ${payable}: ajukan payment request jenis pelunasan (SETTLEMENT) untuk faktur itu, bukan payment request DP`;
+  } else if (draft) {
+    message = `${prefix} ${draft} yang belum diverifikasi: verifikasi faktur itu, lalu ajukan payment request jenis pelunasan (SETTLEMENT)`;
+  } else if (bills.length > 0) {
+    message = `${prefix} ${numbersOf([BILL_STATUS.PAID])} yang sudah lunas`;
+  } else {
+    message = `${prefix}: catat faktur DP dari PO/SPK dulu, verifikasi, lalu ajukan payment request jenis pelunasan (SETTLEMENT) untuk faktur itu`;
+  }
+  return new ApiError(httpStatus.BAD_REQUEST, message);
+};
+
 const prepareAdvance = async ({ purchaseOrder, amount, site, excludeId, session }) => {
   const order = await PurchaseOrder.findOne({ _id: purchaseOrder, site }).session(session || null);
   if (!order) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK tidak ditemukan');
@@ -199,12 +234,8 @@ const prepareAdvance = async ({ purchaseOrder, amount, site, excludeId, session 
   if (!(order.advanceAmount > 0)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Termin PO/SPK ini tidak memakai uang muka (DP/CBD)');
   }
-  if (advanceLinesOf(order).length > 0) {
-    throw new ApiError(
-      httpStatus.BAD_REQUEST,
-      'DP PO/SPK ini ditagih lewat faktur DP: catat faktur dari PO/SPK, lalu ajukan payment request pelunasan faktur itu'
-    );
-  }
+  const dpLines = advanceLinesOf(order);
+  if (dpLines.length > 0) throw await billedAdvanceError(order, dpLines, site, session);
   const others = await PurchasePaymentRequest.find({
     site,
     purchaseOrder: order._id,
