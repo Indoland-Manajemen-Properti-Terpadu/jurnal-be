@@ -1,5 +1,5 @@
 /** The default number of a purchase (and sale, stock) document: pure, no mongoose. */
-const { DEFAULT_NUMBER_PREFIX, PURCHASE_NUMBER_TYPES } = require('./purchase.constant');
+const { DEFAULT_NUMBER_PREFIX, PURCHASE_NUMBER_TYPES, EXPENSE_NUMBER_TYPES } = require('./purchase.constant');
 
 /**
  * Document types whose default number restarts every month: every purchase document (`FPPBJ/2026/11/0001`), the sale
@@ -12,6 +12,7 @@ const MONTHLY_NUMBER_TYPES = [
   'saleReturn',
   'stockTransfer',
   'stockOpname',
+  ...EXPENSE_NUMBER_TYPES,
 ];
 
 /**

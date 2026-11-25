@@ -58,12 +58,17 @@ const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWi
 
 const isStockOpnameJournal = (journal) => journal.sourceType === 'STOCK_OPNAME';
 
+const EXPENSE_SOURCE_PREFIX = 'EXPENSE';
+const isExpenseJournal = (journal) => String(journal.sourceType || '').startsWith(EXPENSE_SOURCE_PREFIX);
+
 const VOID_BLOCK_REASON = {
   STOCK_OPNAME:
     'Jurnal ini dibuat oleh stok opname dan tidak bisa dibatalkan dari menu jurnal. Batalkan opnamenya di menu Stok Opname.',
   ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
   PETTY_CASH:
     'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.',
+  EXPENSE:
+    'Jurnal ini dibuat oleh modul Biaya dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) biaya atau pembayaran biayanya di menu Biaya.',
   PURCHASE:
     'Jurnal ini dibuat oleh modul Pembelian dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) tagihan atau payment voucher yang bersangkutan di menu Pembelian.',
   SALE_RETURN:
@@ -128,6 +133,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
       else if (isStockOpnameJournal(journal)) reason = VOID_BLOCK_REASON.STOCK_OPNAME;
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
+      else if (isExpenseJournal(journal)) reason = VOID_BLOCK_REASON.EXPENSE;
       else if (isSaleReturnSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_RETURN;
       else if (isSaleInvoiceSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE;
       else if (isSalePaymentSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_PAYMENT;
@@ -607,6 +613,9 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
     if (isPurchaseJournal(journal) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PURCHASE);
+    }
+    if (isExpenseJournal(journal) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.EXPENSE);
     }
     if (isSaleReturnSource(journal.sourceType) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.SALE_RETURN);

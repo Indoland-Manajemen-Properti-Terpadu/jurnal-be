@@ -78,6 +78,16 @@ const APPROVAL_STEPS = {
     supportsAmount: false,
     defaultRoles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER],
   },
+  EXPENSE: {
+    key: 'EXPENSE',
+    feature: 'EXPENSE',
+    label: 'Biaya (sebelum dibukukan)',
+    menuId: MENU.EXPENSE_APPROVAL,
+    parentMenuId: MENU.EXPENSE,
+    // the amount is the total of the expense
+    supportsAmount: true,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
+  },
   PETTY_CASH_COUNT: {
     key: 'PETTY_CASH_COUNT',
     feature: 'PETTY_CASH',
