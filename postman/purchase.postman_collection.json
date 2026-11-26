@@ -110,6 +110,192 @@
   ],
   "item": [
     {
+      "name": "Ringkasan daftar pembelian",
+      "item": [
+        {
+          "name": "Kartu daftar Permintaan",
+          "request": {
+            "method": "GET",
+            "description": "Ringkasan dihitung sebelum pencarian, filter status, dan paginasi.",
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests?limit=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-requests"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const { summary, results, totalResults, precision } = pm.response.json().data;",
+                  "pm.test('angka kartu tersedia', () => { for (const key of ['total', 'waitingVerification', 'waitingProcurement', 'inProcurement']) pm.expect(summary[key]).to.be.a('number').and.at.least(0); });",
+                  "pm.test('ringkasan meliputi seluruh hasil tabel', () => { pm.expect(summary.total).to.be.at.least(totalResults); pm.expect(results.length).to.be.at.most(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kartu daftar Pesanan",
+          "request": {
+            "method": "GET",
+            "description": "Ringkasan dihitung sebelum pencarian, filter status, dan paginasi.",
+            "url": {
+              "raw": "{{baseUrl}}/purchase-orders?limit=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-orders"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const { summary, results, totalResults, precision } = pm.response.json().data;",
+                  "pm.test('angka kartu tersedia', () => { for (const key of ['total', 'waitingReceipt', 'partiallyReceived', 'completed']) pm.expect(summary[key]).to.be.a('number').and.at.least(0); });",
+                  "pm.test('ringkasan meliputi seluruh hasil tabel', () => { pm.expect(summary.total).to.be.at.least(totalResults); pm.expect(results.length).to.be.at.most(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kartu daftar Penerimaan",
+          "request": {
+            "method": "GET",
+            "description": "Ringkasan dihitung sebelum pencarian, filter status, dan paginasi.",
+            "url": {
+              "raw": "{{baseUrl}}/goods-receipts?limit=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "goods-receipts"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const { summary, results, totalResults, precision } = pm.response.json().data;",
+                  "pm.test('angka kartu tersedia', () => { for (const key of ['total', 'pendingApproval', 'unbilled', 'billed']) pm.expect(summary[key]).to.be.a('number').and.at.least(0); });",
+                  "pm.test('ringkasan meliputi seluruh hasil tabel', () => { pm.expect(summary.total).to.be.at.least(totalResults); pm.expect(results.length).to.be.at.most(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kartu daftar Tagihan Vendor",
+          "request": {
+            "method": "GET",
+            "description": "Ringkasan dihitung sebelum pencarian, filter status, dan paginasi.",
+            "url": {
+              "raw": "{{baseUrl}}/purchase-bills?limit=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-bills"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const { summary, results, totalResults, precision } = pm.response.json().data;",
+                  "pm.test('angka kartu tersedia', () => { for (const key of ['total', 'unpaid', 'overdue', 'remainingPayable']) pm.expect(summary[key]).to.be.a('number').and.at.least(0); });",
+                  "pm.test('ringkasan meliputi seluruh hasil tabel', () => { pm.expect(summary.total).to.be.at.least(totalResults); pm.expect(results.length).to.be.at.most(1); });",
+                  "pm.test('faktur lewat tempo adalah bagian dari belum lunas', () => { pm.expect(summary.overdue).to.be.at.most(summary.unpaid); pm.expect(precision).to.be.a('number'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kartu daftar Pembayaran",
+          "request": {
+            "method": "GET",
+            "description": "Ringkasan dihitung sebelum pencarian, filter status, dan paginasi.",
+            "url": {
+              "raw": "{{baseUrl}}/purchase-payment-requests?limit=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "purchase-payment-requests"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const { summary, results, totalResults, precision } = pm.response.json().data;",
+                  "pm.test('angka kartu tersedia', () => { for (const key of ['total', 'pendingApproval', 'waitingVoucher', 'waitingPayment']) pm.expect(summary[key]).to.be.a('number').and.at.least(0); });",
+                  "pm.test('ringkasan meliputi seluruh hasil tabel', () => { pm.expect(summary.total).to.be.at.least(totalResults); pm.expect(results.length).to.be.at.most(1); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "1. Barang: bidding, FPB, faktur dari 2 FPB, pelunasan",
       "item": [
         {
@@ -3951,6 +4137,7 @@
           "name": "Ringkasan pembelian",
           "request": {
             "method": "GET",
+            "description": "Ringkasan alur, antrian tindakan, penerimaan belum difaktur, serta angka hutang dan pembelian untuk pengguna dengan hak baca laporan pembelian.",
             "header": [
               {
                 "key": "Content-Type",
@@ -3984,7 +4171,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const summary = pm.response.json().data;",
+                  "pm.test('lima tahap pembelian', () => pm.expect(summary.flow.map(row => row.key)).to.eql(['request', 'order', 'receipt', 'bill', 'payment']));",
+                  "pm.test('ringkasan tindakan dan penerimaan tersedia', () => { pm.expect(summary.actions.total).to.be.a('number'); pm.expect(summary.unbilledReceipts.count).to.be.a('number'); });",
+                  "if (summary.payables) pm.test('kelompok jatuh tempo dan perbandingan bulan tersedia', () => { pm.expect(summary.payables.due).to.have.all.keys('overdue', 'dueWithin7Days', 'dueAfter7Days'); pm.expect(summary.purchaseMonth.current.amount).to.be.a('number'); });"
                 ]
               }
             }
@@ -4133,6 +4324,7 @@
           "name": "Laporan hutang per vendor (dengan kredit vendor)",
           "request": {
             "method": "GET",
+            "description": "Umur saldo terbuka per vendor dan rincian faktur. Filter vendor berlaku untuk seluruh laporan. asOf menggeser umur saldo berjalan sesuai tanggal Jakarta.",
             "header": [
               {
                 "key": "Content-Type",
@@ -4148,6 +4340,18 @@
                 "purchase-bills",
                 "payables",
                 "by-supplier"
+              ],
+              "query": [
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "disabled": true
+                },
+                {
+                  "key": "asOf",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "auth": {
@@ -4167,7 +4371,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const report = pm.response.json().data;",
+                  "pm.test('rincian mencakup setiap faktur pada total', () => pm.expect(report.invoices).to.have.lengthOf(report.totals.billCount));",
+                  "pm.test('rincian faktur punya saldo dan kelompok umur', () => report.invoices.forEach(invoice => { pm.expect(invoice.remainingAmount).to.be.a('number'); pm.expect(invoice).to.have.property('agingBucket'); }));"
                 ]
               }
             }

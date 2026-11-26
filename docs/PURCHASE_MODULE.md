@@ -151,9 +151,22 @@ Role default: Accountant dan Payable Clerk (Accounting), Warehousing (Gudang/PIC
 
 ## 6. Ringkasan dan laporan
 
-- `GET /purchase-dashboard/summary`: jumlah dokumen di tiap tahap, jalur pengadaan, siap dibayar, dan (dengan `JP-PURCH-RPT`) hutang berjalan, jatuh tempo, umur hutang. Menyertakan `precision`.
+- `GET /purchase-dashboard/summary` mengembalikan `precision`, lima tahap `flow`, `procurement` (termasuk `unassigned` dan `pastRequiredDate`), `readyToPay` (Payment Request yang disetujui dan menunggu PV), `actions` (total, terlambat, jumlah menurut tingkat keterlambatan, tindakan terlambat paling lama), dan `unbilledReceipts.count`. Tahap menunggu faktur mencakup FPB/BAPP yang sudah diposting dengan kuantitas belum tercakup faktur terverifikasi serta pesanan yang dapat difaktur langsung. Faktur dengan Payment Request pelunasan yang masih terbuka keluar dari tahap faktur belum diajukan.
+- Hak baca `JP-PURCH-RPT` menambahkan `unbilledReceipts.amount` (nilai akrual proporsional dari kuantitas yang belum difaktur), `payables` (total, umur, kelompok jatuh tempo, dan sampai lima vendor dengan sisa terbesar), `vendorCredits` (sisa DP dari Payment Request, kredit retur, dan refund dalam proses), `purchaseMonth` (DPP faktur terverifikasi menurut tanggal faktur, tanpa baris DP atau pelepasan retensi), serta `retention`. Kelompok `dueWithin7Days` mencakup hari ini sampai tujuh hari ke depan. Pembanding bulan lalu berakhir pada tanggal yang sama atau hari terakhir bulan itu.
 - `GET /purchase-dashboard/actions`: "Perlu tindakan" sesuai hak pengguna, dengan batas wajar per langkah (`SLA_DAYS` di `purchaseDashboard.logic.js`); yang terlambat di atas.
-- `GET /purchase-bills/payables/by-supplier` (+ `/export`): hutang per vendor dengan umur hutang, kredit vendor, dan hutang bersih.
+- `GET /purchase-bills/payables/by-supplier` (+ `/export`) menggunakan saldo faktur terverifikasi yang masih terbuka. JSON menyertakan `rows` per vendor, `totals`, dan `invoices` yang diurutkan dari jatuh tempo terdekat. Setiap rincian faktur memuat `id`, `transactionNumber`, `vendorInvoiceNumber`, `vendor`, `dueDate`, `status`, `daysOverdue`, `agingBucket`, dan `remainingAmount`. Filter opsional `vendor` berlaku untuk baris, total, dan rincian. `asOf` mengubah umur saldo berjalan berdasarkan tanggal Jakarta. Saldo historis tidak dihitung ulang.
+
+### Ringkasan daftar
+
+Kelima daftar mengembalikan `data.summary` untuk kartu. `data.totalResults` tetap menghitung hasil tabel setelah pencarian dan filter status. Ringkasan mengikuti site, visibilitas pemohon, dan filter cakupan yang tersedia seperti vendor, tanggal, jenis dokumen, rute pengadaan, serta referensi dokumen. Pencarian, status, filter tindakan seperti `ready` atau `billable`, sorting, dan paginasi hanya berlaku pada tabel.
+
+| Endpoint | Field `summary` dan definisi |
+| --- | --- |
+| `GET /purchase-requests` | `total`, `waitingVerification` (`SUBMITTED`), `waitingProcurement` (`VERIFIED`), `inProcurement` (`IN_PROCUREMENT`) |
+| `GET /purchase-orders` | `total`, `waitingReceipt` (`WAITING_RECEIPT`), `partiallyReceived` (`PARTIAL_RECEIVED`), `completed` (`COMPLETED`) |
+| `GET /goods-receipts` | `total`, `pendingApproval` (`PENDING_APPROVAL`), `unbilled` (`UNBILLED`), `billed` (`BILLED`). Status faktur mengikuti kuantitas terverifikasi. |
+| `GET /purchase-bills` | `total`, `unpaid` (faktur terverifikasi dengan sisa positif), `overdue` (bagian dari `unpaid` dengan jatuh tempo sebelum hari ini di Jakarta), `remainingPayable` (jumlah sisa seluruh `unpaid`). Gunakan `data.precision` untuk format uang. |
+| `GET /purchase-payment-requests` | `total`, `pendingApproval` (`PENDING_APPROVAL`), `waitingVoucher` (`APPROVED`), `waitingPayment` (`PROCESSED`) |
 
 ## 7. Data pendukung di respons
 

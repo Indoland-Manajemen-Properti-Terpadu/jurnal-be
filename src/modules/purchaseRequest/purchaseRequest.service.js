@@ -23,6 +23,7 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
 const { snapshotOf, scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
@@ -289,38 +290,47 @@ const createPurchaseRequest = async (data, site, actor) => {
 
 /** List requests: everyone's for verifiers and procurement, else only the actor's own. */
 const getPurchaseRequests = async (site, query, actor) => {
-  const filter = { site };
+  const scope = { site };
   if (!seesAll(actor) || query.mine) {
-    filter.$or = [{ requester: actorId(actor) }, { createdBy: actorId(actor) }];
+    scope.$or = [{ requester: actorId(actor) }, { createdBy: actorId(actor) }];
   }
-  if (query.status) filter.status = { $in: [].concat(query.status) };
-  if (query.procurementStatus) filter['procurement.status'] = query.procurementStatus;
-  if (query.route) filter['procurement.route'] = query.route;
-  if (query.department) filter.department = query.department;
-  if (query.readyForOrder) {
-    filter.status = PR_STATUS.IN_PROCUREMENT;
-    filter['procurement.status'] = PROCUREMENT_STATUS.APPROVED;
+  if (query.route) scope['procurement.route'] = query.route;
+  if (query.department) scope.department = query.department;
+  if (query.startDate || query.endDate) {
+    scope.transactionDate = {};
+    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
   }
+  const filter = { ...scope };
   if (query.search) {
     // number, purpose or an item description
     const text = { $regex: String(query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     const search = [{ transactionNumber: text }, { purpose: text }, { 'items.description': text }];
     filter.$and = [...(filter.$and || []), { $or: search }];
   }
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+  if (query.status) filter.status = { $in: [].concat(query.status) };
+  if (query.procurementStatus) filter['procurement.status'] = query.procurementStatus;
+  if (query.readyForOrder) {
+    filter.status = PR_STATUS.IN_PROCUREMENT;
+    filter['procurement.status'] = PROCUREMENT_STATUS.APPROVED;
   }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await PurchaseRequest.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
-  });
+  const metrics = {
+    waitingVerification: countStatus(PR_STATUS.SUBMITTED),
+    waitingProcurement: countStatus(PR_STATUS.VERIFIED),
+    inProcurement: countStatus(PR_STATUS.IN_PROCUREMENT),
+  };
+  const [result, summary] = await Promise.all([
+    PurchaseRequest.paginate(filter, {
+      sortBy,
+      page: query.page,
+      limit: query.limit,
+      // vendor, department, products and units as objects, like the detail
+      autopopulate: true,
+    }),
+    summarizePurchaseList(PurchaseRequest, scope, metrics),
+  ]);
   const [users, orders, warehouses] = await Promise.all([
     usersOf(result.results.flatMap((d) => [d.requester, d.createdBy])),
     refsOf(
@@ -343,7 +353,7 @@ const getPurchaseRequests = async (site, query, actor) => {
     purchaseOrderRefs: (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
     readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
   }));
-  return result;
+  return { ...result, summary };
 };
 
 /** The requester changes a request that is a draft or was returned. */

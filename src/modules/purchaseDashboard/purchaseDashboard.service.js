@@ -2,7 +2,14 @@ const mongoose = require('mongoose');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { round } = require('../../utils/math');
-const { SLA_DAYS, buildActionList, payablesSummary } = require('./purchaseDashboard.logic');
+const {
+  SLA_DAYS,
+  buildActionList,
+  payablesSummary,
+  daysBetween,
+  purchaseMonthPeriods,
+  purchaseMonthSummary,
+} = require('./purchaseDashboard.logic');
 const { PurchaseRequest } = require('../purchaseRequest/purchaseRequest.model');
 const {
   PR_STATUS,
@@ -17,8 +24,9 @@ const { PO_STATUS, PO_RECEIVABLE_STATUSES, PO_BILLABLE_STATUSES } = require('../
 const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { GR_STATUS, GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
+const { getUnbilledReceiptSummary } = require('../goodsReceipt/goodsReceipt.status');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
-const { BILL_STATUS, BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
+const { BILL_STATUS, BILL_KIND, BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
 const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
 const {
   PAYMENT_REQUEST_STATUS,
@@ -27,6 +35,8 @@ const {
 } = require('../purchasePayment/paymentRequest.constant');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PAYMENT_STATUS } = require('../purchasePayment/purchasePayment.constant');
+const { getOpenPayableBills, getOutstandingVendorCredits } = require('../purchaseBill/purchaseBill.report');
+const { RETURN_SETTLEMENT } = require('../purchaseReturn/purchaseReturn.constant');
 const { canDecide } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
 const settingService = require('../setting/setting.service');
@@ -63,7 +73,7 @@ const progressOf = (doc) => {
  */
 const getActions = async (site, actor, now = new Date()) => {
   const can = (menu, method) => menuAccess.can(actor, menu, method);
-  const segregation = await common.getSegregationOfDuties(site);
+  const segregation = await common.getSegregationOfDuties(site, { createIfMissing: false });
   const decides = (doc) => canDecide(doc, actor, { segregation });
   const me = String(actor.id || actor._id);
   const items = [];
@@ -338,7 +348,12 @@ const getActions = async (site, actor, now = new Date()) => {
   });
 
   const list = buildActionList(items, now);
-  return { total: list.length, late: list.filter((i) => i.late > 0).length, items: list };
+  const bySeverity = { stale: 0, warn: 0, ok: 0 };
+  list.forEach(({ severity }) => {
+    bySeverity[severity] += 1;
+  });
+  const late = bySeverity.stale + bySeverity.warn;
+  return { total: list.length, late, bySeverity, oldest: late ? list[0] : null, items: list };
 };
 
 /**
@@ -346,46 +361,76 @@ const getActions = async (site, actor, now = new Date()) => {
  * for users who may read the purchase report, the payables with aging.
  */
 const getSummary = async (site, actor, now = new Date()) => {
-  const precision = await settingService.getDecimalPrecision(site);
-  const [requests, orders, receipts, bills, payRequests] = await Promise.all([
+  const canReadReport = menuAccess.can(actor, MENU.PURCHASE_REPORT, READ);
+  const [precision, requests, orders, unbilled, bills, payRequests, actions] = await Promise.all([
+    settingService.getDecimalPrecision(site),
     lean(
-      PurchaseRequest.find({ site, status: { $ne: PR_STATUS.CANCELLED } }).select('status procurement.route requiredDate')
+      PurchaseRequest.find({
+        site,
+        status: {
+          $in: [PR_STATUS.DRAFT, PR_STATUS.SUBMITTED, PR_STATUS.VERIFIED, PR_STATUS.RETURNED, PR_STATUS.IN_PROCUREMENT],
+        },
+        'purchaseOrders.0': { $exists: false },
+      }).select('procurement.route requiredDate')
     ),
     lean(
       PurchaseOrder.find({
         site,
-        status: { $nin: [PO_STATUS.VOID, PO_STATUS.COMPLETED, PO_STATUS.CLOSED, PO_STATUS.MAINTENANCE] },
-      }).select('status')
+        status: {
+          $in: [
+            PO_STATUS.WAITING_ADVANCE,
+            PO_STATUS.WAITING_RECEIPT,
+            PO_STATUS.WAITING_BILL,
+            PO_STATUS.PARTIAL_RECEIVED,
+            PO_STATUS.RECEIVED,
+          ],
+        },
+      }).select('status withReceipt items')
     ),
+    getUnbilledReceiptSummary(site),
+    getOpenPayableBills(site),
     lean(
-      GoodsReceipt.find({ site, status: { $in: [GR_STATUS.POSTED, GR_STATUS.PENDING_APPROVAL] } }).select('status items')
+      PurchasePaymentRequest.find({ site, status: { $in: PAYMENT_REQUEST_OPEN_STATUSES } }).select(
+        'status kind amount items.bill'
+      )
     ),
-    lean(PurchaseBill.find({ site, status: { $in: BILL_PAYABLE_STATUSES } }).select('remainingAmount dueDate')),
-    lean(PurchasePaymentRequest.find({ site, status: { $in: PAYMENT_REQUEST_OPEN_STATUSES } }).select('status amount')),
+    getActions(site, actor, now),
   ]);
 
-  const openRequests = requests.filter((r) =>
-    [PR_STATUS.DRAFT, PR_STATUS.SUBMITTED, PR_STATUS.VERIFIED, PR_STATUS.RETURNED, PR_STATUS.IN_PROCUREMENT].includes(
-      r.status
-    )
+  const awaitingReceipt = (order) =>
+    order.withReceipt !== false &&
+    [PO_STATUS.WAITING_ADVANCE, ...PO_RECEIVABLE_STATUSES].includes(order.status) &&
+    (order.items || []).some((line) => !isBillOnly(line) && round(line.quantity - (line.receivedQty || 0), 4) > 0);
+  const ordersToReceive = orders.filter(awaitingReceipt);
+  const ordersToBill = orders.filter(
+    (order) =>
+      !awaitingReceipt(order) &&
+      (order.items || []).some(
+        (line) => (order.withReceipt === false || isBillOnly(line)) && round(line.quantity - (line.clearedQty || 0), 4) > 0
+      )
+  );
+  const requestedBills = new Set(
+    payRequests
+      .filter((request) => request.kind === PAYMENT_REQUEST_KIND.SETTLEMENT)
+      .flatMap((request) => (request.items || []).map((item) => String(item.bill)))
   );
   const ready = payRequests.filter((r) => r.status === PAYMENT_REQUEST_STATUS.APPROVED);
+  const bidding = requests.filter((r) => r.procurement?.route === PROCUREMENT_ROUTE.BIDDING).length;
+  const single = requests.filter((r) => r.procurement?.route === PROCUREMENT_ROUTE.SINGLE).length;
   const summary = {
     precision,
     flow: [
-      { key: 'request', label: 'Permintaan Pembelian', count: openRequests.length },
-      { key: 'order', label: 'PO/SPK', count: orders.length },
+      { key: 'request', label: 'Permintaan', count: requests.length },
+      { key: 'order', label: 'Menunggu barang/jasa', count: ordersToReceive.length },
+      { key: 'receipt', label: 'Menunggu faktur', count: unbilled.count + ordersToBill.length },
       {
-        key: 'receipt',
-        label: 'Penerimaan',
-        count: receipts.filter(
-          (g) => g.status === GR_STATUS.PENDING_APPROVAL || (g.items || []).some((i) => i.receivedQty - i.billedQty > 0)
-        ).length,
+        key: 'bill',
+        label: 'Faktur belum diajukan',
+        count: bills.filter((bill) => !requestedBills.has(String(bill._id))).length,
       },
-      { key: 'bill', label: 'Faktur', count: bills.filter((b) => b.remainingAmount > 0).length },
       {
         key: 'payment',
-        label: 'Pembayaran',
+        label: 'Pembayaran diproses',
         count: payRequests.filter((r) =>
           [
             PAYMENT_REQUEST_STATUS.PENDING_APPROVAL,
@@ -396,9 +441,11 @@ const getSummary = async (site, actor, now = new Date()) => {
       },
     ],
     procurement: {
-      bidding: requests.filter((r) => r.procurement && r.procurement.route === PROCUREMENT_ROUTE.BIDDING).length,
-      single: requests.filter((r) => r.procurement && r.procurement.route === PROCUREMENT_ROUTE.SINGLE).length,
-      pastRequiredDate: openRequests.filter((r) => r.requiredDate && new Date(r.requiredDate) < now).length,
+      count: requests.length,
+      bidding,
+      single,
+      unassigned: requests.length - bidding - single,
+      pastRequiredDate: requests.filter((r) => r.requiredDate && daysBetween(r.requiredDate, now) > 0).length,
     },
     readyToPay: {
       count: ready.length,
@@ -407,11 +454,40 @@ const getSummary = async (site, actor, now = new Date()) => {
         precision
       ),
     },
+    unbilledReceipts: { count: unbilled.count, ...(canReadReport ? { amount: round(unbilled.amount, precision) } : {}) },
+    actions: { total: actions.total, late: actions.late, bySeverity: actions.bySeverity, oldest: actions.oldest },
   };
-  if (menuAccess.can(actor, MENU.PURCHASE_REPORT, READ)) {
-    summary.payables = payablesSummary(bills, now, precision);
+
+  if (canReadReport) {
+    const periods = purchaseMonthPeriods(now);
+    const [names, held, { advances, returns }, monthlyBills] = await Promise.all([
+      vendorNames(site, bills),
+      getRetentionPayables(site, { today: now }),
+      getOutstandingVendorCredits(site),
+      lean(
+        PurchaseBill.find({
+          site,
+          kind: { $ne: BILL_KIND.RETENTION_RELEASE },
+          status: { $in: [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID] },
+          transactionDate: { $gte: periods.previousMonth.startDate, $lte: periods.current.endDate },
+        }).select('transactionDate items.amount items.discountAmount items.freightAmount items.advanceCost')
+      ),
+    ]);
+    summary.payables = payablesSummary(bills, now, precision, names);
+    summary.purchaseMonth = purchaseMonthSummary(monthlyBills, periods, precision);
+    const creditOf = (rows) => ({
+      count: sum(rows, (r) => r.count),
+      amount: round(
+        sum(rows, (r) => r.amount),
+        precision
+      ),
+    });
+    summary.vendorCredits = {
+      advances: creditOf(advances),
+      returnCredits: creditOf(returns.filter((r) => r._id.settlement !== RETURN_SETTLEMENT.REFUND)),
+      pendingRefunds: creditOf(returns.filter((r) => r._id.settlement === RETURN_SETTLEMENT.REFUND)),
+    };
     // retention held back from the vendors until the maintenance period ends: not part of the payables above
-    const held = await getRetentionPayables(site, { today: now });
     summary.retention = {
       total: held.total,
       count: held.count,

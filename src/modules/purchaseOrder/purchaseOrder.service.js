@@ -16,6 +16,7 @@ const { deriveOrderStatus, initialOrderStatus, isBillOnly, spkItemStatusOf } = r
 const { advanceStateOf } = require('./purchaseOrder.advance');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
+const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const rules = require('../purchaseRequest/procurement.rules');
 const { SCHEDULE_KIND, expandOrderLine, advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
 const { Warehouse } = require('../warehouse/warehouse.model');
@@ -339,30 +340,39 @@ const createFromProcurement = async (request, site, userId, session) => {
 
 /** List orders with filters and pagination. */
 const getPurchaseOrders = async (site, query = {}) => {
-  const filter = { site };
-  if (query.status) filter.status = { $in: [].concat(query.status) };
-  if (query.vendor) filter.vendor = query.vendor;
-  if (query.purchaseRequest) filter.purchaseRequest = query.purchaseRequest;
-  if (query.isService !== undefined) filter.isService = query.isService;
-  if (query.withReceipt !== undefined) filter.withReceipt = query.withReceipt;
-  if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  const scope = { site };
+  if (query.vendor) scope.vendor = query.vendor;
+  if (query.purchaseRequest) scope.purchaseRequest = query.purchaseRequest;
+  if (query.isService !== undefined) scope.isService = query.isService;
+  if (query.withReceipt !== undefined) scope.withReceipt = query.withReceipt;
   if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+    scope.transactionDate = {};
+    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
   }
+  const filter = { ...scope };
+  if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  if (query.status) filter.status = { $in: [].concat(query.status) };
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await PurchaseOrder.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
-  });
+  const metrics = {
+    waitingReceipt: countStatus(PO_STATUS.WAITING_RECEIPT),
+    partiallyReceived: countStatus(PO_STATUS.PARTIAL_RECEIVED),
+    completed: countStatus(PO_STATUS.COMPLETED),
+  };
+  const [result, summary] = await Promise.all([
+    PurchaseOrder.paginate(filter, {
+      sortBy,
+      page: query.page,
+      limit: query.limit,
+      // vendor, department, products and units as objects, like the detail
+      autopopulate: true,
+    }),
+    summarizePurchaseList(PurchaseOrder, scope, metrics),
+  ]);
   const summaries = await summariesOf(result.results, site);
   result.results = result.results.map((doc) => ({ ...baseView(doc), ...summaries.get(String(doc._id)) }));
-  return result;
+  return { ...result, summary };
 };
 
 /**

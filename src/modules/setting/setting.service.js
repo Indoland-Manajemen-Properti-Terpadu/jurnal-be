@@ -693,13 +693,13 @@ const resetAccountMappings = async (siteId, session = null) => {
 // ===========================
 
 /**
- * Get general setting for a site
+ * Get general setting for a site, optionally without creating defaults.
  * @param {string} siteId
  * @returns {Promise<GeneralSetting>}
  */
-const getGeneralSetting = async (siteId) => {
+const getGeneralSetting = async (siteId, { createIfMissing = true } = {}) => {
   let setting = await GeneralSetting.findOne({ site: toObjectId(siteId, 'siteId') });
-  if (!setting) {
+  if (!setting && createIfMissing) {
     setting = await GeneralSetting.create({ site: siteId });
   }
   return setting;

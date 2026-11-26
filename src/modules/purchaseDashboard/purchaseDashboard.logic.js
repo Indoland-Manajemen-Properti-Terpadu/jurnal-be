@@ -3,9 +3,13 @@
  * "Perlu tindakan" list, and the payables summary with aging.
  */
 const { round } = require('../../utils/math');
-const { AGING_BUCKETS, bucketOf } = require('../purchaseBill/purchaseBill.aging');
+const { AGING_BUCKETS, bucketOf, daysBetween, daysUntilDue, jakartaDay } = require('../purchaseBill/purchaseBill.aging');
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const STALE_AFTER_DAYS = 7;
+const severityOf = (late) => {
+  if (late > STALE_AFTER_DAYS) return 'stale';
+  return late > 0 ? 'warn' : 'ok';
+};
 
 /** Days an action may wait before it is late (the reasonable limit of each step). */
 const SLA_DAYS = {
@@ -25,13 +29,7 @@ const SLA_DAYS = {
   draft: 14,
 };
 
-const startOfDay = (value) => {
-  const d = new Date(value);
-  d.setHours(0, 0, 0, 0);
-  return d;
-};
-const daysBetween = (from, to) => Math.floor((startOfDay(to) - startOfDay(from)) / DAY_MS);
-const addDays = (date, days) => new Date(startOfDay(date).getTime() + days * DAY_MS);
+const addDays = (date, days) => jakartaDay(date).add(days, 'days').toDate();
 
 /**
  * When an action is due and how late it is. The due date is the one given (a due date or expected date), else
@@ -62,7 +60,10 @@ const buildActionList = (items, now = new Date()) =>
       if (lateA && lateB && a.late !== b.late) return b.late - a.late;
       return a.seq - b.seq;
     })
-    .map(({ seq, ...item }) => item);
+    .map(({ seq, ...item }) => ({
+      ...item,
+      severity: severityOf(item.late),
+    }));
 
 /**
  * Payables of open bills: the total, what is overdue (and its share), and the aging buckets. Amounts are added up
@@ -71,25 +72,101 @@ const buildActionList = (items, now = new Date()) =>
  * @param {Date} now
  * @param {number} precision
  */
-const payablesSummary = (bills, now = new Date(), precision = 2) => {
+const payablesSummary = (bills, now = new Date(), precision = 2, vendorNames = new Map()) => {
   const buckets = Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, 0]));
+  const due = {
+    overdue: { amount: 0, billCount: 0 },
+    dueWithin7Days: { amount: 0, billCount: 0, nearestDueDate: null },
+    dueAfter7Days: { amount: 0, billCount: 0 },
+  };
+  const vendors = new Map();
   let total = 0;
-  let overdue = 0;
+  let billCount = 0;
   bills.forEach((bill) => {
     const remaining = bill.remainingAmount || 0;
     if (remaining <= 0) return;
-    const late = daysBetween(bill.dueDate, now);
+    const days = daysUntilDue(bill.dueDate, now);
+    let group = due.dueAfter7Days;
+    if (days < 0) group = due.overdue;
+    if (days !== null && days >= 0 && days <= 7) group = due.dueWithin7Days;
+    group.amount += remaining;
+    group.billCount += 1;
+    if (group === due.dueWithin7Days && (!group.nearestDueDate || new Date(bill.dueDate) < group.nearestDueDate)) {
+      group.nearestDueDate = new Date(bill.dueDate);
+    }
     total += remaining;
-    if (late > 0) overdue += remaining;
-    buckets[bucketOf(late)] += remaining;
+    billCount += 1;
+    buckets[bucketOf(-(days ?? 0))] += remaining;
+    const id = String(bill.vendor || '');
+    const row = vendors.get(id) || { vendor: { id: id || null, name: vendorNames.get(id) || '' }, amount: 0, billCount: 0 };
+    row.amount += remaining;
+    row.billCount += 1;
+    vendors.set(id, row);
   });
+  const percent = (amount) => (total > 0 ? Math.round((amount / total) * 100) : 0);
+  const withShare = (row) => ({ ...row, amount: round(row.amount, precision), percent: percent(row.amount) });
   return {
     total: round(total, precision),
-    overdue: round(overdue, precision),
-    overduePercent: total > 0 ? Math.round((overdue / total) * 100) : 0,
-    billCount: bills.filter((b) => (b.remainingAmount || 0) > 0).length,
+    overdue: round(due.overdue.amount, precision),
+    overduePercent: percent(due.overdue.amount),
+    billCount,
     aging: AGING_BUCKETS.map(({ key, label }) => ({ key, label, amount: round(buckets[key], precision) })),
+    due: Object.fromEntries(Object.entries(due).map(([key, group]) => [key, withShare(group)])),
+    vendorCount: vendors.size,
+    topVendors: [...vendors.values()]
+      .sort((a, b) => b.amount - a.amount || a.vendor.name.localeCompare(b.vendor.name))
+      .slice(0, 5)
+      .map(withShare),
   };
 };
 
-module.exports = { SLA_DAYS, timingOf, buildActionList, payablesSummary, daysBetween };
+const purchaseMonthPeriods = (now) => {
+  const today = jakartaDay(now);
+  const currentStart = today.clone().startOf('month');
+  const previousStart = currentStart.clone().subtract(1, 'month');
+  return {
+    current: { startDate: currentStart.toDate(), endDate: today.clone().endOf('day').toDate() },
+    previousComparable: {
+      startDate: previousStart.toDate(),
+      endDate: previousStart.clone().date(Math.min(today.date(), previousStart.daysInMonth())).endOf('day').toDate(),
+    },
+    previousMonth: { startDate: previousStart.toDate(), endDate: previousStart.clone().endOf('month').toDate() },
+  };
+};
+
+const purchaseMonthSummary = (bills, periods, precision) => {
+  const values = Object.fromEntries(Object.entries(periods).map(([key, period]) => [key, { ...period, amount: 0 }]));
+  bills.forEach((bill) => {
+    const dpp = (bill.items || []).reduce(
+      (total, line) =>
+        total + (line.advanceCost > 0 ? 0 : line.amount - (line.discountAmount || 0) + (line.freightAmount || 0)),
+      0
+    );
+    if (bill.transactionDate >= values.current.startDate && bill.transactionDate <= values.current.endDate) {
+      values.current.amount += dpp;
+    } else if (
+      bill.transactionDate >= values.previousMonth.startDate &&
+      bill.transactionDate <= values.previousMonth.endDate
+    ) {
+      values.previousMonth.amount += dpp;
+      if (bill.transactionDate <= values.previousComparable.endDate) values.previousComparable.amount += dpp;
+    }
+  });
+  return {
+    ...Object.fromEntries(
+      Object.entries(values).map(([key, period]) => [key, { ...period, amount: round(period.amount, precision) }])
+    ),
+    percentOfPreviousMonth:
+      values.previousMonth.amount > 0 ? Math.round((values.current.amount / values.previousMonth.amount) * 100) : null,
+  };
+};
+
+module.exports = {
+  SLA_DAYS,
+  timingOf,
+  buildActionList,
+  payablesSummary,
+  daysBetween,
+  purchaseMonthPeriods,
+  purchaseMonthSummary,
+};

@@ -107,8 +107,8 @@ const assertPeriodOpen = async (date, site) => {
 };
 
 /** Whether separation of duties is switched on (Settings > General); off by default. */
-const getSegregationOfDuties = async (site) => {
-  const setting = await settingService.getGeneralSetting(site);
+const getSegregationOfDuties = async (site, options) => {
+  const setting = await settingService.getGeneralSetting(site, options);
   return !!(setting && setting.purchaseSegregationOfDuties);
 };
 

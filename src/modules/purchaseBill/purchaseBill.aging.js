@@ -1,3 +1,9 @@
+const moment = require('moment-timezone');
+
+const APP_TIMEZONE = 'Asia/Jakarta';
+const jakartaDay = (value) => moment.tz(value, APP_TIMEZONE).startOf('day');
+const daysBetween = (from, to) => jakartaDay(to).diff(jakartaDay(from), 'days');
+
 /** Aging buckets by days past the due date (a bill not yet due is `current`). */
 const AGING_BUCKETS = [
   { key: 'current', label: 'Belum jatuh tempo' },
@@ -16,4 +22,6 @@ const bucketOf = (daysOverdue) => {
   return 'over90';
 };
 
-module.exports = { AGING_BUCKETS, bucketOf };
+const daysUntilDue = (dueDate, asOf) => (dueDate ? daysBetween(asOf, dueDate) : null);
+
+module.exports = { AGING_BUCKETS, APP_TIMEZONE, bucketOf, daysBetween, daysUntilDue, jakartaDay };

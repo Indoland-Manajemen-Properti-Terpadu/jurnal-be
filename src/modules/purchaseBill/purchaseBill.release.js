@@ -24,6 +24,7 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { dueDateFor } = require('../paymentTerm/paymentTerm.schedule');
 const common = require('../purchase/purchase.common');
 const retention = require('../purchase/purchase.retention');
+const { getDecimalPrecision } = require('../setting/setting.service');
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 
@@ -301,7 +302,7 @@ const getRetentionPayables = async (site, { vendor, today = new Date() } = {}) =
   const [states, vendorNames, precision] = await Promise.all([
     retentionStatesOf(orders, site, { today }),
     vendorNamesOf(orders, site),
-    common.getPrecision(site),
+    getDecimalPrecision(site),
   ]);
   const rows = orders
     .map((order) => retentionRowOf(order, states.get(String(order._id)), vendorNames))

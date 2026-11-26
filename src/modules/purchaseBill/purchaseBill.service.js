@@ -4,6 +4,7 @@ const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const { roundMoney } = require('../../utils/money');
 const retryOnVersionConflict = require('../../utils/retryOnVersionConflict');
 const { PurchaseBill } = require('./purchaseBill.model');
 const {
@@ -20,6 +21,7 @@ const {
 } = require('./purchaseBill.constant');
 const { buildBillJournalLines } = require('./purchaseBill.journal');
 const { findTotalVariance, displayStatusOf } = require('./purchaseBill.calc');
+const { jakartaDay } = require('./purchaseBill.aging');
 const { checkBillLines, sourceTermOf } = require('./purchaseBill.sources');
 const { attachmentKindError, addKindedAttachments, withAttachmentKinds } = require('./purchaseBill.attachments');
 const { verificationErrors } = require('./purchaseBill.verification');
@@ -44,6 +46,8 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const journalService = require('../journal/journal.service');
 const { assertDifferentUser } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
+const { countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
+const { getDecimalPrecision } = require('../setting/setting.service');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { journalsOf } = require('../purchase/purchase.journals');
 const { Tax } = require('../tax/tax.model');
@@ -61,8 +65,8 @@ const getPurchaseBillById = async (billId, site, { session } = {}) => {
   return doc;
 };
 
-const baseView = (doc) => {
-  const display = displayStatusOf(doc);
+const baseView = (doc, now) => {
+  const display = displayStatusOf(doc, now);
   const { attachmentKinds, ...json } = doc.toJSON ? doc.toJSON() : doc;
   return {
     ...json,
@@ -1082,20 +1086,27 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
 
 /** List bills. `overdue` lists unpaid bills past their due date; `payable` the ones that can still be paid. */
 const getPurchaseBills = async (site, query = {}) => {
-  const filter = { site };
-  if (query.status) filter.status = { $in: [].concat(query.status) };
-  if (query.vendor) filter.vendor = query.vendor;
-  if (query.source) filter.source = query.source;
-  if (query.purchaseOrder) filter.purchaseOrders = query.purchaseOrder;
-  if (query.goodsReceipt) filter.goodsReceipts = query.goodsReceipt;
+  const scope = { site };
+  if (query.vendor) scope.vendor = query.vendor;
+  if (query.source) scope.source = query.source;
+  if (query.purchaseOrder) scope.purchaseOrders = query.purchaseOrder;
+  if (query.goodsReceipt) scope.goodsReceipts = query.goodsReceipt;
+  if (query.startDate || query.endDate) {
+    scope.transactionDate = {};
+    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
+  }
+  const filter = { ...scope };
   if (query.search) {
     filter.$or = [common.numberSearch(query.search), common.numberSearch(query.search, 'vendorInvoiceNumber')];
   }
+  if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.payable) {
     filter.status = { $in: BILL_PAYABLE_STATUSES };
     filter.remainingAmount = { $gt: 0 };
   }
-  const today = moment().startOf('day').toDate();
+  const now = new Date();
+  const today = jakartaDay(now).toDate();
   if (query.overdue || query.displayStatus === BILL_DISPLAY_STATUS.OVERDUE) {
     filter.status = { $in: BILL_PAYABLE_STATUSES };
     filter.remainingAmount = { $gt: 0 };
@@ -1110,23 +1121,26 @@ const getPurchaseBills = async (site, query = {}) => {
   } else if (query.displayStatus === BILL_DISPLAY_STATUS.DRAFT || query.displayStatus === BILL_DISPLAY_STATUS.VOID) {
     filter.status = query.displayStatus;
   }
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
-  }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await PurchaseBill.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
-  });
+  const open = { $and: [{ $in: ['$status', BILL_PAYABLE_STATUSES] }, { $gt: ['$remainingAmount', 0] }] };
+  const overdue = { $and: [open, { $eq: [{ $type: '$dueDate' }, 'date'] }, { $lt: ['$dueDate', today] }] };
+  const [result, summary, precision] = await Promise.all([
+    PurchaseBill.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
+    summarizePurchaseList(PurchaseBill, scope, {
+      unpaid: countWhen(open),
+      overdue: countWhen(overdue),
+      remainingPayable: { $sum: { $cond: [open, '$remainingAmount', 0] } },
+    }),
+    getDecimalPrecision(site),
+  ]);
   const links = await linksOf(result.results, site);
-  result.results = result.results.map((doc) => ({ ...baseView(doc), ...links.get(String(doc._id)) }));
-  return result;
+  result.results = result.results.map((doc) => ({ ...baseView(doc, now), ...links.get(String(doc._id)) }));
+  return {
+    ...result,
+    precision,
+    summary: { ...summary, remainingPayable: roundMoney(summary.remainingPayable, precision) },
+  };
 };
 
 /** Update a draft bill: the held quantities are released and held again with the new lines. */

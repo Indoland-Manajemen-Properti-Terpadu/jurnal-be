@@ -25,6 +25,7 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { Contact } = require('../contact/contact.model');
@@ -320,31 +321,40 @@ const createPaymentRequest = async (data, site, userId) => {
 
 /** List requests. `ready` lists the approved ones a voucher can pay. */
 const getPaymentRequests = async (site, query = {}) => {
-  const filter = { site };
+  const scope = { site };
+  if (query.kind) scope.kind = query.kind;
+  if (query.vendor) scope.$or = [{ vendor: query.vendor }, { vendors: query.vendor }];
+  if (query.purchaseOrder) scope.purchaseOrder = query.purchaseOrder;
+  if (query.bill) scope['items.bill'] = query.bill;
+  if (query.startDate || query.endDate) {
+    scope.transactionDate = {};
+    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
+  }
+  const filter = { ...scope };
+  if (query.search) Object.assign(filter, common.numberSearch(query.search));
   if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.ready) filter.status = PAYMENT_REQUEST_STATUS.APPROVED;
-  if (query.kind) filter.kind = query.kind;
-  if (query.vendor) filter.$or = [{ vendor: query.vendor }, { vendors: query.vendor }];
-  if (query.purchaseOrder) filter.purchaseOrder = query.purchaseOrder;
-  if (query.bill) filter['items.bill'] = query.bill;
-  if (query.search) Object.assign(filter, common.numberSearch(query.search));
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
-  }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await PurchasePaymentRequest.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
-  });
+  const metrics = {
+    pendingApproval: countStatus(PAYMENT_REQUEST_STATUS.PENDING_APPROVAL),
+    waitingVoucher: countStatus(PAYMENT_REQUEST_STATUS.APPROVED),
+    waitingPayment: countStatus(PAYMENT_REQUEST_STATUS.PROCESSED),
+  };
+  const [result, summary] = await Promise.all([
+    PurchasePaymentRequest.paginate(filter, {
+      sortBy,
+      page: query.page,
+      limit: query.limit,
+      // vendor, department, products and units as objects, like the detail
+      autopopulate: true,
+    }),
+    summarizePurchaseList(PurchasePaymentRequest, scope, metrics),
+  ]);
   const links = await linksOf(result.results, site);
   result.results = result.results.map((doc) => ({ ...doc.toJSON(), ...labels(doc), ...links.get(String(doc._id)) }));
-  return result;
+  return { ...result, summary };
 };
 
 /** Change a draft or rejected request. */

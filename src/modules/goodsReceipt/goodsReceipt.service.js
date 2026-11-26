@@ -33,6 +33,7 @@ const journalService = require('../journal/journal.service');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const { countStatus, listSummaryStages, emptyListSummary } = require('../purchase/purchase.listSummary');
 const MediasModule = require('../medias');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
@@ -547,17 +548,13 @@ const hasBillableQuantity = {
 const getGoodsReceipts = async (site, query = {}) => {
   const siteId = new mongoose.Types.ObjectId(site);
   const filter = { site: siteId, deleted: false };
-  const statuses = [].concat(query.status || []).map((raw) => GR_STATUS_FILTER_ALIASES[raw] || raw);
-  const billingStatuses = [GR_DISPLAY_STATUS.BILLED, GR_DISPLAY_STATUS.UNBILLED];
-  const needsDisplayFilter =
-    !statuses.includes(GR_STATUS.POSTED) && statuses.some((status) => billingStatuses.includes(status));
-  if (statuses.length) {
-    filter.status = { $in: statuses.map((status) => (billingStatuses.includes(status) ? GR_STATUS.POSTED : status)) };
-  }
+  const statuses = [].concat(query.status || []).flatMap((raw) => {
+    const status = GR_STATUS_FILTER_ALIASES[raw] || raw;
+    return status === GR_STATUS.POSTED ? [GR_DISPLAY_STATUS.BILLED, GR_DISPLAY_STATUS.UNBILLED] : status;
+  });
   if (query.kind) filter.kind = query.kind;
   if (query.purchaseOrder) filter.purchaseOrder = new mongoose.Types.ObjectId(query.purchaseOrder);
   if (query.vendor) filter.vendor = new mongoose.Types.ObjectId(query.vendor);
-  if (query.search) Object.assign(filter, common.numberSearch(query.search));
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
     if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
@@ -568,21 +565,34 @@ const getGoodsReceipts = async (site, query = {}) => {
   const limit = Number(query.limit) || 10;
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortDirection = query.sortOrder === 'asc' ? 1 : -1;
-  const displayStages = receiptDisplayStatusStages(siteId);
+  const displayStages = receiptDisplayStatusStages(siteId, {
+    ...(query.search ? { transactionNumber: 1 } : {}),
+    ...(query.billable ? { billable: { $and: [{ $eq: ['$status', GR_STATUS.POSTED] }, hasBillableQuantity] } } : {}),
+  });
+  const metrics = {
+    pendingApproval: countStatus(GR_DISPLAY_STATUS.PENDING_APPROVAL, '$displayStatus'),
+    unbilled: countStatus(GR_DISPLAY_STATUS.UNBILLED, '$displayStatus'),
+    billed: countStatus(GR_DISPLAY_STATUS.BILLED, '$displayStatus'),
+  };
+  const match = {};
+  if (statuses.length) match.displayStatus = { $in: statuses };
+  if (query.billable) match.billable = true;
+  if (query.search) Object.assign(match, common.numberSearch(query.search));
+  const listFilter = { $match: match };
   const [result] = await GoodsReceipt.aggregate([
     { $match: filter },
-    ...(query.billable ? [{ $match: { status: GR_STATUS.POSTED, $expr: hasBillableQuantity } }] : []),
     { $sort: { [sortField]: sortDirection, _id: sortDirection } },
-    ...(needsDisplayFilter ? [...displayStages, { $match: { displayStatus: { $in: statuses } } }] : []),
+    ...displayStages,
     {
       $facet: {
-        rows: [{ $skip: (page - 1) * limit }, { $limit: limit }, ...(needsDisplayFilter ? [] : displayStages)],
-        totals: [{ $count: 'count' }],
+        rows: [listFilter, { $skip: (page - 1) * limit }, { $limit: limit }],
+        totals: [listFilter, { $count: 'count' }],
+        summary: listSummaryStages(metrics),
       },
     },
   ]);
 
-  const { rows, totals } = result;
+  const { rows, totals, summary } = result;
   const totalResults = totals[0]?.count || 0;
   const docs = rows.length ? await GoodsReceipt.find({ site: siteId, _id: { $in: rows.map((row) => row._id) } }) : [];
   const docsById = new Map(docs.map((doc) => [String(doc._id), doc]));
@@ -599,7 +609,14 @@ const getGoodsReceipts = async (site, query = {}) => {
       },
     ];
   });
-  return { results, page, limit, totalPages: Math.ceil(totalResults / limit), totalResults };
+  return {
+    results,
+    page,
+    limit,
+    totalPages: Math.ceil(totalResults / limit),
+    totalResults,
+    summary: summary[0] || emptyListSummary(metrics),
+  };
 };
 
 /**

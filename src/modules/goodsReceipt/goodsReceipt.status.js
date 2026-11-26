@@ -42,24 +42,27 @@ const fullyBilled = {
   },
 };
 
-const receiptDisplayStatusStages = (site) => [
-  {
-    $lookup: {
-      from: PurchaseBill.collection.name,
-      localField: '_id',
-      foreignField: 'goodsReceipts',
-      let: { receipt: '$_id' },
-      pipeline: [
-        { $match: { site, deleted: false, status: { $in: [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID] } } },
-        { $unwind: '$items' },
-        { $match: { $expr: { $eq: ['$items.goodsReceipt', '$$receipt'] } } },
-        { $group: { _id: '$items.goodsReceiptItem', quantity: { $sum: '$items.quantity' } } },
-      ],
-      as: 'verifiedBillLines',
-    },
+const verifiedReceiptBills = (site) => ({
+  $lookup: {
+    from: PurchaseBill.collection.name,
+    localField: '_id',
+    foreignField: 'goodsReceipts',
+    let: { receipt: '$_id' },
+    pipeline: [
+      { $match: { site, deleted: false, status: { $in: [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID] } } },
+      { $unwind: '$items' },
+      { $match: { $expr: { $eq: ['$items.goodsReceipt', '$$receipt'] } } },
+      { $group: { _id: '$items.goodsReceiptItem', quantity: { $sum: '$items.quantity' } } },
+    ],
+    as: 'verifiedBillLines',
   },
+});
+
+const receiptDisplayStatusStages = (site, additionalFields = {}) => [
+  verifiedReceiptBills(site),
   {
     $project: {
+      ...additionalFields,
       displayStatus: {
         $cond: [
           { $ne: ['$status', GR_STATUS.POSTED] },
@@ -86,4 +89,56 @@ const receiptStatusFieldsOf = async (receipt, site) => {
   return receiptStatusFields(row?.displayStatus || GR_DISPLAY_STATUS.UNBILLED);
 };
 
-module.exports = { roundQty, receiptDisplayStatusStages, receiptStatusFields, receiptStatusFieldsOf };
+const getUnbilledReceiptSummary = async (site) => {
+  const siteId = new mongoose.Types.ObjectId(site);
+  const [result] = await GoodsReceipt.aggregate([
+    { $match: { site: siteId, deleted: false, status: GR_STATUS.POSTED } },
+    verifiedReceiptBills(siteId),
+    {
+      $project: {
+        openLines: {
+          $filter: {
+            input: {
+              $map: {
+                input: { $ifNull: ['$items', []] },
+                as: 'item',
+                in: {
+                  remaining: { $subtract: [roundQty('$$item.receivedQty'), roundQty(verifiedQuantityForItem)] },
+                  received: roundQty('$$item.receivedQty'),
+                  amount: { $ifNull: ['$$item.accrualAmount', 0] },
+                },
+              },
+            },
+            as: 'line',
+            cond: { $gt: ['$$line.remaining', 0] },
+          },
+        },
+      },
+    },
+    { $match: { 'openLines.0': { $exists: true } } },
+    {
+      $project: {
+        amount: {
+          $sum: {
+            $map: {
+              input: '$openLines',
+              as: 'line',
+              in: { $multiply: ['$$line.amount', { $divide: ['$$line.remaining', '$$line.received'] }] },
+            },
+          },
+        },
+      },
+    },
+    { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } },
+    { $project: { _id: 0 } },
+  ]);
+  return result || { count: 0, amount: 0 };
+};
+
+module.exports = {
+  roundQty,
+  receiptDisplayStatusStages,
+  receiptStatusFields,
+  receiptStatusFieldsOf,
+  getUnbilledReceiptSummary,
+};

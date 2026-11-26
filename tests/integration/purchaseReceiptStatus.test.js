@@ -56,5 +56,14 @@ test('FPB/BAPP display filters use verified bills and intersect with available q
 
   const page = await list({ status: 'UNBILLED', limit: 1, page: 2 });
   expect(numbers(page)).toEqual(['FPB-02']);
-  expect(page).toMatchObject({ totalResults: 2, totalPages: 2 });
+  expect(page).toMatchObject({
+    totalResults: 2,
+    totalPages: 2,
+    summary: { total: 4, pendingApproval: 1, unbilled: 2, billed: 1 },
+  });
+  expect(await list({ search: 'tidak ada', status: 'BILLED', billable: true, kind: 'GOODS' })).toMatchObject({
+    results: [],
+    totalResults: 0,
+    summary: { total: 3, pendingApproval: 0, unbilled: 2, billed: 1 },
+  });
 });
