@@ -11,6 +11,7 @@ const {
   PO_VOIDABLE_STATUSES,
   PO_SENDABLE_STATUSES,
   PO_OPEN_STATUSES,
+  REORDER_INVALID_STATUSES,
 } = require('./purchaseOrder.constant');
 const { deriveOrderStatus, initialOrderStatus, isBillOnly, spkItemStatusOf } = require('./purchaseOrder.status');
 const { advanceStateOf } = require('./purchaseOrder.advance');
@@ -30,6 +31,13 @@ const { refsOf, pick } = require('../purchase/purchase.refs');
 const { round } = require('../../utils/math');
 const { balanceOf } = require('../purchase/purchase.retention');
 const { GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
+
+const reorder = require('./purchaseOrder.reorder');
+const { approvalView } = require('../approval/approval.engine');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount', 'expectedDate'];
 
@@ -195,6 +203,7 @@ const summariesOf = async (orders, site) => {
     const plainItems = order.isService
       ? (order.items || []).map((item) => {
           const obj = item.toJSON ? item.toJSON() : { ...item };
+          if (REORDER_INVALID_STATUSES.includes(order.status)) return obj;
           return { ...obj, ...spkItemStatusOf(obj, order, itemReceipts.get(String(obj._id || obj.id))?.status) };
         })
       : undefined;
@@ -210,7 +219,7 @@ const summariesOf = async (orders, site) => {
         used: round(used, precision),
         available: round(Math.max((order.advanceAmount || 0) - requested, 0), precision),
       },
-      advanceState: advanceStateOf(order, related, precision),
+      advanceState: REORDER_INVALID_STATUSES.includes(order.status) ? null : advanceStateOf(order, related, precision),
       retention: retentionViewOf(order, retentionStates.get(key)),
       precision,
     });
@@ -218,14 +227,43 @@ const summariesOf = async (orders, site) => {
   return result;
 };
 
-const baseView = (doc) => ({
-  ...doc.toJSON(),
-  statusLabel: orderStatusLabelOf(doc.status, doc.isService),
-  documentLabel: doc.isService ? 'SPK' : 'PO',
-});
+const publicReorder = ({ idempotencyKey, submissionHash, ...details }) => details;
 
-/** One order as the screens need it (see `summariesOf`). */
-const toView = async (doc, site) => ({ ...baseView(doc), ...(await summariesOf([doc], site)).get(String(doc._id)) });
+const baseView = (doc, refs) => {
+  const view = doc.toJSON();
+  return {
+    ...view,
+    ...(view.reorder ? { reorder: publicReorder(view.reorder), reorderSourceRef: reorder.sourceRefOf(doc, refs) } : {}),
+    ...reorder.sourceView(doc),
+    statusLabel: orderStatusLabelOf(doc.status, doc.isService),
+    documentLabel: doc.isService ? 'SPK' : 'PO',
+  };
+};
+
+/** One order with its source, reorder history and approval controls. */
+const toView = async (doc, site, actor) => {
+  const canApprove = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_REORDER, ACCESS_METHOD.UPDATE);
+  const [summaries, refs, related, segregation, activityLog] = await Promise.all([
+    summariesOf([doc], site),
+    reorder.sourceRefs([doc], site),
+    reorder.relatedReorders(doc._id, site),
+    doc.reorder && canApprove ? common.getSegregationOfDuties(site) : false,
+    doc.reorder ? activity.listFor(site, ACTIVITY_DOC_TYPE.PURCHASE_ORDER, doc._id) : [],
+  ]);
+  const summary = summaries.get(String(doc._id));
+  const items = (summary.items || doc.toJSON().items).map((item, index) => ({
+    ...item,
+    reorderSelectable: !reorder.isShipping(doc.items[index]),
+  }));
+  return {
+    ...baseView(doc, refs),
+    ...summary,
+    ...related,
+    ...approvalView(doc, canApprove ? actor : null, { segregation }),
+    items,
+    activityLog,
+  };
+};
 
 /**
  * Make the order of an approved procurement: the winning quotation's prices (the final prices where negotiated),
@@ -370,8 +408,11 @@ const getPurchaseOrders = async (site, query = {}) => {
     }),
     summarizePurchaseList(PurchaseOrder, scope, metrics),
   ]);
-  const summaries = await summariesOf(result.results, site);
-  result.results = result.results.map((doc) => ({ ...baseView(doc), ...summaries.get(String(doc._id)) }));
+  const [summaries, sourceRefs] = await Promise.all([
+    summariesOf(result.results, site),
+    reorder.sourceRefs(result.results, site),
+  ]);
+  result.results = result.results.map((doc) => ({ ...baseView(doc, sourceRefs), ...summaries.get(String(doc._id)) }));
   return { ...result, summary };
 };
 
@@ -386,6 +427,11 @@ const updatePurchaseOrder = async (orderId, data, site, userId) => {
     PO_EDITABLE_STATUSES,
     'Hanya PO/SPK yang masih menunggu (belum diterima atau ditagih) yang bisa diubah'
   );
+  const changesWarehouse = data.warehouse !== undefined && String(data.warehouse) !== String(idOf(doc.warehouse));
+  const changesAddress = data.deliveryAddress !== undefined && data.deliveryAddress !== doc.deliveryAddress;
+  if (doc.reorder && (changesWarehouse || changesAddress)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang dan alamat pengiriman pesan ulang mengikuti PO/SPK sumber');
+  }
   if (data.warehouse && !(await Warehouse.exists({ _id: data.warehouse, site }))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak ditemukan');
   }
@@ -427,11 +473,7 @@ const markSent = (doc, { userId, to = [], cc = [], note, byEmail }) => {
  */
 const sendPurchaseOrder = async (orderId, data, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(
-    doc,
-    PO_SENDABLE_STATUSES,
-    'PO/SPK yang sudah diterima penuh, ditagih penuh, selesai, ditutup, atau dibatalkan tidak bisa dikirim ke vendor'
-  );
+  common.assertStatus(doc, PO_SENDABLE_STATUSES, 'PO/SPK pada status ini tidak bisa dikirim ke vendor');
   if (data.sendEmail === false) {
     markSent(doc, { userId, note: data.note, byEmail: false });
     await doc.save();
@@ -523,7 +565,7 @@ const voidPurchaseOrder = async (orderId, reason, site, userId) => {
     doc.voidReason = reason;
     doc.updatedBy = userId;
     await doc.save({ session });
-    await requestService.reopenProcurement(doc.purchaseRequest, doc._id, site, userId, session);
+    if (!doc.reorder) await requestService.reopenProcurement(doc.purchaseRequest, doc._id, site, userId, session);
     await session.commitTransaction();
     logger.info('Purchase order dibatalkan', { id: doc.id, by: userId });
     return doc;
@@ -605,8 +647,11 @@ const refreshOrderStatus = async (orderIds, site, session) => {
 /** Add uploaded files to an order that is not void. */
 const addPurchaseOrderAttachments = async (orderId, files, site) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  if (doc.status === PO_STATUS.VOID) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada PO/SPK yang dibatalkan');
+  if ([PO_STATUS.VOID, ...REORDER_INVALID_STATUSES].includes(doc.status)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Lampiran tidak bisa ditambahkan pada PO/SPK yang belum berlaku atau dibatalkan'
+    );
   }
   return common.addAttachments(doc, files, site);
 };

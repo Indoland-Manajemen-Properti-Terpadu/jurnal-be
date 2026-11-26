@@ -20,7 +20,12 @@ const {
 } = require('../purchaseRequest/purchaseRequest.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { getRetentionPayables } = require('../purchaseBill/purchaseBill.release');
-const { PO_STATUS, PO_RECEIVABLE_STATUSES, PO_BILLABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
+const {
+  PO_STATUS,
+  PO_RECEIVABLE_STATUSES,
+  PO_BILLABLE_STATUSES,
+  REORDER_INACTIVE_STATUSES,
+} = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { GR_STATUS, GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
@@ -177,7 +182,16 @@ const getActions = async (site, actor, now = new Date()) => {
   });
 
   // orders
-  const orders = await lean(PurchaseOrder.find({ site, status: { $in: PO_BILLABLE_STATUSES } }));
+  const orders = await lean(
+    PurchaseOrder.find({
+      site,
+      status: {
+        $in: can(MENU.PURCHASE_APPROVAL_REORDER, UPDATE)
+          ? [...PO_BILLABLE_STATUSES, PO_STATUS.PENDING_APPROVAL]
+          : PO_BILLABLE_STATUSES,
+      },
+    })
+  );
   const advanceRequests = await lean(
     PurchasePaymentRequest.find({
       site,
@@ -203,6 +217,21 @@ const getActions = async (site, actor, now = new Date()) => {
   const vendor = (doc) => names.get(String(doc.vendor)) || '';
 
   orders.forEach((o) => {
+    if (o.status === PO_STATUS.PENDING_APPROVAL) {
+      if (decides(o)) {
+        const increased = o.reorder && (o.reorder.priceIncreased || o.reorder.totalIncreased);
+        add({
+          key: `ou-${o._id}`,
+          title: increased ? 'Setujui pesan ulang, harga naik' : 'Setujui pesan ulang',
+          subtitle: `${o.transactionNumber} · ${vendor(o)}${progressOf(o)}`,
+          cta: 'Buka',
+          target: open('purchaseOrder', o),
+          since: o.submittedAt,
+          limit: SLA_DAYS.approve,
+        });
+      }
+      return;
+    }
     const label = o.isService ? 'SPK' : 'PO';
     if (o.advanceAmount > 0 && !withAdvance.has(String(o._id)) && can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)) {
       add({
@@ -571,7 +600,7 @@ const getChain = async (site, { type, id }) => {
   const orders = await find(
     PurchaseOrder,
     { $or: [{ _id: { $in: idsOf(orderIds) } }, { purchaseRequest: { $in: requests.map((r) => r._id) } }] },
-    'transactionNumber status isService total'
+    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason'
   );
   const orderObjectIds = orders.map((o) => o._id);
   const [receipts, bills] = await Promise.all([
@@ -604,21 +633,47 @@ const getChain = async (site, { type, id }) => {
   return {
     start: { type, id: String(id) },
     // the procurement of each request ("Bidding · Draf"): null until a route is chosen
-    purchaseRequests: refList(requests, (d) => {
-      const proc = d.procurement || {};
-      return {
-        purpose: d.purpose,
-        procurement: proc.route
-          ? {
-              route: proc.route,
-              routeLabel: PROCUREMENT_ROUTE_LABEL[proc.route],
-              status: proc.status,
-              statusLabel: PROCUREMENT_STATUS_LABEL[proc.status],
-            }
-          : null,
-      };
-    }),
-    purchaseOrders: refList(orders, (d) => ({ isService: d.isService, total: d.total })),
+    purchaseRequests: refList(
+      requests.map((request) => {
+        const active = orders.some(
+          (order) =>
+            order.reorder?.sourceOrder &&
+            String(order.purchaseRequest) === String(request._id) &&
+            !REORDER_INACTIVE_STATUSES.includes(order.status)
+        );
+        return active && request.status === PR_STATUS.COMPLETED ? { ...request, status: PR_STATUS.IN_PROCUREMENT } : request;
+      }),
+      (d) => {
+        const proc = d.procurement || {};
+        return {
+          purpose: d.purpose,
+          procurement: proc.route
+            ? {
+                route: proc.route,
+                routeLabel: PROCUREMENT_ROUTE_LABEL[proc.route],
+                status: proc.status,
+                statusLabel: PROCUREMENT_STATUS_LABEL[proc.status],
+              }
+            : null,
+        };
+      }
+    ),
+    purchaseOrders: refList(orders, (d) => ({
+      isService: d.isService,
+      total: d.total,
+      ...(d.reorder?.sourceOrder
+        ? {
+            reorderSource: String(d.reorder.sourceOrder),
+            reorderApproval: {
+              label: 'Approval pesan ulang',
+              status: d.status === PO_STATUS.PENDING_APPROVAL || d.status === PO_STATUS.REJECTED ? d.status : 'APPROVED',
+              approvalStage: d.approvalStage,
+              totalLevels: d.approvalPlan.length,
+              rejectionReason: d.rejectionReason,
+            },
+          }
+        : {}),
+    })),
     goodsReceipts: refList(receipts, (d) => ({ kind: d.kind })),
     purchaseBills: refList(bills, (d) => ({
       source: d.source,

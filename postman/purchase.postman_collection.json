@@ -5809,6 +5809,294 @@
           ]
         }
       ]
+    },
+    {
+      "name": "6. Pesan Ulang PO dan SPK",
+      "description": "Jalankan pilih sumber, detail, pratinjau dan ajukan. Keputusan merupakan alternatif per dokumen. Untuk approval berikutnya, pakai token sesuai pendingApprovers.",
+      "item": [
+        {
+          "name": "Pesan ulang · Pilih PO/SPK sumber",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/purchase-orders/reorder-sources?limit=25",
+            "description": "Cari nomor, nama barang/jasa atau vendor dengan query search. Hasil terbaru di atas. Kontrak bertermin/berkala tetap muncul dengan canReorder=false. Set reorderSourceId di environment untuk memilih dokumen tertentu."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) { pm.test('Daftar sumber berbentuk array', () => pm.expect(pm.response.json().data.results).to.be.an('array')); }",
+                  "if (pm.response.code === 200) { const item = pm.response.json().data.results.find((order) => order.canReorder); if (item && !pm.environment.get('reorderSourceId')) pm.collectionVariables.set('reorderSourceId', item.id); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Pesan ulang · Detail PO/SPK sumber",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/purchase-orders/{{reorderSourceId}}",
+            "description": "Jalankan sebelum preview dan pengajuan untuk mengambil baris sumber dan qty/harga awal. Lihat reorderedOrders dan activeReorders."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) { const body = pm.response.json().data; pm.test('Sumber selesai', () => pm.expect(body.status).to.eql('COMPLETED')); if (body.canReorder) { const line = body.items.find((i) => i.reorderSelectable !== false); if (line) { pm.collectionVariables.set('reorderSourceItemId', line._id || line.id); pm.collectionVariables.set('reorderQuantity', String(line.quantity)); pm.collectionVariables.set('reorderUnitPrice', String(line.unitPrice)); } } }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Pesan ulang · Pratinjau",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/purchase-orders/{{reorderSourceId}}/reorder/preview",
+            "description": "Hitung harga dan total baru, alasan wajib, peringatan pesanan aktif dan tingkat persetujuan yang berlaku. Di antara item sumber hanya qty dan harga yang bisa diubah.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"sourceItemId\": \"{{reorderSourceItemId}}\", \"quantity\": {{reorderQuantity}}, \"unitPrice\": {{reorderUnitPrice}} }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) { pm.test('Pratinjau memuat indikator alasan', () => pm.expect(pm.response.json().data.requiresReason).to.be.a('boolean')); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Pesan ulang · Ajukan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/purchase-orders/{{reorderSourceId}}/reorder",
+            "description": "Buat PO/SPK PENDING_APPROVAL dan tautkan ke FPPBJ sumber. Isi alasan saat harga satuan atau total naik. Skrip membuat UUID sekali untuk percobaan ulang submit yang sama. Hapus reorderIdempotencyKey dari collection variables untuk mulai pengajuan lain.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [{ \"sourceItemId\": \"{{reorderSourceItemId}}\", \"quantity\": {{reorderQuantity}}, \"unitPrice\": {{reorderUnitPrice}} }],\n  \"note\": \"Kebutuhan pembelian ulang\",\n  \"idempotencyKey\": \"{{reorderIdempotencyKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('reorderIdempotencyKey')) pm.collectionVariables.set('reorderIdempotencyKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) { const submitted = pm.response.json().data; pm.collectionVariables.set('reorderOrderId', submitted.id); }",
+                  "if (pm.response.code === 201) { const order = pm.response.json().data; if (order.approvalStage !== null) pm.collectionVariables.set('reorderApprovalStage', String(order.approvalStage)); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Pesan ulang · Detail PO/SPK Baru",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/purchase-orders/{{reorderOrderId}}",
+            "description": "Periksa sebagai approver sesuai flow site. approvalStage adalah indeks tingkat berjalan, pendingApprovers adalah tingkat dan role yang masih menunggu. canDecide mengikuti hak pengguna.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) { const order = pm.response.json().data; if (order.approvalStage !== null) pm.collectionVariables.set('reorderApprovalStage', String(order.approvalStage)); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Pesan ulang · Setujui tingkat aktif",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/purchase-orders/{{reorderOrderId}}/reorder/approve",
+            "description": "Pilih token approver berdasarkan pendingApprovers dan ulangi sesuai konfigurasi. Status berganti ke alur PO/SPK reguler setelah semua persetujuan terpenuhi. Jika mendapat 409, muat detail terbaru.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approvalStage\": {{reorderApprovalStage}},\n  \"note\": \"Disetujui\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) { const order = pm.response.json().data; if (order.approvalStage !== null) pm.collectionVariables.set('reorderApprovalStage', String(order.approvalStage)); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Pesan ulang · Tolak tingkat aktif",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/purchase-orders/{{reorderOrderId}}/reorder/reject",
+            "description": "Alternatif terhadap setujui, gunakan pengajuan pending yang terpisah. Alasan wajib. PO/SPK REJECTED tetap dapat dibuka dari FPPBJ.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approvalStage\": {{reorderApprovalStage}},\n  \"reason\": \"Kebutuhan berubah\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) { pm.test('Pesan ulang ditolak', () => pm.expect(pm.response.json().data.status).to.eql('REJECTED')); }"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Pesan ulang · Perlu tindakan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/purchase-dashboard/actions",
+            "description": "Gunakan token approver aktif untuk memeriksa tugas Setujui pesan ulang di Ringkasan Pembelian. target.type adalah purchaseOrder.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{approverToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
     }
   ]
 }

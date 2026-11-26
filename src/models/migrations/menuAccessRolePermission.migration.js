@@ -134,6 +134,7 @@ const purchaseRequester = { menuId: MENU.PURCHASE_FPPBJ, ...allTrue };
 // approval menus to the chosen roles (a sub menu would otherwise inherit the parent's rights)
 const noPurchaseApprovals = [
   { menuId: MENU.PURCHASE_APPROVAL_PROC },
+  { menuId: MENU.PURCHASE_APPROVAL_REORDER },
   { menuId: MENU.PURCHASE_APPROVAL_BAPP },
   { menuId: MENU.PURCHASE_APPROVAL_PAY },
 ];
@@ -357,7 +358,8 @@ const syncCustomRoles = async (menus) => {
     if (stale.length > 0 || missing.length > 0) {
       const created = await MenuAccessRolePermission.insertMany(
         missing.map((menu) => {
-          const parent = menu.parentMenuId ? rightsOfMenu(menu.parentMenuId) : undefined;
+          const inheritParent = menu.parentMenuId && menu.menuId !== MENU.PURCHASE_APPROVAL_REORDER;
+          const parent = inheritParent ? rightsOfMenu(menu.parentMenuId) : undefined;
           const rights = parent ? maskByEnabled(parent.toObject(), menu.enabled) : {};
           return { menu: menu.id, create: false, read: false, update: false, delete: false, ...rights };
         })

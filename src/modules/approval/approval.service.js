@@ -60,11 +60,10 @@ const defaultLevels = async (site, step, specs = specsOf(step)) => {
   const levels = [];
   // eslint-disable-next-line no-restricted-syntax
   for (const spec of specs) {
-    const holders = [
-      ...idsOf(spec.roles),
-      // eslint-disable-next-line no-await-in-loop
-      ...(await customHoldersOf(site, [...(levels.length === 0 ? [step.menuId] : []), ...(spec.legacyMenuIds || [])])),
-    ];
+    const legacyMenus = [...(levels.length === 0 ? [step.menuId] : []), ...(spec.legacyMenuIds || [])];
+    // eslint-disable-next-line no-await-in-loop
+    const customRoles = step.includeCustomHolders === false ? [] : await customHoldersOf(site, legacyMenus);
+    const holders = [...idsOf(spec.roles), ...customRoles];
     if (holders.length > 0) {
       levels.push({ name: spec.name, mode: APPROVAL_MODE.ANY, roles: [...new Set(holders.map(String))], minAmount: 0 });
     }

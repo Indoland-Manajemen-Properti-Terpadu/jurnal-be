@@ -55,7 +55,40 @@ const sendPurchaseOrder = {
   }),
 };
 
+const reorderItems = Joi.array()
+  .items(
+    Joi.object({
+      sourceItemId: id.required(),
+      quantity: Joi.number()
+        .min(0)
+        .custom((value, helpers) => (value > 0 && value < 0.01 ? helpers.error('number.min', { limit: 0.01 }) : value))
+        .required(),
+      unitPrice: Joi.number().min(0).required(),
+    })
+  )
+  .min(1)
+  .required();
+const reorderNote = Joi.string().trim().max(2000).allow('');
+const approvalStage = Joi.number().integer().min(0).required();
+
 module.exports = {
+  listReorderSources: {
+    query: Joi.object({
+      search: Joi.string().trim().max(150).allow(''),
+      page: Joi.number().integer().min(1),
+      limit: Joi.number().integer().min(1).max(100),
+    }),
+  },
+  previewReorder: { ...idParam, body: Joi.object({ items: reorderItems, note: reorderNote }).required() },
+  submitReorder: {
+    ...idParam,
+    body: Joi.object({ items: reorderItems, note: reorderNote, idempotencyKey: Joi.string().guid().required() }).required(),
+  },
+  approveReorder: { ...idParam, body: Joi.object({ approvalStage, note: reorderNote }).required() },
+  rejectReorder: {
+    ...idParam,
+    body: Joi.object({ approvalStage, reason: Joi.string().trim().max(2000).required() }).required(),
+  },
   getPurchaseOrders,
   getPurchaseOrder: idParam,
   updatePurchaseOrder,

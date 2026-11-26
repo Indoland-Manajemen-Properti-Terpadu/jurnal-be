@@ -5,9 +5,13 @@ const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.mode
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { PO_STATUS } = require('./purchaseOrder.constant');
 
+const { approvalFields } = require('../approval/approval.fields');
+
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
 const orderItemSchema = mongoose.Schema({
+  reorderSourceItem: { type: mongoose.Schema.Types.ObjectId },
+  previousUnitPrice: { type: Number, min: 0 },
   // the request item this line came from (null for the shipping line)
   requestItem: { type: mongoose.Schema.Types.ObjectId, default: null },
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
@@ -60,6 +64,22 @@ const purchaseOrderSchema = mongoose.Schema(
     expectedDate: { type: Date },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     purchaseRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseRequest', required: true, autopopulate: false },
+    ...approvalFields,
+    reorder: {
+      type: new mongoose.Schema(
+        {
+          sourceOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', required: true },
+          note: { type: String, trim: true, default: '' },
+          sourceTotal: { type: Number, required: true },
+          priceIncreased: { type: Boolean, required: true },
+          totalIncreased: { type: Boolean, required: true },
+          idempotencyKey: { type: String, required: true },
+          submissionHash: { type: String, required: true },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     // the quotation of the procurement it was made from
     quote: { type: mongoose.Schema.Types.ObjectId, default: null },
     // every item is a service: a work order (SPK), received with a BAPP
@@ -135,6 +155,12 @@ purchaseOrderSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseOrderSchema.index({ site: 1, status: 1, transactionDate: -1 });
 purchaseOrderSchema.index({ site: 1, vendor: 1 });
 purchaseOrderSchema.index({ site: 1, purchaseRequest: 1 });
+purchaseOrderSchema.index({ site: 1, 'reorder.sourceOrder': 1, status: 1 });
+
+purchaseOrderSchema.index(
+  { site: 1, 'reorder.sourceOrder': 1, 'reorder.idempotencyKey': 1 },
+  { unique: true, partialFilterExpression: { 'reorder.idempotencyKey': { $type: 'string' } } }
+);
 
 purchaseOrderSchema.plugin(toJSON);
 purchaseOrderSchema.plugin(paginate);

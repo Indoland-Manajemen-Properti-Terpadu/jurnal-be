@@ -5,6 +5,7 @@ const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
 const ApiError = require('../../utils/ApiError');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { REORDER_INVALID_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { buildPurchaseOrderHtml } = require('../purchaseOrder/purchaseOrder.pdf');
 const { buildPurchaseRequestHtml } = require('../purchaseRequest/purchaseRequest.pdf');
 const { buildReceiptHtml } = require('../goodsReceipt/goodsReceipt.pdf');
@@ -156,6 +157,9 @@ const lastApproverTitle = (doc) => (lastApproval(doc) || {}).title || '';
 const printPurchaseOrder = async (orderId, site) => {
   const po = await PurchaseOrder.findOne({ _id: orderId, site });
   if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
+  if (REORDER_INVALID_STATUSES.includes(po.status)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK pesan ulang belum berlaku');
+  }
   const warehouse = po.warehouse && typeof po.warehouse === 'object' ? po.warehouse : null;
   const [precision, company, request, users] = await Promise.all([
     settingService.getDecimalPrecision(site),
@@ -187,7 +191,7 @@ const printPurchaseOrder = async (orderId, site) => {
     requestNumber: request && request.transactionNumber,
     taxRates: po.items.map((i) => i.tax && i.tax.rate),
     createdBy: pick(users, po.createdBy),
-    approverTitle: lastApproverTitle(request),
+    approverTitle: lastApproverTitle(po.reorder ? po : request),
     precision,
   });
   const buffer = await renderLayoutPdf(html, order.transactionNumber);

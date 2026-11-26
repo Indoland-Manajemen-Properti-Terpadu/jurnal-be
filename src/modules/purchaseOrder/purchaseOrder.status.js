@@ -8,7 +8,7 @@
  * Bill-only lines (the down payment line, shipping) are never received, only billed. CLOSED and VOID are kept.
  * Sending the order to the vendor is not a status.
  */
-const { PO_STATUS, SPK_ITEM_STATUS, SPK_ITEM_STATUS_LABEL } = require('./purchaseOrder.constant');
+const { PO_STATUS, SPK_ITEM_STATUS, SPK_ITEM_STATUS_LABEL, REORDER_INVALID_STATUSES } = require('./purchaseOrder.constant');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { round } = require('../../utils/math');
 const { GR_STATUS } = require('../goodsReceipt/goodsReceipt.constant');
@@ -42,7 +42,7 @@ const initialOrderStatus = (order) => {
  * @returns {string} PO_STATUS
  */
 const deriveOrderStatus = (order, { billsSettled = false, retentionOpen = false, advancePending = false } = {}) => {
-  if ([PO_STATUS.CLOSED, PO_STATUS.VOID].includes(order.status)) return order.status;
+  if ([PO_STATUS.CLOSED, PO_STATUS.VOID, ...REORDER_INVALID_STATUSES].includes(order.status)) return order.status;
   const items = order.items || [];
   const allBilled = items.length > 0 && items.every((i) => done(i.clearedQty, i.quantity));
   if (allBilled && billsSettled) return retentionOpen ? PO_STATUS.MAINTENANCE : PO_STATUS.COMPLETED;

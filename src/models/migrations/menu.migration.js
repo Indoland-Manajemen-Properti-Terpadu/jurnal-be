@@ -500,7 +500,7 @@ const data = [
       'Pengadaan dan pembelian setelah permintaan (FPPBJ) diverifikasi: mengisi penawaran vendor (bidding atau vendor tunggal), menilai dan memilih pemenang, purchase order / SPK yang dibuat otomatis setelah pengadaan disetujui, dan faktur (tagihan) vendor. Permintaan, penerimaan, retur, payment request, pembayaran, persetujuan, dan laporan diatur di sub menu masing-masing.',
     actions: {
       create:
-        'Mencatat faktur vendor dari penerimaan (FPB/BAPP), dari PO/SPK tanpa penerimaan, atau tanpa PO (tagihan rutin seperti listrik atau sewa).',
+        'Mengajukan pesan ulang dari PO/SPK selesai dan mencatat faktur vendor dari penerimaan (FPB/BAPP), dari PO/SPK tanpa penerimaan, atau tanpa PO (tagihan rutin seperti listrik atau sewa).',
       read: 'Melihat pengadaan, daftar dan detail PO/SPK beserta cetaknya, dan faktur vendor.',
       update:
         'Mengisi jalur pengadaan, penawaran, nilai, pemenang, dan harga final lalu mengajukannya untuk disetujui; mengubah PO/SPK draf, mengirimnya ke vendor, dan menutup PO (sisa barang tidak ditunggu lagi); memverifikasi faktur (dijurnal ke hutang usaha, PPN masukan, dan PPh; uang muka yang sudah dibayar dipotong otomatis).',
@@ -607,6 +607,17 @@ const data = [
       read: 'Melihat pengadaan yang menunggu persetujuan beserta perbandingan penawarannya.',
       update:
         'Menyetujui atau menolak pengadaan. Setelah persetujuan terakhir PO/SPK dibuat otomatis; yang ditolak kembali ke Accounting untuk direvisi.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PURCHASE_APPROVAL_REORDER,
+    name: 'Persetujuan Pesan Ulang',
+    parentMenuId: MENU.PURCHASE,
+    description: 'Persetujuan pesan ulang PO/SPK. Tingkat dan peran diatur di Pengaturan > Alur Persetujuan.',
+    actions: {
+      read: 'Melihat pengajuan pesan ulang dan status persetujuannya.',
+      update: 'Menyetujui atau menolak pesan ulang. PO/SPK berlaku setelah tingkat terakhir selesai.',
     },
     enabled: ['r', 'u'],
   },

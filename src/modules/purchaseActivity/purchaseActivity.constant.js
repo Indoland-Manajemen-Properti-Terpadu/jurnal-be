@@ -1,6 +1,7 @@
 /** Documents whose actions are logged. */
 const ACTIVITY_DOC_TYPE = {
   PURCHASE_REQUEST: 'PURCHASE_REQUEST',
+  PURCHASE_ORDER: 'PURCHASE_ORDER',
   GOODS_RECEIPT: 'GOODS_RECEIPT',
   PAYMENT_REQUEST: 'PAYMENT_REQUEST',
 };
@@ -32,11 +33,13 @@ const ACTIVITY_ACTION_LABEL = {
 const ACTIVITY_STAGE = {
   REQUEST: 'REQUEST',
   PROCUREMENT: 'PROCUREMENT',
+  REORDER: 'REORDER',
 };
 
 const ACTIVITY_STAGE_LABEL = {
   [ACTIVITY_STAGE.REQUEST]: 'Permintaan',
   [ACTIVITY_STAGE.PROCUREMENT]: 'Pengadaan',
+  [ACTIVITY_STAGE.REORDER]: 'Approval pesan ulang',
 };
 
 module.exports = {

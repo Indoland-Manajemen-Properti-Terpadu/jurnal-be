@@ -10,7 +10,7 @@ const uniq = (ids) => [...new Set(ids.filter(Boolean).map((id) => String(idOf(id
 
 const FIELDS = {
   PurchaseRequest: 'transactionNumber status purpose',
-  PurchaseOrder: 'transactionNumber status isService total',
+  PurchaseOrder: 'transactionNumber status isService total reorder.sourceOrder',
   GoodsReceipt: 'transactionNumber status kind transactionDate',
   PurchaseBill: 'transactionNumber status vendorInvoiceNumber dueDate finalAmount remainingAmount',
   PurchasePaymentRequest: 'transactionNumber status kind amount',

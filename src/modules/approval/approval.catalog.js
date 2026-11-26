@@ -19,6 +19,7 @@ const APPROVAL_MODE = {
  * - `defaultLevels`: instead of `defaultRoles`, several default levels `{ name, roles, legacyMenuIds }`; custom roles
  *   that hold `update` on a `legacyMenuIds` menu join that level (the menu was the approval right before the rule).
  * - `legacyMenuIds`: with `defaultRoles`, menus whose custom role holders join the first level.
+ * - `includeCustomHolders`: false for a new approval step with no previous menu-based approvers.
  */
 const APPROVAL_STEPS = {
   PURCHASE_PROCUREMENT: {
@@ -28,6 +29,19 @@ const APPROVAL_STEPS = {
     menuId: MENU.PURCHASE_APPROVAL_PROC,
     parentMenuId: MENU.PURCHASE,
     // the amount is the total of the winning quotation
+    supportsAmount: true,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
+  PURCHASE_REORDER: {
+    key: 'PURCHASE_REORDER',
+    feature: 'PURCHASE',
+    label: 'Pesan Ulang PO/SPK',
+    menuId: MENU.PURCHASE_APPROVAL_REORDER,
+    includeCustomHolders: false,
+    parentMenuId: MENU.PURCHASE,
     supportsAmount: true,
     defaultLevels: [
       { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },

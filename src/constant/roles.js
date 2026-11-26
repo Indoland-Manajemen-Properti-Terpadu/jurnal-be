@@ -64,6 +64,7 @@ const MENU = {
   // payment voucher (cashier): pays approved payment requests
   PURCHASE_PAYMENT: 'JP-PURCH-PAY',
   // per document approval menus: the roles come from Settings > Alur Persetujuan, not from the role matrix
+  PURCHASE_APPROVAL_REORDER: 'JP-PURCH-APR-REORDER',
   PURCHASE_APPROVAL_PROC: 'JP-PURCH-APR-PROC',
   PURCHASE_APPROVAL_BAPP: 'JP-PURCH-APR-BAPP',
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',

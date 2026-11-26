@@ -23,7 +23,7 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
-const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
+const { countStatus, countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
 const { snapshotOf, scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
@@ -33,6 +33,19 @@ const { refsOf, usersOf, pick } = require('../purchase/purchase.refs');
 const { buildPlan } = require('../approval/approval.engine');
 const warehouseService = require('../warehouse/warehouse.service');
 const { ITEM_KIND } = require('./purchaseRequest.constant');
+
+const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { REORDER_INACTIVE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
+
+const hasActiveReorders = (orders) =>
+  orders.some((order) => order.reorder?.sourceOrder && !REORDER_INACTIVE_STATUSES.includes(order.status));
+
+const requestOrderFields = (doc, orders) => {
+  const purchaseOrderRefs = (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean);
+  const status =
+    doc.status === PR_STATUS.COMPLETED && hasActiveReorders(purchaseOrderRefs) ? PR_STATUS.IN_PROCUREMENT : doc.status;
+  return { status, statusLabel: PR_STATUS_LABEL[status], purchaseOrderRefs };
+};
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'requiredDate'];
 
@@ -226,7 +239,7 @@ const toView = async (doc, actor, site) => {
   ]);
   return {
     ...(await common.withApprovalView(doc, actor, site)),
-    statusLabel: PR_STATUS_LABEL[doc.status],
+    ...requestOrderFields(doc, orders),
     deliveryWarehouseId: doc.deliveryWarehouse ? String(idOf(doc.deliveryWarehouse)) : null,
     deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
     isOwner: isOwner(doc, actor),
@@ -235,7 +248,6 @@ const toView = async (doc, actor, site) => {
     returnedByInfo: pick(users, doc.returnedBy),
     // who rejected the procurement (approval), while it stays rejected
     rejectedByInfo: pick(users, doc.rejectedBy),
-    purchaseOrderRefs: (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
     // approved and waiting for accounting to make its order
     readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
     procurementView: await procurementView(doc, site, users),
@@ -308,7 +320,24 @@ const getPurchaseRequests = async (site, query, actor) => {
     const search = [{ transactionNumber: text }, { purpose: text }, { 'items.description': text }];
     filter.$and = [...(filter.$and || []), { $or: search }];
   }
-  if (query.status) filter.status = { $in: [].concat(query.status) };
+  const activeRequestIds = await PurchaseOrder.distinct('purchaseRequest', {
+    site,
+    deleted: false,
+    'reorder.sourceOrder': { $exists: true },
+    status: { $nin: REORDER_INACTIVE_STATUSES },
+  });
+  if (query.status && !query.readyForOrder) {
+    const requested = [].concat(query.status);
+    const currentStatuses = requested.filter((status) => status !== PR_STATUS.COMPLETED);
+    const conditions = [{ status: { $in: currentStatuses } }];
+    if (requested.includes(PR_STATUS.COMPLETED)) {
+      conditions.push({ status: PR_STATUS.COMPLETED, _id: { $nin: activeRequestIds } });
+    }
+    if (requested.includes(PR_STATUS.IN_PROCUREMENT)) {
+      conditions.push({ status: PR_STATUS.COMPLETED, _id: { $in: activeRequestIds } });
+    }
+    filter.$and = [...(filter.$and || []), { $or: conditions }];
+  }
   if (query.procurementStatus) filter['procurement.status'] = query.procurementStatus;
   if (query.readyForOrder) {
     filter.status = PR_STATUS.IN_PROCUREMENT;
@@ -319,7 +348,12 @@ const getPurchaseRequests = async (site, query, actor) => {
   const metrics = {
     waitingVerification: countStatus(PR_STATUS.SUBMITTED),
     waitingProcurement: countStatus(PR_STATUS.VERIFIED),
-    inProcurement: countStatus(PR_STATUS.IN_PROCUREMENT),
+    inProcurement: countWhen({
+      $or: [
+        { $eq: ['$status', PR_STATUS.IN_PROCUREMENT] },
+        { $and: [{ $eq: ['$status', PR_STATUS.COMPLETED] }, { $in: ['$_id', activeRequestIds] }] },
+      ],
+    }),
   };
   const [result, summary] = await Promise.all([
     PurchaseRequest.paginate(filter, {
@@ -346,11 +380,10 @@ const getPurchaseRequests = async (site, query, actor) => {
   ]);
   result.results = result.results.map((doc) => ({
     ...doc.toJSON(),
-    statusLabel: PR_STATUS_LABEL[doc.status],
+    ...requestOrderFields(doc, orders),
     deliveryWarehouseId: doc.deliveryWarehouse ? String(idOf(doc.deliveryWarehouse)) : null,
     deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
     requesterInfo: pick(users, doc.requester || doc.createdBy),
-    purchaseOrderRefs: (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
     readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
   }));
   return { ...result, summary };
@@ -777,7 +810,15 @@ const rejectProcurement = async (requestId, site, actor, reason) => {
 const reopenProcurement = async (requestId, orderId, site, userId, session) => {
   const doc = await getPurchaseRequestById(requestId, site, { session });
   doc.purchaseOrders = doc.purchaseOrders.filter((id) => !sameId(id, orderId));
-  if (doc.purchaseOrders.length === 0 && doc.status === PR_STATUS.COMPLETED) {
+  const remaining =
+    doc.purchaseOrders.length &&
+    (await PurchaseOrder.exists({
+      _id: { $in: doc.purchaseOrders },
+      site,
+      deleted: false,
+      status: { $nin: [PO_STATUS.VOID, PO_STATUS.REJECTED] },
+    }).session(session));
+  if (!remaining && doc.status === PR_STATUS.COMPLETED) {
     // back to procurement as a draft: another vendor may be chosen and approved again
     doc.status = PR_STATUS.IN_PROCUREMENT;
     doc.procurement.status = PROCUREMENT_STATUS.DRAFT;
