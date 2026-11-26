@@ -115,6 +115,8 @@ const loadJournalStats = async ({ siteId, start, end }) => {
  * @returns {Promise<Object>} the sheet (`sections`, `summary`, `rows`, `pagination`) and `statement`
  *   (`current` and `compare`: sections per account, totals, journal count per module)
  */
+module.exports.loadJournalStats = loadJournalStats;
+
 module.exports.getProfitLoss = async ({
   site,
   period = 'custom',

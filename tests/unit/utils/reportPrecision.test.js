@@ -10,7 +10,10 @@ jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn() }));
 
 const { buildProfitLoss, buildRows, buildStatement, ROW } = require('../../../src/modules/profitLoss/profitLoss.calc');
 const profitLossExport = require('../../../src/modules/profitLoss/profitLoss.export');
-const { buildTrialBalance } = require('../../../src/modules/trialBalance/trialBalance.calc');
+const {
+  buildTrialBalance,
+  buildStatement: buildTbStatement,
+} = require('../../../src/modules/trialBalance/trialBalance.calc');
 const trialBalanceExport = require('../../../src/modules/trialBalance/trialBalance.export');
 const { buildEquityChange } = require('../../../src/modules/equityChange/equityChange.calc');
 const equityChangeExport = require('../../../src/modules/equityChange/equityChange.export');
@@ -115,9 +118,15 @@ describe('trial balance', () => {
 
   test('export formats with the precision of the report', () => {
     const result = buildTrialBalance({ accounts, openingById: new Map(), periodById, precision: 3 });
-    const exported = { startDate: '2026-01-01', endDate: '2026-01-31', precision: 3, accounts: result.entries, ...result };
-    expect(trialBalanceExport.toHtml(exported, 'PT X')).toContain('1,200');
-    numberCells(readSheet(trialBalanceExport.toXlsx(exported, 'PT X'))).forEach((cell) => expect(cell.z).toBe('#,##0.000'));
+    const statement = buildTbStatement({ accounts, openingById: new Map(), periodById, precision: 3 });
+    const exported = {
+      precision: 3,
+      companyName: 'PT X',
+      statement: { from: '2026-01-01', to: '2026-01-31', journal_count: 1, modules: {}, ...statement },
+    };
+    expect(result.entries.length).toBeGreaterThan(0);
+    expect(trialBalanceExport.toHtml(exported)).toContain('1,200');
+    numberCells(readSheet(trialBalanceExport.toXlsx(exported))).forEach((cell) => expect(cell.z).toContain('#,##0.000'));
   });
 });
 
