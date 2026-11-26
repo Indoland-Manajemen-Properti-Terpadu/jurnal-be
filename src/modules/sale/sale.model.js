@@ -124,6 +124,11 @@ const saleSchema = mongoose.Schema(
         trim: true,
       },
     ],
+    // Set only after the invoice email provider confirms a successful send.
+    emailSentAt: {
+      type: Date,
+      default: null,
+    },
     billingAddress: {
       type: String,
       trim: true,

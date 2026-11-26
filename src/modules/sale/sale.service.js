@@ -1956,6 +1956,12 @@ Terima kasih.`;
   await emailService.sendEmail(recipients, subject, text, {
     attachments: [{ filename: `invoice-${sale.transactionNumber}.pdf`, content: pdfBuffer, contentType: 'application/pdf' }],
   });
+  try {
+    await Sale.updateOne({ _id: sale._id, site: siteId, deleted: false }, { $set: { emailSentAt: new Date() } });
+  } catch (error) {
+    // SMTP has already accepted the message; do not report a delivery failure that could trigger a duplicate send.
+    logger.error('Invoice email delivery status could not be saved', { saleId, error: error.message });
+  }
   logger.info(`Invoice emailed: ${sale.transactionNumber}`, { id: sale._id, recipients: recipients.length });
   return { recipients };
 };

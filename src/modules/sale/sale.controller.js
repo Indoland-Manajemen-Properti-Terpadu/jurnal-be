@@ -4,6 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const saleService = require('./sale.service');
 const recurringService = require('./saleRecurring.service');
 const report = require('./sale.report');
+const saleOverview = require('./saleOverview.service');
 const { API_ACTOR } = require('../../constant/actor');
 const { SALE_STATUS } = require('./sale.constant');
 
@@ -232,6 +233,11 @@ module.exports.getReceivableSummary = catchAsync(async (req, res) => {
   const { startDate, endDate } = req.query;
   const summary = await saleService.getReceivableSummary(siteId, { startDate, endDate });
   return ApiResponse.success(res, httpStatus.OK, 'Get receivable summary success', summary);
+});
+
+module.exports.getSaleOverview = catchAsync(async (req, res) => {
+  const overview = await saleOverview.getSaleOverview(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Ringkasan penjualan berhasil diambil', overview);
 });
 
 module.exports.getStatusCounts = catchAsync(async (req, res) => {

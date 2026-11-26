@@ -312,6 +312,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE, read: tr },
       { menuId: MENU.PURCHASE_REPORT, read: tr },
       { menuId: MENU.SALES_REPORT, read: tr },
+      { menuId: MENU.SALES_OVERVIEW, read: tr },
       // reads the expense report; approving expenses is given by the approval rule
       { menuId: MENU.EXPENSE_REPORT, read: tr },
       advanceRequester,

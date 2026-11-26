@@ -167,6 +167,8 @@ router
     saleController.getReceivableSummary
   );
 
+router.get('/overview', auth(), menuAccess(MENU.SALES_OVERVIEW, ACCESS_METHOD.READ), saleController.getSaleOverview);
+
 router
   .route('/status-counts')
   .get(

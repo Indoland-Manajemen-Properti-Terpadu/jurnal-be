@@ -35,7 +35,9 @@ const data = [
     name: 'Balance Sheet',
     parentMenuId: MENU.GENLEDGER,
     description: 'Laporan Neraca (Balance Sheet). Hanya untuk dilihat, tidak ada aksi ubah data.',
-    actions: { read: 'Melihat laporan Balance Sheet, membandingkannya dengan periode lain, dan mengekspornya ke PDF/Excel/CSV.' },
+    actions: {
+      read: 'Melihat laporan Balance Sheet, membandingkannya dengan periode lain, dan mengekspornya ke PDF/Excel/CSV.',
+    },
     enabled: ['r'],
   },
   {
@@ -100,6 +102,14 @@ const data = [
       delete: 'Menghapus invoice dan membatalkan pembayaran.',
     },
     enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SALES_OVERVIEW,
+    name: 'Ringkasan Penjualan',
+    parentMenuId: MENU.SALES,
+    description: 'Gambaran piutang, alur dokumen penjualan, tindakan tertunda, pembayaran, retur kredit, dan penawaran.',
+    actions: { read: 'Melihat ringkasan penjualan dan daftar tindakan yang perlu dikerjakan.' },
+    enabled: ['r'],
   },
   {
     menuId: MENU.SALES_QUOTE,

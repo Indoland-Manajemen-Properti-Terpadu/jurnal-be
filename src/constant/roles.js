@@ -13,6 +13,7 @@ const MENU = {
   // lock period and book closing (tutup buku); separate from the journal rights because closing is high risk
   PERIOD_CLOSING: 'JP-GL-PC',
   SALES: 'JP-SALES',
+  SALES_OVERVIEW: 'JP-SALES-OVERVIEW',
   SALES_QUOTE: 'JP-SALES-QUOTE',
   SALES_ORDER: 'JP-SALES-ORDER',
   SALES_RETURN: 'JP-SALES-RETURN',
