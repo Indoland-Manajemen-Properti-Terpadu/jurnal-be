@@ -36,12 +36,12 @@ Status disimpan dalam bahasa Inggris; setiap respons menyertakan `statusLabel` b
 
 | Dokumen | Model | Status |
 |---|---|---|
-| FPPBJ | `PurchaseRequest` | `DRAFT → SUBMITTED → VERIFIED / RETURNED → IN_PROCUREMENT → COMPLETED`, `CANCELLED` |
+| FPPBJ | `PurchaseRequest` | `DRAFT → SUBMITTED (Menunggu verifikasi) → VERIFIED (Menunggu pengadaan) / RETURNED → IN_PROCUREMENT → COMPLETED`, `CANCELLED` |
 | Pengadaan | `PurchaseRequest.procurement` | `DRAFT → SUBMITTED → APPROVED / REJECTED` |
-| PO / SPK | `PurchaseOrder` | dengan FPB/BAPP: `WAITING_ADVANCE → WAITING_RECEIPT → PARTIAL_RECEIVED → RECEIVED → (MAINTENANCE) → COMPLETED`; tanpa FPB/BAPP: `WAITING_ADVANCE → WAITING_BILL → BILLED → (MAINTENANCE) → COMPLETED`; `WAITING_ADVANCE` hanya untuk PO/SPK ber-DP yang DP-nya belum dibayar; `CLOSED`, `VOID` kapan pun sesuai aturan tutup/batal. Status dihitung otomatis (`deriveOrderStatus`); `DRAFT`/`SENT` sudah dihapus |
-| FPB / BAPP | `GoodsReceipt` (`kind` GOODS/SERVICE) | FPB: `POSTED`. BAPP: `PENDING_APPROVAL → POSTED / REJECTED`. `VOID` |
+| PO / SPK | `PurchaseOrder` | dengan FPB/BAPP: `WAITING_ADVANCE → WAITING_RECEIPT → PARTIAL_RECEIVED (Diterima sebagian / Dikerjakan sebagian) → RECEIVED (Diterima penuh / Selesai dikerjakan) → (MAINTENANCE) → COMPLETED`; tanpa FPB/BAPP: `WAITING_ADVANCE → WAITING_BILL → BILLED → (MAINTENANCE) → COMPLETED`; `WAITING_ADVANCE` hanya untuk PO/SPK ber-DP yang DP-nya belum dibayar; `CLOSED`, `VOID` kapan pun sesuai aturan tutup/batal. Status dihitung otomatis (`deriveOrderStatus`); item SPK punya `items[].status` & `items[].statusLabel` |
+| FPB / BAPP | `GoodsReceipt` (`kind` GOODS/SERVICE) | DB `status`: FPB `POSTED`, BAPP `PENDING_APPROVAL → POSTED / REJECTED`, `VOID`. `displayStatus`: `UNBILLED` (Belum difaktur) / `BILLED` (Sudah difaktur) saat `POSTED` |
 | Faktur | `PurchaseBill` (`source` RECEIPT/ORDER/MANUAL) | `DRAFT → VERIFIED → PARTIAL_PAID → PAID`, `VOID`; `displayStatus` BELUM/TEMPO/LUNAS |
-| Payment Request | `PurchasePaymentRequest` (`kind` DP/SETTLEMENT) | `DRAFT → PENDING_APPROVAL → APPROVED / REJECTED → PROCESSED → PAID`, `CANCELLED` |
+| Payment Request | `PurchasePaymentRequest` (`kind` DP/SETTLEMENT) | `DRAFT → PENDING_APPROVAL → APPROVED (Menunggu PV) / REJECTED → PROCESSED (Menunggu pembayaran) → PAID`, `CANCELLED` |
 | Payment Voucher | `PurchasePayment` | `DRAFT → PAID`, `VOID` |
 | Retur | `PurchaseReturn` (`settlement` DEDUCT/CREDIT/REFUND) | `DRAFT → POSTED → VOID` |
 

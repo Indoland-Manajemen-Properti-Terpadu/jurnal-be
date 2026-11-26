@@ -34,6 +34,34 @@ const PO_STATUS_LABEL = {
   [PO_STATUS.VOID]: 'Dibatalkan',
 };
 
+const SPK_STATUS_LABEL = {
+  ...PO_STATUS_LABEL,
+  [PO_STATUS.PARTIAL_RECEIVED]: 'Dikerjakan sebagian',
+  [PO_STATUS.RECEIVED]: 'Selesai dikerjakan',
+};
+
+const orderStatusLabelOf = (status, isService = false) =>
+  (isService ? SPK_STATUS_LABEL[status] : PO_STATUS_LABEL[status]) || status;
+
+/** Status per item SPK (rincian pekerjaan jasa). */
+const SPK_ITEM_STATUS = {
+  BILLED: 'BILLED',
+  UNBILLED: 'UNBILLED',
+  WAITING_BILL: 'WAITING_BILL',
+  PENDING_APPROVAL: 'PENDING_APPROVAL',
+  BAPP_REJECTED: 'BAPP_REJECTED',
+  WAITING_BAPP: 'WAITING_BAPP',
+};
+
+const SPK_ITEM_STATUS_LABEL = {
+  [SPK_ITEM_STATUS.BILLED]: 'Sudah difaktur',
+  [SPK_ITEM_STATUS.UNBILLED]: 'Belum difaktur',
+  [SPK_ITEM_STATUS.WAITING_BILL]: 'Menunggu tagihan',
+  [SPK_ITEM_STATUS.PENDING_APPROVAL]: 'Menunggu approval',
+  [SPK_ITEM_STATUS.BAPP_REJECTED]: 'BAPP ditolak',
+  [SPK_ITEM_STATUS.WAITING_BAPP]: 'Menunggu BAPP',
+};
+
 /** Statuses of an order still waiting for its DP, goods/services or bills. */
 const PO_WAITING_STATUSES = [PO_STATUS.WAITING_ADVANCE, PO_STATUS.WAITING_RECEIPT, PO_STATUS.WAITING_BILL];
 
@@ -79,6 +107,10 @@ const PO_OPEN_STATUSES = [
 module.exports = {
   PO_STATUS,
   PO_STATUS_LABEL,
+  SPK_STATUS_LABEL,
+  orderStatusLabelOf,
+  SPK_ITEM_STATUS,
+  SPK_ITEM_STATUS_LABEL,
   PO_WAITING_STATUSES,
   PO_EDITABLE_STATUSES,
   PO_RECEIVABLE_STATUSES,

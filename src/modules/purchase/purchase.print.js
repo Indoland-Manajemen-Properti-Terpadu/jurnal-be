@@ -12,7 +12,7 @@ const { buildBillHtml } = require('../purchaseBill/purchaseBill.pdf');
 const { PAGE_MARGIN, pageFooter } = require('./purchase.pdfLayout');
 const { usersOf, refsOf, pick } = require('./purchase.refs');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
-const { GR_STATUS_LABEL } = require('../goodsReceipt/goodsReceipt.constant');
+const { receiptStatusFieldsOf } = require('../goodsReceipt/goodsReceipt.status');
 const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_STATUS_LABEL } = require('../purchasePayment/paymentRequest.constant');
 const { PR_STATUS_LABEL } = require('../purchaseRequest/purchaseRequest.constant');
@@ -234,7 +234,7 @@ const printGoodsReceipt = async (receiptId, site) => {
   const receipt = await GoodsReceipt.findOne({ _id: receiptId, site });
   if (!receipt) throw new ApiError(httpStatus.NOT_FOUND, 'Penerimaan tidak ditemukan');
   const approval = lastApproval(receipt);
-  const [precision, company, order, users] = await Promise.all([
+  const [precision, company, order, users, status] = await Promise.all([
     settingService.getDecimalPrecision(site),
     companyOf(site),
     PurchaseOrder.findOne({ _id: receipt.purchaseOrder, site })
@@ -242,14 +242,16 @@ const printGoodsReceipt = async (receiptId, site) => {
       .select('transactionNumber items._id items.quantity items.unitPrice')
       .lean(),
     usersOf([receipt.createdBy, approval && approval.by]),
+    receiptStatusFieldsOf(receipt, site),
   ]);
   const orderLines = Object.fromEntries(
     ((order && order.items) || []).map((i) => [String(i._id), { quantity: i.quantity, unitPrice: i.unitPrice }])
   );
   const approver = approval && pick(users, approval.by);
+  const receiptObj = { ...receipt.toObject(), displayStatus: status.displayStatus };
   const html = buildReceiptHtml({
-    receipt: receipt.toObject(),
-    statusLabel: GR_STATUS_LABEL[receipt.status],
+    receipt: receiptObj,
+    statusLabel: status.statusLabel,
     company,
     vendor: vendorBlock(receipt.vendor),
     orderNumber: order && order.transactionNumber,

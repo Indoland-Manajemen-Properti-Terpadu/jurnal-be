@@ -8,9 +8,10 @@
  * Bill-only lines (the down payment line, shipping) are never received, only billed. CLOSED and VOID are kept.
  * Sending the order to the vendor is not a status.
  */
-const { PO_STATUS } = require('./purchaseOrder.constant');
+const { PO_STATUS, SPK_ITEM_STATUS, SPK_ITEM_STATUS_LABEL } = require('./purchaseOrder.constant');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { round } = require('../../utils/math');
+const { GR_STATUS } = require('../goodsReceipt/goodsReceipt.constant');
 
 const done = (part, whole) => round(part || 0, 4) >= round(whole || 0, 4);
 
@@ -33,7 +34,7 @@ const initialOrderStatus = (order) => {
 };
 
 /**
- * @param {Object} order - `{ status, withReceipt, items: [{ quantity, receivedQty, billedQty, schedule }] }`
+ * @param {Object} order - `{ status, withReceipt, items: [{ quantity, receivedQty, billedQty, clearedQty, schedule }] }`
  * @param {Object} [context]
  * @param {boolean} [context.billsSettled] - every bill of the order is paid (or credited) in full
  * @param {boolean} [context.retentionOpen] - retention is still held, or its release is not paid yet
@@ -43,7 +44,7 @@ const initialOrderStatus = (order) => {
 const deriveOrderStatus = (order, { billsSettled = false, retentionOpen = false, advancePending = false } = {}) => {
   if ([PO_STATUS.CLOSED, PO_STATUS.VOID].includes(order.status)) return order.status;
   const items = order.items || [];
-  const allBilled = items.length > 0 && items.every((i) => done(i.billedQty, i.quantity));
+  const allBilled = items.length > 0 && items.every((i) => done(i.clearedQty, i.quantity));
   if (allBilled && billsSettled) return retentionOpen ? PO_STATUS.MAINTENANCE : PO_STATUS.COMPLETED;
   if (advancePending && !hasProgress(order)) return PO_STATUS.WAITING_ADVANCE;
   if (order.withReceipt === false) return allBilled ? PO_STATUS.BILLED : PO_STATUS.WAITING_BILL;
@@ -55,4 +56,29 @@ const deriveOrderStatus = (order, { billsSettled = false, retentionOpen = false,
   return PO_STATUS.WAITING_RECEIPT;
 };
 
-module.exports = { deriveOrderStatus, initialOrderStatus, receivableLines, isBillOnly };
+/**
+ * Status of a single work order (SPK) item based on its verified/received/pending quantities and latest BAPP.
+ * @param {Object} item - order line `{ quantity, receivedQty, clearedQty, pendingQty, billOnly, schedule }`
+ * @param {Object} order - `{ withReceipt }`
+ * @param {string} [latestReceiptStatus] - current status of the most recently submitted BAPP containing the line
+ * @returns {{ status: string, statusLabel: string }}
+ */
+const spkItemStatusOf = (item, order, latestReceiptStatus) => {
+  let status;
+  if (done(item.clearedQty, item.quantity)) {
+    status = SPK_ITEM_STATUS.BILLED;
+  } else if (order.withReceipt === false || isBillOnly(item)) {
+    status = SPK_ITEM_STATUS.WAITING_BILL;
+  } else if (round(item.receivedQty || 0, 4) > round(item.clearedQty || 0, 4)) {
+    status = SPK_ITEM_STATUS.UNBILLED;
+  } else if ((item.pendingQty || 0) > 0 || latestReceiptStatus === GR_STATUS.PENDING_APPROVAL) {
+    status = SPK_ITEM_STATUS.PENDING_APPROVAL;
+  } else if (latestReceiptStatus === GR_STATUS.REJECTED) {
+    status = SPK_ITEM_STATUS.BAPP_REJECTED;
+  } else {
+    status = SPK_ITEM_STATUS.WAITING_BAPP;
+  }
+  return { status, statusLabel: SPK_ITEM_STATUS_LABEL[status] };
+};
+
+module.exports = { deriveOrderStatus, initialOrderStatus, receivableLines, isBillOnly, spkItemStatusOf };

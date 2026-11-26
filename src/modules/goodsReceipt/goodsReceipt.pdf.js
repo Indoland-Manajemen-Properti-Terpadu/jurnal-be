@@ -97,7 +97,7 @@ const buildReceiptHtml = ({
     company,
     title: isService ? ['BERITA ACARA', 'PEMERIKSAAN PEKERJAAN'] : 'FORMULIR PENERIMAAN BARANG',
     number: receipt.transactionNumber,
-    status: { label: statusLabel, tone: toneOf(receipt.status) },
+    status: { label: statusLabel, tone: toneOf(receipt.displayStatus || receipt.status) },
   })}
   ${L.metaBox([
     { label: isService ? 'Tanggal BAPP' : 'Tanggal terima', value: longDate(receipt.transactionDate) },

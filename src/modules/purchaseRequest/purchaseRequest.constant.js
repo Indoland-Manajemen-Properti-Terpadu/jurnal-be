@@ -16,8 +16,8 @@ const PR_STATUS = {
 
 const PR_STATUS_LABEL = {
   [PR_STATUS.DRAFT]: 'Draf',
-  [PR_STATUS.SUBMITTED]: 'Diajukan',
-  [PR_STATUS.VERIFIED]: 'Diverifikasi',
+  [PR_STATUS.SUBMITTED]: 'Menunggu verifikasi',
+  [PR_STATUS.VERIFIED]: 'Menunggu pengadaan',
   [PR_STATUS.RETURNED]: 'Dikembalikan',
   [PR_STATUS.IN_PROCUREMENT]: 'Dalam pengadaan',
   [PR_STATUS.COMPLETED]: 'Selesai',

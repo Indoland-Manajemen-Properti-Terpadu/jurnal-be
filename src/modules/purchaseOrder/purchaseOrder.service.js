@@ -5,14 +5,14 @@ const logger = require('../../config/logger');
 const { PurchaseOrder } = require('./purchaseOrder.model');
 const {
   PO_STATUS,
-  PO_STATUS_LABEL,
+  orderStatusLabelOf,
   PO_EDITABLE_STATUSES,
   PO_CLOSABLE_STATUSES,
   PO_VOIDABLE_STATUSES,
   PO_SENDABLE_STATUSES,
   PO_OPEN_STATUSES,
 } = require('./purchaseOrder.constant');
-const { deriveOrderStatus, initialOrderStatus, isBillOnly } = require('./purchaseOrder.status');
+const { deriveOrderStatus, initialOrderStatus, isBillOnly, spkItemStatusOf } = require('./purchaseOrder.status');
 const { advanceStateOf } = require('./purchaseOrder.advance');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
@@ -28,6 +28,7 @@ const { resolveOrderRecipients, invalidEmails, buildOrderEmail } = require('./pu
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { round } = require('../../utils/math');
 const { balanceOf } = require('../purchase/purchase.retention');
+const { GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount', 'expectedDate'];
 
@@ -129,16 +130,46 @@ const retentionViewOf = (order, state) => {
   };
 };
 
+const serviceItemReceiptsOf = async (orders, site) => {
+  const spkIds = orders.filter((o) => o.isService).map((o) => o._id);
+  if (spkIds.length === 0) return new Map();
+  // eslint-disable-next-line global-require
+  const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
+  const receipts = await GoodsReceipt.find({
+    site,
+    purchaseOrder: { $in: spkIds },
+    kind: GR_KIND.SERVICE,
+  })
+    .setOptions({ autopopulate: false })
+    .select('status items.purchaseOrderItem submittedAt createdAt')
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+  const byItem = new Map();
+  receipts.forEach((receipt) => {
+    // A resubmission can be newer than another BAPP even when its document was created first.
+    const submittedAt = receipt.submittedAt || receipt.createdAt || 0;
+    (receipt.items || []).forEach((line) => {
+      const key = String(line.purchaseOrderItem);
+      const latest = byItem.get(key);
+      if (!latest || submittedAt > latest.submittedAt) {
+        byItem.set(key, { submittedAt, status: receipt.status });
+      }
+    });
+  });
+  return byItem;
+};
+
 const summariesOf = async (orders, site) => {
   const ids = orders.map((o) => o._id);
   const precision = await common.getPrecision(site);
-  const [requests, related] = await Promise.all([
+  const [requests, related, itemReceipts] = await Promise.all([
     refsOf(
       'PurchaseRequest',
       orders.map((o) => o.purchaseRequest),
       site
     ),
     advanceDocsOf(ids, site),
+    serviceItemReceiptsOf(orders, site),
   ]);
   const { bills } = related;
   // eslint-disable-next-line global-require
@@ -160,7 +191,14 @@ const summariesOf = async (orders, site) => {
     const requested = own.reduce((sum, a) => sum + a.amount, 0);
     const paid = own.filter((a) => a.status === 'PAID').reduce((sum, a) => sum + a.amount, 0);
     const used = own.reduce((sum, a) => sum + (a.advanceAppliedAmount || 0), 0);
+    const plainItems = order.isService
+      ? (order.items || []).map((item) => {
+          const obj = item.toJSON ? item.toJSON() : { ...item };
+          return { ...obj, ...spkItemStatusOf(obj, order, itemReceipts.get(String(obj._id || obj.id))?.status) };
+        })
+      : undefined;
     result.set(key, {
+      ...(plainItems ? { items: plainItems } : {}),
       purchaseRequestRef: pick(requests, order.purchaseRequest),
       billedAmount: round(billed, precision),
       payableAmount: round(payable, precision),
@@ -181,7 +219,7 @@ const summariesOf = async (orders, site) => {
 
 const baseView = (doc) => ({
   ...doc.toJSON(),
-  statusLabel: PO_STATUS_LABEL[doc.status],
+  statusLabel: orderStatusLabelOf(doc.status, doc.isService),
   documentLabel: doc.isService ? 'SPK' : 'PO',
 });
 
@@ -487,16 +525,41 @@ const voidPurchaseOrder = async (orderId, reason, site, userId) => {
   }
 };
 
+/** Resolve the order's workflow status from the current bills, DP and retention. */
+const orderStatusContextOf = async (order, site, session) => {
+  // eslint-disable-next-line global-require
+  const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+  // eslint-disable-next-line global-require
+  const { BILL_STATUS, BILL_KIND } = require('../purchaseBill/purchaseBill.constant');
+  const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': order._id, status: { $ne: BILL_STATUS.VOID } })
+    .setOptions({ autopopulate: false })
+    .select('status remainingAmount')
+    .session(session || null);
+  const billsSettled =
+    bills.length > 0 && bills.every((bill) => bill.status !== BILL_STATUS.DRAFT && (bill.remainingAmount || 0) <= 0);
+  const releases = await PurchaseBill.find({
+    site,
+    kind: BILL_KIND.RETENTION_RELEASE,
+    'retentionRelease.purchaseOrder': order._id,
+    status: { $ne: BILL_STATUS.VOID },
+  })
+    .setOptions({ autopopulate: false })
+    .select('status remainingAmount')
+    .session(session || null);
+  const retentionOpen =
+    balanceOf(order.retention || {}) > 0 ||
+    releases.some((bill) => bill.status === BILL_STATUS.DRAFT || (bill.remainingAmount || 0) > 0);
+  const advance = await advanceStateFor(order, site, session);
+  const status = deriveOrderStatus(order, { billsSettled, retentionOpen, advancePending: !!advance && !advance.paid });
+  return { status, billsSettled, releases };
+};
+
 /**
  * Set the status of open orders again from their receipts, bills and payments (after a receipt, bill, payment or
  * return changed). Closed and void orders keep their status.
  * @param {Array<string>} orderIds
  */
 const refreshOrderStatus = async (orderIds, site, session) => {
-  // eslint-disable-next-line global-require
-  const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
-  // eslint-disable-next-line global-require
-  const { BILL_STATUS, BILL_KIND } = require('../purchaseBill/purchaseBill.constant');
   const ids = [...new Set(orderIds.filter(Boolean).map(String))];
   // eslint-disable-next-line no-restricted-syntax
   for (const orderId of ids) {
@@ -504,30 +567,7 @@ const refreshOrderStatus = async (orderIds, site, session) => {
     const order = await PurchaseOrder.findOne({ _id: orderId, site }).session(session || null);
     if (order && PO_OPEN_STATUSES.includes(order.status)) {
       // eslint-disable-next-line no-await-in-loop
-      const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': order._id, status: { $ne: BILL_STATUS.VOID } })
-        .setOptions({ autopopulate: false })
-        .select('status remainingAmount updatedAt')
-        .session(session || null);
-      const billsSettled =
-        bills.length > 0 && bills.every((b) => b.status !== BILL_STATUS.DRAFT && (b.remainingAmount || 0) <= 0);
-      // the release documents of the retention: not part of the termin bills, but the order is not done until they are paid
-      // eslint-disable-next-line no-await-in-loop
-      const releases = await PurchaseBill.find({
-        site,
-        kind: BILL_KIND.RETENTION_RELEASE,
-        'retentionRelease.purchaseOrder': order._id,
-        status: { $ne: BILL_STATUS.VOID },
-      })
-        .setOptions({ autopopulate: false })
-        .select('status remainingAmount')
-        .session(session || null);
-      const retentionOpen =
-        balanceOf(order.retention || {}) > 0 ||
-        releases.some((b) => b.status === BILL_STATUS.DRAFT || (b.remainingAmount || 0) > 0);
-      // eslint-disable-next-line no-await-in-loop
-      const advance = await advanceStateFor(order, site, session);
-      const advancePending = !!advance && !advance.paid;
-      const status = deriveOrderStatus(order, { billsSettled, retentionOpen, advancePending });
+      const { status, billsSettled, releases } = await orderStatusContextOf(order, site, session);
       // the maintenance period counts from the day the last termin was paid
       const terminPaid = billsSettled && (order.retention || {}).heldAmount > 0 && status === PO_STATUS.MAINTENANCE;
       let changed = false;
@@ -574,5 +614,6 @@ module.exports = {
   closePurchaseOrder,
   voidPurchaseOrder,
   refreshOrderStatus,
+  orderStatusContextOf,
   addPurchaseOrderAttachments,
 };

@@ -6,7 +6,19 @@ const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_ACTION, ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const { round } = require('../../utils/math');
 const { GoodsReceipt } = require('./goodsReceipt.model');
-const { GR_STATUS, GR_STATUS_LABEL, GR_KIND, GR_KIND_LABEL } = require('./goodsReceipt.constant');
+const {
+  GR_STATUS,
+  GR_DISPLAY_STATUS,
+  GR_STATUS_FILTER_ALIASES,
+  GR_KIND,
+  GR_KIND_LABEL,
+} = require('./goodsReceipt.constant');
+const {
+  roundQty,
+  receiptDisplayStatusStages,
+  receiptStatusFields,
+  receiptStatusFieldsOf,
+} = require('./goodsReceipt.status');
 const { buildReceiptJournalLines } = require('./goodsReceipt.journal');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
@@ -75,7 +87,7 @@ const linksOf = async (receipts, site) => {
 
 const toView = async (doc, actor, site) => ({
   ...(await common.withApprovalView(doc, actor, site)),
-  statusLabel: GR_STATUS_LABEL[doc.status],
+  ...(await receiptStatusFieldsOf(doc, site)),
   documentLabel: GR_KIND_LABEL[doc.kind],
   ...(await linksOf([doc], site)).get(String(doc._id)),
   // the accrual journal (a BAPP has one only once approved), and its reversal when the receipt was voided
@@ -519,49 +531,75 @@ const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
   }
 };
 
-/** List receipts with filters and pagination. `billable` lists posted receipts with quantity still to bill. */
+const hasBillableQuantity = {
+  $anyElementTrue: [
+    {
+      $map: {
+        input: { $ifNull: ['$items', []] },
+        as: 'item',
+        in: { $gt: [roundQty({ $subtract: ['$$item.receivedQty', { $ifNull: ['$$item.billedQty', 0] }] }), 0] },
+      },
+    },
+  ],
+};
+
+/** List receipts. A billable receipt still has quantity available after draft reservations. */
 const getGoodsReceipts = async (site, query = {}) => {
-  const filter = { site };
-  if (query.status) filter.status = { $in: [].concat(query.status) };
-  if (query.kind) filter.kind = query.kind;
-  if (query.purchaseOrder) filter.purchaseOrder = query.purchaseOrder;
-  if (query.vendor) filter.vendor = query.vendor;
-  if (query.billable) {
-    filter.status = GR_STATUS.POSTED;
-    filter.$expr = {
-      $gt: [
-        {
-          $size: {
-            $filter: { input: '$items', as: 'i', cond: { $lt: ['$$i.billedQty', '$$i.receivedQty'] } },
-          },
-        },
-        0,
-      ],
-    };
+  const siteId = new mongoose.Types.ObjectId(site);
+  const filter = { site: siteId, deleted: false };
+  const statuses = [].concat(query.status || []).map((raw) => GR_STATUS_FILTER_ALIASES[raw] || raw);
+  const billingStatuses = [GR_DISPLAY_STATUS.BILLED, GR_DISPLAY_STATUS.UNBILLED];
+  const needsDisplayFilter =
+    !statuses.includes(GR_STATUS.POSTED) && statuses.some((status) => billingStatuses.includes(status));
+  if (statuses.length) {
+    filter.status = { $in: statuses.map((status) => (billingStatuses.includes(status) ? GR_STATUS.POSTED : status)) };
   }
+  if (query.kind) filter.kind = query.kind;
+  if (query.purchaseOrder) filter.purchaseOrder = new mongoose.Types.ObjectId(query.purchaseOrder);
+  if (query.vendor) filter.vendor = new mongoose.Types.ObjectId(query.vendor);
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
     if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
     if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
   }
+
+  const page = Number(query.page) || 1;
+  const limit = Number(query.limit) || 10;
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
-  const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await GoodsReceipt.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
+  const sortDirection = query.sortOrder === 'asc' ? 1 : -1;
+  const displayStages = receiptDisplayStatusStages(siteId);
+  const [result] = await GoodsReceipt.aggregate([
+    { $match: filter },
+    ...(query.billable ? [{ $match: { status: GR_STATUS.POSTED, $expr: hasBillableQuantity } }] : []),
+    { $sort: { [sortField]: sortDirection, _id: sortDirection } },
+    ...(needsDisplayFilter ? [...displayStages, { $match: { displayStatus: { $in: statuses } } }] : []),
+    {
+      $facet: {
+        rows: [{ $skip: (page - 1) * limit }, { $limit: limit }, ...(needsDisplayFilter ? [] : displayStages)],
+        totals: [{ $count: 'count' }],
+      },
+    },
+  ]);
+
+  const { rows, totals } = result;
+  const totalResults = totals[0]?.count || 0;
+  const docs = rows.length ? await GoodsReceipt.find({ site: siteId, _id: { $in: rows.map((row) => row._id) } }) : [];
+  const docsById = new Map(docs.map((doc) => [String(doc._id), doc]));
+  const links = await linksOf(docs, site);
+  const results = rows.flatMap(({ _id, displayStatus }) => {
+    const doc = docsById.get(String(_id));
+    if (!doc) return [];
+    return [
+      {
+        ...doc.toJSON(),
+        ...receiptStatusFields(displayStatus),
+        documentLabel: GR_KIND_LABEL[doc.kind],
+        ...links.get(String(doc._id)),
+      },
+    ];
   });
-  const links = await linksOf(result.results, site);
-  result.results = result.results.map((doc) => ({
-    ...doc.toJSON(),
-    statusLabel: GR_STATUS_LABEL[doc.status],
-    documentLabel: GR_KIND_LABEL[doc.kind],
-    ...links.get(String(doc._id)),
-  }));
-  return result;
+  return { results, page, limit, totalPages: Math.ceil(totalResults / limit), totalResults };
 };
 
 /**

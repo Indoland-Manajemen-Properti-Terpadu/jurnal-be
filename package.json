@@ -25,6 +25,7 @@
     "prettier:fix": "prettier --write **/*.js",
     "migrate": "cross-env NODE_ENV=development node src/models/migrations/index.js",
     "migrate:head-accounts": "cross-env NODE_ENV=development node scripts/migrate-head-accounts.js",
+    "migrate:purchase-order-status": "node scripts/migrate-purchase-order-status.js",
     "migrate:sale-order-invoiced": "cross-env NODE_ENV=development node scripts/migrate-sale-order-invoiced.js",
     "migrate:period-bounds": "cross-env NODE_ENV=development node scripts/migrate-period-bounds.js",
     "purchase:reset": "cross-env NODE_ENV=development node scripts/reset-purchase-data.js",

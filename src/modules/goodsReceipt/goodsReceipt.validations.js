@@ -1,6 +1,10 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { GR_STATUS, GR_KIND } = require('./goodsReceipt.constant');
+const { GR_STATUS, GR_DISPLAY_STATUS, GR_STATUS_FILTER_ALIASES, GR_KIND } = require('./goodsReceipt.constant');
+
+const VALID_STATUS_FILTERS = [
+  ...new Set([...Object.values(GR_STATUS), ...Object.values(GR_DISPLAY_STATUS), ...Object.keys(GR_STATUS_FILTER_ALIASES)]),
+];
 
 const id = Joi.string().custom(objectId);
 const idParam = { params: Joi.object().keys({ receiptId: id.required() }) };
@@ -43,8 +47,8 @@ module.exports.getGoodsReceipts = {
     limit: Joi.number().integer().min(1).max(100),
     search: Joi.string().trim().allow(''),
     status: Joi.alternatives().try(
-      Joi.string().valid(...Object.values(GR_STATUS)),
-      Joi.array().items(Joi.string().valid(...Object.values(GR_STATUS)))
+      Joi.string().valid(...VALID_STATUS_FILTERS),
+      Joi.array().items(Joi.string().valid(...VALID_STATUS_FILTERS))
     ),
     kind: Joi.string().valid(...Object.values(GR_KIND)),
     billable: Joi.boolean(),

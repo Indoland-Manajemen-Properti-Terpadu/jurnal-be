@@ -1,0 +1,60 @@
+const { performance } = require('perf_hooks');
+const { Types } = require('mongoose');
+const setupTestDB = require('../utils/setupTestDB');
+const { GoodsReceipt } = require('../../src/modules/goodsReceipt/goodsReceipt.model');
+const { PurchaseBill } = require('../../src/modules/purchaseBill/purchaseBill.model');
+const { getGoodsReceipts } = require('../../src/modules/goodsReceipt/goodsReceipt.service');
+const { receiptStatusFieldsOf } = require('../../src/modules/goodsReceipt/goodsReceipt.status');
+
+// The MongoDB driver uses performance, which Jest 26's Node environment does not expose.
+beforeAll(() => {
+  global.performance = performance;
+});
+setupTestDB();
+
+test('FPB/BAPP display filters use verified bills and intersect with available quantity before pagination', async () => {
+  const site = new Types.ObjectId();
+  const makeReceipt = (transactionNumber, billedQty, status = 'POSTED') => ({
+    _id: new Types.ObjectId(),
+    site,
+    deleted: false,
+    kind: 'GOODS',
+    status,
+    transactionNumber,
+    items: [{ _id: new Types.ObjectId(), receivedQty: 1, billedQty }],
+  });
+  const draft = makeReceipt('FPB-01', 1);
+  const available = makeReceipt('FPB-02', 0.5);
+  const billed = makeReceipt('FPB-03', 1);
+  const pending = makeReceipt('BAPP-01', 0, 'PENDING_APPROVAL');
+  await GoodsReceipt.collection.insertMany([draft, available, billed, { ...pending, kind: 'SERVICE' }]);
+
+  const billFor = (receipt, status, quantity) => ({
+    site,
+    deleted: false,
+    status,
+    transactionNumber: `${receipt.transactionNumber}-${status}`,
+    goodsReceipts: [receipt._id],
+    items: [{ goodsReceipt: receipt._id, goodsReceiptItem: receipt.items[0]._id, quantity }],
+  });
+  await PurchaseBill.collection.insertMany([
+    billFor(draft, 'DRAFT', 1),
+    billFor(available, 'PARTIAL_PAID', 0.5),
+    billFor(billed, 'VERIFIED', 0.4),
+    billFor(billed, 'PAID', 0.6),
+  ]);
+
+  const list = (query) => getGoodsReceipts(String(site), { sortBy: 'transactionNumber', sortOrder: 'asc', ...query });
+  const numbers = (response) => response.results.map((item) => item.transactionNumber);
+
+  expect(await receiptStatusFieldsOf(draft, site)).toMatchObject({ displayStatus: 'UNBILLED' });
+  expect(await receiptStatusFieldsOf(billed, site)).toMatchObject({ displayStatus: 'BILLED' });
+  expect(numbers(await list({ status: 'BILLED', billable: true }))).toEqual([]);
+  expect(numbers(await list({ status: ['BILLED'], billable: true }))).toEqual([]);
+  expect(numbers(await list({ status: ['belum_difaktur', 'draf'], billable: true }))).toEqual(['FPB-02']);
+  expect(numbers(await list({ status: ['sudah_difaktur', 'draf'] }))).toEqual(['BAPP-01', 'FPB-03']);
+
+  const page = await list({ status: 'UNBILLED', limit: 1, page: 2 });
+  expect(numbers(page)).toEqual(['FPB-02']);
+  expect(page).toMatchObject({ totalResults: 2, totalPages: 2 });
+});
