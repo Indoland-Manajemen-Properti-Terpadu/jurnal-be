@@ -94,13 +94,13 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 - Lampiran punya jenis (`kind`): `VENDOR_INVOICE` dan `TAX_INVOICE` satu berkas aktif per jenis (unggahan baru menggantikan), `OTHER` ditambahkan. Keduanya opsional untuk verifikasi.
 - `post: true` membuat sekaligus memverifikasi.
 
-**Payment Request.** DP/CBD atas PO yang termin-nya punya uang muka (maksimal sisa DP PO), atau pelunasan satu atau lebih faktur vendor yang sama (maksimal sisa faktur dikurangi payment request lain yang masih berjalan). Approval `PURCHASE_PAYMENT`.
+**Payment Request.** DP/CBD atas PO yang termin-nya punya uang muka (maksimal sisa DP PO), atau pelunasan satu atau lebih faktur vendor yang sama (maksimal sisa faktur dikurangi payment request lain yang masih berjalan). Approval `PURCHASE_PAYMENT`. Untuk DP, `POST /v1/purchase-payment-requests` menerima `multipart/form-data`: field teks `kind=DP`, `transactionDate`, `purchaseOrder`, serta `amount`, `dueDate`, `advanceAccount`, dan `memo` bila diperlukan; file invoice proforma memakai field `attachments` (1–5 file, maksimal 5 MB per file). Respons 201 mengembalikan PR draf beserta lampirannya. Pembuatan dan penyimpanan lampiran memakai satu transaksi DB; jika gagal, file yang diunggah dibersihkan. Request JSON lama tetap tersedia, dan lampiran PR yang sudah ada dapat ditambah melalui `POST /v1/purchase-payment-requests/:requestId/attachments`.
 
 **Payment Voucher.** Kasir menerbitkan dari payment request yang disetujui (vendor sama, bisa digabung), lalu mencatat pembayaran beserta referensi transfer dan bukti bayar.
 
 **Retur.** Dari faktur terverifikasi. `DEDUCT` memotong sisa faktur (kelebihannya jadi kredit), `CREDIT` seluruhnya menjadi kredit vendor, `REFUND` menjadi kredit sampai refund dicatat (`POST /purchase-returns/:id/refund`).
 
-**Field wajib** (`src/modules/purchase/purchase.required.js`, mengikuti form prototipe). Draf boleh disimpan belum lengkap; langkah yang memajukan dokumen menolak dengan 400 dan `data: [{ field, message }]`. Berkas diunggah setelah dokumen tersimpan (`POST /:id/attachments`), jadi dicek di langkah berikutnya. Tanggal tidak boleh setelah hari ini (WIB).
+**Field wajib** (`src/modules/purchase/purchase.required.js`, mengikuti form prototipe). Draf boleh disimpan belum lengkap; langkah yang memajukan dokumen menolak dengan 400 dan `data: [{ field, message }]`. Berkas dapat diunggah setelah dokumen tersimpan (`POST /:id/attachments`), kecuali PR DP yang juga mendukung unggah proforma saat dibuat. Tanggal tidak boleh setelah hari ini (WIB).
 
 | Langkah | Yang dicek |
 |---|---|

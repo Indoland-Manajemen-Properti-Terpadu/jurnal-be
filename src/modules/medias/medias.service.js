@@ -1,7 +1,7 @@
 const fs = require('fs');
 const { Medias } = require('./medias.model');
 
-const uploadFiles = async (files, site) => {
+const uploadFiles = async (files, site, session) => {
   try {
     const fileData = files.map((file) => ({
       filePath: file.path,
@@ -9,7 +9,7 @@ const uploadFiles = async (files, site) => {
       mimeType: file.mimetype,
       site,
     }));
-    const file = await Medias.insertMany(fileData);
+    const file = await Medias.insertMany(fileData, session ? { session } : {});
     return file;
   } catch (error) {
     // remove files on ./uploads

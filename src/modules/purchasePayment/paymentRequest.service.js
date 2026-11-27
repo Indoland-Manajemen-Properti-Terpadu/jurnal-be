@@ -31,6 +31,7 @@ const { countStatus, summarizePurchaseList } = require('../purchase/purchase.lis
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { Contact } = require('../contact/contact.model');
+const MediasModule = require('../medias');
 const { vendorTotalsOf, vendorsOf } = require('./paymentRequest.vouchers');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
@@ -269,7 +270,7 @@ const resolveAdvanceAccount = async (account, site) => {
 };
 
 /** Accounting asks to pay a down payment of an order or one or more bills of a vendor (DRAFT). */
-const createPaymentRequest = async (data, site, userId) => {
+const createPaymentRequest = async (data, site, userId, files = []) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -282,6 +283,9 @@ const createPaymentRequest = async (data, site, userId) => {
     const advanceAccount =
       data.kind === PAYMENT_REQUEST_KIND.DP ? await resolveAdvanceAccount(data.advanceAccount, site) : null;
     const transactionNumber = await generatePurchaseNumber(site, 'paymentRequest', { session });
+    const attachments = files.length
+      ? (await MediasModule.service.uploadFiles(files, site, session)).map((media) => media._id)
+      : [];
     const [doc] = await PurchasePaymentRequest.create(
       [
         {
@@ -293,6 +297,7 @@ const createPaymentRequest = async (data, site, userId) => {
           dueDate: data.dueDate || prepared.dueDate || data.transactionDate,
           advanceAccount,
           memo: data.memo,
+          attachments,
           status: PAYMENT_REQUEST_STATUS.DRAFT,
           createdBy: userId,
           updatedBy: userId,

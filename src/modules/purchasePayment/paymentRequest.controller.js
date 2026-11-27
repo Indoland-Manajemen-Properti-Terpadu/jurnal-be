@@ -9,8 +9,10 @@ const id = (req) => req.params.requestId;
 const view = (doc, req) => service.toView(doc, req.user, req.site.id);
 
 module.exports.createPaymentRequest = catchAsync(async (req, res) => {
-  const doc = await service.createPaymentRequest(req.body, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.CREATED, 'Payment request berhasil dibuat', await view(doc, req));
+  const doc = await service.createPaymentRequest(req.body, req.site.id, req.user.id, req.files || []);
+  req.filesCommitted = true;
+  const saved = req.files && req.files.length ? await service.getPaymentRequestById(doc._id, req.site.id) : doc;
+  return ApiResponse.success(res, httpStatus.CREATED, 'Payment request berhasil dibuat', await view(saved, req));
 });
 
 module.exports.getPaymentRequests = catchAsync(async (req, res) => {

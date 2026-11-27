@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
@@ -6,6 +7,7 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { uploadAttachments } = require('../purchase/purchase.common');
 const controller = require('./paymentRequest.controller');
 const validation = require('./paymentRequest.validations');
+const { assertCreateUpload } = require('./paymentRequest.create');
 
 const router = express.Router();
 
@@ -20,9 +22,36 @@ const remove = [auth(), menuAccess(MENU.PURCHASE_PAYMENT_REQUEST, ACCESS_METHOD.
 // the service checks the role of the level the request waits for (Settings > Alur Persetujuan)
 const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_PAY, ACCESS_METHOD.UPDATE)];
 
+// Multer writes files before Joi and service validation. Remove them if creation fails.
+const cleanupFailedCreate = (req, res, next) => {
+  res.once('finish', () => {
+    if (req.filesCommitted) return;
+    (req.files || []).forEach((file) => {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
+      if (file.path) fs.promises.unlink(file.path).catch(() => {});
+    });
+  });
+  next();
+};
+const validateCreateUpload = (req, res, next) => {
+  try {
+    assertCreateUpload(!!req.is('multipart/form-data'), req.body.kind, req.files || []);
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+};
+
 router
   .route('/')
-  .post(...create, validate(validation.createPaymentRequest), controller.createPaymentRequest)
+  .post(
+    ...create,
+    cleanupFailedCreate,
+    uploadAttachments,
+    validateCreateUpload,
+    validate(validation.createPaymentRequest),
+    controller.createPaymentRequest
+  )
   .get(...read, validate(validation.getPaymentRequests), controller.getPaymentRequests);
 
 router
