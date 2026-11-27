@@ -14,6 +14,8 @@ const { ApprovalRule } = require('../../src/modules/approval/approval.model');
 const { APPROVAL_STEPS } = require('../../src/modules/approval/approval.catalog');
 const { Contact } = require('../../src/modules/contact/contact.model');
 const { PurchaseOrder } = require('../../src/modules/purchaseOrder/purchaseOrder.model');
+const { GoodsReceipt } = require('../../src/modules/goodsReceipt/goodsReceipt.model');
+const { PurchasePaymentRequest } = require('../../src/modules/purchasePayment/paymentRequest.model');
 const { PurchaseRequest } = require('../../src/modules/purchaseRequest/purchaseRequest.model');
 const reorder = require('../../src/modules/purchaseOrder/purchaseOrder.reorder');
 const orders = require('../../src/modules/purchaseOrder/purchaseOrder.service');
@@ -239,6 +241,46 @@ test('finds source orders by vendor and item, blocks ineligible lines, and keeps
   const list = await requests.getPurchaseRequests(site, {}, { ...created, role: 'superadmin' });
   expect(list.results[0]).toMatchObject({ status: 'COMPLETED' });
   expect(list.results[0].purchaseOrderRefs).toContainEqual(expect.objectContaining({ id: pending.id, status: 'REJECTED' }));
+});
+
+test('the new PO chain starts without receipts or payment requests from its source PO', async () => {
+  const { site, request, source, item, created } = await fixture();
+  await GoodsReceipt.collection.insertOne({
+    site,
+    purchaseOrder: source,
+    transactionNumber: 'FPB-LAMA',
+    status: 'POSTED',
+  });
+  await PurchasePaymentRequest.collection.insertOne({
+    site,
+    purchaseOrder: source,
+    transactionNumber: 'PR-LAMA',
+    kind: 'DP',
+    status: 'APPROVED',
+    amount: 100,
+  });
+  const fresh = await reorder.submit(
+    source,
+    { items: [{ sourceItemId: String(item), quantity: 1, unitPrice: 100 }], idempotencyKey: randomUUID() },
+    site,
+    created
+  );
+
+  const ownChain = await dashboard.getChain(site, { type: 'purchaseOrder', id: fresh._id });
+  expect(ownChain.purchaseRequests.map((doc) => doc.id)).toEqual([String(request)]);
+  expect(ownChain.purchaseOrders.map((doc) => doc.id)).toEqual([fresh.id]);
+  expect(ownChain.goodsReceipts).toEqual([]);
+  expect(ownChain.paymentRequests).toEqual([]);
+
+  const sourceChain = await dashboard.getChain(site, { type: 'purchaseOrder', id: source });
+  expect(sourceChain.purchaseOrders.map((doc) => doc.id)).toEqual([String(source)]);
+  expect(sourceChain.goodsReceipts).toContainEqual(expect.objectContaining({ transactionNumber: 'FPB-LAMA' }));
+  expect(sourceChain.paymentRequests).toContainEqual(expect.objectContaining({ transactionNumber: 'PR-LAMA' }));
+
+  const requestChain = await dashboard.getChain(site, { type: 'purchaseRequest', id: request });
+  expect(requestChain.purchaseOrders.map((doc) => doc.id)).toEqual(expect.arrayContaining([String(source), fresh.id]));
+  expect(requestChain.goodsReceipts).toContainEqual(expect.objectContaining({ transactionNumber: 'FPB-LAMA' }));
+  expect(requestChain.paymentRequests).toContainEqual(expect.objectContaining({ transactionNumber: 'PR-LAMA' }));
 });
 
 test('serves the reorder lifecycle through authenticated HTTP routes', async () => {

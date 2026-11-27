@@ -591,15 +591,20 @@ const getChain = async (site, { type, id }) => {
     requestIds = [...requestIds, ...startOrders.map((o) => o.purchaseRequest)];
   }
 
-  // and down to everything they lead to
+  // A request shows all of its orders. Any other document follows only its own order(s),
+  // so a reorder sharing the original FPPBJ never inherits the source PO's receipts or payments.
   const requests = await find(
     PurchaseRequest,
     { _id: { $in: idsOf(requestIds) } },
     'transactionNumber status purpose procurement.route procurement.status'
   );
+  const orderFilter =
+    type === 'purchaseRequest'
+      ? { purchaseRequest: { $in: requests.map((request) => request._id) } }
+      : { _id: { $in: idsOf(orderIds) } };
   const orders = await find(
     PurchaseOrder,
-    { $or: [{ _id: { $in: idsOf(orderIds) } }, { purchaseRequest: { $in: requests.map((r) => r._id) } }] },
+    orderFilter,
     'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason'
   );
   const orderObjectIds = orders.map((o) => o._id);
