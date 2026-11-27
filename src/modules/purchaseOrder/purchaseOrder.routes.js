@@ -13,7 +13,13 @@ const router = express.Router();
 const read = [
   auth(),
   menuAccess.any(
-    [MENU.PURCHASE, MENU.PURCHASE_RECEIPT, MENU.PURCHASE_PAYMENT_REQUEST, MENU.PURCHASE_PAYMENT],
+    [
+      MENU.PURCHASE,
+      MENU.PURCHASE_APPROVAL_REORDER,
+      MENU.PURCHASE_RECEIPT,
+      MENU.PURCHASE_PAYMENT_REQUEST,
+      MENU.PURCHASE_PAYMENT,
+    ],
     ACCESS_METHOD.READ
   ),
 ];
@@ -23,7 +29,7 @@ const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
 
 router.get('/', ...read, validate(validation.getPurchaseOrders), controller.getPurchaseOrders);
-router.get('/reorder-sources', ...create, validate(validation.listReorderSources), controller.listReorderSources);
+router.get('/reorder-sources', ...read, validate(validation.listReorderSources), controller.listReorderSources);
 router
   .route('/:orderId')
   .get(...read, validate(validation.getPurchaseOrder), controller.getPurchaseOrder)
