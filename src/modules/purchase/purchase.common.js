@@ -10,9 +10,8 @@ const settingService = require('../setting/setting.service');
 const { Account } = require('../account/account.model');
 const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
 const { calculatePurchaseTotals } = require('./purchase.calc');
+const { uniqueIds, applyTaxRates } = require('./purchase.references');
 const { approvalView } = require('../approval/approval.engine');
-
-const uniqueIds = (ids) => [...new Set(ids.filter(Boolean).map(String))];
 
 /** Throw 400 unless the document is in one of `allowed` statuses. */
 const assertStatus = (doc, allowed, message) => {
@@ -135,8 +134,7 @@ const withTaxRates = async (items, site) => {
   const taxIds = uniqueIds(items.map((i) => i.tax));
   const taxes = taxIds.length > 0 ? await Tax.find({ _id: { $in: taxIds }, site }) : [];
   if (taxes.length !== taxIds.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada pajak yang tidak ditemukan');
-  const rateOf = new Map(taxes.map((t) => [String(t._id), t.rate]));
-  return items.map((item) => ({ ...item, taxRate: item.tax ? rateOf.get(String(item.tax)) : 0 }));
+  return applyTaxRates(items, taxes);
 };
 
 /**
