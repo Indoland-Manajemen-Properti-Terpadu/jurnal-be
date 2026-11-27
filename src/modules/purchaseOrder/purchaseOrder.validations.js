@@ -124,6 +124,10 @@ module.exports = {
   sendPurchaseOrder,
   closePurchaseOrder: { ...idParam, body: Joi.object().keys({ note: Joi.string().trim().max(1000).required() }) },
   voidPurchaseOrder: { ...idParam, body: Joi.object().keys({ reason: Joi.string().trim().max(500).required() }) },
+  cancelOrderAdvance: {
+    params: Joi.object().keys({ orderId: id.required(), requestId: id.required() }),
+    body: Joi.object().keys({ reason: Joi.string().trim().max(500).required() }),
+  },
   uploadAttachments: idParam,
   printPurchaseOrder: idParam,
 };

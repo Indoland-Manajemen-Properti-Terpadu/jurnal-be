@@ -593,9 +593,20 @@ const data = [
       update:
         'Mencatat pembayaran voucher (kas/bank keluar, hutang usaha atau uang muka didebit, dijurnal otomatis) dan mengunggah bukti bayar. Bila pemisahan tugas aktif, pembayar harus orang lain dari penerbit voucher.',
       delete:
-        'Membatalkan (void) payment voucher (jurnalnya dibalik, payment request kembali siap dibayar) dan membatalkan alokasi kredit ke faktur.',
+        'Membatalkan (void) payment voucher (jurnalnya dibalik, payment request kembali siap dibayar), kecuali voucher DP yang sudah dibayar; serta membatalkan alokasi kredit ke faktur.',
     },
     enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PURCHASE_ADVANCE_CANCEL,
+    name: 'Pembatalan DP Pembelian',
+    parentMenuId: MENU.PURCHASE,
+    description: 'Pembatalan uang muka pembelian yang diajukan berdasarkan PO/SPK sebelum dijadikan faktur atau dibayar.',
+    actions: {
+      delete:
+        'Membatalkan payment request DP dan voucher yang belum dibayar. DP yang sudah dijadikan faktur atau pernah dibayar tidak bisa dibatalkan.',
+    },
+    enabled: ['d'],
   },
   {
     menuId: MENU.PURCHASE_APPROVAL_PROC,

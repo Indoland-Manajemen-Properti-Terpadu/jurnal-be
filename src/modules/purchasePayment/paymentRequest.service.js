@@ -6,6 +6,7 @@ const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_ACTION, ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const { round } = require('../../utils/math');
 const { PurchasePaymentRequest } = require('./paymentRequest.model');
+const { PurchasePayment } = require('./purchasePayment.model');
 const {
   PAYMENT_REQUEST_STATUS,
   PAYMENT_REQUEST_STATUS_LABEL,
@@ -19,6 +20,7 @@ const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { BILL_PAYABLE_STATUSES, BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { advanceLinesOf } = require('../purchaseOrder/purchaseOrder.advance');
+const { cancellationBlockReason } = require('../purchaseOrder/purchaseOrder.advanceCancellation.rules');
 const { PO_ADVANCE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
@@ -482,33 +484,59 @@ const rejectPaymentRequest = async (requestId, site, actor, reason) => {
 
 /** Cancel a request no voucher holds. */
 const cancelPaymentRequest = async (requestId, reason, site, userId) => {
-  const doc = await getPaymentRequestById(requestId, site);
-  common.assertStatus(
-    doc,
-    PAYMENT_REQUEST_CANCELLABLE_STATUSES,
-    'Payment request yang sudah diterbitkan payment voucher-nya tidak bisa dibatalkan'
-  );
-  if (doc.paymentVoucher || (doc.paymentVouchers || []).length > 0) {
-    throw new ApiError(
-      httpStatus.BAD_REQUEST,
-      'Payment request sudah punya payment voucher untuk sebagian vendornya. Batalkan voucher itu terlebih dahulu'
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPaymentRequestById(requestId, site, { session });
+    common.assertStatus(
+      doc,
+      PAYMENT_REQUEST_CANCELLABLE_STATUSES,
+      'Payment request yang sudah diterbitkan payment voucher-nya tidak bisa dibatalkan'
     );
+    if (doc.paymentVoucher || (doc.paymentVouchers || []).length > 0) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Payment request sudah punya payment voucher untuk sebagian vendornya. Batalkan voucher itu terlebih dahulu'
+      );
+    }
+    if (doc.kind === PAYMENT_REQUEST_KIND.DP) {
+      const order = await PurchaseOrder.findOne({ _id: doc.purchaseOrder, site }).session(session);
+      if (!order) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK payment request DP tidak ditemukan');
+      await PurchaseOrder.updateOne({ _id: order._id, site }, { $set: { updatedBy: userId } }, { session });
+      const hasBill = await PurchaseBill.exists({ site, 'items.purchaseOrder': order._id }).session(session);
+      const paidVoucher = await PurchasePayment.exists({
+        site,
+        paymentRequests: doc._id,
+        paidAt: { $exists: true, $ne: null },
+      }).session(session);
+      const blocked = cancellationBlockReason({ request: doc, order, hasBill: !!hasBill, wasPaid: !!paidVoucher });
+      if (blocked) throw new ApiError(httpStatus.BAD_REQUEST, blocked);
+    }
+    doc.status = PAYMENT_REQUEST_STATUS.CANCELLED;
+    doc.approvalStage = null;
+    doc.cancelReason = reason;
+    doc.updatedBy = userId;
+    await doc.save({ session });
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PAYMENT_REQUEST,
+        document: doc,
+        action: ACTIVITY_ACTION.CANCEL,
+        actor: userId,
+        note: reason,
+      },
+      { session }
+    );
+    await session.commitTransaction();
+    logger.info('Payment request dibatalkan', { id: doc.id, by: userId });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
   }
-  doc.status = PAYMENT_REQUEST_STATUS.CANCELLED;
-  doc.approvalStage = null;
-  doc.cancelReason = reason;
-  doc.updatedBy = userId;
-  await doc.save();
-  await activity.record({
-    site,
-    documentType: ACTIVITY_DOC_TYPE.PAYMENT_REQUEST,
-    document: doc,
-    action: ACTIVITY_ACTION.CANCEL,
-    actor: userId,
-    note: reason,
-  });
-  logger.info('Payment request dibatalkan', { id: doc.id, by: userId });
-  return doc;
 };
 
 const addPaymentRequestAttachments = async (requestId, files, site) => {

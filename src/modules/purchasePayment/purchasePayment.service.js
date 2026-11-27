@@ -9,6 +9,7 @@ const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL, PAYMENT_VOIDABLE_STATUSES } = requ
 const { PurchasePaymentRequest } = require('./paymentRequest.model');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
 const { buildPaymentJournalLines } = require('./purchasePayment.journal');
+const { paidAdvanceVoucherBlockReason } = require('../purchaseOrder/purchaseOrder.advanceCancellation.rules');
 const { pendingLines, voucherIdsOf, statusFromVouchers } = require('./paymentRequest.vouchers');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
@@ -485,64 +486,68 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
   }
 };
 
-/**
- * Void a voucher; its requests are ready to be paid again. A paid one reverses its journal and gives the amounts
- * back to its bills (not when a down payment it paid is already used by a bill).
- */
+/** Void a voucher inside an existing transaction; paid vouchers reverse their journals. */
+const voidPurchasePaymentInSession = async (paymentId, reason, site, userId, session) => {
+  const doc = await getPurchasePaymentById(paymentId, site, { session });
+  common.assertStatus(doc, PAYMENT_VOIDABLE_STATUSES, 'Payment voucher sudah dibatalkan');
+  const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site }).session(session);
+  const paidAdvanceBlock = paidAdvanceVoucherBlockReason(doc, requests);
+  if (paidAdvanceBlock) throw new ApiError(httpStatus.BAD_REQUEST, paidAdvanceBlock);
+
+  let orderIds = [];
+  if (doc.status === PAYMENT_STATUS.PAID) {
+    const used = requests.find((r) => r.kind === PAYMENT_REQUEST_KIND.DP && r.advanceAppliedAmount > 0);
+    if (used) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Uang muka ${used.transactionNumber} sudah dipakai pada faktur. Batalkan alokasinya terlebih dahulu`
+      );
+    }
+    await common.assertPeriodOpen(doc.transactionDate, site);
+    await journalService.voidJournalTransaction(doc.journalTransaction, userId, { session, bypassSourceBlock: true });
+    const bills = await PurchaseBill.find({
+      _id: { $in: doc.items.filter((i) => i.bill).map((i) => idOf(i.bill)) },
+      site,
+    }).session(session);
+    const billOf = new Map(bills.map((b) => [String(b._id), b]));
+    // eslint-disable-next-line no-restricted-syntax
+    for (const item of doc.items.filter((i) => i.bill)) {
+      const bill = billOf.get(String(idOf(item.bill)));
+      bill.paidAmount = Math.max(0, round(bill.paidAmount - item.amount, 2));
+      bill.remainingAmount = billRemaining(bill);
+      bill.status = billStatusAfterSettlement(bill);
+      bill.updatedBy = userId;
+      // eslint-disable-next-line no-await-in-loop
+      await bill.save({ session });
+    }
+    orderIds = bills.flatMap((b) => b.purchaseOrders);
+  }
+  doc.status = PAYMENT_STATUS.VOID;
+  doc.voidReason = reason;
+  doc.updatedBy = userId;
+  await doc.save({ session });
+  // the lines of this voucher are ready to be paid again; the other vouchers of the request stay
+  requests.forEach((request) => {
+    request.items.forEach((item) => {
+      // eslint-disable-next-line no-param-reassign
+      if (sameId(item.voucher, doc._id)) item.voucher = null;
+    });
+    // eslint-disable-next-line no-param-reassign
+    request.paymentVouchers = request.paymentVouchers.filter((v) => !sameId(v, doc._id));
+    // eslint-disable-next-line no-param-reassign
+    if (sameId(request.paymentVoucher, doc._id)) request.paymentVoucher = request.paymentVouchers[0] || null;
+  });
+  await syncRequests(requests, userId, session);
+  await orderService.refreshOrderStatus([...orderIds, ...requests.map((r) => idOf(r.purchaseOrder))], site, session);
+
+  return doc;
+};
+
 const voidPurchasePayment = async (paymentId, reason, site, userId) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
-    const doc = await getPurchasePaymentById(paymentId, site, { session });
-    common.assertStatus(doc, PAYMENT_VOIDABLE_STATUSES, 'Payment voucher sudah dibatalkan');
-    const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site }).session(session);
-
-    let orderIds = [];
-    if (doc.status === PAYMENT_STATUS.PAID) {
-      const used = requests.find((r) => r.kind === PAYMENT_REQUEST_KIND.DP && r.advanceAppliedAmount > 0);
-      if (used) {
-        throw new ApiError(
-          httpStatus.BAD_REQUEST,
-          `Uang muka ${used.transactionNumber} sudah dipakai pada faktur. Batalkan alokasinya terlebih dahulu`
-        );
-      }
-      await common.assertPeriodOpen(doc.transactionDate, site);
-      await journalService.voidJournalTransaction(doc.journalTransaction, userId, { session, bypassSourceBlock: true });
-      const bills = await PurchaseBill.find({
-        _id: { $in: doc.items.filter((i) => i.bill).map((i) => idOf(i.bill)) },
-        site,
-      }).session(session);
-      const billOf = new Map(bills.map((b) => [String(b._id), b]));
-      // eslint-disable-next-line no-restricted-syntax
-      for (const item of doc.items.filter((i) => i.bill)) {
-        const bill = billOf.get(String(idOf(item.bill)));
-        bill.paidAmount = Math.max(0, round(bill.paidAmount - item.amount, 2));
-        bill.remainingAmount = billRemaining(bill);
-        bill.status = billStatusAfterSettlement(bill);
-        bill.updatedBy = userId;
-        // eslint-disable-next-line no-await-in-loop
-        await bill.save({ session });
-      }
-      orderIds = bills.flatMap((b) => b.purchaseOrders);
-    }
-    doc.status = PAYMENT_STATUS.VOID;
-    doc.voidReason = reason;
-    doc.updatedBy = userId;
-    await doc.save({ session });
-    // the lines of this voucher are ready to be paid again; the other vouchers of the request stay
-    requests.forEach((request) => {
-      request.items.forEach((item) => {
-        // eslint-disable-next-line no-param-reassign
-        if (sameId(item.voucher, doc._id)) item.voucher = null;
-      });
-      // eslint-disable-next-line no-param-reassign
-      request.paymentVouchers = request.paymentVouchers.filter((v) => !sameId(v, doc._id));
-      // eslint-disable-next-line no-param-reassign
-      if (sameId(request.paymentVoucher, doc._id)) request.paymentVoucher = request.paymentVouchers[0] || null;
-    });
-    await syncRequests(requests, userId, session);
-    await orderService.refreshOrderStatus([...orderIds, ...requests.map((r) => idOf(r.purchaseOrder))], site, session);
-
+    const doc = await voidPurchasePaymentInSession(paymentId, reason, site, userId, session);
     await session.commitTransaction();
     logger.info('Payment voucher dibatalkan', { id: doc.id, by: userId });
     return doc;
@@ -572,5 +577,6 @@ module.exports = {
   updatePurchasePayment,
   payPurchasePayment,
   voidPurchasePayment,
+  voidPurchasePaymentInSession,
   addPurchasePaymentAttachments,
 };

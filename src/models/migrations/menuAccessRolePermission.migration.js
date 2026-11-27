@@ -191,6 +191,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
+      { menuId: MENU.PURCHASE_ADVANCE_CANCEL, delete: tr },
       ...noPurchaseApprovals,
       // expenses: records, pays and voids them, and reads the report; approving is given by the approval rule
       { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
@@ -360,7 +361,10 @@ const syncCustomRoles = async (menus) => {
       const created = await MenuAccessRolePermission.insertMany(
         missing.map((menu) => {
           const inheritParent =
-            menu.parentMenuId && ![MENU.PURCHASE_APPROVAL_REORDER, MENU.PURCHASE_APPROVAL_PRICE].includes(menu.menuId);
+            menu.parentMenuId &&
+            ![MENU.PURCHASE_APPROVAL_REORDER, MENU.PURCHASE_APPROVAL_PRICE, MENU.PURCHASE_ADVANCE_CANCEL].includes(
+              menu.menuId
+            );
           const parent = inheritParent ? rightsOfMenu(menu.parentMenuId) : undefined;
           const rights = parent ? maskByEnabled(parent.toObject(), menu.enabled) : {};
           return { menu: menu.id, create: false, read: false, update: false, delete: false, ...rights };

@@ -61,6 +61,7 @@ const MENU = {
   PURCHASE_RETURN: 'JP-PURCH-RET',
   // payment request (down payment or bill settlement), approved before a voucher can pay it
   PURCHASE_PAYMENT_REQUEST: 'JP-PURCH-PAYREQ',
+  PURCHASE_ADVANCE_CANCEL: 'JP-PURCH-DP-CAN',
   // payment voucher (cashier): pays approved payment requests
   PURCHASE_PAYMENT: 'JP-PURCH-PAY',
   // per document approval menus: the roles come from Settings > Alur Persetujuan, not from the role matrix

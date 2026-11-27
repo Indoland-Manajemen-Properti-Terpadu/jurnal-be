@@ -1,4 +1,5 @@
 const express = require('express');
+const httpStatus = require('http-status');
 const validate = require('../../middlewares/validate');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
@@ -6,6 +7,9 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { uploadAttachments } = require('../purchase/purchase.common');
 const controller = require('./purchaseOrder.controller');
 const validation = require('./purchaseOrder.validations');
+const advanceCancellation = require('./purchaseOrder.advanceCancellation');
+const catchAsync = require('../../utils/catchAsync');
+const ApiResponse = require('../../utils/ApiResponse');
 
 const router = express.Router();
 
@@ -59,6 +63,22 @@ router.get('/:orderId/print', ...read, validate(validation.printPurchaseOrder), 
 router.post('/:orderId/send', ...update, validate(validation.sendPurchaseOrder), controller.sendPurchaseOrder);
 router.post('/:orderId/close', ...update, validate(validation.closePurchaseOrder), controller.closePurchaseOrder);
 router.post('/:orderId/void', ...remove, validate(validation.voidPurchaseOrder), controller.voidPurchaseOrder);
+router.post(
+  '/:orderId/advances/:requestId/cancel',
+  auth(),
+  menuAccess(MENU.PURCHASE_ADVANCE_CANCEL, ACCESS_METHOD.DELETE),
+  validate(validation.cancelOrderAdvance),
+  catchAsync(async (req, res) => {
+    const result = await advanceCancellation.cancelOrderAdvance(
+      req.params.orderId,
+      req.params.requestId,
+      req.body.reason,
+      req.site.id,
+      req.user.id
+    );
+    return ApiResponse.success(res, httpStatus.OK, 'DP pembelian dibatalkan', result);
+  })
+);
 // auth and permission first, so nobody without access can write files to disk
 router.post(
   '/:orderId/attachments',
