@@ -90,7 +90,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat pertama (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat akhir, setelah Chief Finance (diatur di Pengaturan > Alur Persetujuan)
+• Default menyetujui pengadaan, perubahan harga PO/SPK, BAPP, dan payment request pembelian di tingkat akhir, setelah Chief Finance (diatur di Pengaturan > Alur Persetujuan)
 • Stok: menyetujui stok opname, melihat Gudang, Mutasi Stok, dan nilai stok (hanya baca)
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
@@ -98,7 +98,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat pertama (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
+• Default menyetujui pengadaan, perubahan harga PO/SPK, BAPP, dan payment request pembelian di tingkat pertama (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
 • Default menyetujui biaya sebelum dibukukan (diatur di Pengaturan > Alur Persetujuan) dan melihat laporan biaya
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
@@ -136,6 +136,7 @@ const noPurchaseApprovals = [
   { menuId: MENU.PURCHASE_APPROVAL_PROC },
   { menuId: MENU.PURCHASE_APPROVAL_REORDER },
   { menuId: MENU.PURCHASE_APPROVAL_BAPP },
+  { menuId: MENU.PURCHASE_APPROVAL_PRICE },
   { menuId: MENU.PURCHASE_APPROVAL_PAY },
 ];
 
@@ -358,7 +359,8 @@ const syncCustomRoles = async (menus) => {
     if (stale.length > 0 || missing.length > 0) {
       const created = await MenuAccessRolePermission.insertMany(
         missing.map((menu) => {
-          const inheritParent = menu.parentMenuId && menu.menuId !== MENU.PURCHASE_APPROVAL_REORDER;
+          const inheritParent =
+            menu.parentMenuId && ![MENU.PURCHASE_APPROVAL_REORDER, MENU.PURCHASE_APPROVAL_PRICE].includes(menu.menuId);
           const parent = inheritParent ? rightsOfMenu(menu.parentMenuId) : undefined;
           const rights = parent ? maskByEnabled(parent.toObject(), menu.enabled) : {};
           return { menu: menu.id, create: false, read: false, update: false, delete: false, ...rights };

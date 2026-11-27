@@ -90,6 +90,7 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 - Jatuh tempo dari termin (dari tanggal penerimaan terakhir atau tanggal faktur), atau hari termin kontak.
 - Qty sebagian: kirim `items: [{ goodsReceipt, goodsReceiptItem, quantity }]` (atau `purchaseOrder` + `purchaseOrderItem`) alih-alih daftar `goodsReceipts`/`purchaseOrders`; batas atas sisa yang belum difaktur.
 - `POST /purchase-bills/preview` (body sama dengan create) mengembalikan angka faktur (DPP `taxBase`, PPN, total, PPh, `finalAmount`, `dueDate`, `variances`) tanpa menyimpan. Uang muka yang dipotong saat verifikasi tidak termasuk.
+- Faktur dari PO/SPK atau FPB/BAPP memakai harga, pajak item, diskon, ongkir, dan termin PO/SPK; nilai yang dikirim klien untuk mengubahnya diabaikan. `vendorInvoiceTotal` hanya pembanding. Bila berbeda dari total PO/SPK pada presisi site, simpan faktur ditolak 409; ajukan perubahan harga PO/SPK dan tunggu persetujuan. Lihat [handoff perubahan harga untuk frontend](HANDOFF_FRONTEND_PERUBAHAN_HARGA_PO_SPK_2026-11-27.md).
 - Lampiran punya jenis (`kind`): `VENDOR_INVOICE` dan `TAX_INVOICE` satu berkas aktif per jenis (unggahan baru menggantikan), `OTHER` ditambahkan. Keduanya opsional untuk verifikasi.
 - `post: true` membuat sekaligus memverifikasi.
 
@@ -107,7 +108,7 @@ Nomor default per bulan: `FPPBJ/2026/11/0001`, `PO/…`, `SPK/…`, `FPB/…`, `
 | Ajukan pengadaan | tiap penawaran: no. penawaran, berlaku s/d, estimasi hari, syarat pembayaran, berkas penawaran, harga > 0 dan spesifikasi untuk semua item |
 | Catat FPB / BAPP | no. surat jalan / no. BAPP; BAPP juga berkas BAPP bertanda tangan (multipart `attachments` saat create) |
 | Setujui / ajukan ulang BAPP | berkas BAPP bertanda tangan (tetap dicek) |
-| Verifikasi faktur | no. invoice vendor, berkas invoice vendor, total faktur vendor (dari penerimaan), berkas faktur pajak (ber-PPN) (`purchaseBill.verification.js`); baris faktur tanpa PO harga > 0 (saat simpan) |
+| Verifikasi faktur | no. invoice vendor, berkas invoice vendor, berkas faktur pajak (ber-PPN) (`purchaseBill.verification.js`); baris faktur tanpa PO harga > 0 (saat simpan) |
 | Ajukan Payment Request DP | berkas invoice proforma |
 | Terbitkan PV | rekening bank vendor di Kontak |
 | Bayar PV | no. referensi transfer, berkas bukti transfer, tanggal bayar tidak sebelum tanggal PV |

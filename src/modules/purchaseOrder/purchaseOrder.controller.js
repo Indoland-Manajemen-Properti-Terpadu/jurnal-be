@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseOrder.service');
 const reorder = require('./purchaseOrder.reorder');
+const priceChange = require('./purchaseOrder.priceChange');
 const { printPurchaseOrder } = require('../purchase/purchase.print');
 
 const id = (req) => req.params.orderId;
@@ -53,6 +54,30 @@ const decideReorder = (reject) =>
 
 module.exports.approveReorder = decideReorder(false);
 module.exports.rejectReorder = decideReorder(true);
+
+module.exports.getPriceChanges = catchAsync(async (req, res) => {
+  const result = await priceChange.getPriceChanges(req.site.id, req.query, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Daftar perubahan harga PO/SPK berhasil diambil', result);
+});
+
+module.exports.createPriceChange = catchAsync(async (req, res) => {
+  const result = await priceChange.createPriceChange(id(req), req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Perubahan harga PO/SPK diajukan', result);
+});
+
+const decidePriceChange = (reject) =>
+  catchAsync(async (req, res) => {
+    const result = await priceChange.decidePriceChange(req.params.changeId, req.body, req.site.id, req.user, reject);
+    return ApiResponse.success(
+      res,
+      httpStatus.OK,
+      reject ? 'Perubahan harga PO/SPK ditolak' : 'Persetujuan perubahan harga dicatat',
+      result
+    );
+  });
+
+module.exports.approvePriceChange = decidePriceChange(false);
+module.exports.rejectPriceChange = decidePriceChange(true);
 
 module.exports.updatePurchaseOrder = catchAsync(async (req, res) => {
   const doc = await service.updatePurchaseOrder(id(req), req.body, req.site.id, req.user.id);

@@ -51,6 +51,9 @@ const { getDecimalPrecision } = require('../setting/setting.service');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { journalsOf } = require('../purchase/purchase.journals');
 const { Tax } = require('../tax/tax.model');
+const { PurchaseOrderPriceChange } = require('../purchaseOrder/purchaseOrderPriceChange.model');
+const { postPriceAdjustmentEntries } = require('../purchaseOrder/purchaseOrder.priceChange');
+const { accrualToClear } = require('./purchaseBill.accrual');
 
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'];
 const QTY_PRECISION = 4;
@@ -58,6 +61,27 @@ const qty = (value) => round(value || 0, QTY_PRECISION);
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 const key = (value) => String(idOf(value));
+
+const pendingPriceChangeOf = async (orderIds, site, session) => {
+  const ids = [...new Set((orderIds || []).filter(Boolean).map(String))];
+  if (ids.length === 0) return null;
+  return PurchaseOrderPriceChange.findOne({
+    site,
+    purchaseOrder: { $in: ids },
+    status: 'PENDING_APPROVAL',
+  })
+    .session(session || null)
+    .lean();
+};
+
+const assertNoPendingPriceChange = async (orderIds, site, session) => {
+  const pending = await pendingPriceChangeOf(orderIds, site, session);
+  if (pending)
+    throw new ApiError(
+      httpStatus.CONFLICT,
+      'Faktur belum bisa dicatat sampai perubahan harga PO/SPK disetujui atau ditolak'
+    );
+};
 
 const getPurchaseBillById = async (billId, site, { session } = {}) => {
   const doc = await PurchaseBill.findOne({ _id: billId, site }).session(session || null);
@@ -337,8 +361,10 @@ const buildLines = (source, request, docs) => {
         description: poItem.description,
         unit: idOf(poItem.unit),
         quantity,
-        unitPrice: line.unitPrice ?? poItem.unitPrice,
-        tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
+        // A vendor bill based on a receipt must use the price and tax agreed in its PO/SPK.
+        // The only editable monetary value here is derived from the ordered quantity.
+        unitPrice: poItem.unitPrice,
+        tax: idOf(poItem.tax),
         retentionAmount: retentionOfLine(poItem, quantity),
       };
     }
@@ -375,8 +401,9 @@ const buildLines = (source, request, docs) => {
         description: poItem.description,
         unit: idOf(poItem.unit),
         quantity,
-        unitPrice: line.unitPrice ?? poItem.unitPrice,
-        tax: line.tax === undefined ? idOf(poItem.tax) : line.tax || null,
+        // Never accept client supplied price or tax for an order backed bill.
+        unitPrice: poItem.unitPrice,
+        tax: idOf(poItem.tax),
         retentionAmount: retentionOfLine(poItem, quantity),
       };
     }
@@ -441,7 +468,9 @@ const findVariances = (lines, docs) =>
  * carry (as a nominal amount).
  */
 const discountOf = (data, lines, docs, precision) => {
-  if (data.discountType !== undefined || data.discountValue !== undefined) {
+  // For PO/SPK bills the approved order is the source of truth for the discount.
+  const isManual = lines.every((line) => !line.purchaseOrderItem);
+  if (isManual && (data.discountType !== undefined || data.discountValue !== undefined)) {
     return { type: data.discountType ?? null, value: data.discountValue ?? 0 };
   }
   const share = lines
@@ -455,11 +484,12 @@ const discountOf = (data, lines, docs, precision) => {
 };
 
 /**
- * The freight (ongkir) of the bill: the one given (the vendor's invoice may differ from the order, and the difference
- * is a price difference like any other), else the share of the orders' freight that the billed quantities carry.
+ * The freight (ongkir) of a PO-backed bill is the share of the approved order's freight.
  */
 const freightOf = (data, lines, docs, precision) => {
-  if (data.freightAmount !== undefined) return Math.max(0, Number(data.freightAmount) || 0);
+  if (lines.every((line) => !line.purchaseOrderItem) && data.freightAmount !== undefined) {
+    return Math.max(0, Number(data.freightAmount) || 0);
+  }
   const share = lines
     .filter((l) => l.purchaseOrderItem)
     .reduce((sum, l) => {
@@ -482,7 +512,7 @@ const resolveTerm = async (data, lines, docs, site) => {
 
 /** Due date: the one given, else from the term (receipt or invoice date), else the vendor's days. */
 const resolveDueDate = (data, termSnapshot, lines, docs, vendor) => {
-  if (data.dueDate) return data.dueDate;
+  if (data.dueDate && lines.every((line) => !line.purchaseOrder)) return data.dueDate;
   const receiptDates = lines
     .filter((l) => l.goodsReceipt)
     .map((l) => docs.receipts.get(key(l.goodsReceipt)).transactionDate);
@@ -509,8 +539,9 @@ const resolveVendor = async (data, lines, docs, site, session) => {
 const priceBill = async (data, lines, docs, vendor, site) => {
   const precision = await common.getPrecision(site);
   const firstOrder = lines.find((l) => l.purchaseOrder);
-  const isPriceIncludeTax =
-    data.isPriceIncludeTax ?? (firstOrder ? docs.orders.get(key(firstOrder.purchaseOrder)).isPriceIncludeTax : false);
+  const isPriceIncludeTax = firstOrder
+    ? docs.orders.get(key(firstOrder.purchaseOrder)).isPriceIncludeTax
+    : data.isPriceIncludeTax ?? false;
   const discount = discountOf(data, lines, docs, precision);
   const priced = await common.priceDocument(
     {
@@ -551,8 +582,25 @@ const priceBill = async (data, lines, docs, vendor, site) => {
           .map(String)
       ),
     ],
-    variances: [...findVariances(priced.items, docs), ...findTotalVariance(priced.total, data.vendorInvoiceTotal)],
+    // PO/SPK based bills are priced from the order. The invoice's nominal total is not user-entered;
+    // only line price variance is relevant and is confirmed during verification.
+    variances: [
+      ...findVariances(priced.items, docs),
+      ...(lines.every((line) => !line.purchaseOrderItem) ? findTotalVariance(priced.total, data.vendorInvoiceTotal) : []),
+    ],
   };
+};
+
+/** For a PO/SPK bill, the vendor's total is a comparison only; it must match the approved order price. */
+const assertOrderInvoiceTotal = (lines, total, vendorInvoiceTotal, precision) => {
+  if (!lines.some((line) => line.purchaseOrderItem) || vendorInvoiceTotal === undefined || vendorInvoiceTotal === null)
+    return;
+  if (round(Number(vendorInvoiceTotal), precision) !== round(Number(total), precision)) {
+    throw new ApiError(
+      httpStatus.CONFLICT,
+      'Total invoice vendor berbeda dari hitungan PO/SPK. Ajukan perubahan harga PO/SPK dan tunggu persetujuan sebelum menyimpan faktur.'
+    );
+  }
 };
 
 /** Accounts typed on lines must be postable accounts of the site. */
@@ -589,9 +637,9 @@ const clearAccrual = (billItems, docs) =>
   billItems.map((line) => {
     if (!line.purchaseOrderItem) return 0;
     const poItem = docs.orders.get(key(line.purchaseOrder)).items.id(line.purchaseOrderItem);
-    const clearedQty = qty(poItem.clearedQty + line.quantity);
-    const share = proportionalAmount(poItem.amount + (poItem.freightAmount || 0), poItem.quantity, clearedQty);
-    const cleared = Math.max(0, round(Math.min(poItem.accruedAmount, share) - poItem.accrualClearedAmount, 2));
+    // Price changes leave historical bill clearings untouched. Clear the current PO value for this bill's
+    // newly covered quantity, capped by the receipt's remaining unbilled accrual.
+    const { clearedQty, cleared } = accrualToClear(poItem, line.quantity);
     poItem.clearedQty = clearedQty;
     poItem.accrualClearedAmount = round(poItem.accrualClearedAmount + cleared, 2);
     return cleared;
@@ -698,6 +746,7 @@ const applyAdvances = async (bill, docs, site, actorId, session) => {
  */
 const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site, actor, session) => {
   common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya faktur draf yang bisa diverifikasi');
+  await assertNoPendingPriceChange(bill.purchaseOrders, site, session);
   // the vendor's papers must be on the bill; the answer names each missing field so the screen can mark it
   const missing = [...verificationErrors(bill), ...billDateErrors(bill)];
   if (missing.length > 0) {
@@ -843,11 +892,17 @@ const createPurchaseBill = async (data, site, actor) => {
     ];
     const docs = await loadDocuments(raw, site, session);
     const lines = buildLines(data.source, expandRequest(data, docs), docs);
+    await assertNoPendingPriceChange(
+      lines.map((line) => line.purchaseOrder),
+      site,
+      session
+    );
     await assertLineAccounts(lines, site);
     await common.assertItemReferences(lines, site);
     const vendor = await resolveVendor(data, lines, docs, site, session);
     holdBilled(lines, docs, 1);
     const priced = await priceBill(data, lines, docs, vendor, site);
+    assertOrderInvoiceTotal(lines, priced.total, data.vendorInvoiceTotal, await common.getPrecision(site));
     const withholding = await resolveWithholdingAccount(data, null, site);
     await saveDocuments(docs, session);
 
@@ -859,7 +914,7 @@ const createPurchaseBill = async (data, site, actor) => {
           transactionNumber,
           transactionDate: data.transactionDate,
           vendorInvoiceNumber: data.vendorInvoiceNumber,
-          vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
+          vendorInvoiceTotal: lines.every((line) => !line.purchaseOrderItem) ? data.vendorInvoiceTotal ?? null : null,
           taxInvoiceNumber: data.taxInvoiceNumber,
           vendor: vendor._id,
           source: data.source,
@@ -901,6 +956,10 @@ const previewPurchaseBill = async (data, site) => {
   ];
   const docs = await loadDocuments(raw, site);
   const lines = buildLines(data.source, expandRequest(data, docs), docs);
+  const pendingPriceChange = await pendingPriceChangeOf(
+    lines.map((line) => line.purchaseOrder),
+    site
+  );
   await assertLineAccounts(lines, site);
   await common.assertItemReferences(lines, site);
   const vendor = await resolveVendor(data, lines, docs, site);
@@ -937,6 +996,10 @@ const previewPurchaseBill = async (data, site) => {
     variances: priced.variances,
     purchaseOrders: priced.purchaseOrders,
     goodsReceipts: priced.goodsReceipts,
+    priceChangePending: !!pendingPriceChange,
+    pendingPriceChange: pendingPriceChange
+      ? { id: String(pendingPriceChange._id), purchaseOrder: String(pendingPriceChange.purchaseOrder) }
+      : null,
     precision,
   };
 };
@@ -1172,6 +1235,11 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
     const docs = await loadDocuments([...current, ...request], site, session);
     holdBilled(current, docs, -1);
     const lines = buildLines(bill.source, request, docs);
+    await assertNoPendingPriceChange(
+      lines.map((line) => line.purchaseOrder),
+      site,
+      session
+    );
     await assertLineAccounts(lines, site);
     await common.assertItemReferences(lines, site);
     const vendor = await Contact.findOne({ _id: idOf(bill.vendor), site }).session(session);
@@ -1179,9 +1247,13 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor faktur tidak bisa diganti');
     }
     holdBilled(lines, docs, 1);
+    let vendorInvoiceTotal = null;
+    if (lines.every((line) => !line.purchaseOrderItem)) {
+      vendorInvoiceTotal = data.vendorInvoiceTotal !== undefined ? data.vendorInvoiceTotal : bill.vendorInvoiceTotal;
+    }
     const merged = {
       transactionDate: data.transactionDate || bill.transactionDate,
-      vendorInvoiceTotal: data.vendorInvoiceTotal !== undefined ? data.vendorInvoiceTotal : bill.vendorInvoiceTotal,
+      vendorInvoiceTotal,
       dueDate: data.dueDate || (data.transactionDate || data.items ? undefined : bill.dueDate),
       paymentTerm: data.paymentTerm !== undefined ? data.paymentTerm : idOf(bill.paymentTerm),
       isPriceIncludeTax: data.isPriceIncludeTax ?? bill.isPriceIncludeTax,
@@ -1191,6 +1263,7 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
       withholdingValue: data.withholdingValue !== undefined ? data.withholdingValue : bill.withholdingValue,
     };
     const priced = await priceBill(merged, lines, docs, vendor, site);
+    assertOrderInvoiceTotal(lines, priced.total, data.vendorInvoiceTotal, await common.getPrecision(site));
     const withholding = await resolveWithholdingAccount(data, bill, site);
     await saveDocuments(docs, session);
     Object.assign(bill, {
@@ -1291,6 +1364,50 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
     const docs = await loadDocuments(bill.items, site, session);
     holdBilled(bill.items, docs, -1);
     if (wasVerified) restoreAccrual(bill.items, docs);
+    if (wasVerified) {
+      const entries = bill.items
+        .filter((line) => line.purchaseOrderItem)
+        .map((line) => {
+          const order = docs.orders.get(key(line.purchaseOrder));
+          const item = order && order.items.id(line.purchaseOrderItem);
+          const reopenedQty = item && Number(line.accrualCleared || 0) > 0 ? Number(line.quantity) : 0;
+          const clearedQty = item ? Number(item.clearedQty || 0) : 0;
+          const newAccrual =
+            item && reopenedQty > 0
+              ? round(
+                  proportionalAmount(item.amount + (item.freightAmount || 0), item.quantity, clearedQty + reopenedQty) -
+                    proportionalAmount(item.amount + (item.freightAmount || 0), item.quantity, clearedQty),
+                  2
+                )
+              : 0;
+          return {
+            item,
+            qty: reopenedQty,
+            // Reopen only the accrual the cancelled invoice had cleared, repriced at the current PO value.
+            amount: round(newAccrual - Number(line.accrualCleared || 0), 2),
+            order,
+          };
+        })
+        .filter((entry) => entry.item && entry.order && entry.qty > 0 && entry.amount !== 0);
+      if (entries.length > 0) {
+        const orders = [...new Map(entries.map((entry) => [String(entry.order._id), entry.order])).values()];
+        // A bill can cover several orders. Each adjustment journal remains linked to the order it adjusts.
+        // eslint-disable-next-line no-restricted-syntax
+        for (const order of orders) {
+          const orderEntries = entries.filter((entry) => String(entry.order._id) === String(order._id));
+          // eslint-disable-next-line no-await-in-loop
+          await postPriceAdjustmentEntries({
+            entries: orderEntries,
+            order,
+            site,
+            actor: userId,
+            session,
+            sourceId: bill._id,
+            notes: `Faktur ${bill.transactionNumber} dibatalkan; qty mengikuti harga ${order.transactionNumber} terbaru`,
+          });
+        }
+      }
+    }
     // a faktur DP takes its DP back off Uang Muka Pembelian (refused once receipts moved it to the cost)
     if (wasVerified) addAdvancePosted(bill.items, docs, -1);
     if (wasVerified) addRetentionHeld(bill, docs, -1, await common.getPrecision(site));

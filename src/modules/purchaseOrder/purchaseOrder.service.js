@@ -33,6 +33,7 @@ const { balanceOf } = require('../purchase/purchase.retention');
 const { GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
 
 const reorder = require('./purchaseOrder.reorder');
+const priceChange = require('./purchaseOrder.priceChange');
 const { approvalView } = require('../approval/approval.engine');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
@@ -243,12 +244,14 @@ const baseView = (doc, refs) => {
 /** One order with its source, reorder history and approval controls. */
 const toView = async (doc, site, actor) => {
   const canApprove = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_REORDER, ACCESS_METHOD.UPDATE);
-  const [summaries, refs, related, segregation, activityLog] = await Promise.all([
+  const canApprovePrice = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_PRICE, ACCESS_METHOD.UPDATE);
+  const [summaries, refs, related, segregation, activityLog, pendingPriceChange] = await Promise.all([
     summariesOf([doc], site),
     reorder.sourceRefs([doc], site),
     reorder.relatedReorders(doc._id, site),
     doc.reorder && canApprove ? common.getSegregationOfDuties(site) : false,
     doc.reorder ? activity.listFor(site, ACTIVITY_DOC_TYPE.PURCHASE_ORDER, doc._id) : [],
+    priceChange.getPendingPriceChange(doc._id, site, canApprovePrice ? actor : null),
   ]);
   const summary = summaries.get(String(doc._id));
   const items = (summary.items || doc.toJSON().items).map((item, index) => ({
@@ -262,6 +265,7 @@ const toView = async (doc, site, actor) => {
     ...approvalView(doc, canApprove ? actor : null, { segregation }),
     items,
     activityLog,
+    pendingPriceChange,
   };
 };
 

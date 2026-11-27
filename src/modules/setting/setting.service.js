@@ -422,6 +422,13 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     accountNumber: '5-10001',
   },
   {
+    key: 'purchase_inventory_adjustment',
+    label: 'Penyesuaian Harga Persediaan Pembelian',
+    group: 'purchase',
+    isDebit: true,
+    accountNumber: '8-10001',
+  },
+  {
     key: 'purchase_shipping',
     label: 'Pengiriman Pembelian',
     group: 'purchase',

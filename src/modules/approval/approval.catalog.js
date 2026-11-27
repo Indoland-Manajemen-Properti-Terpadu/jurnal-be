@@ -48,6 +48,19 @@ const APPROVAL_STEPS = {
       { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
     ],
   },
+  PURCHASE_PRICE_CHANGE: {
+    key: 'PURCHASE_PRICE_CHANGE',
+    feature: 'PURCHASE',
+    label: 'Perubahan Harga PO/SPK',
+    menuId: MENU.PURCHASE_APPROVAL_PRICE,
+    includeCustomHolders: false,
+    parentMenuId: MENU.PURCHASE,
+    supportsAmount: true,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
   PURCHASE_RECEIPT_SERVICE: {
     key: 'PURCHASE_RECEIPT_SERVICE',
     feature: 'PURCHASE',

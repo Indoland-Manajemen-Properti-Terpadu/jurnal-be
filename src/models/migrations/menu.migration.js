@@ -635,6 +635,18 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.PURCHASE_APPROVAL_PRICE,
+    name: 'Persetujuan Perubahan Harga PO/SPK',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Persetujuan perubahan harga PO/SPK yang diminta saat pencatatan faktur vendor. Harga baru berlaku setelah disetujui; jurnal penyesuaian penerimaan yang belum ditagih dibuat otomatis.',
+    actions: {
+      read: 'Melihat permintaan perubahan harga PO/SPK yang menunggu persetujuan.',
+      update: 'Menyetujui atau menolak perubahan harga PO/SPK.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.PURCHASE_APPROVAL_PAY,
     name: 'Persetujuan Payment Request',
     parentMenuId: MENU.PURCHASE,
