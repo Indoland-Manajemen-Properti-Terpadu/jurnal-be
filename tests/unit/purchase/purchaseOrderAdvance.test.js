@@ -50,6 +50,15 @@ describe('down payment of an order', () => {
     expect(state.receiptBlockReason).toContain('faktur DP');
   });
 
+  test('a draft DP request asks for submission, not approval', () => {
+    const requestOrder = { _id: 'po1', advanceAmount: 100, items: [{ _id: 'full', schedule: { kind: 'FULL' } }] };
+    const draft = { _id: 'pr1', kind: 'DP', purchaseOrder: 'po1', status: 'DRAFT', amount: 100 };
+    expect(advanceStateOf(requestOrder, { requests: [draft] })).toMatchObject({
+      step: ADVANCE_STEP.SUBMIT_REQUEST,
+      stepLabel: 'Lengkapi dan ajukan payment request DP',
+    });
+  });
+
   test('walks the faktur DP, payment request and voucher steps', () => {
     expect(advanceStateOf(billed, { bills: [dpBill('DRAFT', 33300000)] }).step).toBe(ADVANCE_STEP.VERIFY_BILL);
     const verified = advanceStateOf(billed, { bills: [dpBill('VERIFIED', 33300000)] });
@@ -61,6 +70,10 @@ describe('down payment of an order', () => {
     expect(
       advanceStateOf(billed, { bills: [dpBill('VERIFIED', 33300000)], requests: [request('PENDING_APPROVAL')] }).step
     ).toBe(ADVANCE_STEP.APPROVE_REQUEST);
+    expect(advanceStateOf(billed, { bills: [dpBill('VERIFIED', 33300000)], requests: [request('DRAFT')] })).toMatchObject({
+      step: ADVANCE_STEP.SUBMIT_REQUEST,
+      stepLabel: 'Lengkapi dan ajukan payment request pelunasan faktur DP',
+    });
     expect(advanceStateOf(billed, { bills: [dpBill('VERIFIED', 33300000)], requests: [request('APPROVED')] }).step).toBe(
       ADVANCE_STEP.CREATE_VOUCHER
     );

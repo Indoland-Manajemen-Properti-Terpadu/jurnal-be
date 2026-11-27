@@ -426,6 +426,19 @@ const submitPaymentRequest = async (requestId, site, userId) => {
     site,
     doc._id
   );
+  const vendorIds = vendorsOf(doc);
+  const vendorDocs = await Contact.find({ _id: { $in: vendorIds }, site })
+    .setOptions({ autopopulate: false })
+    .select('displayName bankAccounts')
+    .lean();
+  const vendorOf = new Map(vendorDocs.map((vendor) => [String(vendor._id), vendor]));
+  const bankErrors = vendorIds.flatMap((id) =>
+    required.vendorBankErrors(vendorOf.get(id)).map((error) => ({
+      ...error,
+      message: `${vendorOf.get(id)?.displayName || 'Vendor'}: ${error.message}`,
+    }))
+  );
+  common.assertComplete(bankErrors, 'Lengkapi rekening vendor sebelum payment request diajukan');
   engine.submitForApproval(doc, await approvalService.getPlanFor(site, APPROVAL_KEY, doc.amount));
   doc.status = PAYMENT_REQUEST_STATUS.PENDING_APPROVAL;
   doc.updatedBy = userId;

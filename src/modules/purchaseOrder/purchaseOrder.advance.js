@@ -26,6 +26,7 @@ const ADVANCE_STEP = {
   CREATE_BILL: 'CREATE_BILL',
   VERIFY_BILL: 'VERIFY_BILL',
   CREATE_REQUEST: 'CREATE_REQUEST',
+  SUBMIT_REQUEST: 'SUBMIT_REQUEST',
   APPROVE_REQUEST: 'APPROVE_REQUEST',
   CREATE_VOUCHER: 'CREATE_VOUCHER',
   PAY_VOUCHER: 'PAY_VOUCHER',
@@ -36,6 +37,7 @@ const ADVANCE_STEP_LABEL = {
   [ADVANCE_STEP.CREATE_BILL]: 'Catat faktur DP',
   [ADVANCE_STEP.VERIFY_BILL]: 'Verifikasi faktur DP',
   [ADVANCE_STEP.CREATE_REQUEST]: 'Ajukan payment request DP',
+  [ADVANCE_STEP.SUBMIT_REQUEST]: 'Lengkapi dan ajukan payment request DP',
   [ADVANCE_STEP.APPROVE_REQUEST]: 'Payment request DP menunggu approval',
   [ADVANCE_STEP.CREATE_VOUCHER]: 'Terbitkan payment voucher DP',
   [ADVANCE_STEP.PAY_VOUCHER]: 'Bayar payment voucher DP',
@@ -45,6 +47,7 @@ const ADVANCE_STEP_LABEL = {
 /** A faktur DP is paid like any bill: the payment request is a settlement of that faktur, not a DP request. */
 const BILL_MODE_STEP_LABEL = {
   [ADVANCE_STEP.CREATE_REQUEST]: 'Ajukan payment request pelunasan faktur DP',
+  [ADVANCE_STEP.SUBMIT_REQUEST]: 'Lengkapi dan ajukan payment request pelunasan faktur DP',
   [ADVANCE_STEP.APPROVE_REQUEST]: 'Payment request pelunasan faktur DP menunggu approval',
 };
 
@@ -66,7 +69,8 @@ const stepOf = ({ mode, bills, requests, vouchers, billed, paid }) => {
   }
   const live = requests.filter((r) => !DEAD_REQUESTS.includes(r.status));
   if (live.length === 0) return ADVANCE_STEP.CREATE_REQUEST;
-  if (live.some((r) => [PAYMENT_REQUEST_STATUS.DRAFT, PAYMENT_REQUEST_STATUS.PENDING_APPROVAL].includes(r.status))) {
+  if (live.some((r) => r.status === PAYMENT_REQUEST_STATUS.DRAFT)) return ADVANCE_STEP.SUBMIT_REQUEST;
+  if (live.some((r) => r.status === PAYMENT_REQUEST_STATUS.PENDING_APPROVAL)) {
     return ADVANCE_STEP.APPROVE_REQUEST;
   }
   if (live.some((r) => r.status === PAYMENT_REQUEST_STATUS.APPROVED)) return ADVANCE_STEP.CREATE_VOUCHER;

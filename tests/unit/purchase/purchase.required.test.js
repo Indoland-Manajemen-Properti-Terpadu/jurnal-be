@@ -127,6 +127,8 @@ describe('bill, payment request and payment voucher', () => {
   test('a voucher is issued only when the vendor has a bank account', () => {
     const data = { transactionDate: '2026-11-23' };
     expect(fields(required.voucherIssueErrors(data, { bankAccounts: [] }, NOW))).toEqual(['vendor.bankAccounts']);
+    expect(fields(required.vendorBankErrors({ bankAccounts: [] }))).toEqual(['vendor.bankAccounts']);
+    expect(required.vendorBankErrors({ bankAccounts: [{ accountNumber: '123' }] })).toEqual([]);
     expect(fields(required.voucherIssueErrors(data, { bankAccounts: [{ accountNumber: '' }] }, NOW))).toEqual([
       'vendor.bankAccounts',
     ]);

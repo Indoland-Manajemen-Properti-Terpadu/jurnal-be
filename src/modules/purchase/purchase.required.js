@@ -104,6 +104,12 @@ const billDateErrors = (bill, now = new Date()) =>
 const paymentRequestSubmitErrors = (request, { isAdvance }) =>
   isAdvance && !hasFiles(request) ? [{ field: 'attachments', message: 'Unggah invoice proforma vendor' }] : [];
 
+/** Bank details needed before a payment request enters approval. */
+const vendorBankErrors = (vendor) =>
+  ((vendor && vendor.bankAccounts) || []).some((b) => !blank(b.accountNumber))
+    ? []
+    : [{ field: 'vendor.bankAccounts', message: 'Isi rekening bank vendor di data kontak' }];
+
 /**
  * Payment voucher, when it is issued: a date that is not in the future, and the vendor's bank account (the cashier
  * transfers to it).
@@ -115,9 +121,7 @@ const voucherIssueErrors = (data, vendor, now = new Date()) => {
   if (isAfterToday(data.transactionDate, now)) {
     errors.push({ field: 'transactionDate', message: 'Tanggal PV tidak boleh setelah hari ini' });
   }
-  if (!((vendor && vendor.bankAccounts) || []).some((b) => !blank(b.accountNumber))) {
-    errors.push({ field: 'vendor.bankAccounts', message: 'Isi rekening bank vendor di data kontak' });
-  }
+  errors.push(...vendorBankErrors(vendor));
   return errors;
 };
 
@@ -151,6 +155,7 @@ module.exports = {
   serviceAcceptanceApprovalErrors,
   billDateErrors,
   paymentRequestSubmitErrors,
+  vendorBankErrors,
   voucherIssueErrors,
   voucherPayErrors,
 };
