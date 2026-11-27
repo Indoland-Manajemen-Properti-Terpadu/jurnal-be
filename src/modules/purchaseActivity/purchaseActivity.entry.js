@@ -61,7 +61,9 @@ const buildEntry = ({ site, documentType, document, action, by, stage, note, at,
 const textOf = (entry) => {
   const parts = [ACTIVITY_ACTION_LABEL[entry.action] || entry.action];
   if (
-    [ACTIVITY_ACTION.APPROVE, ACTIVITY_ACTION.REJECT].includes(entry.action) &&
+    [ACTIVITY_ACTION.APPROVE, ACTIVITY_ACTION.REJECT, ACTIVITY_ACTION.VERIFY, ACTIVITY_ACTION.RETURN].includes(
+      entry.action
+    ) &&
     entry.level !== null &&
     entry.level !== undefined
   ) {

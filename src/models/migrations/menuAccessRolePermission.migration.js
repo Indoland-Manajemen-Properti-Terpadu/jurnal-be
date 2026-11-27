@@ -186,9 +186,10 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_APPROVAL_VCH },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV_VERIFY },
-      // purchase (accounting): requests, verification, procurement, orders, bills, payment requests, returns and
-      // reports; receipts are recorded by the warehouse / service PIC and vouchers paid by the cashier
+      // purchase (accounting): verification update/read now comes from its approval rule; cancellation remains
+      // separate. Receipts are recorded by the warehouse / service PIC and vouchers paid by the cashier.
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.PURCHASE_FPPBJ_VERIFY, delete: tr },
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
       { menuId: MENU.PURCHASE_ADVANCE_CANCEL, delete: tr },
@@ -238,6 +239,7 @@ const dataPermission = [
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, create: tr, read: tr, update: tr },
+      { menuId: MENU.PURCHASE_FPPBJ_VERIFY },
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
       // releasing retention pays out held money: not for the clerk (a sub menu would otherwise inherit Pembelian)

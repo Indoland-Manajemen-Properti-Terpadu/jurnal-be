@@ -21,6 +21,7 @@ const rules = require('./procurement.rules');
 const required = require('../purchase/purchase.required');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
+const verification = require('./purchaseRequest.verification');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
 const { countStatus, countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
@@ -225,6 +226,7 @@ const procurementView = async (doc, site, users = new Map()) => {
 
 /** A request as the frontend needs it: labels, the approval of the procurement and the comparison. */
 const toView = async (doc, actor, site) => {
+  const segregation = await common.getSegregationOfDuties(site);
   const [users, orders, warehouses] = await Promise.all([
     usersOf([
       doc.requester,
@@ -239,6 +241,7 @@ const toView = async (doc, actor, site) => {
   ]);
   return {
     ...(await common.withApprovalView(doc, actor, site)),
+    requestApprovalView: engine.approvalView(doc.requestApproval, actor, { segregation }),
     ...requestOrderFields(doc, orders),
     deliveryWarehouseId: doc.deliveryWarehouse ? String(idOf(doc.deliveryWarehouse)) : null,
     deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
@@ -419,6 +422,7 @@ const submitPurchaseRequest = async (requestId, site, actor) => {
   common.assertComplete(required.requestSubmitErrors(doc), 'Lengkapi permintaan sebelum diajukan');
   // a request saved before delivery locations existed gets the main warehouse here
   doc.deliveryWarehouse = await resolveDelivery(doc.items, undefined, doc.deliveryWarehouse, site);
+  verification.startVerification(doc, await approvalService.getPlanFor(site, 'PURCHASE_REQUEST_VERIFY'));
   doc.status = PR_STATUS.SUBMITTED;
   doc.submittedOn = new Date();
   doc.updatedBy = actorId(actor);
@@ -434,55 +438,84 @@ const submitPurchaseRequest = async (requestId, site, actor) => {
   return doc;
 };
 
-/** Accounting accepts the request: it can go to procurement. */
+/** Approve one verification level; the last level releases the request to procurement. */
 const verifyPurchaseRequest = async (requestId, note, site, actor) => {
-  const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(doc, [PR_STATUS.SUBMITTED], 'Hanya permintaan yang diajukan yang bisa diverifikasi');
-  doc.status = PR_STATUS.VERIFIED;
-  doc.verifiedAt = new Date();
-  doc.verifiedBy = actorId(actor);
-  if (note) doc.memo = [doc.memo, note].filter(Boolean).join('\n');
-  doc.updatedBy = actorId(actor);
-  await doc.save();
-  await activity.record({
-    site,
-    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
-    document: doc,
-    action: ACTIVITY_ACTION.VERIFY,
-    actor,
-    note,
-  });
-  logger.info('Permintaan pembelian diverifikasi', { id: doc.id, by: actorId(actor) });
-  return doc;
+  const segregation = await common.getSegregationOfDuties(site);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPurchaseRequestById(requestId, site, { session });
+    common.assertStatus(doc, [PR_STATUS.SUBMITTED], 'Hanya permintaan yang diajukan yang bisa diverifikasi');
+    if (!doc.requestApproval.approvalPlan.length) {
+      verification.startVerification(doc, await approvalService.getPlanFor(site, 'PURCHASE_REQUEST_VERIFY'));
+    }
+    const isLast = verification.approveVerification(doc, actor, note, { segregation });
+    doc.updatedBy = actorId(actor);
+    await doc.save({ session });
+    await activity.recordApproval(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+        document: doc,
+        approval: doc.requestApproval,
+        action: isLast ? ACTIVITY_ACTION.VERIFY : ACTIVITY_ACTION.APPROVE,
+        actor,
+        note,
+      },
+      { session }
+    );
+    await session.commitTransaction();
+    logger.info('Tingkat verifikasi permintaan pembelian disetujui', { id: doc.id, by: actorId(actor), final: isLast });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
 };
 
 /** Accounting sends the request back to the requester with what to fix. */
 const returnPurchaseRequest = async (requestId, note, site, actor) => {
-  const doc = await getPurchaseRequestById(requestId, site);
-  common.assertStatus(
-    doc,
-    // as in the prototype: once verified the request goes on to procurement, it is no longer sent back
-    [PR_STATUS.SUBMITTED],
-    'Hanya permintaan yang diajukan (belum diverifikasi) yang bisa dikembalikan'
-  );
-  doc.status = PR_STATUS.RETURNED;
-  doc.returnNote = note;
-  doc.returnedAt = new Date();
-  doc.returnedBy = actorId(actor);
-  doc.verifiedAt = undefined;
-  doc.verifiedBy = undefined;
-  doc.updatedBy = actorId(actor);
-  await doc.save();
-  await activity.record({
-    site,
-    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
-    document: doc,
-    action: ACTIVITY_ACTION.RETURN,
-    actor,
-    note,
-  });
-  logger.info('Permintaan pembelian dikembalikan', { id: doc.id, by: actorId(actor) });
-  return doc;
+  const segregation = await common.getSegregationOfDuties(site);
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPurchaseRequestById(requestId, site, { session });
+    common.assertStatus(
+      doc,
+      // as in the prototype: once verified the request goes on to procurement, it is no longer sent back
+      [PR_STATUS.SUBMITTED],
+      'Hanya permintaan yang diajukan (belum diverifikasi) yang bisa dikembalikan'
+    );
+    if (!doc.requestApproval.approvalPlan.length) {
+      verification.startVerification(doc, await approvalService.getPlanFor(site, 'PURCHASE_REQUEST_VERIFY'));
+    }
+    const rejectionMeta = activity.rejectionMeta(doc.requestApproval, actor);
+    verification.rejectVerification(doc, actor, note, { segregation });
+    doc.updatedBy = actorId(actor);
+    await doc.save({ session });
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+        document: doc,
+        action: ACTIVITY_ACTION.RETURN,
+        actor,
+        note,
+        ...rejectionMeta,
+      },
+      { session }
+    );
+    await session.commitTransaction();
+    logger.info('Permintaan pembelian dikembalikan', { id: doc.id, by: actorId(actor) });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
 };
 
 /**
@@ -499,6 +532,7 @@ const cancelPurchaseRequest = async (requestId, reason, site, actor) => {
     'Permintaan yang sudah menjadi PO atau dibatalkan tidak bisa dibatalkan'
   );
   doc.status = PR_STATUS.CANCELLED;
+  doc.requestApproval.approvalStage = null;
   doc.approvalStage = null;
   doc.cancelReason = reason;
   doc.updatedBy = actorId(actor);

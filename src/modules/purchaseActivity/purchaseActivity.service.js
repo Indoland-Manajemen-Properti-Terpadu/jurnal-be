@@ -18,7 +18,8 @@ const record = async ({ actor, ...data }, { session } = {}) => {
 };
 
 /** `record` for an approval or rejection: adds the level, the number of levels and the role from the document. */
-const recordApproval = (data, options) => record({ ...approvalMeta(data.document, data.level), ...data }, options);
+const recordApproval = ({ approval, ...data }, options) =>
+  record({ ...approvalMeta(approval || data.document, data.level), ...data }, options);
 
 /**
  * What a rejection is about, taken BEFORE the engine records it (the rejection clears the approvals): the level that waits

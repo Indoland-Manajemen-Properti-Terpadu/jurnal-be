@@ -22,6 +22,15 @@ const APPROVAL_MODE = {
  * - `includeCustomHolders`: false for a new approval step with no previous menu-based approvers.
  */
 const APPROVAL_STEPS = {
+  PURCHASE_REQUEST_VERIFY: {
+    key: 'PURCHASE_REQUEST_VERIFY',
+    feature: 'PURCHASE',
+    label: 'Verifikasi Permintaan Pembelian (FPPBJ)',
+    menuId: MENU.PURCHASE_FPPBJ_VERIFY,
+    parentMenuId: MENU.PURCHASE_FPPBJ,
+    supportsAmount: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT, ACCESS_ROLE_DEFAULT.PAY_CLERK],
+  },
   PURCHASE_PROCUREMENT: {
     key: 'PURCHASE_PROCUREMENT',
     feature: 'PURCHASE',

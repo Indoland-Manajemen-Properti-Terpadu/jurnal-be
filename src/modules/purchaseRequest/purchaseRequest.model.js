@@ -98,8 +98,8 @@ const procurementSchema = mongoose.Schema(
 );
 
 /**
- * Purchase request (FPPBJ). The procurement is filled by accounting after verification; the approval fields are
- * the approval of the procurement (step `PURCHASE_PROCUREMENT`).
+ * Purchase request (FPPBJ). Verification has its own approval state; the top-level approval fields belong to
+ * procurement (step `PURCHASE_PROCUREMENT`).
  */
 const purchaseRequestSchema = mongoose.Schema(
   {
@@ -130,6 +130,10 @@ const purchaseRequestSchema = mongoose.Schema(
     returnedAt: { type: Date },
     returnedBy: userRef,
     returnNote: { type: String, trim: true, default: '' },
+    requestApproval: {
+      type: mongoose.Schema({ ...approvalFields, createdBy: userRef }, { _id: false }),
+      default: () => ({}),
+    },
     procurement: { type: procurementSchema, default: () => ({}) },
     // orders made from the approved procurement
     purchaseOrders: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false }],

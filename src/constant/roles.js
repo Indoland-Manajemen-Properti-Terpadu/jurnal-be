@@ -54,7 +54,7 @@ const MENU = {
   PURCHASE: 'JP-PURCH',
   // purchase request (FPPBJ): any staff member can request; they see only their own requests
   PURCHASE_FPPBJ: 'JP-PURCH-FPPBJ',
-  // verifying or returning requests (accounting) and seeing every request
+  // verification approval rights come from Settings > Alur Persetujuan; delete may be granted separately
   PURCHASE_FPPBJ_VERIFY: 'JP-PURCH-FPPBJ-VER',
   // goods receipt (FPB) and service acceptance (BAPP): warehouse / service PIC
   PURCHASE_RECEIPT: 'JP-PURCH-RCV',

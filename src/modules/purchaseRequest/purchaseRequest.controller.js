@@ -36,7 +36,10 @@ module.exports.submitPurchaseRequest = catchAsync(async (req, res) => {
 
 module.exports.verifyPurchaseRequest = catchAsync(async (req, res) => {
   const doc = await service.verifyPurchaseRequest(id(req), req.body.note, req.site.id, req.user);
-  return ApiResponse.success(res, httpStatus.OK, 'Permintaan pembelian diverifikasi', await view(doc, req));
+  const message = doc.verifiedAt
+    ? 'Permintaan pembelian selesai diverifikasi'
+    : 'Tingkat verifikasi permintaan pembelian disetujui';
+  return ApiResponse.success(res, httpStatus.OK, message, await view(doc, req));
 });
 
 module.exports.returnPurchaseRequest = catchAsync(async (req, res) => {

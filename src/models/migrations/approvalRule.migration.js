@@ -5,6 +5,7 @@ const { Site } = require('../site.model');
 const { GeneralSetting } = require('../../modules/setting/setting.model');
 const approvalService = require('../../modules/approval/approval.service');
 const { FINANCE_ONLY_LEVELS } = require('../../modules/approval/approval.catalog');
+const { PurchaseRequest } = require('../../modules/purchaseRequest/purchaseRequest.model');
 
 // petty cash steps that Finance approved alone on a site with the old setting `isPropertyManagement = false`
 const FINANCE_ONLY_KEYS = ['PETTY_CASH_COUNT', 'PETTY_CASH_REIMBURSEMENT'];
@@ -18,7 +19,7 @@ const FINANCE_ONLY_KEYS = ['PETTY_CASH_COUNT', 'PETTY_CASH_REIMBURSEMENT'];
 const migrate = async () => {
   try {
     console.log('Start migration Approval Rules...');
-    // steps a flow no longer has (e.g. the old purchase request and purchase order approvals)
+    // Remove obsolete steps before seeding the current catalog.
     await approvalService.pruneObsoleteRules();
     const sites = await Site.find();
     // the setting is gone from the schema: read it from the raw collection, then drop it once it is applied
@@ -30,6 +31,23 @@ const migrate = async () => {
           ? Object.fromEntries(FINANCE_ONLY_KEYS.map((key) => [key, FINANCE_ONLY_LEVELS]))
           : {};
       await approvalService.ensureRules(site._id, overrides);
+      // Requests submitted before this step existed need a frozen plan before an approver can act.
+      const requests = await PurchaseRequest.find({
+        site: site._id,
+        status: 'SUBMITTED',
+        'requestApproval.approvalPlan.0': { $exists: false },
+      });
+      if (requests.length) {
+        const plan = await approvalService.getPlanFor(site._id, 'PURCHASE_REQUEST_VERIFY');
+        for (const request of requests) {
+          request.requestApproval.createdBy = request.createdBy || request.requester;
+          request.requestApproval.approvalPlan = plan;
+          request.requestApproval.approvalStage = 0;
+          request.requestApproval.approvals = [];
+          request.requestApproval.submittedAt = request.submittedOn || request.createdAt;
+          await request.save();
+        }
+      }
     }
     await collection.updateMany({ isPropertyManagement: { $exists: true } }, { $unset: { isPropertyManagement: '' } });
     console.log('End migration Approval Rules');

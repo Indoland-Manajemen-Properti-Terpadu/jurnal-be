@@ -121,7 +121,7 @@ const getActions = async (site, actor, now = new Date()) => {
         });
       }
     }
-    if (r.status === PR_STATUS.SUBMITTED && can(MENU.PURCHASE_FPPBJ_VERIFY, UPDATE)) {
+    if (r.status === PR_STATUS.SUBMITTED && can(MENU.PURCHASE_FPPBJ_VERIFY, UPDATE) && decides(r.requestApproval || {})) {
       add({
         key: `v-${r._id}`,
         title: 'Verifikasi permintaan',

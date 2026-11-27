@@ -514,11 +514,11 @@ const data = [
     name: 'Permintaan Pembelian (FPPBJ)',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan diverifikasi Accounting sebelum masuk pengadaan.',
+      'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan mengikuti verifikasi di Pengaturan > Alur Persetujuan sebelum masuk pengadaan.',
     actions: {
       create: 'Membuat permintaan pembelian (draf) beserta IOM dan lampirannya.',
       read: 'Melihat permintaan milik sendiri beserta status pengadaannya.',
-      update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke Accounting.',
+      update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke alur verifikasi.',
       delete: 'Membatalkan permintaan milik sendiri yang belum menjadi PO.',
     },
     enabled: allEnabled,
@@ -528,10 +528,11 @@ const data = [
     name: 'Verifikasi Permintaan',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Pemeriksaan permintaan pembelian oleh Accounting sebelum masuk pengadaan. Pemegang hak ini melihat semua permintaan, bukan hanya miliknya.',
+      'Persetujuan verifikasi permintaan pembelian sebelum masuk pengadaan. Role dan tingkatnya diatur di Pengaturan > Alur Persetujuan. Pemegang hak ini melihat semua permintaan, bukan hanya miliknya.',
     actions: {
       read: 'Melihat semua permintaan pembelian dari semua pemohon.',
-      update: 'Memverifikasi permintaan (masuk pengadaan) atau mengembalikannya ke pemohon dengan catatan untuk diperbaiki.',
+      update:
+        'Menyetujui tingkat verifikasi yang menunggu; persetujuan terakhir memasukkan permintaan ke pengadaan. Bisa mengembalikan permintaan ke pemohon dengan catatan.',
       delete: 'Membatalkan permintaan siapa pun yang belum menjadi PO.',
     },
     enabled: ['r', 'u', 'd'],

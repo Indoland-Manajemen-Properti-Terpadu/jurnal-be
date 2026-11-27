@@ -1,6 +1,6 @@
 /**
  * Purchase request (FPPBJ: Formulir Permintaan Pembelian Barang/Jasa).
- * DRAFT -> SUBMITTED -> (accounting) VERIFIED | RETURNED -> IN_PROCUREMENT -> COMPLETED (accounting made the order
+ * DRAFT -> SUBMITTED -> (approval verification) VERIFIED | RETURNED -> IN_PROCUREMENT -> COMPLETED (accounting made the order
  * of the approved procurement).
  * RETURNED goes back to the requester to fix and submit again. CANCELLED until the orders are made.
  */
