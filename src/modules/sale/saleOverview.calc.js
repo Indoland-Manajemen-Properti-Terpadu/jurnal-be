@@ -5,6 +5,7 @@ const { ORDER_STATUS } = require('../saleOrder/saleOrder.constant');
 const { RETURN_STATUS } = require('../saleReturn/saleReturn.constant');
 
 const DAY = 86400000;
+const TOP_RECEIVABLE_CUSTOMERS_LIMIT = 5;
 const date = (value) => (value ? new Date(value) : null);
 const atJakarta = (value) => moment(value).tz('Asia/Jakarta');
 const startOfDay = (value) => atJakarta(value).startOf('day').toDate();
@@ -58,6 +59,7 @@ const buildSaleOverview = ({ sales, payments, returns, quotes, orders, customerN
   const unsentRaw = unsent.reduce((sum, sale) => sum + (Number(sale.remainingAmount) || 0), 0);
   const customers = [...byCustomer.values()]
     .sort((a, b) => b.amount - a.amount)
+    .slice(0, TOP_RECEIVABLE_CUSTOMERS_LIMIT)
     .map((row) => ({
       ...row,
       amount: money(row.amount, precision),
