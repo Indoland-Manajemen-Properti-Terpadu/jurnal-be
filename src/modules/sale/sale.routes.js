@@ -7,6 +7,7 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { upload } = require('../../utils/multer');
 const saleController = require('./sale.controller');
 const saleValidation = require('./sale.validations');
+const saleReceivables = require('./sale.receivables.controller');
 
 const router = express.Router();
 
@@ -120,6 +121,51 @@ router
     menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
     validate(saleValidation.syncSaleRemoveItemPost),
     saleController.syncSaleRemoveItemPost
+  );
+
+router
+  .route('/receivables/workbench')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivablesWorkbench),
+    saleReceivables.getOverview
+  );
+
+router
+  .route('/receivables/workbench/customers')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivablesWorkbenchCustomers),
+    saleReceivables.getCustomers
+  );
+
+router
+  .route('/receivables/workbench/invoices')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivablesWorkbenchInvoices),
+    saleReceivables.getInvoices
+  );
+
+router
+  .route('/receivables/workbench/customers/:customerId')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.getReceivablesWorkbenchCustomer),
+    saleReceivables.getCustomerDetail
+  );
+
+router
+  .route('/receivables/workbench/export')
+  .get(
+    auth(),
+    menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+    validate(saleValidation.exportReceivablesWorkbench),
+    saleReceivables.exportCsv
   );
 
 router
@@ -263,6 +309,15 @@ router
 router
   .route('/:saleId/send')
   .post(auth(), menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE), validate(saleValidation.sendSale), saleController.sendSale);
+
+router
+  .route('/:saleId/reminder')
+  .post(
+    auth(),
+    menuAccess(MENU.SALES, ACCESS_METHOD.UPDATE),
+    validate(saleValidation.sendInvoiceReminder),
+    saleController.sendInvoiceReminder
+  );
 
 router
   .route('/:saleId/void')

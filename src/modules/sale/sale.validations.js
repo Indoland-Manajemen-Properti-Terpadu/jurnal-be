@@ -295,11 +295,80 @@ module.exports.sendSale = {
   }),
 };
 
+module.exports.sendInvoiceReminder = {
+  params: Joi.object().keys({ saleId: Joi.string().custom(objectId).required() }),
+  body: Joi.object().keys({
+    email: Joi.string().trim().email().max(254),
+    message: Joi.string().trim().min(1).max(5000),
+  }),
+};
+
 module.exports.getReceivableSummary = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
     startDate: Joi.date(),
     endDate: Joi.date(),
+  }),
+};
+
+const RECEIVABLE_AGING_FILTERS = ['current', 'overdue', 'dueNext7', 'days1to30', 'days31to60', 'days61to90', 'over90'];
+const asOfDay = Joi.string()
+  .pattern(/^\d{4}-\d{2}-\d{2}$/)
+  .custom((value, helpers) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : helpers.error('date.format');
+  });
+const receivableWorkbenchFilters = {
+  asOf: asOfDay,
+  search: Joi.string().trim().max(100).allow(''),
+  customer: Joi.string().custom(objectId),
+  aging: Joi.string().valid(...RECEIVABLE_AGING_FILTERS),
+  sortOrder: Joi.string().valid('asc', 'desc'),
+};
+
+module.exports.getReceivablesWorkbench = {
+  query: Joi.object().keys({ asOf: asOfDay }),
+};
+
+module.exports.getReceivablesWorkbenchCustomers = {
+  query: Joi.object().keys({
+    ...receivableWorkbenchFilters,
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(20),
+    sortBy: Joi.string().valid('total', 'credit').default('total'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
+  }),
+};
+
+module.exports.getReceivablesWorkbenchInvoices = {
+  query: Joi.object().keys({
+    ...receivableWorkbenchFilters,
+    page: Joi.number().integer().min(1).default(1),
+    limit: Joi.number().integer().min(1).max(100).default(20),
+    sortBy: Joi.string()
+      .valid('dueDate', 'remainingAmount', 'transactionDate', 'finalAmount', 'paidAmount')
+      .default('dueDate'),
+    sortOrder: Joi.string().valid('asc', 'desc').default('asc'),
+  }),
+};
+
+module.exports.getReceivablesWorkbenchCustomer = {
+  params: Joi.object().keys({ customerId: Joi.string().custom(objectId).required() }),
+};
+
+module.exports.exportReceivablesWorkbench = {
+  query: Joi.object().keys({
+    ...receivableWorkbenchFilters,
+    view: Joi.string().valid('customers', 'invoices').default('invoices'),
+    sortBy: Joi.string().valid(
+      'total',
+      'credit',
+      'dueDate',
+      'remainingAmount',
+      'transactionDate',
+      'finalAmount',
+      'paidAmount'
+    ),
   }),
 };
 
