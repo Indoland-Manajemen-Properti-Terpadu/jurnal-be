@@ -2,19 +2,31 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const balanceSheetService = require('./balanceSheet.service');
+const { COMPARE, defaultStartDate } = require('./balanceSheet.compare');
 const exporter = require('./balanceSheet.export');
 
 const load = (req) => {
-  const { date, endDate, startDate, showZero, summary, compare, compareStartDate, compareEndDate } = req.query;
-  return balanceSheetService.getBalanceSheet({
-    site: req.site.id,
-    endDate: endDate || date,
+  const {
+    date,
+    endDate,
+    as_of: asOf,
     startDate,
     showZero,
     summary,
     compare,
+    compare_as_of: compareAsOf,
     compareStartDate,
     compareEndDate,
+  } = req.query;
+  return balanceSheetService.getBalanceSheet({
+    site: req.site.id,
+    endDate: endDate || date || asOf,
+    startDate,
+    showZero,
+    summary,
+    compare: compareAsOf ? COMPARE.CUSTOM : compare,
+    compareStartDate: compareAsOf ? defaultStartDate(compareAsOf) : compareStartDate,
+    compareEndDate: compareAsOf || compareEndDate,
   });
 };
 

@@ -15,7 +15,14 @@ const numberFormatSchema = mongoose.Schema(
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     type: {
       type: String,
-      enum: ['invoice', 'transaction', ...PURCHASE_NUMBER_TYPES, ...SALE_NUMBER_TYPES, ...STOCK_NUMBER_TYPES, ...EXPENSE_NUMBER_TYPES],
+      enum: [
+        'invoice',
+        'transaction',
+        ...PURCHASE_NUMBER_TYPES,
+        ...SALE_NUMBER_TYPES,
+        ...STOCK_NUMBER_TYPES,
+        ...EXPENSE_NUMBER_TYPES,
+      ],
       required: true,
     },
     prefix: { type: String, trim: true, default: '' },
@@ -104,6 +111,8 @@ const generalSettingSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     decimalPrecision: { type: Number, default: 2, min: 0, max: 4 },
+    // how a negative amount is shown in reports and exports: `parentheses` (1.000,00) or `minus` -1.000,00
+    negativeNumberFormat: { type: String, enum: ['parentheses', 'minus'], default: 'parentheses' },
     // DEPRECATED: the amount from which a PO or payment also needs a second approval level now lives in the
     // approval rule (`ApprovalRule.levels[].minAmount`, Settings > Alur Persetujuan). It only seeds the default rule
     // of a site that has none yet (0: no second level).

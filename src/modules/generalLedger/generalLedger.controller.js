@@ -8,7 +8,7 @@ const generalLedgerService = require('./generalLedger.service');
 const ApiResponse = require('../../utils/ApiResponse');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney, formatSheetMoney } = require('../../utils/money');
+const { formatSignedMoney, formatSheetMoney } = require('../../utils/money');
 
 /**
  * Build HTML template for PDF export
@@ -18,7 +18,7 @@ const { formatMoney, formatSheetMoney } = require('../../utils/money');
  */
 const buildPdfHtml = (data, startDate, endDate) => {
   const formatDate = (d) => (d ? moment(d).format('DD/MM/YYYY') : '-');
-  const formatNumber = (n) => formatMoney(n, data.precision);
+  const formatNumber = (n) => formatSignedMoney(n, data.precision, data.negativeFormat);
 
   let rows = '';
   data.accounts.forEach((acc) => {
@@ -160,7 +160,7 @@ module.exports.exportGeneralLedgerXlsx = catchAsync(async (req, res) => {
     sheetData.push([]);
   });
 
-  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheetData), data.precision);
+  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheetData), data.precision, data.negativeFormat);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Buku Besar');
 

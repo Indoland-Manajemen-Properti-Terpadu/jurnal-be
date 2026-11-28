@@ -41,19 +41,51 @@ const formatMoney = (value, precision = DEFAULT_PRECISION) => {
   });
 };
 
+const NEGATIVE_FORMAT = { PARENTHESES: 'parentheses', MINUS: 'minus' };
+
+/** @returns {string} `minus` or `parentheses` (default when not set or invalid) */
+const normalizeNegativeFormat = (format) =>
+  format === NEGATIVE_FORMAT.MINUS ? NEGATIVE_FORMAT.MINUS : NEGATIVE_FORMAT.PARENTHESES;
+
+/**
+ * An amount with its sign as the site wants it (Settings > General > `negativeNumberFormat`): `(1.459.200,57)` or
+ * `-1.459.200,57`. A positive amount and zero are shown plain; a negative amount that rounds to zero shows as zero.
+ * @returns {string}
+ */
+const formatSignedMoney = (value, precision = DEFAULT_PRECISION, negativeFormat) => {
+  const amount = roundMoney(value, precision);
+  if (amount >= 0) return formatMoney(amount, precision);
+  const text = formatMoney(-amount, precision);
+  return normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? `-${text}` : `(${text})`;
+};
+
 /** @returns {string} Excel number format of the precision: `#,##0` or `#,##0.00` */
 const excelMoneyFormat = (precision = DEFAULT_PRECISION) => {
   const digits = normalizePrecision(precision);
   return digits ? `#,##0.${'0'.repeat(digits)}` : '#,##0';
 };
 
+/** @returns {string} Excel format with the sign of the site: negative in red, zero as a dash */
+const excelSignedMoneyFormat = (precision = DEFAULT_PRECISION, negativeFormat) => {
+  const base = excelMoneyFormat(precision);
+  const negative = normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? `-${base}` : `(${base})`;
+  return `${base};[Red]${negative};"-"`;
+};
+
 /**
- * Give every number cell of a SheetJS worksheet the money format of the precision. Report sheets hold no other
- * numbers (account numbers and dates are text).
+ * Give every number cell of a SheetJS worksheet the money format of the precision, and the sign of the site when
+ * `negativeFormat` is given (`#,##0.00;(#,##0.00)` or `#,##0.00;-#,##0.00`). Report sheets hold no other numbers
+ * (account numbers and dates are text).
  * @returns {Object} the worksheet
  */
-const formatSheetMoney = (ws, precision) => {
-  const format = excelMoneyFormat(precision);
+const formatSheetMoney = (ws, precision, negativeFormat) => {
+  const base = excelMoneyFormat(precision);
+  const format =
+    negativeFormat === undefined
+      ? base
+      : `${base};${normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? '-' : ''}${
+          normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? base : `(${base})`
+        }`;
   Object.keys(ws)
     .filter((ref) => ref[0] !== '!' && ws[ref].t === 'n')
     .forEach((ref) => {
@@ -70,6 +102,10 @@ module.exports = {
   roundMoney,
   roundAll,
   formatMoney,
+  NEGATIVE_FORMAT,
+  normalizeNegativeFormat,
+  formatSignedMoney,
   excelMoneyFormat,
+  excelSignedMoneyFormat,
   formatSheetMoney,
 };

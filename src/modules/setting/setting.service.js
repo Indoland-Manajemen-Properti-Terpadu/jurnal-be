@@ -7,7 +7,7 @@ const { numberTypesOf } = require('./setting.numberTypes');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
-const { normalizePrecision } = require('../../utils/money');
+const { normalizePrecision, normalizeNegativeFormat } = require('../../utils/money');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -726,6 +726,25 @@ const getDecimalPrecision = async (siteId) => {
 };
 
 /**
+ * How a report shows its numbers (Settings > General): decimal places and the sign of a negative amount. One read,
+ * and like `getDecimalPrecision` it does not create the setting.
+ * @param {string} siteId
+ * @returns {Promise<{precision: number, negativeFormat: string}>}
+ */
+const getReportNumberFormat = async (siteId) => {
+  const setting = await GeneralSetting.findOne(
+    { site: toObjectId(siteId, 'siteId') },
+    'decimalPrecision negativeNumberFormat'
+  )
+    .setOptions({ autopopulate: false })
+    .lean();
+  return {
+    precision: normalizePrecision(setting && setting.decimalPrecision),
+    negativeFormat: normalizeNegativeFormat(setting && setting.negativeNumberFormat),
+  };
+};
+
+/**
  * Update general setting for a site
  * @param {string} siteId
  * @param {Object} payload
@@ -790,6 +809,7 @@ module.exports = {
   // General Setting
   getGeneralSetting,
   getDecimalPrecision,
+  getReportNumberFormat,
   updateGeneralSetting,
   // Pending Change Setting
   getPendingChangeSetting,

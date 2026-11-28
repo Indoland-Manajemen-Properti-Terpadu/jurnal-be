@@ -1,19 +1,20 @@
-const moment = require('moment');
+/**
+ * Exports of the trial balance (§5.6 of the PRO-135 specification): the file follows the screen — mode Rinci / Ringkas
+ * and "Sembunyikan saldo nol" are applied (the latter when the report is loaded), the search box is not. Amounts are
+ * shown without "Rp", thousands separated by a dot, zero as "–". File name `neraca-saldo-<dari>_<sampai>.<ext>`.
+ */
 const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney, formatSheetMoney } = require('../../utils/money');
-const { COLUMN, COLUMNS } = require('./trialBalance.calc');
+const { excelSignedMoneyFormat, roundMoney } = require('../../utils/money');
+const { longDay } = require('../profitLoss/profitLoss.calc');
+const { display } = require('../profitLoss/profitLoss.export');
 
-// column groups of the sheet, in order
-const GROUP_TITLE = {
-  [COLUMN.OPENING]: 'SALDO AWAL',
-  [COLUMN.MOVEMENT]: 'JURNAL PENYESUAIAN',
-  [COLUMN.CLOSING]: 'SALDO AKHIR SETELAH PENYESUAIAN',
-  [COLUMN.PROFIT_LOSS]: 'LABA RUGI',
-  [COLUMN.BALANCE_SHEET]: 'NERACA',
-};
+const TITLE = 'Neraca Saldo';
+const GROUPS = ['Saldo awal', 'Mutasi', 'Saldo akhir'];
+const AMOUNTS = ['open_debit', 'open_credit', 'debit', 'credit', 'close_debit', 'close_credit'];
+const ROW = { CATEGORY: 'category', ACCOUNT: 'account', TOTAL: 'total', GRAND: 'grand' };
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -22,111 +23,164 @@ const escapeHtml = (value) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-const day = (d) => moment(d).format('DD/MM/YYYY');
 
-const headerLines = (report, companyName) => [
-  'TRIAL BALANCE',
-  companyName || '',
-  `PERIODE ${day(report.startDate)} S/D ${day(report.endDate)}`,
-  '(dalam Rupiah)',
-];
-
-const fileName = (report, ext) =>
-  `trial-balance-${moment(report.startDate).format('YYYYMMDD')}-${moment(report.endDate).format('YYYYMMDD')}.${ext}`;
-
-/** The ten debit/credit cells of a row (null = not applicable = empty cell). */
-const cells = (byColumn) =>
-  COLUMNS.flatMap((column) => {
-    const cell = byColumn[column];
-    return cell ? [cell.debit, cell.credit] : [null, null];
-  });
+/** Footnote of §5.6 */
+const footnoteOf = ({ statement }) =>
+  `Dihitung dari ${statement.journal_count} jurnal antara ${longDay(statement.from)} dan ${longDay(
+    statement.to
+  )}. Saldo awal dari jurnal sebelum ${longDay(statement.from)}; akun laba rugi mulai 1 Januari. Diekspor ${longDay(
+    new Date()
+  )}.`;
 
 /**
- * Rows of the sheet below the headings: the accounts, the totals and the balancing row.
- * @returns {Array<{kind: string, number: string, name: string, cells: Array<number|null>}>}
+ * Rows below the column heads. Rinci: category title, its accounts, "Total <kategori>"; Ringkas: one row per category;
+ * the last row is the total of every account. `amounts` are the six numbers, null on a category title.
  */
-const sheetRows = (report) => [
-  ...report.accounts.map((entry) => ({
-    kind: entry.account.isHead ? 'head' : 'account',
-    number: entry.account.accountNumber,
-    name: entry.account.name,
-    cells: cells(entry),
-  })),
-  // as in the sheet: the two rows below the accounts have no label
-  { kind: 'total', number: '', name: '', cells: cells(report.totals) },
-  { kind: 'balancing', number: '', name: '', cells: cells(report.balancing) },
-];
+const rowsOf = ({ statement }, mode) => {
+  const amountsOf = (source) => AMOUNTS.map((field) => source[field]);
+  const rows = [];
+  statement.groups.forEach((group) => {
+    if (mode === 'ringkas') {
+      rows.push({
+        type: ROW.TOTAL,
+        code: '',
+        label: group.label,
+        note: `${group.rows.length} akun`,
+        amounts: amountsOf(group),
+      });
+      return;
+    }
+    rows.push({ type: ROW.CATEGORY, code: '', label: group.label, amounts: null });
+    group.rows.forEach((row) =>
+      rows.push({ type: ROW.ACCOUNT, code: row.code, label: row.name, lines: row.lines, amounts: amountsOf(row) })
+    );
+    rows.push({ type: ROW.TOTAL, code: '', label: `Total ${group.label}`, amounts: amountsOf(group) });
+  });
+  rows.push({ type: ROW.GRAND, code: '', label: 'Total', amounts: amountsOf(statement.totals) });
+  return rows;
+};
 
-const toHtml = (report, companyName) => {
-  const [title, company, period, currency] = headerLines(report, companyName);
-  const cell = (n) => `<td class="right">${n === null ? '' : formatMoney(n, report.precision)}</td>`;
-  const body = sheetRows(report)
-    .map(
-      (row) =>
-        `<tr class="${row.kind}"><td>${escapeHtml(row.number)}</td><td>${escapeHtml(row.name)}</td>${row.cells
-          .map(cell)
-          .join('')}</tr>`
-    )
+const layoutOf = (report, { mode = 'rinci' } = {}) => ({
+  precision: report.precision,
+  negativeFormat: report.negativeFormat,
+  rows: rowsOf(report, mode),
+  heading: [report.companyName || '', TITLE, `${longDay(report.statement.from)} s.d. ${longDay(report.statement.to)}`],
+  footnote: footnoteOf(report),
+});
+
+const fileName = (report, ext) => `neraca-saldo-${report.statement.from}_${report.statement.to}.${ext}`;
+
+const toHtml = (report, options) => {
+  const layout = layoutOf(report, options);
+  const [company, title, period] = layout.heading;
+  const body = layout.rows
+    .map((row) => {
+      if (row.type === ROW.CATEGORY) return `<tr class="category"><td colspan="8">${escapeHtml(row.label)}</td></tr>`;
+      const label = row.note
+        ? `${escapeHtml(row.label)} <span class="note">${escapeHtml(row.note)}</span>`
+        : escapeHtml(row.label);
+      const cells = row.amounts
+        .map(
+          (value, index) =>
+            `<td class="right${index % 2 === 0 ? ' pair' : ''}">${escapeHtml(
+              display(value, layout.precision, layout.negativeFormat)
+            )}</td>`
+        )
+        .join('');
+      return `<tr class="${row.type}"><td>${escapeHtml(row.code)}</td><td>${label}</td>${cells}</tr>`;
+    })
     .join('');
-  const groups = COLUMNS.map((column) => `<th colspan="2" class="center">${GROUP_TITLE[column]}</th>`).join('');
-  const debitCredit = COLUMNS.map(() => '<th class="right">DEBIT</th><th class="right">CREDIT</th>').join('');
+  const groups = GROUPS.map((name) => `<th colspan="2" class="center pair">${name}</th>`).join('');
+  const sides = GROUPS.map(() => '<th class="right pair">Debit</th><th class="right">Kredit</th>').join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  body { font-family: Arial, sans-serif; font-size: 8px; color: #222; margin: 12px; }
-  .head { text-align: center; line-height: 1.5; margin-bottom: 10px; } .head b { font-size: 14px; }
+  body { font-family: Arial, sans-serif; font-size: 9px; color: #222; margin: 0; }
+  .kop { background: ${PDF_COLOR}; color: #fff; padding: 12px 14px; margin-bottom: 12px; }
+  .kop b { font-size: 15px; display: block; } .kop .company { font-size: 12px; } .kop .period { font-size: 10px; }
   table { width: 100%; border-collapse: collapse; }
-  th { background: ${PDF_COLOR}; color: #fff; padding: 4px 4px; text-align: left; }
-  td { padding: 2px 4px; border-bottom: 1px solid #eee; white-space: nowrap; }
-  .right { text-align: right; } .center { text-align: center; }
-  tr.head td { font-weight: bold; background: #f0f4fc; }
-  tr.total td { font-weight: bold; background: #e3eaf8; }
-  tr.balancing td { font-weight: bold; }
+  thead th { background: ${PDF_COLOR}; color: #fff; padding: 4px 6px; text-align: left; }
+  thead th.center { text-align: center; border-bottom: 1px solid rgba(255,255,255,.4); }
+  th.right { text-align: right; }
+  td { padding: 3px 6px; border-bottom: 1px solid #eee; white-space: nowrap; }
+  .pair { border-left: 1px solid #c9d3e8; }
+  .right { text-align: right; } .note { color: #777; font-size: 8px; }
+  tr.category td { font-weight: bold; background: #eef2fa; }
+  tr.total td { font-weight: bold; background: #f5f7fc; }
+  tr.grand td { font-weight: bold; background: ${PDF_COLOR}; color: #fff; }
+  .foot { margin-top: 10px; font-size: 8px; color: #555; }
 </style></head><body>
-<div class="head"><b>${escapeHtml(title)}</b><br>${escapeHtml(company)}<br>${escapeHtml(period)}<br>${escapeHtml(
-    currency
-  )}</div>
-<table><thead><tr><th rowspan="2">Account Number</th><th rowspan="2">Account Name</th>${groups}</tr><tr>${debitCredit}</tr></thead><tbody>${body}</tbody></table>
+<div class="kop"><span class="company">${escapeHtml(company)}</span><b>${escapeHtml(
+    title
+  )}</b><span class="period">${escapeHtml(period)}</span></div>
+<table><thead><tr><th rowspan="2">Kode</th><th rowspan="2">Akun</th>${groups}</tr><tr>${sides}</tr></thead><tbody>${body}</tbody></table>
+<p class="foot">${escapeHtml(layout.footnote)}</p>
 </body></html>`;
 };
 
-/** @returns {Promise<Buffer>} */
-const toPdf = (report, companyName) =>
-  htmlToPdf(toHtml(report, companyName), { format: 'A4', landscape: true, margin: '8mm' });
+/** @returns {Promise<Buffer>} A4 landscape (eight columns), the table head repeated on every page, "Halaman x dari y" */
+const toPdf = (report, options) =>
+  htmlToPdf(toHtml(report, options), {
+    format: 'A4',
+    landscape: true,
+    margin: { top: '10mm', right: '10mm', bottom: '14mm', left: '10mm' },
+    footerTemplate:
+      '<div style="width:100%;font-family:Arial,sans-serif;font-size:8px;color:#555;text-align:center;padding:0 10mm">' +
+      'Halaman <span class="pageNumber"></span> dari <span class="totalPages"></span></div>',
+  });
+
+const rowCells = (row, precision) => [
+  row.code,
+  row.note ? `${row.label} (${row.note})` : row.label,
+  ...(row.amounts ? row.amounts.map((value) => roundMoney(value, precision)) : AMOUNTS.map(() => '')),
+];
 
 /** @returns {Buffer} */
-const toXlsx = (report, companyName) => {
-  const heading = headerLines(report, companyName);
-  const groupRow = ['', '', ...COLUMNS.flatMap((column) => [GROUP_TITLE[column], ''])];
+const toXlsx = (report, options) => {
+  const layout = layoutOf(report, options);
   const sheet = [
-    ...heading.map((line) => [line]),
+    ...layout.heading.map((line) => [line]),
     [],
-    ['Account Number', 'Account Name', ...groupRow.slice(2)],
-    ['', '', ...COLUMNS.flatMap(() => ['DEBIT', 'CREDIT'])],
+    ['Kode', 'Akun', GROUPS[0], '', GROUPS[1], '', GROUPS[2], ''],
+    ['', '', ...GROUPS.flatMap(() => ['Debit', 'Kredit'])],
+    ...layout.rows.map((row) => rowCells(row, layout.precision)),
     [],
-    ...sheetRows(report).map((row) => [row.number, row.name, ...row.cells.map((n) => (n === null ? '' : n))]),
+    [layout.footnote],
   ];
-  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheet), report.precision);
-  const groupRowIndex = heading.length + 1;
+  const ws = XLSX.utils.aoa_to_sheet(sheet);
+  const money = excelSignedMoneyFormat(layout.precision, layout.negativeFormat);
+  Object.keys(ws)
+    .filter((ref) => ref[0] !== '!' && ws[ref].t === 'n')
+    .forEach((ref) => {
+      // eslint-disable-next-line no-param-reassign
+      ws[ref].z = money;
+    });
+  const headRow = layout.heading.length + 1;
+  ws['!cols'] = [{ wch: 12 }, { wch: 44 }, ...AMOUNTS.map(() => ({ wch: 17 }))];
   ws['!merges'] = [
-    ...COLUMNS.map((_, i) => ({ s: { r: groupRowIndex, c: 2 + i * 2 }, e: { r: groupRowIndex, c: 3 + i * 2 } })),
+    ...layout.heading.map((_, r) => ({ s: { r, c: 0 }, e: { r, c: 7 } })),
+    { s: { r: headRow, c: 0 }, e: { r: headRow + 1, c: 0 } },
+    { s: { r: headRow, c: 1 }, e: { r: headRow + 1, c: 1 } },
+    ...GROUPS.map((_, i) => ({ s: { r: headRow, c: 2 + i * 2 }, e: { r: headRow, c: 3 + i * 2 } })),
   ];
-  ws['!cols'] = [{ wch: 16 }, { wch: 45 }, ...COLUMNS.flatMap(() => [{ wch: 16 }, { wch: 16 }])];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'TRIAL BALANCE');
+  XLSX.utils.book_append_sheet(wb, ws, TITLE);
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
 };
 
 /** @returns {Promise<string>} */
-const toCsv = (report) =>
-  new Promise((resolve, reject) => {
-    const rows = [
-      [
-        'Account Number',
-        'Account Name',
-        ...COLUMNS.flatMap((column) => [`${GROUP_TITLE[column]} DEBIT`, `${GROUP_TITLE[column]} CREDIT`]),
-      ],
-      ...sheetRows(report).map((row) => [row.number, row.name, ...row.cells.map((n) => (n === null ? '' : n))]),
-    ];
+const toCsv = (report, options) => {
+  const layout = layoutOf(report, options);
+  const rows = [
+    ...layout.heading.map((line) => [line]),
+    ['Kode', 'Akun', ...GROUPS.flatMap((name) => [`${name} debit`, `${name} kredit`])],
+    ...layout.rows.map((row) => {
+      const cells = rowCells(row, layout.precision);
+      return [...cells.slice(0, 2), ...cells.slice(2).map((v) => (v === '' ? v : v.toFixed(layout.precision)))];
+    }),
+    [layout.footnote],
+  ];
+  return new Promise((resolve, reject) => {
     stringify(rows, { delimiter: ',' }, (err, output) => (err ? reject(err) : resolve(output)));
   });
+};
 
-module.exports = { toHtml, toPdf, toXlsx, toCsv, fileName };
+module.exports = { layoutOf, toHtml, toPdf, toXlsx, toCsv, fileName };

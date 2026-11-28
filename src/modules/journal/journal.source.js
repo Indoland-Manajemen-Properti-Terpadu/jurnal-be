@@ -24,9 +24,11 @@ const MODULE_LABEL = {
   SALE_ADJUSTMENT: 'Penjualan',
   SALE_RETURN: 'Retur Penjualan',
   BANK_RECONCILIATION: 'Rekonsiliasi Bank',
+  STOCK_OPNAME: 'Gudang',
+  EXPENSE_PAYMENT: 'Pembayaran Biaya',
+  EXPENSE: 'Biaya',
   OPENING_BALANCE: 'Saldo Awal',
   PERIOD_CLOSING: 'Tutup Periode',
-  EXPENSE: 'Biaya',
 };
 
 // longest key first so `SALE_PAYMENT` wins over `SALE`
