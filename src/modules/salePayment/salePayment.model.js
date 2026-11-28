@@ -42,6 +42,8 @@ salePaymentSchema.plugin(paginate);
 salePaymentSchema.plugin(autoPopulate);
 salePaymentSchema.plugin(mongooseDelete, { deletedAt: true });
 
+salePaymentSchema.index({ site: 1, sale: 1, paymentDate: 1 });
+
 salePaymentSchema.pre('find', function () {
   this.where({ deleted: false });
 });

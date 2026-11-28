@@ -228,6 +228,15 @@ module.exports.sendSale = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Sale sent successfully', { ...sale.toJSON(), ...emailResult });
 });
 
+module.exports.sendInvoiceReminder = catchAsync(async (req, res) => {
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  const { recipients } = await saleService.sendInvoiceReminder(req.params.saleId, req.site.id, performedBy, req.body);
+  return ApiResponse.success(res, httpStatus.OK, 'Pengingat pembayaran berhasil dikirim', {
+    sent: true,
+    recipientCount: recipients.length,
+  });
+});
+
 module.exports.getReceivableSummary = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
   const { startDate, endDate } = req.query;
