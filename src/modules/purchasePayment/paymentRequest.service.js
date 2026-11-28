@@ -32,7 +32,7 @@ const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { Contact } = require('../contact/contact.model');
 const MediasModule = require('../medias');
-const { vendorTotalsOf, vendorsOf } = require('./paymentRequest.vouchers');
+const { vendorTotalsOf, vendorsOf, sourceStageOfBill } = require('./paymentRequest.vouchers');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
@@ -53,17 +53,14 @@ const labels = (doc) => ({
 
 /** Numbers of the order, bills and voucher of several requests, by request id. */
 const linksOf = async (requests, site) => {
-  const [orders, bills, vouchers, vendorDocs] = await Promise.all([
+  const billIds = requests.flatMap((r) => (r.items || []).map((i) => i.bill));
+  const [orders, bills, vouchers, vendorDocs, billStageDocs] = await Promise.all([
     refsOf(
       'PurchaseOrder',
       requests.map((r) => r.purchaseOrder),
       site
     ),
-    refsOf(
-      'PurchaseBill',
-      requests.flatMap((r) => (r.items || []).map((i) => i.bill)),
-      site
-    ),
+    refsOf('PurchaseBill', billIds, site),
     refsOf(
       'PurchasePayment',
       requests.flatMap((r) => [r.paymentVoucher, ...(r.paymentVouchers || []), ...(r.items || []).map((i) => i.voucher)]),
@@ -73,7 +70,20 @@ const linksOf = async (requests, site) => {
       .setOptions({ autopopulate: false })
       .select('displayName')
       .lean(),
+    PurchaseBill.find({ _id: { $in: billIds.map(idOf) }, site })
+      .setOptions({ autopopulate: false })
+      .select('items.purchaseOrder items.purchaseOrderItem')
+      .lean(),
   ]);
+  const stageOrders = await PurchaseOrder.find({
+    _id: { $in: billStageDocs.flatMap((bill) => (bill.items || []).map((item) => item.purchaseOrder)).filter(Boolean) },
+    site,
+  })
+    .setOptions({ autopopulate: false })
+    .select('items._id items.schedule')
+    .lean();
+  const orderById = new Map(stageOrders.map((order) => [String(order._id), order]));
+  const billStageById = new Map(billStageDocs.map((bill) => [String(bill._id), sourceStageOfBill(bill, orderById)]));
   const vendorName = new Map(vendorDocs.map((v) => [String(v._id), v.displayName]));
   return new Map(
     requests.map((r) => [
@@ -83,6 +93,8 @@ const linksOf = async (requests, site) => {
         paymentVoucherRef: pick(vouchers, r.paymentVoucher),
         itemRefs: (r.items || []).map((i) => ({
           bill: pick(bills, i.bill),
+          // ADVANCE marks a faktur DP even though the PR itself is correctly a SETTLEMENT.
+          sourceStage: billStageById.get(String(idOf(i.bill))) || null,
           amount: i.amount,
           vendor: idOf(i.vendor) ? String(idOf(i.vendor)) : null,
           voucher: pick(vouchers, i.voucher),

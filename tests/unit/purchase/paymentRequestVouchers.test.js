@@ -4,6 +4,7 @@ const {
   voucherIdsOf,
   statusFromVouchers,
   vendorTotalsOf,
+  sourceStageOfBill,
 } = require('../../../src/modules/purchasePayment/paymentRequest.vouchers');
 
 const settlement = (items, extra = {}) => ({ kind: 'SETTLEMENT', vendor: 'A', items, ...extra });
@@ -42,6 +43,43 @@ describe('payment request of several vendors', () => {
     request.items[1].voucher = 'v1';
     expect(vendorTotalsOf(request)[0].voucher).toBe('v1');
     expect(vendorTotalsOf(request)[1].voucher).toBeNull();
+  });
+});
+
+describe('source stage of settlement bills', () => {
+  const orders = new Map([
+    [
+      'po1',
+      {
+        items: [
+          { _id: 'dp', schedule: { kind: 'ADVANCE' } },
+          { _id: 'term', schedule: { kind: 'TERM' } },
+        ],
+      },
+    ],
+  ]);
+
+  test('identifies a faktur DP from its PO line', () => {
+    expect(sourceStageOfBill({ items: [{ purchaseOrder: 'po1', purchaseOrderItem: 'dp' }] }, orders)).toBe('ADVANCE');
+  });
+
+  test('keeps a normal termin distinct from a faktur DP', () => {
+    expect(sourceStageOfBill({ items: [{ purchaseOrder: 'po1', purchaseOrderItem: 'term' }] }, orders)).toBe('TERM');
+  });
+
+  test('does not guess when PO data is missing or stages are mixed', () => {
+    expect(sourceStageOfBill({ items: [{ purchaseOrder: 'po1', purchaseOrderItem: 'missing' }] }, orders)).toBeNull();
+    expect(
+      sourceStageOfBill(
+        {
+          items: [
+            { purchaseOrder: 'po1', purchaseOrderItem: 'dp' },
+            { purchaseOrder: 'po1', purchaseOrderItem: 'term' },
+          ],
+        },
+        orders
+      )
+    ).toBe('MIXED');
   });
 });
 

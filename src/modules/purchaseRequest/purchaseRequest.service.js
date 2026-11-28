@@ -552,6 +552,7 @@ const cancelPurchaseRequest = async (requestId, reason, site, actor) => {
 /** Validated quotations of the body: suppliers, request items, taxes and the payment term snapshot. */
 const buildQuotes = async (doc, quotes, site) => {
   const itemIds = new Set(doc.items.map((i) => String(i._id)));
+  // Prototype/product rule: a mixed goods + services FPPBJ follows goods terms.
   const isService = rules.isServiceOrder(doc.items);
   const existing = new Map((doc.procurement.quotes || []).map((q) => [String(q._id), q]));
   const vendors = new Set();

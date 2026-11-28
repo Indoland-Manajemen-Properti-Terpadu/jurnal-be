@@ -10,6 +10,18 @@ const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentReque
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 
+/** Billing stage of a bill's PO lines, including bills created before PR metadata existed. */
+const sourceStageOfBill = (bill, orders) => {
+  if (!bill || !(bill.items || []).length) return null;
+  const stages = (bill.items || []).map((item) => {
+    const order = orders.get(String(idOf(item.purchaseOrder)));
+    const orderItem = order && (order.items || []).find((line) => String(idOf(line)) === String(item.purchaseOrderItem));
+    return orderItem && orderItem.schedule && orderItem.schedule.kind;
+  });
+  if (stages.some((stage) => !stage)) return null;
+  return stages.every((stage) => stage === stages[0]) ? stages[0] : 'MIXED';
+};
+
 /** Lines of a request that no voucher holds yet, each with its vendor. */
 const pendingLines = (request) => {
   if (request.kind === PAYMENT_REQUEST_KIND.DP) {
@@ -80,4 +92,4 @@ const vendorTotalsOf = (request) => {
   return [...totals.values()];
 };
 
-module.exports = { pendingLines, vendorsOf, voucherIdsOf, statusFromVouchers, vendorTotalsOf };
+module.exports = { pendingLines, vendorsOf, voucherIdsOf, statusFromVouchers, vendorTotalsOf, sourceStageOfBill };
