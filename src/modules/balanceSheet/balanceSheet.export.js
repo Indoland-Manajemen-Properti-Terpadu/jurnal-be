@@ -6,7 +6,7 @@ const ExcelJS = require('exceljs');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney, excelMoneyFormat } = require('../../utils/money');
+const { formatSignedMoney, excelSignedMoneyFormat } = require('../../utils/money');
 const { ROW, buildRows, columnsOf, periodLabel, formatPercent, footerNote } = require('./balanceSheet.rows');
 
 const escapeHtml = (value) =>
@@ -20,16 +20,16 @@ const escapeHtml = (value) =>
 const fileName = (report, ext) => `balance-sheet-${report.endDate.replace(/-/g, '')}.${ext}`;
 
 /** Negative amounts in brackets, zero as a dash: `(27.522.500,00)`. */
-const formatAmount = (value, precision) => {
+const formatAmount = (value, precision, negativeFormat) => {
   if (value === null || value === undefined) return '';
   if (value === 0) return '-';
-  return value < 0 ? `(${formatMoney(-value, precision)})` : formatMoney(value, precision);
+  return formatSignedMoney(value, precision, negativeFormat);
 };
 
-const cellText = (column, amounts, precision) => {
+const cellText = (column, amounts, precision, negativeFormat) => {
   if (!amounts || amounts[column.key] === undefined) return '';
   if (column.key === 'changePercent') return formatPercent(amounts.changePercent);
-  return formatAmount(amounts[column.key], precision);
+  return formatAmount(amounts[column.key], precision, negativeFormat);
 };
 
 const isNegative = (column, amounts) => Boolean(amounts) && column.key !== 'changePercent' && amounts[column.key] < 0;
@@ -49,7 +49,9 @@ const toHtml = (report, companyName) => {
           ]
             .filter(Boolean)
             .join(' ');
-          return `<td class="${css}">${escapeHtml(cellText(column, row.amounts, report.precision))}</td>`;
+          return `<td class="${css}">${escapeHtml(
+            cellText(column, row.amounts, report.precision, report.negativeFormat)
+          )}</td>`;
         })
         .join('');
       return `<tr class="${row.type}"><td class="code">${escapeHtml(row.code)}</td><td style="padding-left: ${
@@ -108,7 +110,7 @@ const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } }
 const toXlsx = async (report, companyName, exportedAt = new Date()) => {
   const columns = columnsOf(report);
   const lastColumn = columns.length + 2;
-  const money = `${excelMoneyFormat(report.precision)};[Red](${excelMoneyFormat(report.precision)});"-"`;
+  const money = excelSignedMoneyFormat(report.precision, report.negativeFormat);
 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Neraca', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }] });

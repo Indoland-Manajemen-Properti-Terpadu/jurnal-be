@@ -3,7 +3,7 @@ const XLSX = require('xlsx');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney, formatSheetMoney } = require('../../utils/money');
+const { formatSignedMoney, formatSheetMoney } = require('../../utils/money');
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -64,7 +64,7 @@ const toHtml = (report, companyName) => {
     .map(
       (row) =>
         `<tr class="${row.kind}"><td>${escapeHtml(row.number)}</td><td>${escapeHtml(row.name)}</td><td class="right">${
-          row.amount === null ? '' : formatMoney(row.amount, report.precision)
+          row.amount === null ? '' : formatSignedMoney(row.amount, report.precision, report.negativeFormat)
         }</td></tr>`
     )
     .join('');
@@ -99,7 +99,7 @@ const toXlsx = (report, companyName) => {
     ['Account Number', 'Keterangan', 'Jumlah'],
     ...tableRows(report),
   ];
-  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheet), report.precision);
+  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(sheet), report.precision, report.negativeFormat);
   ws['!cols'] = [{ wch: 16 }, { wch: 45 }, { wch: 20 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Perubahan modal');

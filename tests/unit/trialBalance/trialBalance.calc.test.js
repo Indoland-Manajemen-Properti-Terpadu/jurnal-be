@@ -89,3 +89,99 @@ describe('trialBalance.calc', () => {
     expect(entry('rev').opening).toEqual({ debit: null, credit: 0 }); // revenue without opening balance
   });
 });
+
+describe('trialBalance.calc PRO-135 statement', () => {
+  // required here so the file head stays the same
+  // eslint-disable-next-line global-require
+  const { buildStatement } = require('../../../src/modules/trialBalance/trialBalance.calc');
+  const chart = [
+    acc('cash', '1-10001', { categoryID: 'KB', name: 'Kas & Bank', isDebit: true }),
+    acc('retained', '3-10002', { categoryID: 'EKU', name: 'Ekuitas', isDebit: false }),
+    acc('rev', '4-10001', { categoryID: 'PDP', name: 'Pendapatan', isDebit: false }),
+    acc('idle', '1-10009', { categoryID: 'KB', name: 'Kas & Bank', isDebit: true }),
+  ];
+  // 2025 revenue 300 (earlier year), 2026 revenue 200 before the period, 100 in the period
+  const opening = map({ cash: { debit: 500, credit: 0 }, rev: { debit: 0, credit: 500 } });
+  const prior = map({ rev: { debit: 0, credit: 300 } });
+  const period = map({ cash: { debit: 100, credit: 0 }, rev: { debit: 0, credit: 100 } });
+  const run = (extra) =>
+    buildStatement({ accounts: chart, openingById: opening, periodById: period, priorYearById: prior, ...extra });
+
+  test('profit & loss opens since 1 January and the earlier years move to Laba Ditahan', () => {
+    const rows = run().groups.flatMap((g) => g.rows);
+    const row = (code) => rows.find((r) => r.code === code);
+    expect([row('4-10001').open_credit, row('4-10001').close_credit]).toEqual([200, 300]);
+    expect(row('3-10002').open_credit).toBe(300);
+    expect(row('3-10002').open_debit).toBe(0);
+  });
+
+  test('the three column pairs balance and the movement keeps both sides', () => {
+    const { totals, selisih } = run();
+    expect(selisih).toEqual({ open: 0, move: 0, close: 0 });
+    expect(totals).toMatchObject({ open_debit: 500, open_credit: 500, debit: 100, credit: 100 });
+  });
+
+  test('accounts without an amount only show with allAccounts', () => {
+    expect(
+      run()
+        .groups.flatMap((g) => g.rows)
+        .map((r) => r.code)
+    ).not.toContain('1-10009');
+    expect(
+      run({ allAccounts: true })
+        .groups.flatMap((g) => g.rows)
+        .map((r) => r.code)
+    ).toContain('1-10009');
+  });
+
+  test('legacy columns use the same opening', () => {
+    const legacy = buildTrialBalance({ accounts: chart, openingById: opening, periodById: period, priorYearById: prior });
+    expect(legacy.totals.opening).toEqual({ debit: 500, credit: 500 });
+  });
+});
+
+describe('trialBalance.export PRO-135', () => {
+  const XLSX = require('xlsx'); // eslint-disable-line global-require
+  const exporter = require('../../../src/modules/trialBalance/trialBalance.export'); // eslint-disable-line global-require
+  const { buildStatement } = require('../../../src/modules/trialBalance/trialBalance.calc'); // eslint-disable-line global-require
+  const chart = [
+    acc('cash', '1-10001', { categoryID: 'KB', name: 'Kas & Bank', isDebit: true }),
+    acc('rev', '4-10001', { categoryID: 'PDP', name: 'Pendapatan', isDebit: false }),
+  ];
+  const statement = buildStatement({
+    accounts: chart,
+    openingById: map({ cash: { debit: 500, credit: 0 }, rev: { debit: 0, credit: 500 } }),
+    periodById: map({ cash: { debit: 100, credit: 0 }, rev: { debit: 0, credit: 100 } }),
+  });
+  const report = {
+    precision: 2,
+    companyName: 'PT Contoh',
+    statement: { from: '2026-11-01', to: '2026-11-30', journal_count: 2, modules: {}, ...statement },
+  };
+
+  test('file name, kop and footnote', () => {
+    expect(exporter.fileName(report, 'xlsx')).toBe('neraca-saldo-2026-11-01_2026-11-30.xlsx');
+    const html = exporter.toHtml(report);
+    expect(html).toContain('PT Contoh');
+    expect(html).toContain('Neraca Saldo');
+    expect(html).toContain('Dihitung dari 2 jurnal antara 1 Nov 2026 dan 30 Nov 2026.');
+    expect(html).toContain('Total Kas &amp; Bank');
+  });
+
+  test('ringkas has one row per category, rinci also the accounts', async () => {
+    const rinci = await exporter.toCsv(report);
+    const ringkas = await exporter.toCsv(report, { mode: 'ringkas' });
+    expect(rinci).toContain('1-10001');
+    expect(ringkas).not.toContain('1-10001');
+    expect(ringkas).toContain('Kas & Bank (1 akun)');
+    expect(rinci).toContain('Total,500.00,500.00,100.00,100.00,600.00,600.00');
+  });
+
+  test('excel carries numbers with the money format', () => {
+    const ws = XLSX.read(exporter.toXlsx(report), { type: 'buffer', cellNF: true }).Sheets['Neraca Saldo'];
+    expect(ws.A5.v).toBe('Kode');
+    expect(ws.C5.v).toBe('Saldo awal');
+    expect(ws.A8.v).toBe('1-10001');
+    expect(ws.C8.z).toBe('#,##0.00;[Red](#,##0.00);"-"');
+  });
+});

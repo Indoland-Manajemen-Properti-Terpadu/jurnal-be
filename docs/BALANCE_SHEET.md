@@ -6,16 +6,21 @@ Kode: `src/modules/balanceSheet/` (service: `balanceSheet.service.js`).
 
 | Item | Nilai |
 | --- | --- |
-| Route | `GET /balance-sheet` (v1) |
-| Parameter | `endDate` (alias `date`), tanggal cutoff |
+| Route | `GET /v1/reports/balance-sheet` (export: `/export/pdf`, `/export/xlsx`, `/export/csv`, print: `/print`) |
+| Tanggal posisi | `endDate` atau `date` (format `YYYY-MM-DD`); `as_of` diterima sebagai alias lama |
+| Awal periode | `startDate` opsional, default tanggal 1 pada bulan `endDate`; dipakai di judul dan hitungan pembanding |
+| Pembanding | `compare=none\|previous_period\|previous_year\|custom`; untuk `custom` wajib `compareStartDate` dan `compareEndDate` |
+| Alias pembanding lama | `compare_as_of=YYYY-MM-DD` setara `compare=custom` dengan awal tanggal 1 pada bulan pembanding; jangan dikirim bersama `compare` |
+| Opsi tampilan | `showZero` dan `summary` (boolean, default `false`) |
 | Site | diambil dari `req.site.id` |
 | Hak akses | `auth()` + `menuAccess(MENU.GENLEDGER_BB, READ)` |
 
 Neraca adalah **posisi per tanggal** (bukan rentang). Semua jurnal dari awal data sampai akhir hari `endDate` (23:59:59.999) dihitung.
+Contoh: `GET /v1/reports/balance-sheet?date=2026-11-04` menampilkan posisi per 4 November. UI boleh menampilkan `startDate`–`endDate`, tetapi saldo ditentukan oleh `endDate`. Perbandingan memakai saldo pada `comparison.endDate`.
 
 ## 2. Sumber data
 
-Hanya satu koleksi: `JournalTransactionDetail` (baris debit/kredit jurnal).
+Saldo akun dibaca dari `JournalTransactionDetail` (baris debit/kredit jurnal). Akun, kategori, pengaturan site, jumlah jurnal, dan laba/rugi dibaca untuk menyusun rincian serta ringkasan laporan.
 
 Filter baris: `site` sama, `deleted: false`, `transactionDate <= endDate`.
 
@@ -31,15 +36,15 @@ Catatan:
 3. **Tentukan section** dari `categoryID` (tabel 4).
 4. **Hitung saldo** sesuai section (tabel 5).
 5. **Kelompokkan tampilan**: aset lancar, aset tidak lancar, depresiasi/amortisasi, kewajiban, ekuitas.
-6. **Pendapatan dan beban tidak ditampilkan per akun.** Keduanya dijumlah menjadi laba bersih, lalu ditambahkan ke ekuitas sebagai satu baris "Laba Tahun Berjalan".
+6. **Pendapatan dan beban tidak ditampilkan per akun.** Labanya ditampilkan pada ekuitas sebagai "Laba Tahun Berjalan"; laba periode lalu yang belum ditutup ditampilkan pada baris terpisah.
 
 ## 4. Pemetaan kategori ke section
 
 | Section | `categoryID` | Keterangan |
 | --- | --- | --- |
 | Aset lancar | `KB`, `AR`, `PSD`, `ALL` | Kas & Bank, Akun Piutang, Persediaan, Aktiva Lancar Lainnya |
-| Aset tidak lancar | `AT` | Aktiva Tetap |
-| Depresiasi & Amortisasi | `DA`, `ALN` | lihat catatan 8.1 |
+| Aset tidak lancar | `AT`, `ALN` | Aktiva Tetap, Aktiva Lainnya |
+| Depresiasi & Amortisasi | `DA` | saldo normal kredit mengurangi total aset |
 | Kewajiban | `AP`, `KLL`, `KJP` | Akun Hutang, Kewajiban Lancar Lainnya, Kewajiban Jangka Panjang |
 | Ekuitas | `EKU` | Ekuitas |
 | Pendapatan | `PDP`, `PLN` | hanya untuk laba bersih |
@@ -61,7 +66,9 @@ Akun kontra, misalnya akumulasi penyusutan (kategori `DA`, normal kredit), otoma
 
 ```
 netProfit            = Σ saldo pendapatan − Σ saldo beban
-Ekuitas              = Σ akun ekuitas + netProfit   (baris "Laba Tahun Berjalan", tanpa accountId)
+currentYearProfit    = laba/rugi tahun berjalan sampai endDate
+priorYearProfit      = netProfit − currentYearProfit (laba periode lalu yang belum ditutup)
+Ekuitas              = Σ akun ekuitas + currentYearProfit + priorYearProfit
 
 totalCurrentAssets   = Σ aset lancar
 totalNonCurrentAssets= Σ aset tidak lancar
@@ -81,28 +88,37 @@ Persamaan **`totalAssets = totalLiabilities + totalEquity`** selalu terpenuhi se
 
 ## 7. Bentuk respons
 
+Contoh potongan respons sukses (rincian `assets`, `liabilities`, `equity`, dan `totals` tetap ada di dalam `data`):
+
 ```json
 {
-  "endDate": "2026-12-31",
-  "assets": {
-    "currentAssets": [{ "accountId", "accountNumber", "accountName", "categoryId", "categoryName", "balance" }],
-    "nonCurrentAssets": [],
-    "depreciationAmortization": [],
-    "totalCurrentAssets": 0,
-    "totalNonCurrentAssets": 0,
-    "totalDepreciationAmortization": 0
-  },
-  "liabilities": [],
-  "equity": [],
-  "totalAssets": 0,
-  "totalLiabilities": 0,
-  "totalEquity": 0
+  "code": 200,
+  "message": "Get balance sheet success",
+  "data": {
+    "startDate": "2026-12-01",
+    "endDate": "2026-12-31",
+    "precision": 2,
+    "negativeFormat": "parentheses",
+    "filters": { "showZero": false, "summary": false, "compare": "none" },
+    "journalCount": 0,
+    "comparison": null,
+    "currentYearProfit": 0,
+    "priorYearProfit": 0,
+    "overdrafts": [],
+    "unmapped": [],
+    "totalAssets": 0,
+    "totalLiabilities": 0,
+    "totalEquity": 0,
+    "totalLiabilitiesAndEquity": 0
+  }
 }
 ```
 
+`overdrafts` berisi akun bank yang saldonya negatif pada tanggal posisi, direklasifikasi menjadi kewajiban Cerukan Bank. Setiap item berisi `accountNumber`, `accountName`, dan `balance` positif. Baris ekuitas "Laba Tahun Berjalan" memiliki `derived: true` agar FE dapat membuka rincian laba; baris laba periode lalu memiliki `derived: false`.
+`unmapped` berisi akun bersaldo nonnol dengan kategori yang tidak dikenali. Akun tetap ikut laporan sesuai fallback `isDebit` yang berlaku saat ini, sementara FE menampilkan peringatan untuk memperbaiki kategorinya.
+
 ## 8. Catatan dan keterbatasan saat ini
 
-1. **`ALN` (Aktiva Lainnya) masuk blok Depresiasi & Amortisasi.** `ALN` bersaldo normal debit dan bukan depresiasi, jadi hanya tampilan dan subtotal blok yang keliru. Total aset tidak terpengaruh.
-2. **"Laba Tahun Berjalan" bersifat kumulatif** dari awal data sampai `endDate` untuk periode yang belum ditutup, bukan per tahun buku. Jika beberapa tahun belum ditutup, labanya tergabung.
-3. **Tidak ada pembulatan** (`round2`) pada penjumlahan, dan respons tidak membawa penanda seimbang atau selisih. Selisih float sangat kecil dapat muncul.
-4. **Belum ada tes otomatis** untuk modul ini.
+1. Kategori yang tidak dikenali tetap dihitung pada aset lancar atau kewajiban jangka pendek menurut `isDebit`, dan dicantumkan di `unmapped` agar pengguna dapat memperbaiki kategori akun.
+2. Laba yang belum ditutup dari tahun sebelumnya masuk `priorYearProfit`; laba tahun berjalan masuk `currentYearProfit`. Keduanya juga muncul sebagai baris ekuitas terpisah.
+3. Nilai uang dalam respons dibulatkan sesuai `precision` site. Respons tidak membawa penanda seimbang atau selisih; klien dapat membandingkan `totalAssets` dengan `totalLiabilitiesAndEquity`.

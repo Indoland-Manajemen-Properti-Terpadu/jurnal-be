@@ -51,7 +51,7 @@ const formatPercent = (value) => {
 const footerNote = (report, exportedAt = null) => {
   const parts = [
     `Dihitung dari ${report.journalCount} jurnal sampai ${formatDateId(report.endDate)}.`,
-    'Angka dalam kurung berarti minus.',
+    report.negativeFormat === 'minus' ? 'Angka bertanda minus berarti negatif.' : 'Angka dalam kurung berarti minus.',
   ];
   const hasOverdraft = [...report.liabilities, ...report.categories].some((item) => item.reclassified);
   if (hasOverdraft)

@@ -100,6 +100,33 @@ describe('buildPeriodLines', () => {
 });
 
 describe('buildBalanceSheet', () => {
+  test('separates current-year profit from unclosed earlier profit without changing equity total', () => {
+    const report = buildBalanceSheet({ current: { ...october, netProfit: 700, currentYearProfit: 500 }, precision: 2 });
+    expect(report.equity).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ accountName: 'Laba Tahun Berjalan', balance: 500, derived: true }),
+        expect.objectContaining({ accountName: 'Laba Periode Lalu (belum ditutup)', balance: 200, derived: false }),
+      ])
+    );
+    expect(report.totalEquity).toBe(2700);
+  });
+
+  test('comparison keeps both profit lines distinct', () => {
+    const report = buildBalanceSheet({
+      current: { ...october, netProfit: 700, currentYearProfit: 500 },
+      compare: { ...september, netProfit: 250, currentYearProfit: 100 },
+      precision: 2,
+    });
+    expect(report.equity.find((line) => line.accountName === 'Laba Tahun Berjalan')).toMatchObject({
+      balance: 500,
+      compareBalance: 100,
+    });
+    expect(report.equity.find((line) => line.accountName === 'Laba Periode Lalu (belum ditutup)')).toMatchObject({
+      balance: 200,
+      compareBalance: 150,
+    });
+  });
+
   test('without comparison: totals balance, no comparison fields', () => {
     const report = buildBalanceSheet({ current: october, precision: 2 });
     expect(report.totalAssets).toBe(3500);
@@ -143,6 +170,34 @@ describe('buildBalanceSheet', () => {
     });
     expect(report.assets.currentAssets[0]).toMatchObject({ balance: 100, compareBalance: 0 });
     expect(report.liabilities[0]).toMatchObject({ balance: 0, compareBalance: 50, reclassified: true });
+    expect(report.overdrafts).toEqual([]);
+  });
+
+  test('current bank overdrafts appear in the FE callout with positive rounded balances', () => {
+    const report = buildBalanceSheet({
+      current: period({ bank: { debit: 0, credit: 50.125 }, bank2: { debit: 0, credit: 25 } }),
+      precision: 2,
+      summary: true,
+    });
+    expect(report.overdrafts).toEqual([
+      { accountNumber: '1-10001', accountName: 'Akun bank', balance: 50.13 },
+      { accountNumber: '1-10002', accountName: 'Akun bank2', balance: 25 },
+    ]);
+    expect(report.totalLiabilities).toBe(75.13);
+  });
+
+  test('accounts with unknown categories appear in the FE warning without changing the report totals', () => {
+    const unknown = account('unknown', '1-99999', 'other');
+    const current = buildPeriodLines({
+      accounts: [unknown],
+      categoriesById: new Map([['other', { categoryID: 'OTHER', name: 'Kategori Baru', isDebit: true }]]),
+      totalsById: new Map([['unknown', { debit: 125, credit: 0 }]]),
+      headPathOf: () => [],
+    });
+    const report = buildBalanceSheet({ current, precision: 2 });
+    expect(report.unmapped).toEqual([{ accountNumber: '1-99999', accountName: 'Akun unknown', balance: 125 }]);
+    expect(report.assets.currentAssets[0].balance).toBe(125);
+    expect(report.totalAssets).toBe(125);
   });
 
   test('zero balances are hidden unless showZero is on', () => {

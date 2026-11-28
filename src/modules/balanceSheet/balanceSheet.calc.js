@@ -17,8 +17,16 @@ const EQUITY_CATEGORY_IDS = ['EKU'];
 const REVENUE_CATEGORY_IDS = ['PDP', 'PLN'];
 const EXPENSE_CATEGORY_IDS = ['HPP', 'BOP', 'BLN'];
 const BANK_CATEGORY_ID = 'KB';
+const MAPPED_CATEGORY_IDS = new Set([
+  ...ASSET_CATEGORY_IDS,
+  ...LIABILITY_CATEGORY_IDS,
+  ...EQUITY_CATEGORY_IDS,
+  ...REVENUE_CATEGORY_IDS,
+  ...EXPENSE_CATEGORY_IDS,
+]);
 const OVERDRAFT_CATEGORY_NAME = 'Cerukan Bank';
 const NET_PROFIT = { categoryId: 'EKU', categoryName: 'Ekuitas', accountName: 'Laba Tahun Berjalan' };
+const EARLIER_PROFIT_NAME = 'Laba Periode Lalu (belum ditutup)';
 
 /** Blocks of the balance sheet, in the order they are shown. */
 const GROUP = {
@@ -165,6 +173,7 @@ const buildPeriodLines = ({ accounts, categoriesById, totalsById, headPathOf, in
       accountName: account.name,
       categoryId,
       categoryName: (category && category.name) || null,
+      unmapped: !MAPPED_CATEGORY_IDS.has(categoryId),
       section,
       balance,
       reclassified: false,
@@ -190,30 +199,40 @@ const buildPeriodLines = ({ accounts, categoriesById, totalsById, headPathOf, in
   return { lines, netProfit: revenue - expense };
 };
 
-const lineKey = (line) => `${line.group}:${line.accountId === null ? 'net-profit' : String(line.accountId)}`;
+const lineKey = (line) => `${line.group}:${line.accountId === null ? line.accountName : String(line.accountId)}`;
 
 /** Net profit of the year as the last line of the equity. */
-const netProfitLine = (balance) => ({
+const netProfitLine = (balance, accountName = NET_PROFIT.accountName) => ({
   accountId: null,
   accountNumber: null,
-  accountName: NET_PROFIT.accountName,
+  accountName,
   categoryId: NET_PROFIT.categoryId,
   categoryName: NET_PROFIT.categoryName,
   section: 'equity',
   group: GROUP.EQUITY,
   balance,
+  derived: accountName === NET_PROFIT.accountName,
   reclassified: false,
   headPath: [],
   ...headFields([]),
 });
+
+/** Separate this year's profit from earlier periods that have not been closed. */
+const profitLines = (period, precision) => {
+  const currentYear = period.currentYearProfit === undefined ? period.netProfit : period.currentYearProfit;
+  const earlier = period.netProfit - currentYear;
+  const lines = [netProfitLine(currentYear)];
+  if (roundMoney(earlier, precision) !== 0) lines.push(netProfitLine(earlier, EARLIER_PROFIT_NAME));
+  return lines;
+};
 
 /**
  * Lines of the report date with the balance of the same line on the comparison date (0 when it has none there, and
  * lines that only exist on the comparison date come with balance 0).
  * @returns {Array<Object>} lines with `balance` and `compareBalance`
  */
-const mergePeriods = (current, compare) => {
-  const withNet = (period) => [...period.lines, netProfitLine(period.netProfit)];
+const mergePeriods = (current, compare, precision) => {
+  const withNet = (period) => [...period.lines, ...profitLines(period, precision)];
   const compareByKey = new Map(withNet(compare).map((line) => [lineKey(line), line]));
   const seen = new Set();
   const merged = withNet(current).map((line) => {
@@ -298,8 +317,8 @@ const buildCategories = (lines) => {
 const buildBalanceSheet = ({ current, compare = null, precision, showZero = false, summary = false }) => {
   const hasCompare = Boolean(compare);
   const merged = hasCompare
-    ? mergePeriods(current, compare)
-    : [...current.lines, netProfitLine(current.netProfit)].map((line) => ({ ...line }));
+    ? mergePeriods(current, compare, precision)
+    : [...current.lines, ...profitLines(current, precision)].map((line) => ({ ...line }));
   merged.sort(byAccountNumber);
 
   // totals add up the raw balances; every amount is rounded to the precision of the site only when it is shown
@@ -334,6 +353,20 @@ const buildBalanceSheet = ({ current, compare = null, precision, showZero = fals
       ? []
       : visible.filter((line) => groups.includes(line.group)).map((line) => withAmounts(line, precision, hasCompare));
   const visibleHeads = summary ? [] : headTotals.filter((head) => showZero || !isZero(head, precision));
+  const overdrafts = merged
+    .filter((line) => line.reclassified && roundMoney(line.balance, precision) > 0)
+    .map(({ accountNumber, accountName, balance }) => ({
+      accountNumber,
+      accountName,
+      balance: roundMoney(balance, precision),
+    }));
+  const unmapped = merged
+    .filter((line) => line.unmapped && roundMoney(line.balance, precision) !== 0)
+    .map(({ accountNumber, accountName, balance }) => ({
+      accountNumber,
+      accountName,
+      balance: roundMoney(balance, precision),
+    }));
 
   return {
     assets: {
@@ -348,6 +381,8 @@ const buildBalanceSheet = ({ current, compare = null, precision, showZero = fals
     equity: stripCompare(shown([GROUP.EQUITY])),
     headAccounts: stripCompare(visibleHeads.map((head) => withAmounts(head, precision, hasCompare))),
     categories: stripCompare(categories),
+    overdrafts,
+    unmapped,
     totalAssets: totals.assets.balance,
     totalLiabilities: totals.liabilities.balance,
     totalEquity: totals.equity.balance,

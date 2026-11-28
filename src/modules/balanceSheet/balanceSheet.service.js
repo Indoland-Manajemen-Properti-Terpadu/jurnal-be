@@ -7,6 +7,8 @@ const { JournalTransaction } = require('../journal/journal.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const settingService = require('../setting/setting.service');
+const profitLossService = require('../profitLoss/profitLoss.service');
+const { roundMoney } = require('../../utils/money');
 const { headPathResolver, buildPeriodLines, buildBalanceSheet } = require('./balanceSheet.calc');
 const { COMPARE, resolveComparison, defaultStartDate } = require('./balanceSheet.compare');
 
@@ -27,6 +29,19 @@ const loadTotals = async (siteId, cutoffDate) => {
 
 const countJournals = (siteId, cutoffDate) =>
   JournalTransaction.countDocuments({ site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } });
+
+/** Keep the equity profit lines consistent with the income statement at each cut-off. */
+const withProfit = async (period, site, cutoffDate) => {
+  const [netProfit, currentYearProfit] = await Promise.all([
+    profitLossService.getNetProfit({ site, endDate: cutoffDate, includeClosing: true }),
+    profitLossService.getNetProfit({
+      site,
+      startDate: moment(cutoffDate).startOf('year').toDate(),
+      endDate: cutoffDate,
+    }),
+  ]);
+  return { ...period, netProfit, currentYearProfit };
+};
 
 /**
  * Balance sheet up to `endDate`, optionally compared with another date.
@@ -78,8 +93,8 @@ module.exports.getBalanceSheet = async ({
     throw new ApiError(httpStatus.BAD_REQUEST, error.message);
   }
 
-  const [precision, accounts, categories, totals, journalCount] = await Promise.all([
-    settingService.getDecimalPrecision(site),
+  const [{ precision, negativeFormat }, accounts, categories, totals, journalCount] = await Promise.all([
+    settingService.getReportNumberFormat(site),
     Account.find({ site: siteId, deleted: false }, 'accountNumber name category subAccount isArchived')
       .setOptions({ autopopulate: false })
       .lean(),
@@ -108,12 +123,23 @@ module.exports.getBalanceSheet = async ({
     compareJournalCount = journals;
   }
 
-  const report = buildBalanceSheet({ current: linesOf(totals), compare: compareLines, precision, showZero, summary });
+  const [currentPeriod, comparePeriod] = await Promise.all([
+    withProfit(linesOf(totals), site, cutoffDate),
+    comparison ? withProfit(compareLines, site, comparison.endDate) : null,
+  ]);
+  const report = buildBalanceSheet({
+    current: currentPeriod,
+    compare: comparePeriod,
+    precision,
+    showZero,
+    summary,
+  });
 
   return {
     startDate: moment(periodStart).format('YYYY-MM-DD'),
     endDate: moment(cutoffDate).format('YYYY-MM-DD'),
     precision,
+    negativeFormat,
     filters: { showZero, summary, compare },
     journalCount,
     comparison: comparison
@@ -125,5 +151,7 @@ module.exports.getBalanceSheet = async ({
         }
       : null,
     ...report,
+    currentYearProfit: roundMoney(currentPeriod.currentYearProfit, precision),
+    priorYearProfit: roundMoney(currentPeriod.netProfit - currentPeriod.currentYearProfit, precision),
   };
 };

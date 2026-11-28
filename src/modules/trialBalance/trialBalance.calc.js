@@ -18,8 +18,13 @@ const COLUMN = {
 };
 const COLUMNS = Object.values(COLUMN);
 
+// Laba Ditahan: the profit & loss of earlier years that no closing journal has moved yet is part of its opening balance
+const RETAINED_EARNINGS_NUMBER = '3-10002';
+const UNCATEGORIZED = 'Tanpa kategori';
+
 const ZERO = { debit: 0, credit: 0 };
 const raw = (value) => value;
+const AMOUNTS = ['open_debit', 'open_credit', 'debit', 'credit', 'close_debit', 'close_credit'];
 
 /**
  * @param {number} net signed net (debit - credit)
@@ -56,17 +61,51 @@ const accountInfo = (account) => ({
 const net = (totals) => (totals ? (totals.debit || 0) - (totals.credit || 0) : 0);
 
 /**
+ * Opening nets per account (§3.2): a balance sheet account carries every posting before the period; a profit & loss
+ * account only those since 1 January, and what the earlier years left on them moves to Laba Ditahan, so the opening
+ * stays balanced and equals the balance sheet.
+ * @param {Map<string, {debit: number, credit: number}>} priorYearById postings before 1 January of the period's year
+ * @returns {Map<string, number>} signed net (debit - credit) per account id
+ */
+const openingNets = (accounts, openingById, priorYearById) => {
+  const nets = new Map();
+  let earlierProfit = 0;
+  accounts.forEach((account) => {
+    const id = String(account._id);
+    let value = net(openingById.get(id));
+    if (isProfitLoss(account)) {
+      const earlier = net(priorYearById && priorYearById.get(id));
+      value -= earlier;
+      earlierProfit += earlier;
+    }
+    nets.set(id, value);
+  });
+  const retained = accounts.find((account) => account.accountNumber === RETAINED_EARNINGS_NUMBER);
+  if (retained) nets.set(String(retained._id), nets.get(String(retained._id)) + earlierProfit);
+  return nets;
+};
+
+/**
  * @param {Object} params
  * @param {Array<Object>} params.accounts accounts of the site (all of them: heads need their sub accounts) with
  *   `_id`, `accountNumber`, `name`, `category`, `isContra`, `subAccount`
  * @param {Map<string, {debit: number, credit: number}>} params.openingById postings before the period, per account
  * @param {Map<string, {debit: number, credit: number}>} params.periodById postings in the period, per account
+ * @param {Map<string, {debit: number, credit: number}>} [params.priorYearById] postings before 1 January of the
+ *   period's year, per account (§3.2); without it the profit & loss accounts keep every earlier posting
  * @param {string[]} [params.accountIds] only these accounts; a head account stands for itself and its sub accounts
  * @param {number} [params.precision=2] decimal places of the amounts (general settings); the totals add up the raw
  *   amounts and are rounded at the end
  * @returns {{entries: Array<Object>, totals: Object, balancing: Object, profit: number}}
  */
-const buildTrialBalance = ({ accounts, openingById, periodById, accountIds, precision = DEFAULT_PRECISION }) => {
+const buildTrialBalance = ({
+  accounts,
+  openingById,
+  periodById,
+  priorYearById,
+  accountIds,
+  precision = DEFAULT_PRECISION,
+}) => {
   const round = (value) => roundMoney(value, precision);
   const sorted = [...accounts].sort((a, b) =>
     String(a.accountNumber).localeCompare(String(b.accountNumber), undefined, { numeric: true })
@@ -81,8 +120,9 @@ const buildTrialBalance = ({ accounts, openingById, periodById, accountIds, prec
   }
 
   // own nets of an account, and the nets of a head: its own plus those of all its sub accounts
+  const openings = openingNets(sorted, openingById, priorYearById);
   const own = (account) => ({
-    [COLUMN.OPENING]: net(openingById.get(key(account))),
+    [COLUMN.OPENING]: openings.get(key(account)),
     [COLUMN.MOVEMENT]: net(periodById.get(key(account))),
   });
   const withClosing = (nets) => ({ ...nets, [COLUMN.CLOSING]: nets[COLUMN.OPENING] + nets[COLUMN.MOVEMENT] });
@@ -148,4 +188,80 @@ const buildTrialBalance = ({ accounts, openingById, periodById, accountIds, prec
   return { entries, totals, balancing, profit };
 };
 
-module.exports = { COLUMN, COLUMNS, buildTrialBalance };
+/**
+ * The report of §4.1: one row per account (heads are left out, their sub accounts are the rows) in groups per
+ * category (a head account only when it carries postings of its own), opening and closing balance written on one side, the movement as posted on both sides.
+ * @param {Object} params same as `buildTrialBalance`, plus
+ * @param {Map<string, number>} [params.linesById] journal lines of the period per account
+ * @param {boolean} [params.allAccounts=false] every account, also those without any amount
+ * @returns {{groups: Array<Object>, totals: Object, selisih: Object}}
+ */
+const buildStatement = ({
+  accounts,
+  openingById,
+  periodById,
+  priorYearById,
+  linesById = new Map(),
+  accountIds,
+  allAccounts = false,
+  precision = DEFAULT_PRECISION,
+}) => {
+  const round = (value) => roundMoney(value, precision);
+  const openings = openingNets(accounts, openingById, priorYearById);
+  const { childrenOf } = buildAccountTree(accounts);
+  let wanted = null;
+  if (accountIds && accountIds.length > 0) {
+    wanted = new Set(accountIds.flatMap((id) => [String(id), ...getDescendantIds(id, childrenOf)]));
+  }
+  const compareNumber = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+
+  const rows = accounts
+    // a head only groups its sub accounts; one that carries postings of its own stays, or the totals would lose them
+    .filter((account) => {
+      const id = String(account._id);
+      const posted = openings.get(id) !== 0 || net(periodById.get(id)) !== 0 || (periodById.get(id) || ZERO).debit !== 0;
+      return (!isHeadAccount(account) || posted) && (!wanted || wanted.has(id));
+    })
+    .sort((a, b) => compareNumber(a.accountNumber, b.accountNumber))
+    .map((account) => {
+      const id = String(account._id);
+      const movement = periodById.get(id) || ZERO;
+      const open = split(openings.get(id), round);
+      const close = split(openings.get(id) + net(movement), round);
+      return {
+        id: String(account._id),
+        code: account.accountNumber,
+        name: account.name,
+        category: (account.category && account.category.name) || UNCATEGORIZED,
+        lines: linesById.get(id) || 0,
+        open_debit: open.debit,
+        open_credit: open.credit,
+        debit: round(movement.debit || 0),
+        credit: round(movement.credit || 0),
+        close_debit: close.debit,
+        close_credit: close.credit,
+      };
+    })
+    .filter((row) => allAccounts || AMOUNTS.some((field) => row[field] !== 0));
+
+  const sum = (list) => Object.fromEntries(AMOUNTS.map((f) => [f, round(list.reduce((t, r) => t + r[f], 0))]));
+  // groups in the order of the chart of accounts: by the first account number of the category
+  const order = [];
+  rows.forEach((row) => {
+    if (!order.includes(row.category)) order.push(row.category);
+  });
+  order.sort((a, b) => (a === UNCATEGORIZED) - (b === UNCATEGORIZED));
+  const groups = order.map((label) => {
+    const list = rows.filter((row) => row.category === label);
+    return { key: label, label, rows: list, ...sum(list) };
+  });
+  const totals = sum(rows);
+  const selisih = {
+    open: round(totals.open_debit - totals.open_credit),
+    move: round(totals.debit - totals.credit),
+    close: round(totals.close_debit - totals.close_credit),
+  };
+  return { groups, totals, selisih };
+};
+
+module.exports = { COLUMN, COLUMNS, RETAINED_EARNINGS_NUMBER, buildTrialBalance, buildStatement };

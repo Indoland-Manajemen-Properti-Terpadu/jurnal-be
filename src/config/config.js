@@ -46,6 +46,9 @@ const envVarsSchema = Joi.object()
       .default(false)
       .description('send the stack trace in error answers (local development only)'),
     TRUST_PROXY: Joi.number().integer().min(0).description('number of reverse proxy hops in front of the app'),
+    INCOME_TAX_ACCOUNT_NUMBERS: Joi.string()
+      .allow('')
+      .description('comma separated account numbers of the income tax expense section of the profit & loss'),
   })
   .unknown();
 
@@ -111,4 +114,10 @@ module.exports = {
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean),
   trustProxy: envVars.TRUST_PROXY,
+  // PSAK 46: current and deferred income tax are shown after the profit before income tax; final income tax (8-20004)
+  // is not one of them. Empty = the default of the chart of accounts (8-20002, 8-20003).
+  incomeTaxAccountNumbers: (envVars.INCOME_TAX_ACCOUNT_NUMBERS || '')
+    .split(',')
+    .map((number) => number.trim())
+    .filter(Boolean),
 };
