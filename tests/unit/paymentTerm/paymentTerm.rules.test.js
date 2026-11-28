@@ -3,6 +3,7 @@ const {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  isGoodsCompatibleTerm,
   SIMPLE_TERM_FILTER,
 } = require('../../../src/modules/paymentTerm/paymentTerm.rules');
 
@@ -208,6 +209,21 @@ describe('optionAppliesTo', () => {
     expect(optionAppliesTo('goods')).toEqual(['goods', 'both']);
     expect(optionAppliesTo('service')).toEqual(['service', 'both']);
     expect(optionAppliesTo()).toBeNull();
+  });
+});
+
+describe('goods payment terms', () => {
+  it('keeps single billing and DP plus settlement available for goods and mixed requests', () => {
+    expect(isGoodsCompatibleTerm(ok(EXAMPLES.cad))).toBe(true);
+    expect(isGoodsCompatibleTerm(ok(EXAMPLES.dp))).toBe(true);
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.dp, appliesTo: 'both' }))).toBe(true);
+    expect(isGoodsCompatibleTerm({ appliesTo: 'both' })).toBe(true);
+  });
+
+  it('rejects milestone, recurring, and retention terms that alter physical PO lines', () => {
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.progress, appliesTo: 'both' }))).toBe(false);
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.recurring, appliesTo: 'both' }))).toBe(false);
+    expect(isGoodsCompatibleTerm(ok(EXAMPLES.progressRetention))).toBe(false);
   });
 });
 

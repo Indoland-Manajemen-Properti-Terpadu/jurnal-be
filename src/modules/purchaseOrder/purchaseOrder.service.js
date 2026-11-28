@@ -20,6 +20,7 @@ const common = require('../purchase/purchase.common');
 const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const rules = require('../purchaseRequest/procurement.rules');
 const { SCHEDULE_KIND, expandOrderLine, advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
+const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const config = require('../../config/config');
 const settingService = require('../setting/setting.service');
@@ -283,6 +284,9 @@ const createFromProcurement = async (request, site, userId, session) => {
   const precision = await common.getPrecision(site);
   const isService = rules.isServiceOrder(request.items);
   const snapshot = quote.termSnapshot || null;
+  if (!isService && !isGoodsCompatibleTerm(snapshot)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'PO yang memuat barang hanya mendukung sekali tagih atau DP + pelunasan');
+  }
   const today = new Date();
 
   const items = request.items.flatMap((item) => {

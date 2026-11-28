@@ -29,6 +29,7 @@ const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
 const { snapshotOf, scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
 const { APPLIES_TO } = require('../paymentTerm/paymentTerm.constant');
+const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const { Tax } = require('../tax/tax.model');
 const { refsOf, usersOf, pick } = require('../purchase/purchase.refs');
 const { buildPlan } = require('../approval/approval.engine');
@@ -593,6 +594,12 @@ const buildQuotes = async (doc, quotes, site) => {
       }
       const { value, errors } = snapshotOf(term, q.termOverrides || {});
       if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${errors.join('; ')}`);
+      if (!isService && !isGoodsCompatibleTerm(value)) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `${label}: permintaan yang memuat barang hanya mendukung sekali tagih atau DP + pelunasan`
+        );
+      }
       termSnapshot = value;
     }
 

@@ -24,6 +24,8 @@ const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
 const { advanceToRecognize } = require('../purchaseOrder/purchaseOrder.advance');
+const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
+const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { proportionalAmount, allocate } = require('../purchase/purchase.calc');
@@ -326,6 +328,16 @@ const createGoodsReceipt = async (data, site, userId, files = []) => {
     );
     if (po.withReceipt === false) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK ini tidak memakai FPB/BAPP: catat fakturnya langsung dari PO/SPK');
+    }
+    if (
+      !po.isService &&
+      (!isGoodsCompatibleTerm(po.termSnapshot) ||
+        po.items.some((item) => item.schedule && item.schedule.kind && item.schedule.kind !== SCHEDULE_KIND.FULL))
+    ) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'PO ini memecah kuantitas barang per termin; periksa PO sebelum membuat FPB'
+      );
     }
     // an order with a down payment is received only after the DP is paid (faktur DP or DP payment request)
     await orderService.assertAdvancePaid(po, site, session);

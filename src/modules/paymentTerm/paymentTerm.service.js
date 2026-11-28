@@ -9,10 +9,11 @@ const {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  isGoodsCompatibleTerm,
   SIMPLE_TERM_FILTER,
   MECHANISM_FIELDS,
 } = require('./paymentTerm.rules');
-const { OPTION_CONTEXT } = require('./paymentTerm.constant');
+const { APPLIES_TO, BILLING_SPLIT, OPTION_CONTEXT } = require('./paymentTerm.constant');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 
@@ -176,8 +177,14 @@ const getPaymentTermOptions = async (siteId, appliesTo, context) => {
   const types = optionAppliesTo(appliesTo);
   if (types) filter.appliesTo = { $in: types };
   if (context === OPTION_CONTEXT.SALE) Object.assign(filter, SIMPLE_TERM_FILTER);
+  if (appliesTo === APPLIES_TO.GOODS && context !== OPTION_CONTEXT.SALE) {
+    filter.billingSplit = { $in: [BILLING_SPLIT.SINGLE, null] };
+    filter.hasRetention = { $ne: true };
+  }
   const terms = await PaymentTerm.find(filter).sort({ name: 1 }).collation(CASE_INSENSITIVE);
-  return terms.map((term) => ({ ...term.toJSON(), summary: buildSummary(term, context) }));
+  return terms
+    .filter((term) => appliesTo !== APPLIES_TO.GOODS || isGoodsCompatibleTerm(term))
+    .map((term) => ({ ...term.toJSON(), summary: buildSummary(term, context) }));
 };
 
 /**

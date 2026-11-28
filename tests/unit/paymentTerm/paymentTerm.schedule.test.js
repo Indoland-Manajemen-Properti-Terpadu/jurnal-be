@@ -73,6 +73,20 @@ describe('expandOrderLine', () => {
     expect(lines[0]).toMatchObject({ quantity: 50, unitPrice: 56000, schedule: { kind: SCHEDULE_KIND.FULL } });
   });
 
+  test('a shared DP term keeps the full physical quantity on a mixed PO', () => {
+    const term = snapshotOf({
+      name: 'DP + pelunasan',
+      appliesTo: 'both',
+      advanceType: 'partial',
+      defaultAdvancePercent: 30,
+      billingSplit: 'single',
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Kertas', quantity: 10, unitPrice: 56000 }, term);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ quantity: 10, unitPrice: 56000, schedule: { kind: SCHEDULE_KIND.FULL } });
+  });
+
   test('milestones with retention: every termin holds back its share, there is no retention line', () => {
     const lines = expandOrderLine(item, snapshotOf(milestone).value);
     expect(lines.map((l) => l.schedule.kind)).toEqual(['TERM', 'TERM', 'TERM']);
