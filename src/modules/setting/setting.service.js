@@ -2,12 +2,15 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { NumberFormat, AccountMapping, GeneralSetting } = require('./setting.model');
 const { Account } = require('../account/account.model');
+const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { getNormalBalance, assertPostableAccounts, isHeadAccount, NORMAL_BALANCE } = require('../account/account.hierarchy');
 const { numberTypesOf } = require('./setting.numberTypes');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
 const { normalizePrecision, normalizeNegativeFormat } = require('../../utils/money');
+const { UNBILLED_PAYABLE_KEY, isUnbilledPayableAccountChange } = require('./setting.accountMappingGuard');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -153,6 +156,51 @@ const generateNextNumber = async (siteId, type) => {
 // ACCOUNT MAPPING
 // ===========================
 
+const assertUnbilledPayableMappingChangeAllowed = async (mapping, nextAccountId, siteId, session = null) => {
+  if (!isUnbilledPayableAccountChange(mapping, nextAccountId)) return;
+
+  const query = PurchaseOrder.aggregate([
+    { $match: { site: toObjectId(siteId, 'siteId'), deleted: { $ne: true } } },
+    { $unwind: '$items' },
+    {
+      $match: {
+        $expr: {
+          $gt: [{ $ifNull: ['$items.accruedAmount', 0] }, { $ifNull: ['$items.accrualClearedAmount', 0] }],
+        },
+      },
+    },
+    { $project: { transactionNumber: 1 } },
+    { $limit: 1 },
+  ]);
+  if (session) query.session(session);
+  const [openAccrual] = await query;
+  if (openAccrual) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Mapping ${UNBILLED_PAYABLE_KEY} tidak dapat diubah: masih ada akrual pembelian terbuka (${openAccrual.transactionNumber}). Selesaikan tagihan atau gunakan migrasi terkontrol setelah rekonsiliasi.`
+    );
+  }
+
+  const balanceQuery = JournalTransactionDetail.aggregate([
+    {
+      $match: {
+        site: toObjectId(siteId, 'siteId'),
+        account: toObjectId(mapping.account._id || mapping.account, 'accountId'),
+        deleted: { $ne: true },
+      },
+    },
+    { $group: { _id: null, debit: { $sum: '$debit' }, credit: { $sum: '$credit' } } },
+  ]);
+  if (session) balanceQuery.session(session);
+  const [balance] = await balanceQuery;
+  if (balance && Math.abs(balance.debit - balance.credit) > 0.000001) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Mapping ${UNBILLED_PAYABLE_KEY} tidak dapat diubah: saldo akun lama belum nol. Rekonsiliasi dan reklasifikasi saldo terlebih dahulu.`
+    );
+  }
+};
+
 /**
  * Get all account mappings by site
  * @param {string} siteId
@@ -212,6 +260,8 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
     throw new ApiError(httpStatus.NOT_FOUND, 'Account mapping not found');
   }
 
+  await assertUnbilledPayableMappingChangeAllowed(mapping, accountId, siteId);
+
   // Validate account belongs to site and matches isDebit requirement
   if (accountId) {
     const account = await Account.findOne({
@@ -260,6 +310,19 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
  * @returns {Promise<Array<AccountMapping>>}
  */
 const batchUpdateAccountMappings = async (mappings, siteId) => {
+  const protectedMapping = await AccountMapping.findOne({
+    site: toObjectId(siteId, 'siteId'),
+    key: UNBILLED_PAYABLE_KEY,
+    _id: { $in: mappings.map((mapping) => toObjectId(mapping.id, 'mappingId')) },
+  });
+  if (protectedMapping) {
+    // Reject before saving any other mapping in this batch.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const mapping of mappings.filter((item) => String(item.id) === String(protectedMapping._id))) {
+      // eslint-disable-next-line no-await-in-loop
+      await assertUnbilledPayableMappingChangeAllowed(protectedMapping, mapping.account, siteId);
+    }
+  }
   const results = [];
   // eslint-disable-next-line no-restricted-syntax
   for (const m of mappings) {
@@ -633,6 +696,21 @@ const seedAccountMappings = async (siteId, options = {}) => {
     }
     accountMap.set(acc.accountNumber, acc._id);
   });
+
+  if (forceReset) {
+    let protectedQuery = AccountMapping.findOne({ site: siteId, key: UNBILLED_PAYABLE_KEY });
+    if (session) protectedQuery = protectedQuery.session(session);
+    const protectedMapping = await protectedQuery;
+    const defaultMapping = DEFAULT_ACCOUNT_MAPPINGS.find((mapping) => mapping.key === UNBILLED_PAYABLE_KEY);
+    if (protectedMapping && defaultMapping) {
+      await assertUnbilledPayableMappingChangeAllowed(
+        protectedMapping,
+        accountMap.get(defaultMapping.accountNumber) || null,
+        siteId,
+        session
+      );
+    }
+  }
 
   // eslint-disable-next-line no-restricted-syntax
   for (const mapping of DEFAULT_ACCOUNT_MAPPINGS) {
