@@ -1376,7 +1376,11 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
   const linesByAccount = new Map();
   transactionDetail.forEach((trans) => {
     // callers may pass a populated account (e.g. AccountMapping.account); String() of a document is not its id
-    const key = String((trans.account && trans.account._id) || trans.account);
+    const accountId = (trans.account && trans.account._id) || trans.account;
+    // Legacy journal details can have a missing/orphaned account. Keep their amounts in the journal (especially
+    // when creating a reversal), but there is no account balance to update for a reference that is not an ObjectId.
+    if (!mongoose.isValidObjectId(accountId)) return;
+    const key = String(accountId);
     if (!linesByAccount.has(key)) linesByAccount.set(key, []);
     linesByAccount.get(key).push(trans);
   });
