@@ -88,8 +88,8 @@ module.exports.deleteProduct = {
 module.exports.getProductAccounts = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
-    // sales -> revenue accounts, purchase -> cost / expense accounts
-    type: Joi.string().valid('sales', 'purchase', 'inventory').required(),
+    // sales -> revenue accounts, purchase -> cost / expense accounts, receivable -> receivables
+    type: Joi.string().valid('sales', 'purchase', 'inventory', 'receivable').required(),
     search: Joi.string().trim().allow(''),
   }),
 };

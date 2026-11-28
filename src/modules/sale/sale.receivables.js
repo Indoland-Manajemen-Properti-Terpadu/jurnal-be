@@ -10,6 +10,7 @@ const { ORDER_STATUS } = require('../saleOrder/saleOrder.constant');
 const { buildInvoiceList } = require('../saleOrder/saleOrder.logic');
 const { Contact } = require('../contact/contact.model');
 const { Account } = require('../account/account.model');
+const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { AccountMapping } = require('../setting/setting.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const settingService = require('../setting/setting.service');
@@ -21,6 +22,7 @@ const {
   dateBounds,
   daysPastDue,
   agingBucketOf,
+  receivablePaymentAmountExpression,
   escapeRegex,
   toCsv,
 } = require('./sale.receivables.calc');
@@ -564,19 +566,7 @@ const reconciliationInvoicePipeline = (siteId, bounds) => [
         {
           $group: {
             _id: null,
-            amount: {
-              $sum: {
-                $max: [
-                  0,
-                  {
-                    $subtract: [
-                      { $subtract: ['$amount', { $ifNull: ['$overpaymentAmount', 0] }] },
-                      { $ifNull: ['$lateFeeAmount', 0] },
-                    ],
-                  },
-                ],
-              },
-            },
+            amount: { $sum: receivablePaymentAmountExpression() },
           },
         },
       ],
@@ -678,17 +668,22 @@ async function getReconciliation(site, bounds, precision) {
   // The trade receivable children use sibling codes (1-10101 ... 1-10110),
   // not a suffix of the 1-10100 head account code.
   const familyPattern = /^1-101\d{2}(?:[-.]|$)/;
-  const [mapping, itemAccountIds] = await Promise.all([
+  const [mapping, itemAccountIds, receivableCategory] = await Promise.all([
     AccountMapping.findOne({ site: siteId, deleted: false, key: 'accounts_receivable' })
       .setOptions({ autopopulate: false })
       .select('account')
       .lean(),
     Sale.distinct('items.accountReceivable', { site: siteId, deleted: false, status: { $in: ISSUED_STATUSES } }),
+    CategoryAccount.findOne({ categoryID: 'AR' }).select('_id').lean(),
   ]);
   const configuredAccountIds = [mapping?.account, ...itemAccountIds].filter(Boolean);
+  if (!receivableCategory) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Category account AR is not configured');
+  }
   const accounts = await Account.find({
     site: siteId,
     deleted: false,
+    category: receivableCategory._id,
     $or: [{ accountNumber: familyPattern }, { _id: { $in: configuredAccountIds } }],
   })
     .setOptions({ autopopulate: false })
@@ -740,17 +735,7 @@ async function getReconciliation(site, bounds, precision) {
     movementSummary(
       SalePayment.collection,
       { site: siteId, deleted: false, paymentDate: { $gt: bounds.end } },
-      {
-        $max: [
-          0,
-          {
-            $subtract: [
-              { $subtract: ['$amount', { $ifNull: ['$overpaymentAmount', 0] }] },
-              { $ifNull: ['$lateFeeAmount', 0] },
-            ],
-          },
-        ],
-      }
+      receivablePaymentAmountExpression()
     ),
     movementSummary(
       SaleReturn.collection,

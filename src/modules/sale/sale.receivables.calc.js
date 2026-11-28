@@ -29,6 +29,11 @@ const agingBucketOf = (dueDate, asOf) => bucketOf(daysPastDue(dueDate, asOf));
 
 const emptyAging = () => Object.fromEntries(RECEIVABLE_BUCKETS.map(({ key }) => [key, { amount: 0, count: 0 }]));
 
+/** Late fees are included in Sale.finalAmount; only customer overpayments sit outside receivables. */
+const receivablePaymentAmountExpression = () => ({
+  $max: [0, { $subtract: ['$amount', { $ifNull: ['$overpaymentAmount', 0] }] }],
+});
+
 /** Round all totals only after raw amounts have been added. */
 const roundAging = (aging, roundMoney) =>
   Object.fromEntries(
@@ -51,6 +56,7 @@ module.exports = {
   daysPastDue,
   agingBucketOf,
   emptyAging,
+  receivablePaymentAmountExpression,
   roundAging,
   escapeRegex,
   toCsv,
