@@ -73,7 +73,7 @@ describe('expandOrderLine', () => {
     expect(lines[0]).toMatchObject({ quantity: 50, unitPrice: 56000, schedule: { kind: SCHEDULE_KIND.FULL } });
   });
 
-  test('a shared DP term keeps the full physical quantity on a mixed PO', () => {
+  test('a shared DP term keeps the full physical quantity on one receivable line', () => {
     const term = snapshotOf({
       name: 'DP + pelunasan',
       appliesTo: 'both',
@@ -83,8 +83,37 @@ describe('expandOrderLine', () => {
       hasDueTerm: false,
     }).value;
     const lines = expandOrderLine({ description: 'Kertas', quantity: 10, unitPrice: 56000 }, term);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ quantity: 10, unitPrice: 56000, schedule: { kind: SCHEDULE_KIND.FULL } });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ quantity: 1, billOnly: true, schedule: { kind: SCHEDULE_KIND.ADVANCE } });
+    expect(lines[1]).toMatchObject({ quantity: 10, schedule: { kind: SCHEDULE_KIND.FULL } });
+    expect(lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)).toBe(560000);
+  });
+
+  test('a full DP invoices the whole value while preserving one physical line', () => {
+    const term = snapshotOf({ advanceType: 'full', billingSplit: 'single', hasDueTerm: false }).value;
+    const lines = expandOrderLine({ description: 'Barang', quantity: 3, unitPrice: 100000 }, term);
+    expect(lines).toMatchObject([
+      { quantity: 1, unitPrice: 300000, billOnly: true, schedule: { kind: SCHEDULE_KIND.ADVANCE } },
+      { quantity: 3, unitPrice: 0, schedule: { kind: SCHEDULE_KIND.FULL } },
+    ]);
+    const schedule = scheduleOf(term, 300000);
+    expect(schedule.rows.map((row) => row.percent)).toEqual([100, 0]);
+    expect(schedule.rows.map((row) => row.amount)).toEqual([300000, 0]);
+  });
+
+  test('a full DP with retention holds the retention on the advance invoice', () => {
+    const term = snapshotOf({
+      advanceType: 'full',
+      billingSplit: 'milestone',
+      defaultInstallments: 2,
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 3,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Jasa', quantity: 1, unitPrice: 100000 }, term);
+    expect(lines[0].schedule.retentionAmount).toBe(5000);
+    expect(scheduleOf(term, 100000).retentionAmount).toBe(5000);
   });
 
   test('milestones with retention: every termin holds back its share, there is no retention line', () => {

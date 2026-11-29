@@ -18,7 +18,7 @@ const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
-const { advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
+const { advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
 
 const APPROVAL_KEY = 'PURCHASE_PRICE_CHANGE';
 const PRICE_CHANGE_STATUS = { PENDING: 'PENDING_APPROVAL', APPROVED: 'APPROVED', REJECTED: 'REJECTED' };
@@ -304,7 +304,7 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
   ].forEach((field) => {
     if (priced[field] !== undefined) order[field] = priced[field];
   });
-  order.advanceAmount = advanceAmountFor(order.total, order.termSnapshot, precision);
+  order.advanceAmount = advanceAmountOfPriced(priced, order.termSnapshot, precision);
   order.retention = order.retention || {};
   order.retention.totalAmount = round(
     order.items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),

@@ -12,7 +12,7 @@ const { initialOrderStatus } = require('./purchaseOrder.status');
 const { reorderBlockReasonOf, reorderItemsOf, isShipping } = require('./purchaseOrder.reorderRules');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
-const { advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
+const { advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
 const approvalService = require('../approval/approval.service');
 const engine = require('../approval/approval.engine');
 const activity = require('../purchaseActivity/purchaseActivity.service');
@@ -213,7 +213,7 @@ const submit = async (orderId, data, site, actor) => {
         withholdingValue: source.withholdingValue,
         withholdingAccount: source.withholdingAccount,
         withholdingTaxCode: source.withholdingTaxCode,
-        advanceAmount: advanceAmountFor(priced.total, source.termSnapshot, precision),
+        advanceAmount: advanceAmountOfPriced(priced, source.termSnapshot, precision),
         status: PO_STATUS.PENDING_APPROVAL,
         memo: source.memo,
         reorder: {

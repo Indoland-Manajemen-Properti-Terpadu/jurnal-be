@@ -657,6 +657,22 @@ const restoreAccrual = (billItems, docs) => {
   });
 };
 
+/** A fully prepaid order without receipt has no later bill for its zero-value physical line. */
+const syncFullyPrepaidNoReceipt = (billItems, docs, sign) => {
+  const orderIds = new Set(billItems.filter((line) => isAdvanceLine(line, docs)).map((line) => key(line.purchaseOrder)));
+  orderIds.forEach((orderId) => {
+    const order = docs.orders.get(orderId);
+    if (!order || order.withReceipt !== false || !order.termSnapshot || order.termSnapshot.advanceType !== 'full') return;
+    order.items.forEach((item) => {
+      if (isBillOnly(item) || item.amount !== 0 || (item.freightAmount || 0) !== 0) return;
+      // eslint-disable-next-line no-param-reassign
+      item.billedQty = sign > 0 ? item.quantity : 0;
+      // eslint-disable-next-line no-param-reassign
+      item.clearedQty = sign > 0 ? item.quantity : 0;
+    });
+  });
+};
+
 const resolveBillAccounts = async (bill, vendor, { itemAccounts, expensedDiscount, accrued }, site) => ({
   items: itemAccounts,
   payable:
@@ -783,20 +799,24 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
   // faktur DP: a down payment line is a prepayment (Dr Uang Muka Pembelian, its discount lowers it); the receipts of
   // the order move it to the cost of what they receive
   const advanceLine = bill.items.map((item) => isAdvanceLine(item, docs));
-  if (advanceLine.some(Boolean)) {
+  const assetAdvanceLine = bill.items.map(
+    (item, index) => advanceLine[index] && docs.orders.get(key(item.purchaseOrder)).withReceipt !== false
+  );
+  if (assetAdvanceLine.some(Boolean)) {
     const advanceAccount = await common.getMappedAccount(site, 'purchase_advance_payment');
-    advanceLine.forEach((isAdvance, index) => {
+    assetAdvanceLine.forEach((isAdvance, index) => {
       if (isAdvance)
         itemAccounts[index] = { ...itemAccounts[index], expenseAccount: advanceAccount, capitalizeDiscount: true };
     });
   }
   bill.items.forEach((item, index) => {
     // eslint-disable-next-line no-param-reassign
-    item.advanceCost = advanceLine[index]
+    item.advanceCost = assetAdvanceLine[index]
       ? round(item.amount - (item.discountAmount || 0) + (item.freightAmount || 0), 2)
       : 0;
   });
   addAdvancePosted(bill.items, docs, 1);
+  syncFullyPrepaidNoReceipt(bill.items, docs, 1);
   addRetentionHeld(bill, docs, 1, await common.getPrecision(site));
   const expensedDiscount = round(
     bill.items.reduce(
@@ -1410,6 +1430,7 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
     }
     // a faktur DP takes its DP back off Uang Muka Pembelian (refused once receipts moved it to the cost)
     if (wasVerified) addAdvancePosted(bill.items, docs, -1);
+    if (wasVerified) syncFullyPrepaidNoReceipt(bill.items, docs, -1);
     if (wasVerified) addRetentionHeld(bill, docs, -1, await common.getPrecision(site));
     // a release document gives its retention back to the order (held again)
     if (wasVerified && bill.kind === BILL_KIND.RETENTION_RELEASE) {

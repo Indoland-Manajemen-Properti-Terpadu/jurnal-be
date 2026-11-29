@@ -24,6 +24,7 @@ const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
 const { advanceToRecognize } = require('../purchaseOrder/purchaseOrder.advance');
+const { ADVANCE_TYPE } = require('../paymentTerm/paymentTerm.constant');
 const { goodsReceiptBlockReason } = require('../purchaseOrder/purchaseOrder.receipt');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
@@ -162,6 +163,13 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   receipt.items.forEach((line) => {
     const poItem = po.items.id(line.purchaseOrderItem);
     poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
+    // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
+    if (po.termSnapshot && po.termSnapshot.advanceType === ADVANCE_TYPE.FULL && poItem.amount === 0) {
+      poItem.billedQty = poItem.receivedQty;
+      poItem.clearedQty = poItem.receivedQty;
+      // eslint-disable-next-line no-param-reassign
+      line.billedQty = line.receivedQty;
+    }
     // the freight of the order line is part of what is owed for the goods it carries
     const target = proportionalAmount(poItem.amount + (poItem.freightAmount || 0), poItem.quantity, poItem.receivedQty);
     // eslint-disable-next-line no-param-reassign

@@ -133,11 +133,11 @@ describe('normalizePaymentTerm', () => {
     expect(recurring.defaultInstallments).toBeNull();
   });
 
-  it('bills the advance of milestones apart always, and never for other terms', () => {
+  it('bills every down payment before its later bills', () => {
     expect(ok(EXAMPLES.dpProgress).advanceOutsideInstallments).toBe(true);
     expect(ok({ ...EXAMPLES.dpProgress, advanceOutsideInstallments: false }).advanceOutsideInstallments).toBe(true);
     expect(ok({ ...EXAMPLES.progress, advanceOutsideInstallments: true }).advanceOutsideInstallments).toBe(false);
-    expect(ok({ ...EXAMPLES.dpSettle, advanceOutsideInstallments: true }).advanceOutsideInstallments).toBe(false);
+    expect(ok({ ...EXAMPLES.dpSettle, advanceOutsideInstallments: false }).advanceOutsideInstallments).toBe(true);
   });
 
   it('allows retention only for milestones and requires its percent and months', () => {

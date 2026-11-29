@@ -21,12 +21,9 @@ const isNil = (value) => value === null || value === undefined || value === '';
 const isInt = (value) => Number.isInteger(value);
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
-/**
- * Whether the advance of a term is its own line (faktur DP) before the instalments: a partial advance with milestones.
- * @param {{advanceType: string, billingSplit: string}} term
- */
+/** Every down payment is billed before it is paid, independently of the later billing schedule. */
 const isAdvanceBilledApart = (term = {}) =>
-  term.advanceType === ADVANCE_TYPE.PARTIAL && term.billingSplit === BILLING_SPLIT.MILESTONE;
+  term.advanceType === ADVANCE_TYPE.PARTIAL || term.advanceType === ADVANCE_TYPE.FULL;
 
 /** Mechanism fields that `normalizePaymentTerm` returns (besides the descriptive ones it copies). */
 const MECHANISM_FIELDS = [
@@ -133,9 +130,7 @@ const normalizePaymentTerm = (input = {}) => {
     value.defaultPeriods = null;
   }
 
-  // an advance plus milestones: the advance is billed on its own (faktur DP, paid before the work is received) and the
-  // instalments split what is left after it, so they add up to the order less the advance. Always so, whatever the
-  // input says; any other term has no separate advance line.
+  // Every advance is its own vendor bill before payment. Later bills cover only the remaining order value.
   value.advanceOutsideInstallments = isAdvanceBilledApart(value);
 
   // retention

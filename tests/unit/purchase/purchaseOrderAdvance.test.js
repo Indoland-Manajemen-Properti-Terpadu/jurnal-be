@@ -5,6 +5,7 @@ const {
   ADVANCE_STEP,
 } = require('../../../src/modules/purchaseOrder/purchaseOrder.advance');
 const { goodsReceiptBlockReason } = require('../../../src/modules/purchaseOrder/purchaseOrder.receipt');
+const { snapshotOf, expandOrderLine } = require('../../../src/modules/paymentTerm/paymentTerm.schedule');
 
 const order = {
   _id: 'po1',
@@ -35,6 +36,17 @@ const request = (status, paymentVoucher = null) => ({
 });
 
 describe('down payment of an order', () => {
+  test('a new single-bill DP uses the faktur-first state and keeps goods receivable', () => {
+    const snapshot = snapshotOf({ advanceType: 'partial', defaultAdvancePercent: 30, hasDueTerm: false }).value;
+    const items = expandOrderLine({ description: 'Barang', quantity: 2, unitPrice: 100 }, snapshot);
+    expect(advanceStateOf({ _id: 'goods', advanceAmount: 60, termSnapshot: snapshot, items })).toMatchObject({
+      mode: ADVANCE_MODE.BILL,
+      step: ADVANCE_STEP.CREATE_BILL,
+      requestKind: 'SETTLEMENT',
+      canCreateBill: true,
+    });
+    expect(goodsReceiptBlockReason({ isService: false, termSnapshot: snapshot, items })).toBeNull();
+  });
   test('an order without DP has no state', () => {
     expect(advanceStateOf({ _id: 'x', advanceAmount: 0, items: [{ _id: 'a', schedule: { kind: 'FULL' } }] })).toBeNull();
   });

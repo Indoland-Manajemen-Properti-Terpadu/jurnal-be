@@ -250,6 +250,12 @@ const prepareAdvance = async ({ purchaseOrder, amount, site, excludeId, session 
   }
   const dpLines = advanceLinesOf(order);
   if (dpLines.length > 0) throw await billedAdvanceError(order, dpLines, site, session);
+  if (!excludeId) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `DP ${order.transactionNumber} wajib dicatat sebagai faktur terlebih dahulu. PO/SPK lama perlu dikonversi sebelum membuat payment request baru`
+    );
+  }
   const others = await PurchasePaymentRequest.find({
     site,
     purchaseOrder: order._id,

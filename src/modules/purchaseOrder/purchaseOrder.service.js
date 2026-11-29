@@ -19,7 +19,7 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
 const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const rules = require('../purchaseRequest/procurement.rules');
-const { SCHEDULE_KIND, expandOrderLine, advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
+const { SCHEDULE_KIND, expandOrderLine, advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
 const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const config = require('../../config/config');
@@ -336,7 +336,7 @@ const createFromProcurement = async (request, site, userId, session) => {
   );
 
   const withReceipt = quote.withReceipt !== false;
-  const advanceAmount = advanceAmountFor(priced.total, snapshot, precision);
+  const advanceAmount = advanceAmountOfPriced(priced, snapshot, precision);
   const transactionNumber = await generatePurchaseNumber(site, isService ? 'workOrder' : 'purchaseOrder', { session });
   const [order] = await PurchaseOrder.create(
     [

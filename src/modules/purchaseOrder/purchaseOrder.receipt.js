@@ -7,7 +7,7 @@ const LEGACY_GOODS_RECEIPT_BLOCK_REASON = 'PO ini memecah kuantitas barang per t
 const goodsReceiptBlockReason = (order) => {
   if (order.isService) return null;
   const hasSplitLine = (order.items || []).some(
-    (item) => item.schedule && item.schedule.kind && item.schedule.kind !== SCHEDULE_KIND.FULL
+    (item) => !item.billOnly && item.schedule && item.schedule.kind && item.schedule.kind !== SCHEDULE_KIND.FULL
   );
   return !isGoodsCompatibleTerm(order.termSnapshot) || hasSplitLine ? LEGACY_GOODS_RECEIPT_BLOCK_REASON : null;
 };

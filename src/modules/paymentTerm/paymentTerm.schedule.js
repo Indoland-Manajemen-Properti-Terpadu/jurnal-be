@@ -178,11 +178,31 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
   if (isMilestone) count = Math.max(snapshot.installments || 1, 1);
   if (isRecurring) count = Math.max(snapshot.periods || 1, 1);
   const retention = snapshot.hasRetention ? Number(snapshot.retentionPercent) || 0 : 0;
-  // a partial advance with milestones is its own line (faktur DP), also on a snapshot saved before that was the rule
+  // every DP is billed first; the physical line remains one line for single-bill orders
   const outsideAdvance = isAdvanceBilledApart(snapshot) ? advancePercentOf(snapshot) : 0;
   if (count <= 1 && retention === 0 && outsideAdvance === 0) return full;
 
   const amount = round(Number(item.quantity) * Number(item.unitPrice), precision);
+  if ((count === 1 && retention === 0) || outsideAdvance === 100) {
+    if (outsideAdvance === 0) return full;
+    const [advance, remaining] = allocate(amount, [outsideAdvance, 100 - outsideAdvance], precision);
+    const retentionAmount = outsideAdvance === 100 ? round((amount * retention) / 100, precision) : 0;
+    return [
+      {
+        ...item,
+        description: `${item.description || ''} — Uang muka ${outsideAdvance}%`,
+        quantity: 1,
+        unitPrice: advance,
+        billOnly: true,
+        schedule: { kind: SCHEDULE_KIND.ADVANCE, seq: 0, of: 1, percent: outsideAdvance, retentionAmount },
+      },
+      {
+        ...item,
+        unitPrice: remaining / Number(item.quantity),
+        schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1, percent: 100 - outsideAdvance },
+      },
+    ];
+  }
   const percents =
     snapshot.installmentPercents && snapshot.installmentPercents.length === count
       ? snapshot.installmentPercents
@@ -264,6 +284,19 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
 const advanceAmountFor = (orderTotal, snapshot, precision = 2) =>
   round((Number(orderTotal) * advancePercentOf(snapshot)) / 100, precision);
 
+/** Exact payable of the DP lines after discount, tax and freight; legacy orders use the term percentage. */
+const advanceAmountOfPriced = (priced, snapshot, precision = 2) => {
+  const lines = (priced.items || []).filter((item) => item.schedule && item.schedule.kind === SCHEDULE_KIND.ADVANCE);
+  if (lines.length === 0) return advanceAmountFor(priced.total, snapshot, precision);
+  return round(
+    lines.reduce(
+      (sum, item) => sum + item.amount - (item.discountAmount || 0) + (item.taxAmount || 0) + (item.freightAmount || 0),
+      0
+    ),
+    precision
+  );
+};
+
 /**
  * How much of the paid down payment of an order a bill uses. When the down payment is billed apart from the
  * instalments it settles only the `ADVANCE` lines; otherwise every bill uses its share of the order
@@ -318,18 +351,18 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
   const rows = lines.map((l) => ({
     ...l.schedule,
     label: l.description.replace(/^ — /, '') || 'Sekali bayar',
-    percent: l.schedule.kind === SCHEDULE_KIND.FULL ? 100 : l.schedule.percent,
-    amount: round(l.unitPrice, precision),
+    percent: l.schedule.percent === undefined ? 100 : l.schedule.percent,
+    amount: round(l.quantity * l.unitPrice, precision),
   }));
   const sumOf = (list, field, digits) =>
     round(
-      list.reduce((sum, r) => sum + r[field], 0),
+      list.reduce((sum, r) => sum + (r[field] || 0), 0),
       digits
     );
   const advance = rows.filter((r) => r.kind === SCHEDULE_KIND.ADVANCE);
   const rest = rows.filter((r) => r.kind !== SCHEDULE_KIND.ADVANCE);
   // the retention is held back from the termin rows, not billed on top: shown as a last row for the form, outside the totals
-  const retentionAmount = sumOf(rest, 'retentionAmount', precision);
+  const retentionAmount = sumOf(rows, 'retentionAmount', precision);
   const retentionPercent = snapshot && snapshot.hasRetention ? Number(snapshot.retentionPercent) || 0 : 0;
   const withheld =
     retentionAmount > 0
@@ -370,6 +403,7 @@ module.exports = {
   expandOrderLine,
   scheduleOf,
   advanceAmountFor,
+  advanceAmountOfPriced,
   advanceToApply,
   dueDateFor,
   addMonths,
