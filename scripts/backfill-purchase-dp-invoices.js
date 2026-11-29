@@ -13,9 +13,12 @@ const { PurchaseBill } = require('../src/modules/purchaseBill/purchaseBill.model
 const { GoodsReceipt } = require('../src/modules/goodsReceipt/goodsReceipt.model');
 const { PurchasePaymentRequest } = require('../src/modules/purchasePayment/paymentRequest.model');
 const { PurchaseOrderPriceChange } = require('../src/modules/purchaseOrder/purchaseOrderPriceChange.model');
+const { Tax } = require('../src/modules/tax/tax.model');
 const { splitLegacyAdvanceLines } = require('../src/modules/purchaseOrder/purchaseOrder.advanceMigration');
 const { advanceAmountOfPriced } = require('../src/modules/paymentTerm/paymentTerm.schedule');
-const common = require('../src/modules/purchase/purchase.common');
+const { calculatePurchaseTotals } = require('../src/modules/purchase/purchase.calc');
+const { uniqueIds, applyTaxRates } = require('../src/modules/purchase/purchase.references');
+const settingService = require('../src/modules/setting/setting.service');
 
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
@@ -47,10 +50,18 @@ const checkUntouched = async (order, session) => {
   }
   const scope = { site: order.site, purchaseOrder: order._id };
   const [bill, receipt, request, priceChange] = await Promise.all([
-    PurchaseBill.exists({ site: order.site, purchaseOrders: order._id, status: { $ne: 'VOID' } }).session(session || null),
-    GoodsReceipt.exists({ ...scope, status: { $ne: 'VOID' } }).session(session || null),
-    PurchasePaymentRequest.exists({ ...scope, status: { $nin: ['CANCELLED', 'REJECTED'] } }).session(session || null),
-    PurchaseOrderPriceChange.exists({ ...scope, status: 'PENDING_APPROVAL' }).session(session || null),
+    PurchaseBill.exists({ site: order.site, purchaseOrders: order._id, status: { $ne: 'VOID' } })
+      .setOptions({ autopopulate: false })
+      .session(session || null),
+    GoodsReceipt.exists({ ...scope, status: { $ne: 'VOID' } })
+      .setOptions({ autopopulate: false })
+      .session(session || null),
+    PurchasePaymentRequest.exists({ ...scope, status: { $nin: ['CANCELLED', 'REJECTED'] } })
+      .setOptions({ autopopulate: false })
+      .session(session || null),
+    PurchaseOrderPriceChange.exists({ ...scope, status: 'PENDING_APPROVAL' })
+      .setOptions({ autopopulate: false })
+      .session(session || null),
   ]);
   if (bill || receipt || request || priceChange) {
     throw new Error('PO/SPK sudah memiliki faktur, penerimaan, payment request, atau perubahan harga tertunda');
@@ -59,7 +70,7 @@ const checkUntouched = async (order, session) => {
 
 const prepare = async (order, session) => {
   await checkUntouched(order, session);
-  const precision = await common.getPrecision(order.site);
+  const precision = await settingService.getDecimalPrecision(order.site);
   const lines = splitLegacyAdvanceLines(
     {
       advanceAmount: order.advanceAmount,
@@ -68,9 +79,16 @@ const prepare = async (order, session) => {
     },
     precision
   );
-  const priced = await common.priceDocument(
+  const taxIds = uniqueIds(lines.map((item) => item.tax));
+  const taxes = taxIds.length
+    ? await Tax.find({ _id: { $in: taxIds }, site: order.site })
+        .setOptions({ autopopulate: false })
+        .lean()
+    : [];
+  if (taxes.length !== taxIds.length) throw new Error('Referensi pajak PO/SPK tidak ditemukan pada site');
+  const { items: calculatedItems, ...totalsOfPriced } = calculatePurchaseTotals(
     {
-      items: lines,
+      items: applyTaxRates(lines, taxes),
       isPriceIncludeTax: order.isPriceIncludeTax,
       discountType: order.discountType,
       discountValue: order.discountValue,
@@ -78,8 +96,12 @@ const prepare = async (order, session) => {
       withholdingType: order.withholdingType,
       withholdingValue: order.withholdingValue,
     },
-    order.site
+    precision
   );
+  const priced = {
+    items: calculatedItems.map(({ taxRate, ...item }) => item),
+    ...totalsOfPriced,
+  };
   const totals = ['subtotal', 'discountAmount', 'freightAmount', 'taxAmount', 'total', 'withholdingAmount', 'finalAmount'];
   const changed = totals.filter((field) => Math.abs((priced[field] || 0) - (order[field] || 0)) > 10 ** -precision / 2);
   if (changed.length) throw new Error(`Total bergeser pada ${changed.join(', ')}; perlu rekonsiliasi manual`);
@@ -92,7 +114,9 @@ const run = async () => {
     // eslint-disable-next-line no-restricted-syntax
     for (const number of [...new Set(numbers)]) {
       // eslint-disable-next-line no-await-in-loop
-      const order = await PurchaseOrder.findOne({ transactionNumber: number, ...(site ? { site } : {}) });
+      const order = await PurchaseOrder.findOne({ transactionNumber: number, ...(site ? { site } : {}) }).setOptions({
+        autopopulate: false,
+      });
       if (!order) throw new Error(`${number}: PO/SPK tidak ditemukan`);
       // eslint-disable-next-line no-await-in-loop
       const plan = await prepare(order);
@@ -108,7 +132,9 @@ const run = async () => {
         try {
           // eslint-disable-next-line no-await-in-loop
           await session.withTransaction(async () => {
-            const fresh = await PurchaseOrder.findOne({ _id: order._id, site }).session(session);
+            const fresh = await PurchaseOrder.findOne({ _id: order._id, site })
+              .setOptions({ autopopulate: false })
+              .session(session);
             if (!fresh || fresh.updatedAt.getTime() !== order.updatedAt.getTime()) {
               throw new Error(`${number}: PO/SPK berubah setelah dry-run`);
             }
