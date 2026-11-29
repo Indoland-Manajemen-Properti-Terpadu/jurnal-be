@@ -4,9 +4,11 @@ const {
   ADVANCE_MODE,
   ADVANCE_STEP,
 } = require('../../../src/modules/purchaseOrder/purchaseOrder.advance');
+const { goodsReceiptBlockReason } = require('../../../src/modules/purchaseOrder/purchaseOrder.receipt');
 
 const order = {
   _id: 'po1',
+  isService: true,
   advanceAmount: 33300000,
   items: [
     { _id: 'dp', quantity: 1, billedQty: 0, schedule: { kind: 'ADVANCE' } },
@@ -113,6 +115,22 @@ describe('down payment of an order', () => {
       advanceStateOf({ ...billed, advancePostedAmount: 30000000, advanceRecognizedAmount: 7500000 }, {}, 0)
     ).toMatchObject({ postedAmount: 30000000, recognizedAmount: 7500000, heldAmount: 22500000 });
     expect(state.paymentRequests.map((r) => r.id)).toEqual(['pr1']);
+  });
+
+  test('a paid DP does not make an old goods PO with split billing lines eligible for FPB', () => {
+    const legacyOrder = { ...billed, isService: false, termSnapshot: { billingSplit: 'milestone' } };
+    const state = advanceStateOf(legacyOrder, { bills: [dpBill('PAID', 0)] }, 0);
+    expect(state.paid).toBe(true);
+    expect(state.receiptAllowed).toBe(false);
+    expect(state.receiptBlockReason).toBe(goodsReceiptBlockReason(legacyOrder));
+    expect(state.receiptBlockReason).toContain('memecah kuantitas barang');
+  });
+
+  test('a legacy TERM line also blocks FPB when its term snapshot is missing', () => {
+    const legacyOrder = { ...billed, isService: false, termSnapshot: null };
+    expect(goodsReceiptBlockReason(legacyOrder)).toContain('memecah kuantitas barang');
+    expect(goodsReceiptBlockReason({ ...legacyOrder, isService: true })).toBeNull();
+    expect(goodsReceiptBlockReason({ ...legacyOrder, items: [{ schedule: { kind: 'FULL' } }] })).toBeNull();
   });
 
   test('a partly paid faktur DP still blocks receipts', () => {
