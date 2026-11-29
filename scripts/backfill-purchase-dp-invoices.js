@@ -30,6 +30,10 @@ if (numbers.length === 0 || (apply && !site)) {
   console.error('Sebutkan --order=<nomor> (dan --site=<id> untuk --apply).');
   process.exit(1);
 }
+if (site && !mongoose.isValidObjectId(site)) {
+  console.error('--site harus ID site 24 karakter dari hasil dry-run, bukan teks contoh.');
+  process.exit(1);
+}
 
 const checkUntouched = async (order, session) => {
   if (!['WAITING_ADVANCE', 'WAITING_RECEIPT', 'WAITING_BILL'].includes(order.status)) {
@@ -142,7 +146,21 @@ const run = async () => {
             fresh.items = plan.priced.items;
             fresh.advanceAmount = plan.advanceAmount;
             fresh.termSnapshot.advanceOutsideInstallments = true;
-            await fresh.save({ session });
+            await fresh.validate();
+            // save() triggers mongoose-autopopulate's post-save hook, which needs the whole app's model registry.
+            // This script writes only these checked fields and keeps the optimistic updatedAt guard.
+            const result = await PurchaseOrder.updateOne(
+              { _id: fresh._id, site, updatedAt: fresh.updatedAt },
+              {
+                $set: {
+                  items: fresh.items.map((item) => item.toObject()),
+                  advanceAmount: fresh.advanceAmount,
+                  'termSnapshot.advanceOutsideInstallments': true,
+                },
+              },
+              { session, runValidators: true }
+            );
+            if (result.matchedCount !== 1) throw new Error(`${number}: PO/SPK berubah saat migrasi`);
           });
         } finally {
           // eslint-disable-next-line no-await-in-loop
