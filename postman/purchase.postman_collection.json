@@ -4429,6 +4429,31 @@
           ]
         },
         {
+          "name": "FPPBJ: filter sudah atau belum punya PO/SPK",
+          "request": {
+            "method": "GET",
+            "description": "hasPO=false menampilkan permintaan tanpa PO/SPK tertaut; hasPO=true menampilkan yang sudah punya minimal satu PO/SPK. Dapat digabung dengan parameter status berulang. Filter diterapkan sebelum paginasi; summary tetap menghitung seluruh permintaan dalam cakupan akses.",
+            "url": {
+              "raw": "{{baseUrl}}/purchase-requests?hasPO=false",
+              "host": ["{{baseUrl}}"],
+              "path": ["purchase-requests"],
+              "query": [{ "key": "hasPO", "value": "false" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('hasil belum punya PO/SPK', () => pm.response.json().data.results.forEach(item => pm.expect(item.purchaseOrders || []).to.be.empty));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "FPPBJ: pemohon tanpa hak verifikasi hanya melihat miliknya",
           "request": {
             "method": "GET",

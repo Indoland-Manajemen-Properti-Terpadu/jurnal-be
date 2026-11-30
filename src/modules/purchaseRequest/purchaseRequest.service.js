@@ -347,6 +347,7 @@ const getPurchaseRequests = async (site, query, actor) => {
     filter.status = PR_STATUS.IN_PROCUREMENT;
     filter['procurement.status'] = PROCUREMENT_STATUS.APPROVED;
   }
+  if (query.hasPO !== undefined) filter['purchaseOrders.0'] = { $exists: query.hasPO };
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
   const metrics = {

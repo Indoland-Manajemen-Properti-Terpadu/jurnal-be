@@ -51,6 +51,7 @@ const getPurchaseRequests = {
     mine: Joi.boolean(),
     // approved procurements waiting for their order
     readyForOrder: Joi.boolean(),
+    hasPO: Joi.boolean(),
     search: Joi.string().trim().allow(''),
     startDate: Joi.date(),
     endDate: Joi.date(),
