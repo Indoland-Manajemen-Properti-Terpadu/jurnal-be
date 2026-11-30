@@ -352,23 +352,42 @@ const dueDateFor = (snapshot, { invoiceDate, receiptDate } = {}) => {
 
 /**
  * The billing schedule of an amount under a term, as the quotation form shows it: one row per DP / termin / periode /
- * retensi with its percent and amount. The percents always add up to 100 and the amounts to `amount` exactly (the
- * same split as the order lines, see `expandOrderLine`).
+ * retensi with its percent and amount. A termin's `percent` is its agreed share of the amount after DP;
+ * `percentOfTotal` is its effective share of the whole quotation. DP and retensi are shown separately.
+ * The effective percents add up to 100 and the DP/termin lines add up to `amount` exactly (the same split as the
+ * order lines, see `expandOrderLine`).
  * @param {Object} snapshot - see `snapshotOf`
  * @param {number} amount
  * @param {Object} [options] - `{ startDate, precision }`
- * @returns {{rows: Array<{kind: string, seq: number, of: number, label: string, percent: number, amount: number,
- *   periodFrom?: Date, periodTo?: Date, dueAfterMonths?: number}>, percent: number, amount: number,
+ * @returns {{rows: Array<{kind: string, seq: number, of: number, label: string, percent: number,
+ *   percentOfTotal: number, amount: number, periodFrom?: Date, periodTo?: Date, dueAfterMonths?: number}>,
+ *   percent: number, amount: number,
  *   advanceAmount: number, advancePercent: number, afterAdvanceAmount: number, afterAdvancePercent: number}}
  */
 const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } = {}) => {
   const lines = expandOrderLine({ description: '', quantity: 1, unitPrice: amount }, snapshot, { startDate, precision });
-  const rows = lines.map((l) => ({
-    ...l.schedule,
-    label: l.description.replace(/^ — /, '') || 'Sekali bayar',
-    percent: l.schedule.percent === undefined ? 100 : l.schedule.percent,
-    amount: round(l.quantity * l.unitPrice, precision),
-  }));
+  const rows = lines.map((l) => {
+    const { kind, seq, of } = l.schedule;
+    const percentOfTotal = l.schedule.percent === undefined ? 100 : l.schedule.percent;
+    const agreedPercents =
+      kind === SCHEDULE_KIND.TERM &&
+      Array.isArray(snapshot.installmentPercents) &&
+      snapshot.installmentPercents.length === of
+        ? snapshot.installmentPercents
+        : equalPercents(of);
+    const percent = kind === SCHEDULE_KIND.TERM ? agreedPercents[seq - 1] : percentOfTotal;
+    const label =
+      kind === SCHEDULE_KIND.TERM
+        ? `Termin ${seq} dari ${of} · ${percent}%`
+        : l.description.replace(/^ — /, '') || 'Sekali bayar';
+    return {
+      ...l.schedule,
+      label,
+      percent,
+      percentOfTotal,
+      amount: round(l.quantity * l.unitPrice, precision),
+    };
+  });
   const sumOf = (list, field, digits) =>
     round(
       list.reduce((sum, r) => sum + (r[field] || 0), 0),
@@ -396,6 +415,7 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
               snapshot.maintenanceMonths || 0
             } bulan)`,
             percent: retentionPercent,
+            percentOfTotal: retentionPercent,
             amount: retentionAmount,
             dueAfterMonths: snapshot.maintenanceMonths || 0,
             withheld: true,
@@ -405,13 +425,13 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
   return {
     rows: [...rows, ...withheld],
     retentionAmount,
-    percent: sumOf(rows, 'percent', 2),
+    percent: sumOf(rows, 'percentOfTotal', 2),
     amount: sumOf(rows, 'amount', precision),
     // the faktur DP, and the termin / retensi that follow it: they add up to the amount less the DP exactly
     advanceAmount: sumOf(advance, 'amount', precision),
-    advancePercent: sumOf(advance, 'percent', 2),
+    advancePercent: sumOf(advance, 'percentOfTotal', 2),
     afterAdvanceAmount: sumOf(rest, 'amount', precision),
-    afterAdvancePercent: sumOf(rest, 'percent', 2),
+    afterAdvancePercent: sumOf(rest, 'percentOfTotal', 2),
   };
 };
 

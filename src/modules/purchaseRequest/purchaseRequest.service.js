@@ -181,7 +181,7 @@ const procurementView = async (doc, site, users = new Map()) => {
       id: String(q._id),
       vendor: String(idOf(q.vendor)),
       ...totals,
-      // DP / termin / periode / retensi of the total: percents add up to 100, amounts to the total
+      // DP and retention apart from each termin's share of the post-DP amount
       termSchedule: q.termSnapshot ? scheduleOf(q.termSnapshot, totals.total, { precision }) : null,
       score: rules.scoreOf(q.scores),
       // won a rejected submission: cannot be chosen as the winner again

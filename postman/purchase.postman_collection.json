@@ -2111,6 +2111,7 @@
           "name": "Pengadaan: vendor tunggal, DP 20% + 3 termin",
           "request": {
             "method": "PUT",
+            "description": "Respons detail FPPBJ: termSchedule.rows[].percent pada TERM adalah persen yang diisi dari sisa setelah DP (misalnya 30/70), sedangkan percentOfTotal adalah persen efektif dari total (24/56 jika DP 20%). amount adalah nilai bruto termin; retentionAmount adalah retensi yang ditahan dari termin. Baris RETENTION terpisah dan tidak ditambahkan ke total.",
             "header": [
               {
                 "key": "Content-Type",
@@ -2164,6 +2165,8 @@
                   "  const s = pm.response.json().data.procurementView.quotes[0].termSchedule;",
                   "  pm.test('termin = nilai penawaran - DP', () => pm.expect(s.afterAdvanceAmount).to.eql(s.amount - s.advanceAmount));",
                   "  pm.test('baris DP pertama', () => pm.expect(s.rows[0].kind).to.eql('ADVANCE'));",
+                  "  pm.test('persen termin dari sisa setelah DP', () => pm.expect(s.rows.filter(r => r.kind === 'TERM').reduce((sum, r) => sum + r.percent, 0)).to.eql(100));",
+                  "  pm.test('persen efektif DP dan termin berjumlah 100', () => pm.expect(s.rows.filter(r => r.kind !== 'RETENTION').reduce((sum, r) => sum + r.percentOfTotal, 0)).to.eql(100));",
                   "}"
                 ]
               }

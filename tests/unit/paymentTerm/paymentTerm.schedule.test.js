@@ -270,6 +270,38 @@ describe('down payment with progress terms', () => {
     expect(schedule.amount).toBe(100000000);
   });
 
+  test('shows 30/70 as shares of the amount after DP while keeping DP and retention separate', () => {
+    const snapshot = snapshotOf(
+      {
+        ...milestone,
+        advanceType: 'partial',
+        advanceOutsideInstallments: true,
+        defaultAdvancePercent: 20,
+        defaultInstallments: 2,
+        defaultMaintenanceMonths: 1,
+      },
+      { installmentPercents: [30, 70] }
+    ).value;
+    const schedule = scheduleOf(snapshot, 4500000, { precision: 0 });
+
+    expect(schedule.rows.map(({ percent, percentOfTotal, amount }) => ({ percent, percentOfTotal, amount }))).toEqual([
+      { percent: 20, percentOfTotal: 20, amount: 900000 },
+      { percent: 30, percentOfTotal: 24, amount: 1080000 },
+      { percent: 70, percentOfTotal: 56, amount: 2520000 },
+      { percent: 5, percentOfTotal: 5, amount: 225000 },
+    ]);
+    expect(schedule.rows[1]).toMatchObject({ label: 'Termin 1 dari 2 · 30%', retentionAmount: 67500 });
+    expect(schedule.rows[2]).toMatchObject({ label: 'Termin 2 dari 2 · 70%', retentionAmount: 157500 });
+    expect(schedule).toMatchObject({
+      amount: 4500000,
+      percent: 100,
+      advanceAmount: 900000,
+      afterAdvanceAmount: 3600000,
+      afterAdvancePercent: 80,
+      retentionAmount: 225000,
+    });
+  });
+
   test('a term without DP has no DP amount', () => {
     const schedule = scheduleOf(snapshotOf(milestone).value, 1000, { precision: 0 });
     expect(schedule.advanceAmount).toBe(0);
