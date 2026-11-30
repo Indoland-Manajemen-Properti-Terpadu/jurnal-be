@@ -173,3 +173,18 @@ module.exports.unapplyCredit = {
     applicationId: Joi.string().custom(objectId).required(),
   }),
 };
+
+module.exports.previewRetentionRelease = {
+  body: Joi.object().keys({ purchaseOrder: id.required() }),
+};
+
+module.exports.createRetentionRelease = {
+  body: Joi.object().keys({
+    purchaseOrder: id.required(),
+    bastNumber: Joi.string().trim().min(1).max(100).required(),
+    bastDate: Joi.date(),
+    releaseDate: Joi.date(),
+    memo: Joi.string().trim().allow('', null),
+    tags: Joi.array().items(id),
+  }),
+};
