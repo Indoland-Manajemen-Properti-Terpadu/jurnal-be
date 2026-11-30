@@ -178,8 +178,8 @@ const getPaymentTermOptions = async (siteId, appliesTo, context) => {
   if (types) filter.appliesTo = { $in: types };
   if (context === OPTION_CONTEXT.SALE) Object.assign(filter, SIMPLE_TERM_FILTER);
   if (appliesTo === APPLIES_TO.GOODS && context !== OPTION_CONTEXT.SALE) {
+    // Goods can retain part of a single bill; only splitting physical PO lines across terms is unsupported.
     filter.billingSplit = { $in: [BILLING_SPLIT.SINGLE, null] };
-    filter.hasRetention = { $ne: true };
   }
   const terms = await PaymentTerm.find(filter).sort({ name: 1 }).collation(CASE_INSENSITIVE);
   return terms

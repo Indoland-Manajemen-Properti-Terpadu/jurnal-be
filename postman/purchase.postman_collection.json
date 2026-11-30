@@ -4137,6 +4137,32 @@
       "name": "4. Ringkasan dan referensi",
       "item": [
         {
+          "name": "Opsi termin barang: termasuk retensi",
+          "request": {
+            "method": "GET",
+            "description": "Opsi aktif goods/both dengan billingSplit=single, termasuk hasRetention=true. Termin beberapa tahap dan periode berulang tidak tersedia untuk PO barang/campuran.",
+            "url": {
+              "raw": "{{baseUrl}}/settings/payment-terms/options?appliesTo=goods",
+              "host": ["{{baseUrl}}"],
+              "path": ["settings", "payment-terms", "options"],
+              "query": [{ "key": "appliesTo", "value": "goods" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const terms = pm.response.json().data;",
+                  "pm.test('opsi goods hanya aktif goods/both sekali tagih', () => terms.forEach(term => { pm.expect(term.isActive).not.to.eql(false); pm.expect(['goods', 'both']).to.include(term.appliesTo); pm.expect([undefined, null, 'single']).to.include(term.billingSplit); }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Ringkasan pembelian",
           "request": {
             "method": "GET",
