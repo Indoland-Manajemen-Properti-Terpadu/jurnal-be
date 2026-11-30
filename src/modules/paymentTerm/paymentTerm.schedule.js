@@ -157,7 +157,8 @@ const addMonths = (date, months) => {
 const addDays = (date, days) => new Date(new Date(date).getTime() + days * 86400000);
 
 /**
- * The PO lines of one item under a term. A single bill keeps the item as it is (`FULL`). Milestones give one
+ * The PO lines of one item under a term. A single bill keeps the item as it is (`FULL`), with retention held from
+ * that bill or its settlement after a separately billed DP. Milestones give one
  * `TERM` line per instalment (holding back its share of the retention, `retentionAmount`, which is released after the
  * maintenance months) and recurring billing one `PERIOD` line per period (with its dates). A down payment billed apart from the instalments
  * gives an `ADVANCE` line first. Split lines have quantity 1 and the share as unit price.
@@ -183,10 +184,12 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
   if (count <= 1 && retention === 0 && outsideAdvance === 0) return full;
 
   const amount = round(Number(item.quantity) * Number(item.unitPrice), precision);
-  if ((count === 1 && retention === 0) || outsideAdvance === 100) {
-    if (outsideAdvance === 0) return full;
+  if ((!isMilestone && !isRecurring) || outsideAdvance === 100) {
+    const retentionAmount = retention > 0 ? round((amount * retention) / 100, precision) : 0;
+    if (outsideAdvance === 0) {
+      return [{ ...item, schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1, retentionAmount } }];
+    }
     const [advance, remaining] = allocate(amount, [outsideAdvance, 100 - outsideAdvance], precision);
-    const retentionAmount = outsideAdvance === 100 ? round((amount * retention) / 100, precision) : 0;
     return [
       {
         ...item,
@@ -194,12 +197,24 @@ const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2
         quantity: 1,
         unitPrice: advance,
         billOnly: true,
-        schedule: { kind: SCHEDULE_KIND.ADVANCE, seq: 0, of: 1, percent: outsideAdvance, retentionAmount },
+        schedule: {
+          kind: SCHEDULE_KIND.ADVANCE,
+          seq: 0,
+          of: 1,
+          percent: outsideAdvance,
+          retentionAmount: outsideAdvance === 100 ? retentionAmount : 0,
+        },
       },
       {
         ...item,
         unitPrice: remaining / Number(item.quantity),
-        schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1, percent: 100 - outsideAdvance },
+        schedule: {
+          kind: SCHEDULE_KIND.FULL,
+          seq: 1,
+          of: 1,
+          percent: 100 - outsideAdvance,
+          retentionAmount: outsideAdvance === 100 ? 0 : retentionAmount,
+        },
       },
     ];
   }
@@ -361,9 +376,15 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
     );
   const advance = rows.filter((r) => r.kind === SCHEDULE_KIND.ADVANCE);
   const rest = rows.filter((r) => r.kind !== SCHEDULE_KIND.ADVANCE);
-  // the retention is held back from the termin rows, not billed on top: shown as a last row for the form, outside the totals
+  // Retention is held from the final single bill or from termin bills, not billed on top.
   const retentionAmount = sumOf(rows, 'retentionAmount', precision);
   const retentionPercent = snapshot && snapshot.hasRetention ? Number(snapshot.retentionPercent) || 0 : 0;
+  let retentionSource = 'tiap termin';
+  if (snapshot && snapshot.billingSplit === BILLING_SPLIT.SINGLE) {
+    retentionSource = 'faktur';
+    if (advancePercentOf(snapshot) === 100) retentionSource = 'faktur DP';
+    else if (advancePercentOf(snapshot) > 0) retentionSource = 'faktur pelunasan';
+  }
   const withheld =
     retentionAmount > 0
       ? [
@@ -371,7 +392,7 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
             kind: SCHEDULE_KIND.RETENTION,
             seq: rows.length + 1,
             of: rows.length + 1,
-            label: `Retensi ${retentionPercent}% (ditahan di tiap termin, dilepas setelah pemeliharaan ${
+            label: `Retensi ${retentionPercent}% (ditahan di ${retentionSource}, dilepas setelah pemeliharaan ${
               snapshot.maintenanceMonths || 0
             } bulan)`,
             percent: retentionPercent,

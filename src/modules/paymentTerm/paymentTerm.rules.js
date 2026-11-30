@@ -134,8 +134,8 @@ const normalizePaymentTerm = (input = {}) => {
   value.advanceOutsideInstallments = isAdvanceBilledApart(value);
 
   // retention
-  if (value.hasRetention && value.billingSplit !== BILLING_SPLIT.MILESTONE) {
-    errors.push('Retensi hanya bisa dipakai untuk tagihan beberapa termin (milestone)');
+  if (value.hasRetention && value.billingSplit === BILLING_SPLIT.RECURRING) {
+    errors.push('Retensi belum bisa dipakai untuk tagihan berulang');
   }
   if (value.hasRetention) {
     const percent = input.defaultRetentionPercent;
@@ -149,6 +149,15 @@ const normalizePaymentTerm = (input = {}) => {
       errors.push('Masa pemeliharaan wajib diisi jika ada retensi');
     } else if (!isInt(months) || months < 0) {
       errors.push('Masa pemeliharaan tidak boleh negatif');
+    }
+    if (
+      value.billingSplit === BILLING_SPLIT.SINGLE &&
+      value.advanceType === ADVANCE_TYPE.PARTIAL &&
+      isNumber(percent) &&
+      isNumber(value.defaultAdvancePercent) &&
+      percent > 100 - value.defaultAdvancePercent
+    ) {
+      errors.push('Persen retensi tidak boleh melebihi sisa pelunasan setelah uang muka');
     }
     value.defaultRetentionPercent = isNil(percent) ? null : percent;
     value.defaultMaintenanceMonths = isNil(months) ? null : months;
@@ -202,6 +211,10 @@ const buildSummary = (term = {}, context) => {
     const unit = PERIOD_UNIT_LABEL[term.periodUnit] || '';
     billingLabel = `${isNil(term.defaultPeriods) ? '' : `${term.defaultPeriods} `}periode ${unit}`.trim();
   }
+  if (term.billingSplit === BILLING_SPLIT.SINGLE && term.hasRetention) {
+    const months = isNil(term.defaultMaintenanceMonths) ? '' : ` selama ${term.defaultMaintenanceMonths} bulan`;
+    billingLabel += ` + retensi ${isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`}${months}`;
+  }
 
   const basis =
     context === OPTION_CONTEXT.SALE
@@ -226,8 +239,7 @@ const optionAppliesTo = (appliesTo) => {
 };
 
 /** Goods keep their physical quantity on one PO line, including when a partial advance is paid separately. */
-const isGoodsCompatibleTerm = (term) =>
-  !term || ((!term.billingSplit || term.billingSplit === BILLING_SPLIT.SINGLE) && !term.hasRetention);
+const isGoodsCompatibleTerm = (term) => !term || !term.billingSplit || term.billingSplit === BILLING_SPLIT.SINGLE;
 
 /**
  * Mongo filter for the terms a sales document can use: one bill, no advance, no retention. A sale has no instalment

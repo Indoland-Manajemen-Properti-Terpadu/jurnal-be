@@ -73,6 +73,53 @@ describe('expandOrderLine', () => {
     expect(lines[0]).toMatchObject({ quantity: 50, unitPrice: 56000, schedule: { kind: SCHEDULE_KIND.FULL } });
   });
 
+  test('single billing holds retention on the full physical line', () => {
+    const term = snapshotOf({
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 0,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Barang', quantity: 10, unitPrice: 100 }, term);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ quantity: 10, unitPrice: 100, schedule: { kind: 'FULL', retentionAmount: 50 } });
+    expect(scheduleOf(term, 1000).retentionAmount).toBe(50);
+  });
+
+  test('a partial DP holds all retention on the settlement bill', () => {
+    const term = snapshotOf({
+      advanceType: 'partial',
+      defaultAdvancePercent: 20,
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 6,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Barang', quantity: 10, unitPrice: 100 }, term);
+    expect(lines).toMatchObject([
+      { quantity: 1, unitPrice: 200, schedule: { kind: 'ADVANCE', retentionAmount: 0 } },
+      { quantity: 10, unitPrice: 80, schedule: { kind: 'FULL', retentionAmount: 50 } },
+    ]);
+    expect(scheduleOf(term, 1000).rows.map((row) => row.amount)).toEqual([200, 800, 50]);
+  });
+
+  test('a full DP holds retention on its advance bill', () => {
+    const term = snapshotOf({
+      advanceType: 'full',
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 0,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Jasa', quantity: 1, unitPrice: 1000 }, term);
+    expect(lines[0].schedule).toMatchObject({ kind: 'ADVANCE', retentionAmount: 50 });
+    expect(lines[1].schedule).toMatchObject({ kind: 'FULL', retentionAmount: 0 });
+    expect(scheduleOf(term, 1000).retentionAmount).toBe(50);
+  });
+
   test('a shared DP term keeps the full physical quantity on one receivable line', () => {
     const term = snapshotOf({
       name: 'DP + pelunasan',

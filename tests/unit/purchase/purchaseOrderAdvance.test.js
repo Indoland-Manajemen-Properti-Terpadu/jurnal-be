@@ -47,6 +47,21 @@ describe('down payment of an order', () => {
     });
     expect(goodsReceiptBlockReason({ isService: false, termSnapshot: snapshot, items })).toBeNull();
   });
+  test('a goods order with DP and single-bill retention still allows physical receipt', () => {
+    const snapshot = snapshotOf({
+      appliesTo: 'both',
+      advanceType: 'partial',
+      defaultAdvancePercent: 20,
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 0,
+      hasDueTerm: false,
+    }).value;
+    const items = expandOrderLine({ description: 'Barang', quantity: 2, unitPrice: 100 }, snapshot);
+    expect(items[1]).toMatchObject({ quantity: 2, schedule: { kind: 'FULL', retentionAmount: 10 } });
+    expect(goodsReceiptBlockReason({ isService: false, termSnapshot: snapshot, items })).toBeNull();
+  });
   test('an order without DP has no state', () => {
     expect(advanceStateOf({ _id: 'x', advanceAmount: 0, items: [{ _id: 'a', schedule: { kind: 'FULL' } }] })).toBeNull();
   });

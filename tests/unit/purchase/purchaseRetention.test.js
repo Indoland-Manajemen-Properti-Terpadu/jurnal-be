@@ -1,5 +1,6 @@
 const { calculatePurchaseTotals } = require('../../../src/modules/purchase/purchase.calc');
 const { buildBillJournalLines } = require('../../../src/modules/purchaseBill/purchaseBill.journal');
+const { snapshotOf, expandOrderLine } = require('../../../src/modules/paymentTerm/paymentTerm.schedule');
 const {
   RETENTION_STATE,
   releasableFromOf,
@@ -48,6 +49,37 @@ describe('termin bill with retention', () => {
     expect(result.withholdingAmount).toBe(0);
     expect(result.finalAmount).toBe(1100000);
   });
+});
+
+test('single-bill settlement retains 5% of the whole order after a 20% DP', () => {
+  const snapshot = snapshotOf({
+    advanceType: 'partial',
+    defaultAdvancePercent: 20,
+    billingSplit: 'single',
+    hasRetention: true,
+    defaultRetentionPercent: 5,
+    defaultMaintenanceMonths: 0,
+    hasDueTerm: false,
+  }).value;
+  const [, settlement] = expandOrderLine({ description: 'Kontrak', quantity: 1, unitPrice: 1000 }, snapshot);
+  const priced = calculatePurchaseTotals({
+    items: [
+      {
+        quantity: settlement.quantity,
+        unitPrice: settlement.unitPrice,
+        retentionAmount: settlement.schedule.retentionAmount,
+      },
+    ],
+  });
+  expect(priced).toMatchObject({ subtotal: 800, retentionAmount: 50, finalAmount: 750 });
+  const journal = buildBillJournalLines({
+    items: [{ expenseAccount: 'COST', amount: 800, taxAmount: 0, discountAmount: 0, accrualCleared: 0 }],
+    accounts: { payable: 'AP', retention: 'RET' },
+    amounts: priced,
+    description: 'Pelunasan',
+  });
+  expect(journal.find((line) => line.account === 'RET').credit).toBe(50);
+  expect(journal.find((line) => line.account === 'AP').credit).toBe(750);
 });
 
 describe('termin bill journal', () => {
@@ -181,6 +213,6 @@ describe('maintenance period', () => {
     const from = releasableFromOf(retention.maintenanceFrom, 6);
     expect(releaseDateError(from, new Date('2026-07-30T00:00:00Z'))).toMatch(/belum selesai/);
     expect(releaseDateError(from, new Date('2026-07-31T00:00:00Z'))).toBeNull();
-    expect(releaseDateError(null, new Date())).toMatch(/termin terakhir/);
+    expect(releaseDateError(null, new Date())).toMatch(/faktur terakhir/);
   });
 });

@@ -79,7 +79,7 @@ const assertReleasable = (order, state) => {
   if (order.status !== PO_STATUS.MAINTENANCE) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      `${order.transactionNumber} belum masuk masa pemeliharaan: termin terakhir belum lunas`
+      `${order.transactionNumber} belum masuk masa pemeliharaan: faktur terakhir belum lunas`
     );
   }
 };
