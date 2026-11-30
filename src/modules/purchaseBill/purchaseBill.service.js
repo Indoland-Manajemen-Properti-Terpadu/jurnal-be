@@ -29,7 +29,7 @@ const { billDateErrors } = require('../purchase/purchase.required');
 const MediasModule = require('../medias');
 const credit = require('./purchaseBill.credit');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
-const { PO_BILLABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
+const { PO_BILLABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
@@ -390,6 +390,10 @@ const buildLines = (source, request, docs) => {
         fromOrder: true,
         billOnly: isBillOnly(poItem),
         withReceipt: order.withReceipt,
+        waitingAdvance:
+          order.status === PO_STATUS.WAITING_ADVANCE &&
+          order.items.some((item) => item.schedule && item.schedule.kind === SCHEDULE_KIND.ADVANCE),
+        isAdvance: !!(poItem.schedule && poItem.schedule.kind === SCHEDULE_KIND.ADVANCE),
         open,
         quantity,
       });

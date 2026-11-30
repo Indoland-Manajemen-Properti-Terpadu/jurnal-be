@@ -2435,9 +2435,12 @@
                   "{",
                   "  const idOf = (o) => (o && (o.id || o._id));",
                   "  const d = pm.response.json().data;",
-                  "  const v = idOf(d.items.find((i) => i.schedule.kind === 'TERM'));",
-                  "  pm.test('menyimpan poItemId', () => pm.expect(v, 'poItemId').to.be.ok);",
-                  "  pm.collectionVariables.set('poItemId', v);",
+                  "  const term = idOf(d.items.find((i) => i.schedule?.kind === 'TERM'));",
+                  "  const advance = idOf(d.items.find((i) => i.schedule?.kind === 'ADVANCE'));",
+                  "  pm.test('menyimpan poItemId', () => pm.expect(term, 'poItemId').to.be.ok);",
+                  "  pm.test('menyimpan dpItemId', () => pm.expect(advance, 'dpItemId').to.be.ok);",
+                  "  pm.collectionVariables.set('poItemId', term);",
+                  "  pm.collectionVariables.set('dpItemId', advance);",
                   "}"
                 ]
               }
@@ -2692,7 +2695,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"source\": \"ORDER\",\n  \"transactionDate\": \"2026-11-03\",\n  \"purchaseOrders\": [\n    \"{{poId}}\"\n  ],\n  \"vendorInvoiceNumber\": \"INV-RNV-DP\"\n}",
+              "raw": "{\n  \"source\": \"ORDER\",\n  \"transactionDate\": \"2026-11-03\",\n  \"items\": [\n    {\n      \"purchaseOrder\": \"{{poId}}\",\n      \"purchaseOrderItem\": \"{{dpItemId}}\"\n    }\n  ],\n  \"vendorInvoiceNumber\": \"INV-RNV-DP\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2718,7 +2721,8 @@
                 ]
               }
             }
-          ]
+          ],
+          "description": "Faktur DP hanya mengirim items untuk baris schedule.kind=ADVANCE. Ambil dpItemId dari request detail SPK. Jangan gunakan purchaseOrders karena itu memperluas baris termin."
         },
         {
           "name": "Faktur DP: unggah invoice vendor (pilih berkas)",
