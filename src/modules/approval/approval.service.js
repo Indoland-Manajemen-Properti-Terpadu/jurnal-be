@@ -201,7 +201,13 @@ const getApprovalRules = async (site, { feature } = {}) => {
   const byKey = new Map(rules.map((r) => [r.key, r]));
   return Promise.all(
     steps.map(async (step) => ({
-      step: { key: step.key, feature: step.feature, label: step.label, supportsAmount: step.supportsAmount },
+      step: {
+        key: step.key,
+        feature: step.feature,
+        label: step.label,
+        supportsAmount: step.supportsAmount,
+        enabled: step.enabled !== false,
+      },
       rule: await withRoleNames(byKey.get(step.key)),
     }))
   );
@@ -320,8 +326,9 @@ const getPlanFor = async (site, key, amount = 0) => {
   const step = getStep(key);
   if (!step) throw new ApiError(httpStatus.NOT_FOUND, 'Langkah persetujuan tidak ditemukan');
   await ensureRules(site);
+  if (step.enabled === false) return [];
   const rule = await withRoleNames(await ApprovalRule.findOne({ site, key }).lean());
-  const plan = buildPlan(rule.levels, amount);
+  const plan = buildPlan(rule.levels, step.supportsAmount ? amount : Number.POSITIVE_INFINITY);
   if (plan.length === 0) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,

@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const menuAccess = require('../../middlewares/menuAccess');
-const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { MENU, ACCESS_METHOD, ACCESS_ROLE_DEFAULT } = require('../../constant/roles');
+const { AccessRole } = require('../../models/roleMenus/accessRole.model');
+const { isUnrestricted } = require('../../utils/permissionRights');
 const { round } = require('../../utils/math');
 const {
   SLA_DAYS,
@@ -31,7 +33,13 @@ const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { GR_STATUS, GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
 const { getUnbilledReceiptSummary } = require('../goodsReceipt/goodsReceipt.status');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
-const { BILL_STATUS, BILL_KIND, BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
+const {
+  BILL_STATUS,
+  BILL_KIND,
+  BILL_PAYABLE_STATUSES,
+  BILL_TYPE,
+  EXPENSE_STAGE,
+} = require('../purchaseBill/purchaseBill.constant');
 const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
 const {
   PAYMENT_REQUEST_STATUS,
@@ -203,7 +211,31 @@ const getActions = async (site, actor, now = new Date()) => {
   const receipts = await lean(
     GoodsReceipt.find({ site, status: { $in: [GR_STATUS.POSTED, GR_STATUS.PENDING_APPROVAL, GR_STATUS.REJECTED] } })
   );
-  const bills = await lean(PurchaseBill.find({ site, status: { $in: [BILL_STATUS.DRAFT, ...BILL_PAYABLE_STATUSES] } }));
+  const bills = await lean(
+    PurchaseBill.find({
+      site,
+      status: { $in: [BILL_STATUS.DRAFT, ...BILL_PAYABLE_STATUSES] },
+      $or: [{ type: BILL_TYPE.INVOICE }, { type: { $exists: false } }],
+    })
+  );
+  const expenses = await lean(
+    PurchaseBill.find({
+      site,
+      type: BILL_TYPE.EXPENSE,
+      $or: [
+        {
+          expenseStage: {
+            $in: [EXPENSE_STAGE.RETURNED, EXPENSE_STAGE.PENDING_VERIFICATION, EXPENSE_STAGE.PENDING_APPROVAL],
+          },
+        },
+        {
+          expenseStage: EXPENSE_STAGE.POSTED,
+          status: { $in: BILL_PAYABLE_STATUSES },
+          remainingAmount: { $gt: 0 },
+        },
+      ],
+    })
+  );
   const payRequests = await lean(
     PurchasePaymentRequest.find({
       site,
@@ -213,8 +245,16 @@ const getActions = async (site, actor, now = new Date()) => {
     })
   );
   const vouchers = await lean(PurchasePayment.find({ site, status: PAYMENT_STATUS.DRAFT }));
-  const names = await vendorNames(site, [...orders, ...receipts, ...bills, ...payRequests, ...vouchers]);
+  const names = await vendorNames(site, [...orders, ...receipts, ...bills, ...expenses, ...payRequests, ...vouchers]);
   const vendor = (doc) => names.get(String(doc.vendor)) || '';
+  const actorRoleIds = (actor.accessRole || []).map((role) => (role && role._id ? role._id : role)).filter(Boolean);
+  const actorIsAccountant =
+    isUnrestricted(actor) ||
+    (actorRoleIds.length > 0 &&
+      !!(await AccessRole.exists({
+        _id: { $in: actorRoleIds },
+        name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
+      })));
 
   orders.forEach((o) => {
     if (o.status === PO_STATUS.PENDING_APPROVAL) {
@@ -334,6 +374,56 @@ const getActions = async (site, actor, now = new Date()) => {
         target: open('purchaseBill', b),
         due: b.dueDate,
       });
+    }
+  });
+
+  expenses.forEach((expense) => {
+    const subtitle = `${expense.transactionNumber} · ${vendor(expense)}`;
+    if (expense.expenseStage === EXPENSE_STAGE.RETURNED && String(expense.createdBy) === me && can(MENU.EXPENSE, UPDATE)) {
+      add({
+        key: `er-${expense._id}`,
+        title: 'Perbaiki biaya yang dikembalikan',
+        subtitle: `${subtitle} · ${expense.expenseReturnNote || ''}`,
+        cta: 'Buka',
+        target: open('expense', expense),
+        since: expense.updatedAt || expense.transactionDate,
+        limit: SLA_DAYS.returned,
+      });
+    }
+    if (expense.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION && actorIsAccountant && can(MENU.EXPENSE, UPDATE)) {
+      add({
+        key: `ev-${expense._id}`,
+        title: 'Verifikasi biaya',
+        subtitle,
+        cta: 'Verifikasi',
+        target: open('expense', expense),
+        since: expense.submittedAt || expense.transactionDate,
+        limit: SLA_DAYS.verify,
+      });
+    }
+    if (expense.expenseStage === EXPENSE_STAGE.PENDING_APPROVAL && can(MENU.EXPENSE_APPROVAL, UPDATE) && decides(expense)) {
+      add({
+        key: `ea-${expense._id}`,
+        title: `Persetujuan biaya${progressOf(expense)}`,
+        subtitle,
+        cta: 'Tinjau',
+        target: open('expense', expense),
+        since: expense.verifiedAt || expense.submittedAt || expense.transactionDate,
+        limit: SLA_DAYS.approve,
+      });
+    }
+    if (expense.expenseStage === EXPENSE_STAGE.POSTED && can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)) {
+      const free = round((expense.remainingAmount || 0) - (held.get(String(expense._id)) || 0), 2);
+      if (BILL_PAYABLE_STATUSES.includes(expense.status) && free > 0) {
+        add({
+          key: `ep-${expense._id}`,
+          title: 'Ajukan pembayaran biaya',
+          subtitle,
+          cta: 'Buka',
+          target: open('expense', expense),
+          due: expense.dueDate,
+        });
+      }
     }
   });
 

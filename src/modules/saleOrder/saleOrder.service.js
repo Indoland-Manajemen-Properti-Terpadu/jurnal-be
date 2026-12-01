@@ -315,11 +315,10 @@ const emailOrder = async (orderId, recipients, message, site) => {
 /**
  * Mark a draft as sent (waiting for the customer's confirmation) and, when recipients are given, email the order PDF
  * to them. The email is best effort: the order is already sent, so a mail problem is reported in `emailSent` /
- * `emailError`, not raised. Without a working mail server the request is refused before the status changes.
+ * `emailError`, not raised. A missing or unavailable mail server does not prevent the status change.
  */
 const sendSaleOrder = async (orderId, { emails, message } = {}, site, userId) => {
   const recipients = resolveRecipients(emails);
-  if (recipients.length > 0) assertEmailConfigured();
   const note = (message || '').trim();
   const order = await transition(
     orderId,
@@ -332,6 +331,7 @@ const sendSaleOrder = async (orderId, { emails, message } = {}, site, userId) =>
   );
   if (recipients.length === 0) return order;
   try {
+    assertEmailConfigured();
     await emailOrder(orderId, recipients, note, site);
     await SaleOrder.updateOne({ _id: orderId, site }, { $set: { lastEmailedAt: new Date() } });
     return { ...order, emailSent: true, emailRecipients: recipients };
