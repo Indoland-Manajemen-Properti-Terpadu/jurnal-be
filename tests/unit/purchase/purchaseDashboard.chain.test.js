@@ -62,6 +62,27 @@ test('faktur DP, settlement request and voucher stay under Uang muka, separate f
   });
 });
 
+test('two partial payments of one faktur DP remain together under Uang muka', () => {
+  const order = doc('spk', {
+    advanceAmount: 3485400,
+    items: [doc('advance-line', { schedule: { kind: 'ADVANCE' } }), doc('service-line', { schedule: { kind: 'FULL' } })],
+  });
+  const bill = doc('faktur-dp', {
+    purchaseOrders: ['spk'],
+    items: [{ purchaseOrder: 'spk', purchaseOrderItem: 'advance-line' }],
+  });
+  const requests = [
+    doc('pr-1', { kind: 'SETTLEMENT', amount: 348540, items: [{ bill: 'faktur-dp' }] }),
+    doc('pr-2', { kind: 'SETTLEMENT', amount: 3136860, items: [{ bill: 'faktur-dp' }] }),
+  ];
+  const vouchers = [doc('pv-1', { paymentRequests: ['pr-1'] }), doc('pv-2', { paymentRequests: ['pr-2'] })];
+  const flow = buildPurchaseChainFlow(input({ orders: [order], bills: [bill], payRequests: requests, vouchers }));
+  expect(flow.map((stage) => stage.type)).toEqual(['order', 'advance', 'completion']);
+  expect(flow[1].purchaseBills.map((item) => item.id)).toEqual(['faktur-dp']);
+  expect(flow[1].paymentRequests.map((item) => item.id)).toEqual(['pr-1', 'pr-2']);
+  expect(flow[1].purchasePayments.map((item) => item.id)).toEqual(['pv-1', 'pv-2']);
+});
+
 test('legacy DP request and voucher are grouped even without a faktur DP', () => {
   const order = doc('po', { advanceAmount: 20, items: [] });
   const request = doc('pr-dp', { kind: 'DP', purchaseOrder: 'po' });

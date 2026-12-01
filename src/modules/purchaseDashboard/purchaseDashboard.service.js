@@ -707,7 +707,8 @@ const getChain = async (site, { type, id }) => {
   const orders = await find(
     PurchaseOrder,
     orderFilter,
-    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason advanceAmount items.schedule retention.heldAmount'
+    // The ADVANCE schedule must retain its item id to match bill.items.purchaseOrderItem.
+    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason advanceAmount items._id items.schedule retention.heldAmount'
   );
   const orderObjectIds = orders.map((o) => o._id);
   const [receipts, bills] = await Promise.all([
