@@ -27,8 +27,9 @@ const common = require('../purchase/purchase.common');
 const { countStatus, countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
-const { snapshotOf, scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
+const { snapshotOf } = require('../paymentTerm/paymentTerm.schedule');
 const { APPLIES_TO } = require('../paymentTerm/paymentTerm.constant');
+const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const { Tax } = require('../tax/tax.model');
 const { refsOf, usersOf, pick } = require('../purchase/purchase.refs');
 const { buildPlan } = require('../approval/approval.engine');
@@ -180,8 +181,7 @@ const procurementView = async (doc, site, users = new Map()) => {
       id: String(q._id),
       vendor: String(idOf(q.vendor)),
       ...totals,
-      // DP / termin / periode / retensi of the total: percents add up to 100, amounts to the total
-      termSchedule: q.termSnapshot ? scheduleOf(q.termSnapshot, totals.total, { precision }) : null,
+      termSchedule: rules.quoteTermSchedule(q, totals, precision),
       score: rules.scoreOf(q.scores),
       // won a rejected submission: cannot be chosen as the winner again
       rejected: rules.isRejectedVendor(proc, q.vendor),
@@ -346,6 +346,7 @@ const getPurchaseRequests = async (site, query, actor) => {
     filter.status = PR_STATUS.IN_PROCUREMENT;
     filter['procurement.status'] = PROCUREMENT_STATUS.APPROVED;
   }
+  if (query.hasPO !== undefined) filter['purchaseOrders.0'] = { $exists: query.hasPO };
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
   const metrics = {
@@ -593,6 +594,12 @@ const buildQuotes = async (doc, quotes, site) => {
       }
       const { value, errors } = snapshotOf(term, q.termOverrides || {});
       if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${errors.join('; ')}`);
+      if (!isService && !isGoodsCompatibleTerm(value)) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `${label}: permintaan yang memuat barang hanya mendukung sekali tagih atau DP + pelunasan`
+        );
+      }
       termSnapshot = value;
     }
 

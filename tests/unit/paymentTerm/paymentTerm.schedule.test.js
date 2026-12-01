@@ -73,6 +73,96 @@ describe('expandOrderLine', () => {
     expect(lines[0]).toMatchObject({ quantity: 50, unitPrice: 56000, schedule: { kind: SCHEDULE_KIND.FULL } });
   });
 
+  test('single billing holds retention on the full physical line', () => {
+    const term = snapshotOf({
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 0,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Barang', quantity: 10, unitPrice: 100 }, term);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ quantity: 10, unitPrice: 100, schedule: { kind: 'FULL', retentionAmount: 50 } });
+    expect(scheduleOf(term, 1000).retentionAmount).toBe(50);
+  });
+
+  test('a partial DP holds all retention on the settlement bill', () => {
+    const term = snapshotOf({
+      advanceType: 'partial',
+      defaultAdvancePercent: 20,
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 6,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Barang', quantity: 10, unitPrice: 100 }, term);
+    expect(lines).toMatchObject([
+      { quantity: 1, unitPrice: 200, schedule: { kind: 'ADVANCE', retentionAmount: 0 } },
+      { quantity: 10, unitPrice: 80, schedule: { kind: 'FULL', retentionAmount: 50 } },
+    ]);
+    expect(scheduleOf(term, 1000).rows.map((row) => row.amount)).toEqual([200, 800, 50]);
+  });
+
+  test('a full DP holds retention on its advance bill', () => {
+    const term = snapshotOf({
+      advanceType: 'full',
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 0,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Jasa', quantity: 1, unitPrice: 1000 }, term);
+    expect(lines[0].schedule).toMatchObject({ kind: 'ADVANCE', retentionAmount: 50 });
+    expect(lines[1].schedule).toMatchObject({ kind: 'FULL', retentionAmount: 0 });
+    expect(scheduleOf(term, 1000).retentionAmount).toBe(50);
+  });
+
+  test('a shared DP term keeps the full physical quantity on one receivable line', () => {
+    const term = snapshotOf({
+      name: 'DP + pelunasan',
+      appliesTo: 'both',
+      advanceType: 'partial',
+      defaultAdvancePercent: 30,
+      billingSplit: 'single',
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Kertas', quantity: 10, unitPrice: 56000 }, term);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ quantity: 1, billOnly: true, schedule: { kind: SCHEDULE_KIND.ADVANCE } });
+    expect(lines[1]).toMatchObject({ quantity: 10, schedule: { kind: SCHEDULE_KIND.FULL } });
+    expect(lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0)).toBe(560000);
+  });
+
+  test('a full DP invoices the whole value while preserving one physical line', () => {
+    const term = snapshotOf({ advanceType: 'full', billingSplit: 'single', hasDueTerm: false }).value;
+    const lines = expandOrderLine({ description: 'Barang', quantity: 3, unitPrice: 100000 }, term);
+    expect(lines).toMatchObject([
+      { quantity: 1, unitPrice: 300000, billOnly: true, schedule: { kind: SCHEDULE_KIND.ADVANCE } },
+      { quantity: 3, unitPrice: 0, schedule: { kind: SCHEDULE_KIND.FULL } },
+    ]);
+    const schedule = scheduleOf(term, 300000);
+    expect(schedule.rows.map((row) => row.percent)).toEqual([100, 0]);
+    expect(schedule.rows.map((row) => row.amount)).toEqual([300000, 0]);
+  });
+
+  test('a full DP with retention holds the retention on the advance invoice', () => {
+    const term = snapshotOf({
+      advanceType: 'full',
+      billingSplit: 'milestone',
+      defaultInstallments: 2,
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 3,
+      hasDueTerm: false,
+    }).value;
+    const lines = expandOrderLine({ description: 'Jasa', quantity: 1, unitPrice: 100000 }, term);
+    expect(lines[0].schedule.retentionAmount).toBe(5000);
+    expect(scheduleOf(term, 100000).retentionAmount).toBe(5000);
+  });
+
   test('milestones with retention: every termin holds back its share, there is no retention line', () => {
     const lines = expandOrderLine(item, snapshotOf(milestone).value);
     expect(lines.map((l) => l.schedule.kind)).toEqual(['TERM', 'TERM', 'TERM']);
@@ -178,6 +268,38 @@ describe('down payment with progress terms', () => {
     expect(schedule.rows[5]).toMatchObject({ kind: 'RETENTION', withheld: true });
     expect(schedule.retentionAmount).toBe(5000000);
     expect(schedule.amount).toBe(100000000);
+  });
+
+  test('shows 30/70 as shares of the amount after DP while keeping DP and retention separate', () => {
+    const snapshot = snapshotOf(
+      {
+        ...milestone,
+        advanceType: 'partial',
+        advanceOutsideInstallments: true,
+        defaultAdvancePercent: 20,
+        defaultInstallments: 2,
+        defaultMaintenanceMonths: 1,
+      },
+      { installmentPercents: [30, 70] }
+    ).value;
+    const schedule = scheduleOf(snapshot, 4500000, { precision: 0 });
+
+    expect(schedule.rows.map(({ percent, percentOfTotal, amount }) => ({ percent, percentOfTotal, amount }))).toEqual([
+      { percent: 20, percentOfTotal: 20, amount: 900000 },
+      { percent: 30, percentOfTotal: 24, amount: 1080000 },
+      { percent: 70, percentOfTotal: 56, amount: 2520000 },
+      { percent: 5, percentOfTotal: 5, amount: 225000 },
+    ]);
+    expect(schedule.rows[1]).toMatchObject({ label: 'Termin 1 dari 2 · 30%', retentionAmount: 67500 });
+    expect(schedule.rows[2]).toMatchObject({ label: 'Termin 2 dari 2 · 70%', retentionAmount: 157500 });
+    expect(schedule).toMatchObject({
+      amount: 4500000,
+      percent: 100,
+      advanceAmount: 900000,
+      afterAdvanceAmount: 3600000,
+      afterAdvancePercent: 80,
+      retentionAmount: 225000,
+    });
   });
 
   test('a term without DP has no DP amount', () => {

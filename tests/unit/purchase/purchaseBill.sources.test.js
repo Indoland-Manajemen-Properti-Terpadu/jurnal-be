@@ -53,6 +53,24 @@ describe('checkBillLines', () => {
     expect(checkBillLines('ORDER', [receiptLine()])).toEqual(['Baris 1: faktur dari PO/SPK tidak memakai FPB/BAPP']);
   });
 
+  test('while waiting for a billed DP, only its advance line may be invoiced', () => {
+    const line = {
+      label: 'Baris 1',
+      vendor: 'v1',
+      termKey: 'dp',
+      fromOrder: true,
+      withReceipt: false,
+      open: 1,
+      quantity: 1,
+      waitingAdvance: true,
+    };
+    expect(checkBillLines('ORDER', [{ ...line, isAdvance: true }])).toEqual([]);
+    expect(checkBillLines('ORDER', [{ ...line, isAdvance: false }])).toEqual([
+      'Baris 1: faktur DP harus dibayar sebelum termin PO/SPK ditagih',
+    ]);
+    expect(checkBillLines('ORDER', [{ ...line, waitingAdvance: false }])).toEqual([]);
+  });
+
   test('a bill without order needs a product or an account and a price per line, and no order', () => {
     expect(checkBillLines('MANUAL', [{ label: 'Listrik', quantity: 1, account: 'a1', unitPrice: 1800000 }])).toEqual([]);
     expect(checkBillLines('MANUAL', [{ label: 'Listrik', quantity: 1, unitPrice: 1800000 }])).toEqual([

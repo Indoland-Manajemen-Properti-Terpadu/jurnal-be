@@ -4,9 +4,12 @@ const {
   ADVANCE_MODE,
   ADVANCE_STEP,
 } = require('../../../src/modules/purchaseOrder/purchaseOrder.advance');
+const { goodsReceiptBlockReason } = require('../../../src/modules/purchaseOrder/purchaseOrder.receipt');
+const { snapshotOf, expandOrderLine } = require('../../../src/modules/paymentTerm/paymentTerm.schedule');
 
 const order = {
   _id: 'po1',
+  isService: true,
   advanceAmount: 33300000,
   items: [
     { _id: 'dp', quantity: 1, billedQty: 0, schedule: { kind: 'ADVANCE' } },
@@ -33,6 +36,32 @@ const request = (status, paymentVoucher = null) => ({
 });
 
 describe('down payment of an order', () => {
+  test('a new single-bill DP uses the faktur-first state and keeps goods receivable', () => {
+    const snapshot = snapshotOf({ advanceType: 'partial', defaultAdvancePercent: 30, hasDueTerm: false }).value;
+    const items = expandOrderLine({ description: 'Barang', quantity: 2, unitPrice: 100 }, snapshot);
+    expect(advanceStateOf({ _id: 'goods', advanceAmount: 60, termSnapshot: snapshot, items })).toMatchObject({
+      mode: ADVANCE_MODE.BILL,
+      step: ADVANCE_STEP.CREATE_BILL,
+      requestKind: 'SETTLEMENT',
+      canCreateBill: true,
+    });
+    expect(goodsReceiptBlockReason({ isService: false, termSnapshot: snapshot, items })).toBeNull();
+  });
+  test('a goods order with DP and single-bill retention still allows physical receipt', () => {
+    const snapshot = snapshotOf({
+      appliesTo: 'both',
+      advanceType: 'partial',
+      defaultAdvancePercent: 20,
+      billingSplit: 'single',
+      hasRetention: true,
+      defaultRetentionPercent: 5,
+      defaultMaintenanceMonths: 0,
+      hasDueTerm: false,
+    }).value;
+    const items = expandOrderLine({ description: 'Barang', quantity: 2, unitPrice: 100 }, snapshot);
+    expect(items[1]).toMatchObject({ quantity: 2, schedule: { kind: 'FULL', retentionAmount: 10 } });
+    expect(goodsReceiptBlockReason({ isService: false, termSnapshot: snapshot, items })).toBeNull();
+  });
   test('an order without DP has no state', () => {
     expect(advanceStateOf({ _id: 'x', advanceAmount: 0, items: [{ _id: 'a', schedule: { kind: 'FULL' } }] })).toBeNull();
   });
@@ -113,6 +142,22 @@ describe('down payment of an order', () => {
       advanceStateOf({ ...billed, advancePostedAmount: 30000000, advanceRecognizedAmount: 7500000 }, {}, 0)
     ).toMatchObject({ postedAmount: 30000000, recognizedAmount: 7500000, heldAmount: 22500000 });
     expect(state.paymentRequests.map((r) => r.id)).toEqual(['pr1']);
+  });
+
+  test('a paid DP does not make an old goods PO with split billing lines eligible for FPB', () => {
+    const legacyOrder = { ...billed, isService: false, termSnapshot: { billingSplit: 'milestone' } };
+    const state = advanceStateOf(legacyOrder, { bills: [dpBill('PAID', 0)] }, 0);
+    expect(state.paid).toBe(true);
+    expect(state.receiptAllowed).toBe(false);
+    expect(state.receiptBlockReason).toBe(goodsReceiptBlockReason(legacyOrder));
+    expect(state.receiptBlockReason).toContain('memecah kuantitas barang');
+  });
+
+  test('a legacy TERM line also blocks FPB when its term snapshot is missing', () => {
+    const legacyOrder = { ...billed, isService: false, termSnapshot: null };
+    expect(goodsReceiptBlockReason(legacyOrder)).toContain('memecah kuantitas barang');
+    expect(goodsReceiptBlockReason({ ...legacyOrder, isService: true })).toBeNull();
+    expect(goodsReceiptBlockReason({ ...legacyOrder, items: [{ schedule: { kind: 'FULL' } }] })).toBeNull();
   });
 
   test('a partly paid faktur DP still blocks receipts', () => {

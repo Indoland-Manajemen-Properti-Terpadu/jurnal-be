@@ -21,12 +21,9 @@ const isNil = (value) => value === null || value === undefined || value === '';
 const isInt = (value) => Number.isInteger(value);
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
-/**
- * Whether the advance of a term is its own line (faktur DP) before the instalments: a partial advance with milestones.
- * @param {{advanceType: string, billingSplit: string}} term
- */
+/** Every down payment is billed before it is paid, independently of the later billing schedule. */
 const isAdvanceBilledApart = (term = {}) =>
-  term.advanceType === ADVANCE_TYPE.PARTIAL && term.billingSplit === BILLING_SPLIT.MILESTONE;
+  term.advanceType === ADVANCE_TYPE.PARTIAL || term.advanceType === ADVANCE_TYPE.FULL;
 
 /** Mechanism fields that `normalizePaymentTerm` returns (besides the descriptive ones it copies). */
 const MECHANISM_FIELDS = [
@@ -133,14 +130,12 @@ const normalizePaymentTerm = (input = {}) => {
     value.defaultPeriods = null;
   }
 
-  // an advance plus milestones: the advance is billed on its own (faktur DP, paid before the work is received) and the
-  // instalments split what is left after it, so they add up to the order less the advance. Always so, whatever the
-  // input says; any other term has no separate advance line.
+  // Every advance is its own vendor bill before payment. Later bills cover only the remaining order value.
   value.advanceOutsideInstallments = isAdvanceBilledApart(value);
 
   // retention
-  if (value.hasRetention && value.billingSplit !== BILLING_SPLIT.MILESTONE) {
-    errors.push('Retensi hanya bisa dipakai untuk tagihan beberapa termin (milestone)');
+  if (value.hasRetention && value.billingSplit === BILLING_SPLIT.RECURRING) {
+    errors.push('Retensi belum bisa dipakai untuk tagihan berulang');
   }
   if (value.hasRetention) {
     const percent = input.defaultRetentionPercent;
@@ -154,6 +149,15 @@ const normalizePaymentTerm = (input = {}) => {
       errors.push('Masa pemeliharaan wajib diisi jika ada retensi');
     } else if (!isInt(months) || months < 0) {
       errors.push('Masa pemeliharaan tidak boleh negatif');
+    }
+    if (
+      value.billingSplit === BILLING_SPLIT.SINGLE &&
+      value.advanceType === ADVANCE_TYPE.PARTIAL &&
+      isNumber(percent) &&
+      isNumber(value.defaultAdvancePercent) &&
+      percent > 100 - value.defaultAdvancePercent
+    ) {
+      errors.push('Persen retensi tidak boleh melebihi sisa pelunasan setelah uang muka');
     }
     value.defaultRetentionPercent = isNil(percent) ? null : percent;
     value.defaultMaintenanceMonths = isNil(months) ? null : months;
@@ -207,6 +211,10 @@ const buildSummary = (term = {}, context) => {
     const unit = PERIOD_UNIT_LABEL[term.periodUnit] || '';
     billingLabel = `${isNil(term.defaultPeriods) ? '' : `${term.defaultPeriods} `}periode ${unit}`.trim();
   }
+  if (term.billingSplit === BILLING_SPLIT.SINGLE && term.hasRetention) {
+    const months = isNil(term.defaultMaintenanceMonths) ? '' : ` selama ${term.defaultMaintenanceMonths} bulan`;
+    billingLabel += ` + retensi ${isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`}${months}`;
+  }
 
   const basis =
     context === OPTION_CONTEXT.SALE
@@ -230,6 +238,9 @@ const optionAppliesTo = (appliesTo) => {
   return [appliesTo, APPLIES_TO.BOTH];
 };
 
+/** Goods keep their physical quantity on one PO line, including when a partial advance is paid separately. */
+const isGoodsCompatibleTerm = (term) => !term || !term.billingSplit || term.billingSplit === BILLING_SPLIT.SINGLE;
+
 /**
  * Mongo filter for the terms a sales document can use: one bill, no advance, no retention. A sale has no instalment
  * or retention flow, so the other mechanisms would only be a label. A stored term without the field counts as simple.
@@ -247,5 +258,6 @@ module.exports = {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  isGoodsCompatibleTerm,
   isAdvanceBilledApart,
 };

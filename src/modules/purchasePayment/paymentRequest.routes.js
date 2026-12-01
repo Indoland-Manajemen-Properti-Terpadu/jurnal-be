@@ -54,6 +54,8 @@ router
   )
   .get(...read, validate(validation.getPaymentRequests), controller.getPaymentRequests);
 
+router.get('/vendor-options', ...read, validate(validation.getVendorOptions), controller.getVendorOptions);
+
 router
   .route('/:requestId')
   .get(...read, validate(validation.getPaymentRequest), controller.getPaymentRequest)

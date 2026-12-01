@@ -9,10 +9,11 @@ const {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  isGoodsCompatibleTerm,
   SIMPLE_TERM_FILTER,
   MECHANISM_FIELDS,
 } = require('./paymentTerm.rules');
-const { OPTION_CONTEXT } = require('./paymentTerm.constant');
+const { APPLIES_TO, BILLING_SPLIT, OPTION_CONTEXT } = require('./paymentTerm.constant');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 
@@ -176,8 +177,14 @@ const getPaymentTermOptions = async (siteId, appliesTo, context) => {
   const types = optionAppliesTo(appliesTo);
   if (types) filter.appliesTo = { $in: types };
   if (context === OPTION_CONTEXT.SALE) Object.assign(filter, SIMPLE_TERM_FILTER);
+  if (appliesTo === APPLIES_TO.GOODS && context !== OPTION_CONTEXT.SALE) {
+    // Goods can retain part of a single bill; only splitting physical PO lines across terms is unsupported.
+    filter.billingSplit = { $in: [BILLING_SPLIT.SINGLE, null] };
+  }
   const terms = await PaymentTerm.find(filter).sort({ name: 1 }).collation(CASE_INSENSITIVE);
-  return terms.map((term) => ({ ...term.toJSON(), summary: buildSummary(term, context) }));
+  return terms
+    .filter((term) => appliesTo !== APPLIES_TO.GOODS || isGoodsCompatibleTerm(term))
+    .map((term) => ({ ...term.toJSON(), summary: buildSummary(term, context) }));
 };
 
 /**

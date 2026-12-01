@@ -63,6 +63,10 @@ const checkBillLines = (source, lines) => {
         errors.push(`${label}: PO/SPK ini memakai FPB/BAPP, catat fakturnya dari penerimaan`);
         return;
       }
+      if (line.waitingAdvance && !line.isAdvance) {
+        errors.push(`${label}: faktur DP harus dibayar sebelum termin PO/SPK ditagih`);
+        return;
+      }
     }
     if (qty(line.quantity) > qty(line.open)) {
       errors.push(`${label}: jumlah melebihi sisa yang belum difaktur (sisa ${qty(line.open)})`);

@@ -1,12 +1,12 @@
 /**
  * Pure retention (retensi) of a purchase order (no mongoose, unit tested).
  *
- * Every termin bill holds back its share of the retention (Cr Hutang Retensi): it is not paid with the termin. When
- * the last termin is paid the order is in its maintenance period (masa pemeliharaan). After the maintenance months a
+ * A single bill or each termin bill holds back retention (Cr Hutang Retensi). When the final bill is paid the order
+ * is in its maintenance period (masa pemeliharaan). After the maintenance months a
  * release document (pelepasan retensi) pays the retention out; the PPh of the retention is withheld then, at the same
- * rate as on the termin bills. The PPN is not billed again, it was part of the termin bills.
+ * rate as on the original bills. The PPN is not billed again, it was part of those bills.
  *
- *   termin bill   PPh = rate x (DPP - retention)
+ *   purchase bill PPh = rate x (DPP - retention)
  *   release       Dr Hutang Retensi  /  Cr Hutang PPh + Hutang Usaha (retention - PPh)
  */
 const { round } = require('../../utils/math');
@@ -53,7 +53,7 @@ const startOfDay = (date) => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
 
-/** First day the retention may be released: the date the last termin was paid plus the maintenance months. */
+/** First day the retention may be released: the date the final bill was paid plus the maintenance months. */
 const releasableFromOf = (paidAt, maintenanceMonths) => (paidAt ? addMonths(paidAt, Number(maintenanceMonths) || 0) : null);
 
 /** The day the reminder for the final handover (BAST) is due. */
@@ -149,7 +149,7 @@ const retentionStateOf = (retention, { terminPaid = false, releasePending = fals
  * @returns {string|null} what is wrong, null when allowed
  */
 const releaseDateError = (releasableFrom, releaseDate) => {
-  if (!releasableFrom) return 'Masa pemeliharaan belum mulai: termin terakhir belum lunas';
+  if (!releasableFrom) return 'Masa pemeliharaan belum mulai: faktur terakhir belum lunas';
   if (startOfDay(releaseDate).getTime() < startOfDay(releasableFrom).getTime()) {
     return `Retensi baru bisa dilepas mulai ${startOfDay(releasableFrom)
       .toISOString()

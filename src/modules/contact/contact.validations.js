@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
+const { normalizeBankAccounts } = require('./contact.rules');
 
 const addressDetail = Joi.object().keys({
   no: Joi.string().allow('', null),
@@ -63,14 +64,22 @@ const contactBody = Joi.object().keys({
     })
   ),
   otherInfo: Joi.string().allow('', null),
-  bankAccounts: Joi.array().items(
-    Joi.object().keys({
-      bankName: Joi.string().allow('', null),
-      branch: Joi.string().allow('', null),
-      accountHolder: Joi.string().allow('', null),
-      accountNumber: Joi.string().allow('', null),
-    })
-  ),
+  bankAccounts: Joi.array()
+    .items(
+      Joi.object().keys({
+        bankName: Joi.string().allow('', null),
+        branch: Joi.string().allow('', null),
+        accountHolder: Joi.string().allow('', null),
+        accountNumber: Joi.string().allow('', null),
+      })
+    )
+    .custom((accounts, helpers) => {
+      try {
+        return normalizeBankAccounts(accounts);
+      } catch (error) {
+        return helpers.message(error.message);
+      }
+    }),
   mappingAccount: Joi.object()
     .keys({
       arAccount: Joi.string().custom(objectId).allow('', null),

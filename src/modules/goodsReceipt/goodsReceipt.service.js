@@ -6,6 +6,8 @@ const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_ACTION, ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const { round } = require('../../utils/math');
 const { GoodsReceipt } = require('./goodsReceipt.model');
+const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
 const {
   GR_STATUS,
   GR_DISPLAY_STATUS,
@@ -24,6 +26,8 @@ const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
 const { advanceToRecognize } = require('../purchaseOrder/purchaseOrder.advance');
+const { ADVANCE_TYPE } = require('../paymentTerm/paymentTerm.constant');
+const { goodsReceiptBlockReason } = require('../purchaseOrder/purchaseOrder.receipt');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { proportionalAmount, allocate } = require('../purchase/purchase.calc');
@@ -60,8 +64,6 @@ const getGoodsReceiptById = async (receiptId, site, { session } = {}) => {
 
 /** Number of the order and of the bills of several receipts, by receipt id. */
 const linksOf = async (receipts, site) => {
-  // eslint-disable-next-line global-require
-  const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
   const [orders, bills] = await Promise.all([
     refsOf(
       'PurchaseOrder',
@@ -161,6 +163,13 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   receipt.items.forEach((line) => {
     const poItem = po.items.id(line.purchaseOrderItem);
     poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
+    // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
+    if (po.termSnapshot && po.termSnapshot.advanceType === ADVANCE_TYPE.FULL && poItem.amount === 0) {
+      poItem.billedQty = poItem.receivedQty;
+      poItem.clearedQty = poItem.receivedQty;
+      // eslint-disable-next-line no-param-reassign
+      line.billedQty = line.receivedQty;
+    }
     // the freight of the order line is part of what is owed for the goods it carries
     const target = proportionalAmount(poItem.amount + (poItem.freightAmount || 0), poItem.quantity, poItem.receivedQty);
     // eslint-disable-next-line no-param-reassign
@@ -327,6 +336,8 @@ const createGoodsReceipt = async (data, site, userId, files = []) => {
     if (po.withReceipt === false) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK ini tidak memakai FPB/BAPP: catat fakturnya langsung dari PO/SPK');
     }
+    const goodsBlockReason = goodsReceiptBlockReason(po);
+    if (goodsBlockReason) throw new ApiError(httpStatus.BAD_REQUEST, goodsBlockReason);
     // an order with a down payment is received only after the DP is paid (faktur DP or DP payment request)
     await orderService.assertAdvancePaid(po, site, session);
     const kind = po.isService ? GR_KIND.SERVICE : GR_KIND.GOODS;
@@ -638,7 +649,13 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
 
     if (receipt.status === GR_STATUS.PENDING_APPROVAL) holdPending(po, receipt, -1);
     if (receipt.status === GR_STATUS.POSTED) {
-      if (receipt.items.some((line) => line.billedQty > 0)) {
+      const activeBill = await PurchaseBill.exists({
+        site,
+        deleted: false,
+        status: { $ne: BILL_STATUS.VOID },
+        $or: [{ goodsReceipts: receipt._id }, { 'items.goodsReceipt': receipt._id }],
+      }).session(session);
+      if (activeBill || receipt.items.some((line) => line.billedQty > 0)) {
         throw new ApiError(httpStatus.BAD_REQUEST, 'Penerimaan sudah difaktur. Batalkan fakturnya terlebih dahulu');
       }
       receipt.items.forEach((line) => {

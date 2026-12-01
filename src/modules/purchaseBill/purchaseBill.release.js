@@ -79,7 +79,7 @@ const assertReleasable = (order, state) => {
   if (order.status !== PO_STATUS.MAINTENANCE) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      `${order.transactionNumber} belum masuk masa pemeliharaan: termin terakhir belum lunas`
+      `${order.transactionNumber} belum masuk masa pemeliharaan: faktur terakhir belum lunas`
     );
   }
 };
@@ -110,6 +110,9 @@ const withholdingAccountOf = async (order, site, session) => {
 const previewRetentionRelease = async (data, site, { session } = {}) => {
   const order = await PurchaseOrder.findOne({ _id: data.purchaseOrder, site }).session(session || null);
   if (!order) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK tidak ditemukan');
+  if (!order.retention || !(order.retention.totalAmount > 0)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `${order.transactionNumber} tidak punya retensi`);
+  }
   const state = (await retentionStatesOf([order], site, { session })).get(String(order._id));
   const precision = await common.getPrecision(site);
   const rate = retention.withholdingRateOf(order.retention.withheldWithholding, order.retention.withholdingBase);

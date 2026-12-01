@@ -26,6 +26,20 @@ describe('quoteTotals', () => {
     q.lines[0].finalPrice = 50000;
     expect(rules.quoteTotals(items, q, () => 0).subtotal).toBe(3200000);
   });
+
+  test('previews retention on DPP without PPN and freight', () => {
+    const q = quote(
+      'v1',
+      { a1: 600000, a2: 225000 },
+      {
+        shippingAmount: 500000,
+        termSnapshot: { billingSplit: 'SINGLE', hasRetention: true, retentionPercent: 5 },
+      }
+    );
+    const totals = rules.quoteTotals(items, q, rateOf);
+    expect(totals).toMatchObject({ subtotal: 75000000, taxAmount: 8250000, total: 83750000 });
+    expect(rules.quoteTermSchedule(q, totals).retentionAmount).toBe(3750000);
+  });
 });
 
 describe('minQuotesFor and scoreOf', () => {

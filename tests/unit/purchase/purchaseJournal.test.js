@@ -167,6 +167,19 @@ describe('receipt journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
+  test('a fully prepaid receipt recognizes cost without an unbilled payable', () => {
+    const lines = buildReceiptJournalLines({
+      items: [{ account: 'INV', amount: 100000 }],
+      accrualAccount: null,
+      advance: { account: 'ADV', amount: 100000 },
+      description: 'FPB',
+    });
+    expect(line(lines, 'INV')).toMatchObject({ debit: 100000, credit: 0 });
+    expect(line(lines, 'ADV')).toMatchObject({ debit: 0, credit: 100000 });
+    expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
+    expect(lines).toHaveLength(2);
+  });
+
   test('a DP share needs its account and cannot exceed what is debited', () => {
     const items = [{ account: 'EXP', amount: 100 }];
     expect(() =>

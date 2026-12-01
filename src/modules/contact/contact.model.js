@@ -34,10 +34,10 @@ const shippingAddressSchema = new mongoose.Schema(
 
 const bankAccountSchema = new mongoose.Schema(
   {
-    bankName: { type: String },
+    bankName: { type: String, trim: true, required: true },
     branch: { type: String },
-    accountHolder: { type: String },
-    accountNumber: { type: String },
+    accountHolder: { type: String, trim: true, required: true },
+    accountNumber: { type: String, trim: true, required: true },
   },
   { _id: false }
 );

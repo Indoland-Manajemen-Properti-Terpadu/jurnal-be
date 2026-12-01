@@ -1,13 +1,13 @@
 /**
  * Pure state of the down payment (DP) of an order (no mongoose, unit tested): what was billed and paid for it, and
- * whether a FPB/BAPP may be recorded yet. Nothing is received before the DP is paid.
+ * whether a FPB/BAPP may be recorded yet. Nothing is received before the DP is paid; old goods POs with
+ * physical quantity split into billing lines remain blocked even after the DP is paid.
  *
  * Two kinds of DP:
- *   - `BILL`: a partial DP with progress terms is its own order line (`ADVANCE`), billed from the order (faktur DP),
+ *   - `BILL`: every new DP is its own order line (`ADVANCE`), billed from the order (faktur DP),
  *     then paid with a payment request (pelunasan) and a payment voucher. Paid = every DP line is billed and every
  *     bill holding it is paid in full;
- *   - `REQUEST`: any other DP (CBD, DP with one bill or recurring billing) is paid with a DP payment request before
- *     anything is billed. Paid = the paid DP requests reach the DP of the order.
+ *   - `REQUEST`: legacy orders created before invoice-first DP retain their existing payment requests.
  */
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { BILL_STATUS, BILL_STATUS_LABEL } = require('../purchaseBill/purchaseBill.constant');
@@ -18,6 +18,7 @@ const {
 } = require('../purchasePayment/paymentRequest.constant');
 const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL } = require('../purchasePayment/purchasePayment.constant');
 const { round } = require('../../utils/math');
+const { goodsReceiptBlockReason } = require('./purchaseOrder.receipt');
 
 const ADVANCE_MODE = { BILL: 'BILL', REQUEST: 'REQUEST' };
 
@@ -58,7 +59,7 @@ const QTY = 4;
 const done = (part, whole) => round(part || 0, QTY) >= round(whole || 0, QTY);
 const DEAD_REQUESTS = [PAYMENT_REQUEST_STATUS.CANCELLED, PAYMENT_REQUEST_STATUS.REJECTED];
 
-/** DP lines of an order (`ADVANCE`, made from a partial DP with progress terms). */
+/** DP lines of an order (`ADVANCE`, billed before payment). */
 const advanceLinesOf = (order) => (order.items || []).filter((i) => i.schedule && i.schedule.kind === SCHEDULE_KIND.ADVANCE);
 
 const stepOf = ({ mode, bills, requests, vouchers, billed, paid }) => {
@@ -92,6 +93,7 @@ const stepOf = ({ mode, bills, requests, vouchers, billed, paid }) => {
  * @returns {Object|null} `null` when the order has no DP
  */
 const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}, precision = 2) => {
+  const goodsBlockReason = goodsReceiptBlockReason(order);
   const orderKey = key(order);
   const lines = advanceLinesOf(order);
   const mode = lines.length > 0 ? ADVANCE_MODE.BILL : ADVANCE_MODE.REQUEST;
@@ -105,7 +107,10 @@ const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}
       const own = (bill.items || []).filter(
         (l) => key(l.purchaseOrder) === orderKey && lineKeys.has(key(l.purchaseOrderItem))
       );
-      const amount = own.reduce((sum, l) => sum + (l.amount || 0) - (l.discountAmount || 0) + (l.taxAmount || 0), 0);
+      const amount = own.reduce(
+        (sum, l) => sum + (l.amount || 0) - (l.discountAmount || 0) + (l.taxAmount || 0) + (l.freightAmount || 0),
+        0
+      );
       return { bill, held: own.length > 0, amount: round(amount, precision) };
     })
     .filter((b) => b.held);
@@ -167,12 +172,14 @@ const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}
     requestKind: mode === ADVANCE_MODE.BILL ? PAYMENT_REQUEST_KIND.SETTLEMENT : PAYMENT_REQUEST_KIND.DP,
     // the button "Catat faktur DP": DP lines still to bill
     canCreateBill: mode === ADVANCE_MODE.BILL && !billed,
-    receiptAllowed: paid,
-    receiptBlockReason: paid
-      ? null
-      : `FPB/BAPP baru bisa dicatat setelah ${
-          mode === ADVANCE_MODE.BILL ? 'faktur DP' : 'uang muka (DP)'
-        } PO/SPK ini dibayar (${stepLabelOf(step, mode).toLowerCase()})`,
+    receiptAllowed: paid && !goodsBlockReason,
+    receiptBlockReason:
+      goodsBlockReason ||
+      (paid
+        ? null
+        : `FPB/BAPP baru bisa dicatat setelah ${
+            mode === ADVANCE_MODE.BILL ? 'faktur DP' : 'uang muka (DP)'
+          } PO/SPK ini dibayar (${stepLabelOf(step, mode).toLowerCase()})`),
     bills: dpBills.map(({ bill, amount: held }) => ({
       id: key(bill),
       transactionNumber: bill.transactionNumber,

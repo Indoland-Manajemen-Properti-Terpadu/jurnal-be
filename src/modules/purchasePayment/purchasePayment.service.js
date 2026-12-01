@@ -109,7 +109,7 @@ const retentionNoticesOf = async (doc, site) => {
       balance: state.balance,
       releasableFrom: state.releasableFrom,
       maintenanceMonths: order.retention.maintenanceMonths || 0,
-      message: `Termin terakhir ${order.transactionNumber} lunas, retensi masih ditahan`,
+      message: `Faktur terakhir ${order.transactionNumber} lunas, retensi masih ditahan`,
     };
   });
 };
