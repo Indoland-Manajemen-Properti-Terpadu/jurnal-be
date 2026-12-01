@@ -53,6 +53,7 @@ const { RETURN_SETTLEMENT } = require('../purchaseReturn/purchaseReturn.constant
 const { canDecide } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
 const settingService = require('../setting/setting.service');
+const { buildPurchaseChainFlow } = require('./purchaseDashboard.chain');
 
 const { CREATE, READ, UPDATE } = ACCESS_METHOD;
 const lean = (query) => query.setOptions({ autopopulate: false }).lean();
@@ -673,8 +674,19 @@ const getChain = async (site, { type, id }) => {
     billIds = [...billIds, ...requests.flatMap((r) => (r.items || []).map((i) => i.bill))];
   }
   if (billIds.length) {
-    const startBills = await find(PurchaseBill, { _id: { $in: billIds } }, 'purchaseOrders');
-    orderIds = [...orderIds, ...startBills.flatMap((b) => b.purchaseOrders || [])];
+    const startBills = await find(
+      PurchaseBill,
+      { _id: { $in: billIds } },
+      'purchaseOrders retentionRelease items.purchaseOrder'
+    );
+    orderIds = [
+      ...orderIds,
+      ...startBills.flatMap((b) => [
+        ...(b.purchaseOrders || []),
+        b.retentionRelease && b.retentionRelease.purchaseOrder,
+        ...(b.items || []).map((item) => item.purchaseOrder),
+      ]),
+    ];
   }
   if (orderIds.length) {
     const startOrders = await find(PurchaseOrder, { _id: { $in: idsOf(orderIds) } }, 'purchaseRequest');
@@ -695,15 +707,26 @@ const getChain = async (site, { type, id }) => {
   const orders = await find(
     PurchaseOrder,
     orderFilter,
-    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason'
+    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason advanceAmount items.schedule retention.heldAmount'
   );
   const orderObjectIds = orders.map((o) => o._id);
   const [receipts, bills] = await Promise.all([
-    find(GoodsReceipt, { purchaseOrder: { $in: orderObjectIds } }, 'transactionNumber status kind'),
+    find(
+      GoodsReceipt,
+      { purchaseOrder: { $in: orderObjectIds } },
+      'transactionNumber status kind purchaseOrder transactionDate'
+    ),
     find(
       PurchaseBill,
-      { $or: [{ _id: { $in: idsOf(billIds) } }, { 'items.purchaseOrder': { $in: orderObjectIds } }] },
-      'transactionNumber status finalAmount remainingAmount source'
+      {
+        $or: [
+          { _id: { $in: idsOf(billIds) } },
+          { purchaseOrders: { $in: orderObjectIds } },
+          { 'items.purchaseOrder': { $in: orderObjectIds } },
+          { 'retentionRelease.purchaseOrder': { $in: orderObjectIds } },
+        ],
+      },
+      'transactionNumber transactionDate status finalAmount remainingAmount source kind purchaseOrders goodsReceipts retentionRelease.purchaseOrder items.purchaseOrder items.purchaseOrderItem items.goodsReceipt'
     ),
   ]);
   const billObjectIds = bills.map((b) => b._id);
@@ -711,7 +734,7 @@ const getChain = async (site, { type, id }) => {
     find(
       PurchasePaymentRequest,
       { $or: [{ purchaseOrder: { $in: orderObjectIds } }, { 'items.bill': { $in: billObjectIds } }] },
-      'transactionNumber status kind amount'
+      'transactionNumber status kind amount purchaseOrder items.bill'
     ),
     find(
       mongoose.models.PurchaseReturn,
@@ -722,12 +745,10 @@ const getChain = async (site, { type, id }) => {
   const vouchers = await find(
     PurchasePayment,
     { paymentRequests: { $in: payRequests.map((r) => r._id) } },
-    'transactionNumber status totalAmount paidAt'
+    'transactionNumber status totalAmount paidAt paymentRequests'
   );
 
-  return {
-    start: { type, id: String(id) },
-    // the procurement of each request ("Bidding · Draf"): null until a route is chosen
+  const refs = {
     purchaseRequests: refList(
       requests.map((request) => {
         const active = orders.some(
@@ -778,6 +799,12 @@ const getChain = async (site, { type, id }) => {
     paymentRequests: refList(payRequests, (d) => ({ kind: d.kind, amount: d.amount })),
     purchasePayments: refList(vouchers, (d) => ({ totalAmount: d.totalAmount, paidAt: d.paidAt })),
     purchaseReturns: refList(returns, (d) => ({ settlement: d.settlement, finalAmount: d.finalAmount })),
+  };
+
+  return {
+    start: { type, id: String(id) },
+    ...refs,
+    flow: buildPurchaseChainFlow({ requests, orders, receipts, bills, payRequests, vouchers, refs }),
   };
 };
 
