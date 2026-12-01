@@ -70,7 +70,7 @@ const linksOf = async (requests, site) => {
     ),
     Contact.find({ _id: { $in: requests.flatMap((r) => vendorsOf(r)) }, site })
       .setOptions({ autopopulate: false })
-      .select('displayName')
+      .select('displayName bankAccounts')
       .lean(),
     PurchaseBill.find({ _id: { $in: billIds.map(idOf) }, site })
       .setOptions({ autopopulate: false })
@@ -87,6 +87,7 @@ const linksOf = async (requests, site) => {
   const orderById = new Map(stageOrders.map((order) => [String(order._id), order]));
   const billStageById = new Map(billStageDocs.map((bill) => [String(bill._id), sourceStageOfBill(bill, orderById)]));
   const vendorName = new Map(vendorDocs.map((v) => [String(v._id), v.displayName]));
+  const vendorBanks = new Map(vendorDocs.map((v) => [String(v._id), v.bankAccounts || []]));
   return new Map(
     requests.map((r) => [
       String(r._id),
@@ -103,6 +104,11 @@ const linksOf = async (requests, site) => {
         })),
         // the vendors and what each is paid; one payment voucher per vendor
         isMultiVendor: vendorsOf(r).length > 1,
+        vendorBankAccounts: vendorsOf(r).map((vendor) => ({
+          vendor,
+          vendorName: vendorName.get(vendor) || '',
+          bankAccounts: vendorBanks.get(vendor) || [],
+        })),
         vendorTotals: vendorTotalsOf(r).map((row) => ({
           vendor: row.vendor,
           vendorName: vendorName.get(row.vendor) || '',

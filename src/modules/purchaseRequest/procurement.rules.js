@@ -3,6 +3,7 @@
  * quotations a bidding needs, quotation scoring and what must be filled before the procurement goes to approval.
  */
 const { calculatePurchaseTotals, AMOUNT_TYPE } = require('../purchase/purchase.calc');
+const { scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
 const { round } = require('../../utils/math');
 const {
   PROCUREMENT_ROUTE,
@@ -102,6 +103,10 @@ const quoteTotals = (items, quote, taxRateOf = () => 0, precision = 2) => {
     total: round(totals.total + shippingAmount, precision),
   };
 };
+
+/** Preview the payment terms on the order's item base, before PPN and freight. */
+const quoteTermSchedule = (quote, totals, precision = 2) =>
+  quote.termSnapshot ? scheduleOf(quote.termSnapshot, totals.subtotal, { precision }) : null;
 
 /**
  * Estimated value of the procurement: the winner's total, else the lowest complete quotation, else 0.
@@ -279,6 +284,7 @@ module.exports = {
   clearFinalPrices,
   isQuoteComplete,
   quoteTotals,
+  quoteTermSchedule,
   estimatedValue,
   minQuotesFor,
   scoreOf,

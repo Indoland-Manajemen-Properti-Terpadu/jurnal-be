@@ -27,7 +27,7 @@ const common = require('../purchase/purchase.common');
 const { countStatus, countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
-const { snapshotOf, scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
+const { snapshotOf } = require('../paymentTerm/paymentTerm.schedule');
 const { APPLIES_TO } = require('../paymentTerm/paymentTerm.constant');
 const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const { Tax } = require('../tax/tax.model');
@@ -181,8 +181,7 @@ const procurementView = async (doc, site, users = new Map()) => {
       id: String(q._id),
       vendor: String(idOf(q.vendor)),
       ...totals,
-      // DP and retention apart from each termin's share of the post-DP amount
-      termSchedule: q.termSnapshot ? scheduleOf(q.termSnapshot, totals.total, { precision }) : null,
+      termSchedule: rules.quoteTermSchedule(q, totals, precision),
       score: rules.scoreOf(q.scores),
       // won a rejected submission: cannot be chosen as the winner again
       rejected: rules.isRejectedVendor(proc, q.vendor),

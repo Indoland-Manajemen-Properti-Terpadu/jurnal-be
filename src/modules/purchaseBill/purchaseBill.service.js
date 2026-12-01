@@ -939,7 +939,7 @@ const createPurchaseBill = async (data, site, actor) => {
           transactionNumber,
           transactionDate: data.transactionDate,
           vendorInvoiceNumber: data.vendorInvoiceNumber,
-          vendorInvoiceTotal: lines.every((line) => !line.purchaseOrderItem) ? data.vendorInvoiceTotal ?? null : null,
+          vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
           taxInvoiceNumber: data.taxInvoiceNumber,
           vendor: vendor._id,
           source: data.source,
@@ -1284,10 +1284,7 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor faktur tidak bisa diganti');
     }
     holdBilled(lines, docs, 1);
-    let vendorInvoiceTotal = null;
-    if (lines.every((line) => !line.purchaseOrderItem)) {
-      vendorInvoiceTotal = data.vendorInvoiceTotal !== undefined ? data.vendorInvoiceTotal : bill.vendorInvoiceTotal;
-    }
+    const vendorInvoiceTotal = data.vendorInvoiceTotal !== undefined ? data.vendorInvoiceTotal : bill.vendorInvoiceTotal;
     const merged = {
       transactionDate: data.transactionDate || bill.transactionDate,
       vendorInvoiceTotal,
@@ -1300,7 +1297,7 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
       withholdingValue: data.withholdingValue !== undefined ? data.withholdingValue : bill.withholdingValue,
     };
     const priced = await priceBill(merged, lines, docs, vendor, site);
-    assertOrderInvoiceTotal(lines, priced.total, data.vendorInvoiceTotal, await common.getPrecision(site));
+    assertOrderInvoiceTotal(lines, priced.total, merged.vendorInvoiceTotal, await common.getPrecision(site));
     const withholding = await resolveWithholdingAccount(data, bill, site);
     await saveDocuments(docs, session);
     Object.assign(bill, {

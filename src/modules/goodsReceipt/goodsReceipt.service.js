@@ -6,6 +6,8 @@ const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_ACTION, ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const { round } = require('../../utils/math');
 const { GoodsReceipt } = require('./goodsReceipt.model');
+const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
 const {
   GR_STATUS,
   GR_DISPLAY_STATUS,
@@ -62,8 +64,6 @@ const getGoodsReceiptById = async (receiptId, site, { session } = {}) => {
 
 /** Number of the order and of the bills of several receipts, by receipt id. */
 const linksOf = async (receipts, site) => {
-  // eslint-disable-next-line global-require
-  const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
   const [orders, bills] = await Promise.all([
     refsOf(
       'PurchaseOrder',
@@ -649,7 +649,13 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
 
     if (receipt.status === GR_STATUS.PENDING_APPROVAL) holdPending(po, receipt, -1);
     if (receipt.status === GR_STATUS.POSTED) {
-      if (receipt.items.some((line) => line.billedQty > 0)) {
+      const activeBill = await PurchaseBill.exists({
+        site,
+        deleted: false,
+        status: { $ne: BILL_STATUS.VOID },
+        $or: [{ goodsReceipts: receipt._id }, { 'items.goodsReceipt': receipt._id }],
+      }).session(session);
+      if (activeBill || receipt.items.some((line) => line.billedQty > 0)) {
         throw new ApiError(httpStatus.BAD_REQUEST, 'Penerimaan sudah difaktur. Batalkan fakturnya terlebih dahulu');
       }
       receipt.items.forEach((line) => {
