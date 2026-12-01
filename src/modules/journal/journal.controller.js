@@ -281,7 +281,9 @@ module.exports.exportGeneralJournalXlsx = catchAsync(async (req, res) => {
 module.exports.exportGeneralJournalCsv = catchAsync(async (req, res) => {
   const report = await loadGeneralJournalExport(req);
   const output = await new Promise((resolve, reject) => {
-    stringify(generalExport.buildCsvRows(report), { delimiter: ',' }, (err, out) => (err ? reject(err) : resolve(out)));
+    stringify(generalExport.buildCsvRows(report, req.site.name), { delimiter: ',' }, (err, out) =>
+      err ? reject(err) : resolve(out)
+    );
   });
   return sendFile(
     res,

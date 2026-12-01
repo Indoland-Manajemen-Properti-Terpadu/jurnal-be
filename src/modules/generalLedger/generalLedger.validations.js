@@ -1,11 +1,20 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
 
+const indexedAccountIds = Joi.object()
+  .pattern(/^\d+$/, Joi.string().custom(objectId))
+  .min(1)
+  .custom((value) =>
+    Object.keys(value)
+      .sort((left, right) => Number(left) - Number(right))
+      .map((key) => value[key])
+  );
+
 const generalLedgerQuery = {
   startDate: Joi.date().format('YYYY-MM-DD').required(),
   endDate: Joi.date().format('YYYY-MM-DD').min(Joi.ref('startDate')).required(),
   accountIds: Joi.alternatives()
-    .try(Joi.array().items(Joi.string().custom(objectId)), Joi.string().custom(objectId))
+    .try(Joi.array().items(Joi.string().custom(objectId)), Joi.string().custom(objectId), indexedAccountIds)
     .optional(),
 };
 

@@ -3,9 +3,11 @@
  * and "Sembunyikan saldo nol" are applied (the latter when the report is loaded), the search box is not. Amounts are
  * shown without "Rp", thousands separated by a dot, zero as "–". File name `neraca-saldo-<dari>_<sampai>.<ext>`.
  */
-const XLSX = require('xlsx');
+const ExcelJS = require('exceljs');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
+const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { excelSignedMoneyFormat, roundMoney } = require('../../utils/money');
 const { longDay } = require('../profitLoss/profitLoss.calc');
@@ -14,6 +16,16 @@ const { display } = require('../profitLoss/profitLoss.export');
 const TITLE = 'Neraca Saldo';
 const GROUPS = ['Saldo awal', 'Mutasi', 'Saldo akhir'];
 const AMOUNTS = ['open_debit', 'open_credit', 'debit', 'credit', 'close_debit', 'close_credit'];
+const CSV_COLUMNS = [
+  'Kode',
+  'Akun',
+  'Saldo awal - Debit',
+  'Saldo awal - Kredit',
+  'Mutasi - Debit',
+  'Mutasi - Kredit',
+  'Saldo akhir - Debit',
+  'Saldo akhir - Kredit',
+];
 const ROW = { CATEGORY: 'category', ACCOUNT: 'account', TOTAL: 'total', GRAND: 'grand' };
 
 const escapeHtml = (value) =>
@@ -93,14 +105,14 @@ const toHtml = (report, options) => {
   const groups = GROUPS.map((name) => `<th colspan="2" class="center pair">${name}</th>`).join('');
   const sides = GROUPS.map(() => '<th class="right pair">Debit</th><th class="right">Kredit</th>').join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  body { font-family: Arial, sans-serif; font-size: 9px; color: #222; margin: 0; }
-  .kop { background: ${PDF_COLOR}; color: #fff; padding: 12px 14px; margin-bottom: 12px; }
-  .kop b { font-size: 15px; display: block; } .kop .company { font-size: 12px; } .kop .period { font-size: 10px; }
-  table { width: 100%; border-collapse: collapse; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 7px; color: #222; margin: 0; }
+  ${REPORT_PDF_HEADER_STYLES}
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead { display: table-header-group; }
   thead th { background: ${PDF_COLOR}; color: #fff; padding: 4px 6px; text-align: left; }
   thead th.center { text-align: center; border-bottom: 1px solid rgba(255,255,255,.4); }
   th.right { text-align: right; }
-  td { padding: 3px 6px; border-bottom: 1px solid #eee; white-space: nowrap; }
+  td { padding: 3px 4px; border-bottom: 1px solid #eee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pair { border-left: 1px solid #c9d3e8; }
   .right { text-align: right; } .note { color: #777; font-size: 8px; }
   tr.category td { font-weight: bold; background: #eef2fa; }
@@ -108,78 +120,113 @@ const toHtml = (report, options) => {
   tr.grand td { font-weight: bold; background: ${PDF_COLOR}; color: #fff; }
   .foot { margin-top: 10px; font-size: 8px; color: #555; }
 </style></head><body>
-<div class="kop"><span class="company">${escapeHtml(company)}</span><b>${escapeHtml(
-    title
-  )}</b><span class="period">${escapeHtml(period)}</span></div>
-<table><thead><tr><th rowspan="2">Kode</th><th rowspan="2">Akun</th>${groups}</tr><tr>${sides}</tr></thead><tbody>${body}</tbody></table>
+${reportPdfHeaderHtml(company, title, period)}
+<div class="content">
+<table><colgroup><col style="width:10%"><col style="width:25%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:11%"></colgroup><thead><tr><th rowspan="2">Kode</th><th rowspan="2">Akun</th>${groups}</tr><tr>${sides}</tr></thead><tbody>${body}</tbody></table>
 <p class="foot">${escapeHtml(layout.footnote)}</p>
+</div>
 </body></html>`;
 };
 
-/** @returns {Promise<Buffer>} A4 landscape (eight columns), the table head repeated on every page, "Halaman x dari y" */
+/** @returns {Promise<Buffer>} A4 portrait with the table head repeated on every page. */
 const toPdf = (report, options) =>
-  htmlToPdf(toHtml(report, options), {
-    format: 'A4',
-    landscape: true,
-    margin: { top: '10mm', right: '10mm', bottom: '14mm', left: '10mm' },
-    footerTemplate:
-      '<div style="width:100%;font-family:Arial,sans-serif;font-size:8px;color:#555;text-align:center;padding:0 10mm">' +
-      'Halaman <span class="pageNumber"></span> dari <span class="totalPages"></span></div>',
+  htmlToPdf(toHtml(report, options), reportPdfOptions(report.companyName, TITLE, layoutOf(report, options).heading[2]));
+
+/** @returns {Promise<Buffer>} */
+const toXlsx = async (report, options) => {
+  const layout = layoutOf(report, options);
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet(TITLE, { views: [{ showGridLines: false, state: 'frozen', ySplit: 6 }] });
+  sheet.columns = [{ width: 12 }, { width: 38 }, ...AMOUNTS.map(() => ({ width: 16 }))];
+  const colors = { brand: 'FF14327A', header: 'FF244496', section: 'FFDBE5F8', group: 'FFF1F5FD', white: 'FFFFFFFF' };
+  const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+  const band = (value, font, color, height) => {
+    const row = sheet.addRow([value]);
+    sheet.mergeCells(row.number, 1, row.number, 8);
+    row.height = height;
+    row.getCell(1).font = font;
+    for (let column = 1; column <= 8; column += 1) row.getCell(column).fill = fill(color);
+  };
+  band(layout.heading[0], { bold: true, size: 18, color: { argb: colors.white } }, colors.brand, 30);
+  band(layout.heading[1], { size: 13, color: { argb: colors.white } }, colors.brand, 22);
+  band(layout.heading[2], { italic: true, color: { argb: colors.brand } }, colors.section, 20);
+  sheet.addRow([]);
+  const groupHeader = sheet.addRow(['', '', GROUPS[0], '', GROUPS[1], '', GROUPS[2], '']);
+  const sideHeader = sheet.addRow(['Kode', 'Akun', ...GROUPS.flatMap(() => ['Debit', 'Kredit'])]);
+  sheet.mergeCells(groupHeader.number, 1, sideHeader.number, 1);
+  sheet.mergeCells(groupHeader.number, 2, sideHeader.number, 2);
+  GROUPS.forEach((_, index) => sheet.mergeCells(groupHeader.number, 3 + index * 2, groupHeader.number, 4 + index * 2));
+  [groupHeader, sideHeader].forEach((row) => {
+    Object.assign(row, { height: 20 });
+    row.eachCell((cell, column) => {
+      Object.assign(cell, {
+        fill: fill(colors.header),
+        font: { bold: true, color: { argb: colors.white } },
+        alignment: { horizontal: column > 2 ? 'right' : 'left', vertical: 'middle' },
+      });
+    });
   });
 
-const rowCells = (row, precision) => [
-  row.code,
-  row.note ? `${row.label} (${row.note})` : row.label,
-  ...(row.amounts ? row.amounts.map((value) => roundMoney(value, precision)) : AMOUNTS.map(() => '')),
-];
-
-/** @returns {Buffer} */
-const toXlsx = (report, options) => {
-  const layout = layoutOf(report, options);
-  const sheet = [
-    ...layout.heading.map((line) => [line]),
-    [],
-    ['Kode', 'Akun', GROUPS[0], '', GROUPS[1], '', GROUPS[2], ''],
-    ['', '', ...GROUPS.flatMap(() => ['Debit', 'Kredit'])],
-    ...layout.rows.map((row) => rowCells(row, layout.precision)),
-    [],
-    [layout.footnote],
-  ];
-  const ws = XLSX.utils.aoa_to_sheet(sheet);
   const money = excelSignedMoneyFormat(layout.precision, layout.negativeFormat);
-  Object.keys(ws)
-    .filter((ref) => ref[0] !== '!' && ws[ref].t === 'n')
-    .forEach((ref) => {
-      // eslint-disable-next-line no-param-reassign
-      ws[ref].z = money;
+  layout.rows.forEach((row) => {
+    if (row.type === ROW.CATEGORY) {
+      const category = sheet.addRow([safeCsvCell(row.label)]);
+      sheet.mergeCells(category.number, 1, category.number, 8);
+      for (let column = 1; column <= 8; column += 1) {
+        category.getCell(column).fill = fill(colors.section);
+        category.getCell(column).font = { bold: true, color: { argb: colors.brand } };
+      }
+      return;
+    }
+    const label = row.note ? `${row.label} (${row.note})` : row.label;
+    const amounts = row.amounts ? row.amounts.map((value) => roundMoney(value, layout.precision)) : AMOUNTS.map(() => '');
+    const excelRow = sheet.addRow([safeCsvCell(row.code), safeCsvCell(label), ...amounts]);
+    if (row.type === ROW.ACCOUNT) excelRow.getCell(2).alignment = { indent: 1 };
+    amounts.forEach((value, index) => {
+      if (typeof value !== 'number') return;
+      const cell = excelRow.getCell(index + 3);
+      cell.numFmt = money;
+      cell.alignment = { horizontal: 'right' };
     });
-  const headRow = layout.heading.length + 1;
-  ws['!cols'] = [{ wch: 12 }, { wch: 44 }, ...AMOUNTS.map(() => ({ wch: 17 }))];
-  ws['!merges'] = [
-    ...layout.heading.map((_, r) => ({ s: { r, c: 0 }, e: { r, c: 7 } })),
-    { s: { r: headRow, c: 0 }, e: { r: headRow + 1, c: 0 } },
-    { s: { r: headRow, c: 1 }, e: { r: headRow + 1, c: 1 } },
-    ...GROUPS.map((_, i) => ({ s: { r: headRow, c: 2 + i * 2 }, e: { r: headRow, c: 3 + i * 2 } })),
-  ];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, TITLE);
-  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const grand = row.type === ROW.GRAND;
+    const total = row.type === ROW.TOTAL || grand;
+    for (let column = 1; column <= 8; column += 1) {
+      const cell = excelRow.getCell(column);
+      if (row.type === ROW.TOTAL) cell.fill = fill(colors.group);
+      if (grand) cell.fill = fill(colors.brand);
+      if (total) cell.font = { bold: true, ...(grand ? { color: { argb: colors.white } } : {}) };
+      if (row.type === ROW.TOTAL) cell.border = { top: { style: 'thin', color: { argb: colors.header } } };
+    }
+  });
+
+  sheet.addRow([]);
+  const note = sheet.addRow([layout.footnote]);
+  sheet.mergeCells(note.number, 1, note.number, 8);
+  note.getCell(1).font = { italic: true, size: 9, color: { argb: 'FF5B6473' } };
+  return workbook.xlsx.writeBuffer();
 };
 
 /** @returns {Promise<string>} */
 const toCsv = (report, options) => {
   const layout = layoutOf(report, options);
   const rows = [
-    ...layout.heading.map((line) => [line]),
-    ['Kode', 'Akun', ...GROUPS.flatMap((name) => [`${name} debit`, `${name} kredit`])],
-    ...layout.rows.map((row) => {
-      const cells = rowCells(row, layout.precision);
-      return [...cells.slice(0, 2), ...cells.slice(2).map((v) => (v === '' ? v : v.toFixed(layout.precision)))];
-    }),
-    [layout.footnote],
+    ...layout.heading.map((line) => [safeCsvCell(line)]),
+    [],
+    CSV_COLUMNS.map(safeCsvCell),
+    ...layout.rows.map((row) =>
+      row.type === ROW.CATEGORY
+        ? ['', safeCsvCell(row.label), ...AMOUNTS.map(() => '')]
+        : [
+            safeCsvCell(row.code),
+            safeCsvCell(row.note ? `${row.label} (${row.note})` : row.label),
+            ...(row.amounts ? row.amounts.map((value) => roundMoney(value, layout.precision)) : AMOUNTS.map(() => '')),
+          ]
+    ),
   ];
   return new Promise((resolve, reject) => {
-    stringify(rows, { delimiter: ',' }, (err, output) => (err ? reject(err) : resolve(output)));
+    stringify(rows, { delimiter: ',' }, (err, output) =>
+      err ? reject(err) : resolve(String.fromCharCode(0xfeff) + output)
+    );
   });
 };
 
