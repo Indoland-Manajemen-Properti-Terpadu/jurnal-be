@@ -119,6 +119,8 @@ const purchaseOrderSchema = mongoose.Schema(
     retention: {
       percent: { type: Number, default: 0 },
       maintenanceMonths: { type: Number, default: 0 },
+      maintenanceDuration: { type: Number, default: null },
+      maintenanceUnit: { type: String, enum: ['day', 'month', 'year', null], default: null },
       // what the termin lines of the order hold back in all
       totalAmount: { type: Number, default: 0 },
       // held by verified termin bills / paid out by verified release documents

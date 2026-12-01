@@ -27,6 +27,17 @@ const milestone = {
 };
 
 describe('snapshotOf', () => {
+  test('stores maintenance duration and unit, while old month terms remain readable', () => {
+    const legacy = snapshotOf(milestone).value;
+    expect(legacy).toMatchObject({ maintenanceDuration: 6, maintenanceUnit: 'month', maintenanceMonths: 6 });
+    const days = snapshotOf(milestone, { maintenanceDuration: 45, maintenanceUnit: 'day' }).value;
+    expect(days).toMatchObject({ maintenanceDuration: 45, maintenanceUnit: 'day', maintenanceMonths: 0 });
+    expect(termKey(days)).not.toBe(termKey(legacy));
+    expect(scheduleOf(days, 100000).rows.find((row) => row.kind === 'RETENTION')).toMatchObject({
+      dueAfterDuration: 45,
+      dueAfterUnit: 'day',
+    });
+  });
   test('takes the defaults of the term and the agreed overrides', () => {
     const { value, errors } = snapshotOf(milestone, { installments: 4 });
     expect(errors).toEqual([]);

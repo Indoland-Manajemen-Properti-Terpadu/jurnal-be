@@ -80,6 +80,8 @@ const quote = Joi.object().keys({
     periods: Joi.number().integer().min(2).allow(null),
     retentionPercent: Joi.number().min(0).max(100).allow(null),
     maintenanceMonths: Joi.number().integer().min(0).allow(null),
+    maintenanceDuration: Joi.number().integer().min(0).allow(null),
+    maintenanceUnit: Joi.string().valid('day', 'month', 'year').allow(null),
   }),
   leadDays: Joi.number().integer().min(0),
   warranty: text(100),

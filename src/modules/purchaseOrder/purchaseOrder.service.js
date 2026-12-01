@@ -125,6 +125,11 @@ const retentionViewOf = (order, state) => {
   return {
     percent: order.retention.percent || 0,
     maintenanceMonths: order.retention.maintenanceMonths || 0,
+    maintenanceDuration:
+      order.retention.maintenanceDuration == null
+        ? order.retention.maintenanceMonths || 0
+        : order.retention.maintenanceDuration,
+    maintenanceUnit: order.retention.maintenanceUnit || 'month',
     totalAmount: order.retention.totalAmount,
     heldAmount: order.retention.heldAmount || 0,
     releasedAmount: order.retention.releasedAmount || 0,
@@ -363,6 +368,8 @@ const createFromProcurement = async (request, site, userId, session) => {
         retention: {
           percent: snapshot && snapshot.hasRetention ? snapshot.retentionPercent || 0 : 0,
           maintenanceMonths: snapshot && snapshot.hasRetention ? snapshot.maintenanceMonths || 0 : 0,
+          maintenanceDuration: snapshot && snapshot.hasRetention ? snapshot.maintenanceDuration : null,
+          maintenanceUnit: snapshot && snapshot.hasRetention ? snapshot.maintenanceUnit : null,
           totalAmount: round(
             items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),
             precision

@@ -6,6 +6,7 @@ const {
   BILLING_SPLIT,
   DUE_BASIS,
   PERIOD_UNIT,
+  MAINTENANCE_UNIT,
   OPTION_CONTEXT,
   MIN_INSTALLMENTS,
   MIN_PERIODS,
@@ -36,6 +37,10 @@ const termFields = {
   defaultPeriods: Joi.number().integer().min(MIN_PERIODS).allow(null),
   defaultRetentionPercent: Joi.number().min(0).max(100).allow(null),
   defaultMaintenanceMonths: Joi.number().integer().min(0).allow(null),
+  defaultMaintenanceDuration: Joi.number().integer().min(0).allow(null),
+  defaultMaintenanceUnit: Joi.string()
+    .valid(...Object.values(MAINTENANCE_UNIT))
+    .allow(null),
   isActive: Joi.boolean(),
   // legacy: due days of the old form, read as defaultDueDays
   days: Joi.number().integer().min(0),

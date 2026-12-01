@@ -10,6 +10,8 @@ const {
   DUE_BASIS,
   PERIOD_UNIT,
   PERIOD_UNIT_LABEL,
+  MAINTENANCE_UNIT,
+  MAINTENANCE_UNIT_LABEL,
   DUE_BASIS_LABEL,
   SALE_DUE_BASIS_LABEL,
   OPTION_CONTEXT,
@@ -41,6 +43,8 @@ const MECHANISM_FIELDS = [
   'defaultPeriods',
   'defaultRetentionPercent',
   'defaultMaintenanceMonths',
+  'defaultMaintenanceDuration',
+  'defaultMaintenanceUnit',
   'days',
 ];
 
@@ -139,17 +143,21 @@ const normalizePaymentTerm = (input = {}) => {
   }
   if (value.hasRetention) {
     const percent = input.defaultRetentionPercent;
-    const months = input.defaultMaintenanceMonths;
+    const duration = isNil(input.defaultMaintenanceDuration)
+      ? input.defaultMaintenanceMonths
+      : input.defaultMaintenanceDuration;
+    const unit = input.defaultMaintenanceUnit || MAINTENANCE_UNIT.MONTH;
     if (isNil(percent)) {
       errors.push('Persen retensi wajib diisi jika ada retensi');
     } else if (!isNumber(percent) || percent < 0 || percent > 100) {
       errors.push('Persen retensi harus antara 0 dan 100');
     }
-    if (isNil(months)) {
+    if (isNil(duration)) {
       errors.push('Masa pemeliharaan wajib diisi jika ada retensi');
-    } else if (!isInt(months) || months < 0) {
+    } else if (!isInt(duration) || duration < 0) {
       errors.push('Masa pemeliharaan tidak boleh negatif');
     }
+    if (!Object.values(MAINTENANCE_UNIT).includes(unit)) errors.push('Satuan masa pemeliharaan tidak valid');
     if (
       value.billingSplit === BILLING_SPLIT.SINGLE &&
       value.advanceType === ADVANCE_TYPE.PARTIAL &&
@@ -160,10 +168,14 @@ const normalizePaymentTerm = (input = {}) => {
       errors.push('Persen retensi tidak boleh melebihi sisa pelunasan setelah uang muka');
     }
     value.defaultRetentionPercent = isNil(percent) ? null : percent;
-    value.defaultMaintenanceMonths = isNil(months) ? null : months;
+    value.defaultMaintenanceDuration = isNil(duration) ? null : duration;
+    value.defaultMaintenanceUnit = unit;
+    value.defaultMaintenanceMonths = unit === MAINTENANCE_UNIT.MONTH && !isNil(duration) ? duration : null;
   } else {
     value.defaultRetentionPercent = null;
     value.defaultMaintenanceMonths = null;
+    value.defaultMaintenanceDuration = null;
+    value.defaultMaintenanceUnit = null;
   }
 
   // due term: without one the due date is the reference date itself (0 days)
@@ -203,8 +215,15 @@ const buildSummary = (term = {}, context) => {
     billingLabel = isNil(term.defaultInstallments) ? 'Beberapa termin' : `${term.defaultInstallments} termin`;
     if (isAdvanceBilledApart(term)) billingLabel += ' (di luar uang muka)';
     if (term.hasRetention) {
-      const months = isNil(term.defaultMaintenanceMonths) ? '' : ` selama ${term.defaultMaintenanceMonths} bulan`;
-      billingLabel += ` + retensi ${isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`}${months}`;
+      const duration = isNil(term.defaultMaintenanceDuration)
+        ? term.defaultMaintenanceMonths
+        : term.defaultMaintenanceDuration;
+      const maintenance = isNil(duration)
+        ? ''
+        : ` selama ${duration} ${MAINTENANCE_UNIT_LABEL[term.defaultMaintenanceUnit] || 'bulan'}`;
+      billingLabel += ` + retensi ${
+        isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`
+      }${maintenance}`;
     }
   }
   if (term.billingSplit === BILLING_SPLIT.RECURRING) {
@@ -212,8 +231,15 @@ const buildSummary = (term = {}, context) => {
     billingLabel = `${isNil(term.defaultPeriods) ? '' : `${term.defaultPeriods} `}periode ${unit}`.trim();
   }
   if (term.billingSplit === BILLING_SPLIT.SINGLE && term.hasRetention) {
-    const months = isNil(term.defaultMaintenanceMonths) ? '' : ` selama ${term.defaultMaintenanceMonths} bulan`;
-    billingLabel += ` + retensi ${isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`}${months}`;
+    const duration = isNil(term.defaultMaintenanceDuration)
+      ? term.defaultMaintenanceMonths
+      : term.defaultMaintenanceDuration;
+    const maintenance = isNil(duration)
+      ? ''
+      : ` selama ${duration} ${MAINTENANCE_UNIT_LABEL[term.defaultMaintenanceUnit] || 'bulan'}`;
+    billingLabel += ` + retensi ${
+      isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`
+    }${maintenance}`;
   }
 
   const basis =

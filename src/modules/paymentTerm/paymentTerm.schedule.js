@@ -5,7 +5,14 @@
  *
  * Money is split with `allocate`, so the lines of an item always add up to the item exactly.
  */
-const { ADVANCE_TYPE, BILLING_SPLIT, DUE_BASIS, PERIOD_UNIT } = require('./paymentTerm.constant');
+const {
+  ADVANCE_TYPE,
+  BILLING_SPLIT,
+  DUE_BASIS,
+  PERIOD_UNIT,
+  MAINTENANCE_UNIT,
+  MAINTENANCE_UNIT_LABEL,
+} = require('./paymentTerm.constant');
 const { normalizePaymentTerm, isAdvanceBilledApart } = require('./paymentTerm.rules');
 const { allocate } = require('../purchase/purchase.calc');
 const { round } = require('../../utils/math');
@@ -48,6 +55,7 @@ const idOf = (value) => (value && value._id ? value._id : value) || null;
  */
 const snapshotOf = (term, overrides = {}) => {
   const source = term && term.toObject ? term.toObject() : term || {};
+  const legacyOverride = !isNil(overrides.maintenanceMonths) && isNil(overrides.maintenanceDuration);
   const { value: normalized, errors } = normalizePaymentTerm({
     appliesTo: source.appliesTo,
     advanceType: source.advanceType,
@@ -63,7 +71,12 @@ const snapshotOf = (term, overrides = {}) => {
     defaultDueDays: pick(overrides.dueDays, source.defaultDueDays),
     defaultPeriods: pick(overrides.periods, source.defaultPeriods),
     defaultRetentionPercent: pick(overrides.retentionPercent, source.defaultRetentionPercent),
-    defaultMaintenanceMonths: pick(overrides.maintenanceMonths, source.defaultMaintenanceMonths),
+    defaultMaintenanceDuration: legacyOverride
+      ? overrides.maintenanceMonths
+      : pick(overrides.maintenanceDuration, pick(source.defaultMaintenanceDuration, source.defaultMaintenanceMonths)),
+    defaultMaintenanceUnit: legacyOverride
+      ? MAINTENANCE_UNIT.MONTH
+      : pick(overrides.maintenanceUnit, source.defaultMaintenanceUnit),
   });
 
   const installments = normalized.defaultInstallments || null;
@@ -104,6 +117,8 @@ const snapshotOf = (term, overrides = {}) => {
       periods: normalized.defaultPeriods || null,
       retentionPercent: normalized.defaultRetentionPercent || 0,
       maintenanceMonths: normalized.defaultMaintenanceMonths || 0,
+      maintenanceDuration: normalized.defaultMaintenanceDuration || 0,
+      maintenanceUnit: normalized.defaultMaintenanceUnit || MAINTENANCE_UNIT.MONTH,
     },
     errors,
   };
@@ -135,7 +150,8 @@ const termKey = (snapshot) => {
     snapshot.periodUnit || null,
     snapshot.periods || null,
     snapshot.retentionPercent || 0,
-    snapshot.maintenanceMonths || 0,
+    snapshot.maintenanceDuration == null ? snapshot.maintenanceMonths || 0 : snapshot.maintenanceDuration,
+    snapshot.maintenanceUnit || MAINTENANCE_UNIT.MONTH,
     snapshot.dueDays || 0,
   ]);
 };
@@ -412,12 +428,18 @@ const scheduleOf = (snapshot, amount, { startDate = new Date(), precision = 2 } 
             seq: rows.length + 1,
             of: rows.length + 1,
             label: `Retensi ${retentionPercent}% (ditahan di ${retentionSource}, dilepas setelah pemeliharaan ${
-              snapshot.maintenanceMonths || 0
-            } bulan)`,
+              snapshot.maintenanceDuration == null ? snapshot.maintenanceMonths || 0 : snapshot.maintenanceDuration
+            } ${MAINTENANCE_UNIT_LABEL[snapshot.maintenanceUnit] || 'bulan'})`,
             percent: retentionPercent,
             percentOfTotal: retentionPercent,
             amount: retentionAmount,
-            dueAfterMonths: snapshot.maintenanceMonths || 0,
+            dueAfterMonths:
+              snapshot.maintenanceUnit === MAINTENANCE_UNIT.MONTH || !snapshot.maintenanceUnit
+                ? snapshot.maintenanceMonths || 0
+                : 0,
+            dueAfterDuration:
+              snapshot.maintenanceDuration == null ? snapshot.maintenanceMonths || 0 : snapshot.maintenanceDuration,
+            dueAfterUnit: snapshot.maintenanceUnit || MAINTENANCE_UNIT.MONTH,
             withheld: true,
           },
         ]

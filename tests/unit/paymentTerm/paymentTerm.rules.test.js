@@ -77,6 +77,20 @@ const EXAMPLES = {
 };
 
 describe('normalizePaymentTerm', () => {
+  it('accepts day, month and year maintenance and keeps legacy months', () => {
+    const base = { hasRetention: true, defaultRetentionPercent: 5, defaultDueDays: 0 };
+    expect(ok({ ...base, defaultMaintenanceMonths: 3 })).toMatchObject({
+      defaultMaintenanceDuration: 3,
+      defaultMaintenanceUnit: 'month',
+      defaultMaintenanceMonths: 3,
+    });
+    expect(ok({ ...base, defaultMaintenanceDuration: 45, defaultMaintenanceUnit: 'day' })).toMatchObject({
+      defaultMaintenanceDuration: 45,
+      defaultMaintenanceUnit: 'day',
+      defaultMaintenanceMonths: null,
+    });
+    expect(errorsOf({ ...base, defaultMaintenanceDuration: 1, defaultMaintenanceUnit: 'week' })).toMatch(/Satuan/);
+  });
   it.each(Object.entries(EXAMPLES))('accepts the example term %s', (key, input) => {
     expect(normalizePaymentTerm(input).errors).toEqual([]);
   });

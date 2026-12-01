@@ -270,6 +270,11 @@ const retentionRowOf = (order, state, vendorNames) => ({
   status: order.status,
   retentionPercent: order.retention.percent || 0,
   maintenanceMonths: order.retention.maintenanceMonths || 0,
+  maintenanceDuration:
+    order.retention.maintenanceDuration == null
+      ? order.retention.maintenanceMonths || 0
+      : order.retention.maintenanceDuration,
+  maintenanceUnit: order.retention.maintenanceUnit || 'month',
   totalAmount: order.retention.totalAmount || 0,
   heldAmount: order.retention.heldAmount || 0,
   releasedAmount: order.retention.releasedAmount || 0,

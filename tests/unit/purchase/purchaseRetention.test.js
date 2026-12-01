@@ -184,6 +184,20 @@ describe('maintenance period', () => {
     expect(releasableFromOf(null, 6)).toBeNull();
   });
 
+  test('release date follows days and years, including leap days', () => {
+    expect(releasableFromOf('2026-01-31', 30, 'day').toISOString().slice(0, 10)).toBe('2026-03-02');
+    expect(releasableFromOf('2024-02-29', 1, 'year').toISOString().slice(0, 10)).toBe('2025-02-28');
+    expect(
+      retentionStateOf(
+        { ...retention, maintenanceDuration: 30, maintenanceUnit: 'day' },
+        {
+          terminPaid: true,
+          today: new Date('2026-02-28'),
+        }
+      ).state
+    ).toBe(RETENTION_STATE.MAINTENANCE);
+  });
+
   test('the reminder comes 30 days before', () => {
     const from = releasableFromOf(retention.maintenanceFrom, 6);
     expect(reminderDateOf(from).toISOString().slice(0, 10)).toBe('2026-07-01');

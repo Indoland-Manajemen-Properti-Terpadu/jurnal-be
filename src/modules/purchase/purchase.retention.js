@@ -10,6 +10,7 @@
  *   release       Dr Hutang Retensi  /  Cr Hutang PPh + Hutang Usaha (retention - PPh)
  */
 const { round } = require('../../utils/math');
+const { MAINTENANCE_UNIT } = require('../paymentTerm/paymentTerm.constant');
 
 const DAY_MS = 86400000;
 /** The reminder for the final handover (BAST) comes this many days before the maintenance period ends. */
@@ -53,8 +54,13 @@ const startOfDay = (date) => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
 
-/** First day the retention may be released: the date the final bill was paid plus the maintenance months. */
-const releasableFromOf = (paidAt, maintenanceMonths) => (paidAt ? addMonths(paidAt, Number(maintenanceMonths) || 0) : null);
+/** First day the retention may be released after the agreed maintenance duration. */
+const releasableFromOf = (paidAt, duration, unit = MAINTENANCE_UNIT.MONTH) => {
+  if (!paidAt) return null;
+  const amount = Number(duration) || 0;
+  if (unit === MAINTENANCE_UNIT.DAY) return new Date(new Date(paidAt).getTime() + amount * DAY_MS);
+  return addMonths(paidAt, unit === MAINTENANCE_UNIT.YEAR ? amount * 12 : amount);
+};
 
 /** The day the reminder for the final handover (BAST) is due. */
 const reminderDateOf = (releasableFrom) =>
@@ -133,7 +139,11 @@ const retentionStateOf = (retention, { terminPaid = false, releasePending = fals
   if (released && !releasePending) return result(RETENTION_STATE.RELEASED, { balance });
   if (balance <= 0 && !releasePending) return result(RETENTION_STATE.NONE);
   if (!terminPaid || !retention.maintenanceFrom) return result(RETENTION_STATE.HELD, { balance });
-  const releasableFrom = releasableFromOf(retention.maintenanceFrom, retention.maintenanceMonths);
+  const releasableFrom = releasableFromOf(
+    retention.maintenanceFrom,
+    retention.maintenanceDuration == null ? retention.maintenanceMonths : retention.maintenanceDuration,
+    retention.maintenanceUnit || MAINTENANCE_UNIT.MONTH
+  );
   const extra = {
     balance,
     releasableFrom,
