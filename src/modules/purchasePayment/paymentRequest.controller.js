@@ -20,6 +20,11 @@ module.exports.getPaymentRequests = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Daftar payment request berhasil diambil', result);
 });
 
+module.exports.getVendorOptions = catchAsync(async (req, res) => {
+  const result = await service.getVendorOptions(req.site.id, req.query.source);
+  return ApiResponse.success(res, httpStatus.OK, 'Vendor untuk payment request berhasil diambil', result);
+});
+
 module.exports.getPaymentRequest = catchAsync(async (req, res) => {
   const doc = await service.getPaymentRequestById(id(req), req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Detail payment request berhasil diambil', await view(doc, req));

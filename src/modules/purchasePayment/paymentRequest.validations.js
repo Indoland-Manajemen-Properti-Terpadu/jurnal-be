@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
+const { VENDOR_OPTION_SOURCE } = require('./paymentRequest.vendorOptions');
 
 const id = Joi.string().custom(objectId);
 const idParam = { params: Joi.object().keys({ requestId: id.required() }) };
@@ -74,6 +75,13 @@ module.exports.getPaymentRequests = {
 };
 
 module.exports.getPaymentRequest = idParam;
+module.exports.getVendorOptions = {
+  query: Joi.object().keys({
+    source: Joi.string()
+      .valid(...Object.values(VENDOR_OPTION_SOURCE))
+      .required(),
+  }),
+};
 module.exports.submitPaymentRequest = idParam;
 module.exports.uploadAttachments = idParam;
 module.exports.approvePaymentRequest = {

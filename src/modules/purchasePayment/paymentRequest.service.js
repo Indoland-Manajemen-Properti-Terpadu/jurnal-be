@@ -33,6 +33,8 @@ const { refsOf, pick } = require('../purchase/purchase.refs');
 const { Contact } = require('../contact/contact.model');
 const MediasModule = require('../medias');
 const { vendorTotalsOf, vendorsOf, sourceStageOfBill } = require('./paymentRequest.vouchers');
+const { vendorOptionsOf } = require('./paymentRequest.vendorOptions');
+const { getDecimalPrecision } = require('../setting/setting.service');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
@@ -138,6 +140,49 @@ const heldByBill = async (site, billIds, excludeId, session) => {
     { $group: { _id: '$items.bill', amount: { $sum: '$items.amount' } } },
   ]).session(session || null);
   return new Map(rows.map((r) => [String(r._id), r.amount]));
+};
+
+/** Vendors with payable bills, separated by advance invoices and other invoices. */
+const getVendorOptions = async (site, source) => {
+  const [bills, precision] = await Promise.all([
+    PurchaseBill.find({ site, status: { $in: BILL_PAYABLE_STATUSES }, remainingAmount: { $gt: 0 } })
+      .setOptions({ autopopulate: false })
+      .select('vendor remainingAmount items.purchaseOrder items.purchaseOrderItem')
+      .lean(),
+    getDecimalPrecision(site),
+  ]);
+  const orderIds = [
+    ...new Set(
+      bills
+        .flatMap((bill) => (bill.items || []).map((item) => item.purchaseOrder))
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const vendorIds = [...new Set(bills.map((bill) => String(idOf(bill.vendor))))];
+  const [orders, vendors, held] = await Promise.all([
+    PurchaseOrder.find({ _id: { $in: orderIds }, site })
+      .setOptions({ autopopulate: false })
+      .select('items._id items.schedule')
+      .lean(),
+    Contact.find({ _id: { $in: vendorIds }, site })
+      .setOptions({ autopopulate: false })
+      .select('displayName companyName')
+      .lean(),
+    bills.length
+      ? heldByBill(
+          site,
+          bills.map((bill) => bill._id)
+        )
+      : new Map(),
+  ]);
+  const orderById = new Map(orders.map((order) => [String(order._id), order]));
+  const vendorNames = new Map(vendors.map((vendor) => [String(vendor._id), vendor.displayName || vendor.companyName || '']));
+  return {
+    source,
+    precision,
+    vendors: vendorOptionsOf({ bills, held, orders: orderById, vendorNames, source, precision }),
+  };
 };
 
 /**
@@ -588,6 +633,7 @@ module.exports = {
   getPaymentRequestById,
   createPaymentRequest,
   getPaymentRequests,
+  getVendorOptions,
   updatePaymentRequest,
   submitPaymentRequest,
   approvePaymentRequest,
