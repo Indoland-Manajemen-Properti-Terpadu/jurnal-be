@@ -5,6 +5,8 @@
 const ExcelJS = require('exceljs');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
+const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { formatSignedMoney, excelSignedMoneyFormat } = require('../../utils/money');
 const { ROW, buildRows, columnsOf, periodLabel, formatPercent, footerNote } = require('./balanceSheet.rows');
@@ -17,7 +19,7 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const fileName = (report, ext) => `balance-sheet-${report.endDate.replace(/-/g, '')}.${ext}`;
+const fileName = (report, ext) => `neraca-${report.endDate}.${ext}`;
 
 /** Negative amounts in brackets, zero as a dash: `(27.522.500,00)`. */
 const formatAmount = (value, precision, negativeFormat) => {
@@ -62,12 +64,8 @@ const toHtml = (report, companyName) => {
   const head = columns.map((column) => `<th class="right">${escapeHtml(column.title)}</th>`).join('');
 
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  @page { margin: 0; }
   body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; margin: 0; }
-  .banner { background: ${PDF_COLOR}; color: #fff; padding: 36px 48px 28px; }
-  .banner b { font-size: 24px; display: block; margin-bottom: 6px; } .banner span { font-size: 16px; }
-  .period { background: #dbe5f8; color: ${PDF_COLOR}; font-style: italic; font-size: 13px; padding: 12px 48px; }
-  .content { padding: 18px 48px 24px; }
+  ${REPORT_PDF_HEADER_STYLES}
   table { width: 100%; border-collapse: collapse; }
   th { background: #1e4096; color: #fff; padding: 8px 8px; text-align: left; }
   th.right, td.right { text-align: right; }
@@ -84,8 +82,7 @@ const toHtml = (report, companyName) => {
   tr.blank td { border: none; padding: 5px; }
   .note { color: #5b6473; font-style: italic; font-size: 10px; margin-top: 10px; }
 </style></head><body>
-<div class="banner"><b>${escapeHtml(companyName || '')}</b><span>Neraca</span></div>
-<div class="period">${escapeHtml(periodLabel(report))}</div>
+${reportPdfHeaderHtml(companyName || '', 'Neraca', periodLabel(report))}
 <div class="content">
 <table><thead><tr><th>Kode</th><th>Akun</th>${head}</tr></thead><tbody>${body}</tbody></table>
 <div class="note">${escapeHtml(footerNote(report))}</div>
@@ -93,7 +90,8 @@ const toHtml = (report, companyName) => {
 };
 
 /** @returns {Promise<Buffer>} */
-const toPdf = (report, companyName) => htmlToPdf(toHtml(report, companyName), { format: 'A4', margin: '0' });
+const toPdf = (report, companyName) =>
+  htmlToPdf(toHtml(report, companyName), reportPdfOptions(companyName, 'Neraca', periodLabel(report)));
 
 const ARGB = {
   brand: 'FF14327A',
@@ -178,23 +176,25 @@ const toXlsx = async (report, companyName, exportedAt = new Date()) => {
 };
 
 /** @returns {Promise<string>} UTF-8 with a BOM so Excel reads it right; amounts are plain numbers */
-const toCsv = (report) =>
+const toCsv = (report, companyName) =>
   new Promise((resolve, reject) => {
     const columns = columnsOf(report);
     const rows = [
+      [safeCsvCell(companyName || '')],
+      ['Neraca'],
+      [periodLabel(report)],
+      [],
       ['Kode', 'Akun', ...columns.map((column) => column.title)],
       ...buildRows(report)
         .filter((row) => row.type !== ROW.BLANK)
         .map((row) => [
-          row.code,
-          `${'  '.repeat(row.depth || 0)}${row.label}`,
+          safeCsvCell(row.code),
+          safeCsvCell(`${'  '.repeat(row.depth || 0)}${row.label}`),
           ...columns.map((column) => {
             const value = row.amounts ? row.amounts[column.key] : undefined;
             return value === undefined || value === null ? '' : value;
           }),
         ]),
-      [],
-      [footerNote(report)],
     ];
     stringify(rows, { delimiter: ',' }, (err, output) =>
       err ? reject(err) : resolve(String.fromCharCode(0xfeff) + output)

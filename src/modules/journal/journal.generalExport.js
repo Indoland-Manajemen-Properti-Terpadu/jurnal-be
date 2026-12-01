@@ -4,7 +4,9 @@
  * every journal at the end. Amounts use the precision of the site (`report.precision`).
  */
 const ExcelJS = require('exceljs');
+const moment = require('moment');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
+const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { formatMoney, excelMoneyFormat } = require('../../utils/money');
 const { formatDateId } = require('../../utils/formatDateId');
@@ -15,10 +17,9 @@ const HEADER = ['Tanggal', 'No. Jurnal', 'Akun', 'Keterangan', 'Debit', 'Kredit'
 const CSV_HEADER = [
   'Tanggal',
   'No. Jurnal',
-  'No. Referensi',
   'Modul',
-  'Status',
   'Keterangan Jurnal',
+  'Dokumen',
   'No. Akun',
   'Nama Akun',
   'Keterangan',
@@ -36,8 +37,7 @@ const escapeHtml = (value) =>
 
 const numberLabel = (journal) => `#${journal.transactionNumber}`;
 const periodLabel = (report) => `${formatDateId(report.startDate)} s.d. ${formatDateId(report.endDate)}`;
-const fileName = (report, ext) =>
-  `general-journal-${report.startDate.replace(/-/g, '')}-${report.endDate.replace(/-/g, '')}.${ext}`;
+const fileName = (report, ext) => `jurnal-umum-${report.startDate}_${report.endDate}.${ext}`;
 
 /**
  * Rows in the order of the screen.
@@ -82,11 +82,9 @@ const buildRows = (report) => {
 };
 
 const footerNote = (report) =>
-  `Jurnal diurutkan menurut tanggal transaksi. Di setiap jurnal, akun debit ditulis lebih dulu, lalu akun kredit, dan ditutup total debit dan kredit jurnal itu. ${
-    report.summary.balanced
-      ? 'Seimbang: total debit sama dengan total kredit.'
-      : `Tidak seimbang: selisih debit dan kredit ${formatMoney(report.summary.difference, report.precision)}.`
-  }`;
+  `${report.summary.journalCount} jurnal antara ${formatDateId(report.startDate)} dan ${formatDateId(
+    report.endDate
+  )}. Diekspor ${formatDateId(new Date())}.`;
 
 const amount = (value, precision) => (value ? formatMoney(value, precision) : '–');
 
@@ -117,12 +115,8 @@ const toHtml = (report, companyName) => {
     })
     .join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  @page { margin: 0; }
   body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; color: #111; margin: 0; }
-  .banner { background: ${PDF_COLOR}; color: #fff; padding: 28px 36px 22px; }
-  .banner b { font-size: 22px; display: block; margin-bottom: 6px; } .banner span { font-size: 15px; }
-  .period { background: #dbe5f8; color: ${PDF_COLOR}; font-style: italic; font-size: 12px; padding: 10px 36px; }
-  .content { padding: 16px 36px 24px; }
+  ${REPORT_PDF_HEADER_STYLES}
   table { width: 100%; border-collapse: collapse; }
   th { background: #1e4096; color: #fff; padding: 7px 8px; text-align: left; }
   th.right, td.right { text-align: right; white-space: nowrap; }
@@ -138,8 +132,7 @@ const toHtml = (report, companyName) => {
   .tag.void { border-color: #e4b6b6; color: #b42318; }
   .note { color: #5b6473; font-style: italic; font-size: 9.5px; margin-top: 10px; }
 </style></head><body>
-<div class="banner"><b>${escapeHtml(companyName || '')}</b><span>Jurnal Umum</span></div>
-<div class="period">${escapeHtml(periodLabel(report))}</div>
+${reportPdfHeaderHtml(companyName || '', 'Jurnal Umum', periodLabel(report))}
 <div class="content">
 <table><thead><tr><th>${HEADER[0]}</th><th>${HEADER[1]}</th><th>${HEADER[2]}</th><th>${HEADER[3]}</th><th class="right">${
     HEADER[4]
@@ -149,7 +142,8 @@ const toHtml = (report, companyName) => {
 };
 
 /** @returns {Promise<Buffer>} */
-const toPdf = (report, companyName) => htmlToPdf(toHtml(report, companyName), { format: 'A4', margin: '0' });
+const toPdf = (report, companyName) =>
+  htmlToPdf(toHtml(report, companyName), reportPdfOptions(companyName, 'Jurnal Umum', periodLabel(report)));
 
 const ARGB = {
   brand: 'FF14327A',
@@ -224,18 +218,17 @@ const toXlsx = async (report, companyName) => {
 };
 
 /** One row per line, so the file can be read by other tools; amounts are plain numbers. */
-const buildCsvRows = (report) => {
-  const rows = [CSV_HEADER];
+const buildCsvRows = (report, companyName) => {
+  const rows = [[safeCell(companyName || '')], ['Jurnal Umum'], [periodLabel(report)], [], CSV_HEADER];
   report.results.forEach((journal) => {
     journal.lines.forEach((line) =>
       rows.push([
-        formatDateId(journal.transactionDate),
-        numberLabel(journal),
-        safeCell(journal.referenceNumber || ''),
-        journal.moduleLabel,
-        journal.status,
+        moment(journal.transactionDate).format('YYYY-MM-DD'),
+        safeCell(String(journal.transactionNumber || '').replace(/^#/, '')),
+        safeCell(journal.moduleLabel || ''),
         safeCell(journal.description || ''),
-        line.account ? line.account.accountNumber : '',
+        safeCell(journal.referenceNumber || ''),
+        line.account ? safeCell(line.account.accountNumber) : '',
         line.account ? safeCell(line.account.name) : '',
         safeCell(line.description || ''),
         line.debit,
@@ -243,6 +236,19 @@ const buildCsvRows = (report) => {
       ])
     );
   });
+  rows.push([
+    '',
+    '',
+    '',
+    `Total ${report.summary.journalCount} jurnal`,
+    '',
+    '',
+    '',
+    '',
+    report.summary.totalDebit,
+    report.summary.totalCredit,
+  ]);
+  rows.push([], [footerNote(report)]);
   return rows;
 };
 

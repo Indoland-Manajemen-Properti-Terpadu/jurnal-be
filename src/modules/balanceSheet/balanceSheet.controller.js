@@ -67,6 +67,6 @@ module.exports.exportXlsx = catchAsync(async (req, res) => {
 
 module.exports.exportCsv = catchAsync(async (req, res) => {
   const report = await load(req);
-  const output = await exporter.toCsv(report);
+  const output = await exporter.toCsv(report, req.site.name);
   return send(res, 'text/csv; charset=utf-8', `attachment; filename="${exporter.fileName(report, 'csv')}"`, output);
 });
