@@ -17,7 +17,7 @@ const {
   EXPENSE_CATEGORIES,
   EXPENSE_PPH,
   EXPENSE_PPN_ACCOUNT_NUMBER,
-  EXPENSE_PAYABLE_ACCOUNT_NUMBER,
+  resolveExpensePayableAccountId,
   calculateExpense,
 } = require('./purchaseBill.expense');
 const { Account } = require('../account/account.model');
@@ -461,9 +461,15 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       throw new ApiError(httpStatus.BAD_REQUEST, `Akun Hutang ${pph.taxCode} ${pph.accountNumber} tidak tersedia`);
     }
     if (withholdingAccount) await assertReferenceAccount(withholdingAccount, site, session);
-    const payableAccount = await accountByNumber(EXPENSE_PAYABLE_ACCOUNT_NUMBER, site, session);
+    const vendor = doc.paidDirect ? null : await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
+    const payableAccountId = await resolveExpensePayableAccountId(
+      Boolean(doc.paidDirect),
+      idOf(vendor && vendor.mappingAccount && vendor.mappingAccount.apAccount),
+      () => common.getMappedAccount(site, 'accounts_payable')
+    );
+    const payableAccount = payableAccountId ? await accountById(payableAccountId, site, session) : null;
     if (!doc.paidDirect && !payableAccount) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Akun Hutang Usaha ${EXPENSE_PAYABLE_ACCOUNT_NUMBER} tidak tersedia`);
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun Hutang Usaha pada pemetaan tidak tersedia');
     }
     if (payableAccount) await assertReferenceAccount(payableAccount, site, session);
 

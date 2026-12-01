@@ -25,7 +25,12 @@ const EXPENSE_PPH = {
 };
 
 const EXPENSE_PPN_ACCOUNT_NUMBER = '1-10407';
-const EXPENSE_PAYABLE_ACCOUNT_NUMBER = '2-10200';
+
+/** Use the supplier's payable account, or the site's mapping for an unpaid expense. */
+const resolveExpensePayableAccountId = async (paidDirect, vendorAccountId, getMappedAccount) => {
+  if (paidDirect) return null;
+  return vendorAccountId || getMappedAccount();
+};
 
 /** Calculate costs from the supplier's gross values; VAT-inclusive lines use the approved 11% rule. */
 const calculateExpense = ({ lines, pphType = 'none' }, precision = 2) => {
@@ -63,6 +68,6 @@ module.exports = {
   EXPENSE_CATEGORIES,
   EXPENSE_PPH,
   EXPENSE_PPN_ACCOUNT_NUMBER,
-  EXPENSE_PAYABLE_ACCOUNT_NUMBER,
+  resolveExpensePayableAccountId,
   calculateExpense,
 };
