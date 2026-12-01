@@ -11,6 +11,7 @@ const {
   BILL_STATUS,
   BILL_STATUS_LABEL,
   BILL_KIND,
+  BILL_TYPE,
   BILL_SOURCE,
   BILL_EDITABLE_STATUSES,
   BILL_PAYABLE_STATUSES,
@@ -1177,6 +1178,12 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
 /** List bills. `overdue` lists unpaid bills past their due date; `payable` the ones that can still be paid. */
 const getPurchaseBills = async (site, query = {}) => {
   const scope = { site };
+  if (query.type && query.type !== 'all') {
+    scope.type = query.type;
+  } else if (!query.type) {
+    // Existing PurchaseBill records predate the discriminator and are vendor invoices.
+    scope.$or = [{ type: BILL_TYPE.INVOICE }, { type: { $exists: false } }];
+  }
   if (query.vendor) scope.vendor = query.vendor;
   if (query.source) scope.source = query.source;
   if (query.purchaseOrder) scope.purchaseOrders = query.purchaseOrder;
@@ -1188,7 +1195,13 @@ const getPurchaseBills = async (site, query = {}) => {
   }
   const filter = { ...scope };
   if (query.search) {
-    filter.$or = [common.numberSearch(query.search), common.numberSearch(query.search, 'vendorInvoiceNumber')];
+    const search = { $or: [common.numberSearch(query.search), common.numberSearch(query.search, 'vendorInvoiceNumber')] };
+    if (filter.$or) {
+      filter.$and = [...(filter.$and || []), { $or: filter.$or }, search];
+      delete filter.$or;
+    } else {
+      Object.assign(filter, search);
+    }
   }
   if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.payable) {

@@ -232,12 +232,11 @@ const emailQuote = async (quoteId, recipients, message, site) => {
 
 /**
  * Mark a draft as sent and, when recipients are given, email the quote PDF to them. The email is best effort: the
- * quote is already sent, so a mail problem is reported in `emailSent` / `emailError`, not raised. Without a working
- * mail server the request is refused before the status changes.
+ * quote is already sent, so a mail problem is reported in `emailSent` / `emailError`, not raised. A missing or
+ * unavailable mail server does not prevent the status change.
  */
 const sendSaleQuote = async (quoteId, { emails, message } = {}, site, userId) => {
   const recipients = resolveRecipients(emails);
-  if (recipients.length > 0) assertEmailConfigured();
   const quote = await transition(
     quoteId,
     QUOTE_ACTION.SEND,
@@ -248,6 +247,7 @@ const sendSaleQuote = async (quoteId, { emails, message } = {}, site, userId) =>
   );
   if (recipients.length === 0) return quote;
   try {
+    assertEmailConfigured();
     await emailQuote(quoteId, recipients, message, site);
     await SaleQuote.updateOne({ _id: quoteId, site }, { $set: { lastEmailedAt: new Date() } });
     return { ...quote, emailSent: true, emailRecipients: recipients };

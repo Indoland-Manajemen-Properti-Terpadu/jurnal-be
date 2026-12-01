@@ -1,0 +1,68 @@
+const { roundMoney } = require('../../utils/money');
+
+const EXPENSE_CATEGORIES = [
+  { id: 'listrik', name: 'Listrik', accountNumber: '5-10001' },
+  { id: 'air-pam', name: 'Air PAM', accountNumber: '5-10002' },
+  { id: 'internet-telepon', name: 'Internet & telepon', accountNumber: '6-20003' },
+  { id: 'kebersihan-chemical', name: 'Kebersihan & chemical', accountNumber: '6-40001' },
+  { id: 'keamanan', name: 'Keamanan', accountNumber: '6-40002' },
+  { id: 'pest-control', name: 'Pest control', accountNumber: '6-40004' },
+  { id: 'pembuangan-sampah', name: 'Pembuangan sampah', accountNumber: '6-40005' },
+  { id: 'perbaikan-fasilitas', name: 'Perbaikan fasilitas gedung', accountNumber: '6-30012' },
+  { id: 'konsultan-notaris', name: 'Konsultan, notaris, perizinan', accountNumber: '6-40006' },
+  { id: 'sewa-peralatan', name: 'Sewa peralatan', accountNumber: '6-60000' },
+  { id: 'langganan-software', name: 'Langganan software', accountNumber: '6-60001' },
+  { id: 'atk-perlengkapan', name: 'ATK & perlengkapan kantor', accountNumber: '6-60003' },
+  { id: 'transport', name: 'Transport (BBM, parkir, tol)', accountNumber: '6-20005' },
+  { id: 'konsumsi-rumah-tangga', name: 'Konsumsi & rumah tangga kantor', accountNumber: '6-20006' },
+  { id: 'retribusi-pajak', name: 'Retribusi & pajak lainnya', accountNumber: '6-60005' },
+];
+
+const EXPENSE_PPH = {
+  none: { rate: 0, accountNumber: null, taxCode: '' },
+  pph23: { rate: 2, accountNumber: '2-50003', taxCode: 'PPh 23' },
+  pph21: { rate: 2.5, accountNumber: '2-50001', taxCode: 'PPh 21' },
+};
+
+const EXPENSE_PPN_ACCOUNT_NUMBER = '1-10407';
+const EXPENSE_PAYABLE_ACCOUNT_NUMBER = '2-10200';
+
+/** Calculate costs from the supplier's gross values; VAT-inclusive lines use the approved 11% rule. */
+const calculateExpense = ({ lines, pphType = 'none' }, precision = 2) => {
+  const pph = EXPENSE_PPH[pphType];
+  if (!pph) throw new Error('Jenis PPh tidak dikenal');
+  const pricedLines = lines.map((line) => {
+    const gross = roundMoney(line.gross, precision);
+    const amount = line.ppn ? roundMoney(gross / 1.11, precision) : gross;
+    const taxAmount = line.ppn ? roundMoney((amount * 11) / 100, precision) : 0;
+    return { ...line, gross, amount, taxAmount };
+  });
+  const sum = (values) =>
+    roundMoney(
+      values.reduce((total, value) => total + value, 0),
+      precision
+    );
+  const subtotal = sum(pricedLines.map((line) => line.amount));
+  const taxAmount = sum(pricedLines.map((line) => line.taxAmount));
+  const total = sum([subtotal, taxAmount]);
+  const withholdingAmount = roundMoney((subtotal * pph.rate) / 100, precision);
+  return {
+    lines: pricedLines,
+    subtotal,
+    taxAmount,
+    total,
+    withholdingType: pph.rate ? 'percentage' : null,
+    withholdingValue: pph.rate,
+    withholdingAmount,
+    withholdingTaxCode: pph.taxCode,
+    finalAmount: roundMoney(total - withholdingAmount, precision),
+  };
+};
+
+module.exports = {
+  EXPENSE_CATEGORIES,
+  EXPENSE_PPH,
+  EXPENSE_PPN_ACCOUNT_NUMBER,
+  EXPENSE_PAYABLE_ACCOUNT_NUMBER,
+  calculateExpense,
+};

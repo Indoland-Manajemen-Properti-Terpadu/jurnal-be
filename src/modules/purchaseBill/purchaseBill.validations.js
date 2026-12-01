@@ -2,6 +2,7 @@ const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { BILL_STATUS, BILL_SOURCE, BILL_DISPLAY_STATUS, CREDIT_SOURCE, ATTACHMENT_KIND } = require('./purchaseBill.constant');
+const { EXPENSE_CATEGORIES, EXPENSE_PPH } = require('./purchaseBill.expense');
 
 const idParam = { params: Joi.object().keys({ billId: Joi.string().custom(objectId).required() }) };
 const amountType = Joi.string().valid(...Object.values(AMOUNT_TYPE));
@@ -106,6 +107,7 @@ module.exports.getPurchaseBills = {
       Joi.array().items(Joi.string().valid(...Object.values(BILL_STATUS)))
     ),
     displayStatus: Joi.string().valid(...Object.values(BILL_DISPLAY_STATUS)),
+    type: Joi.string().valid('faktur', 'biaya', 'all'),
     source: Joi.string().valid(...Object.values(BILL_SOURCE)),
     vendor: id,
     purchaseOrder: id,
@@ -114,6 +116,7 @@ module.exports.getPurchaseBills = {
     payable: Joi.boolean(),
     startDate: Joi.date(),
     endDate: Joi.date(),
+    bookedThisMonth: Joi.boolean(),
     sortBy: Joi.string().valid('transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),
@@ -188,3 +191,126 @@ module.exports.createRetentionRelease = {
     tags: Joi.array().items(id),
   }),
 };
+
+const expenseLine = Joi.object().keys({
+  category: Joi.string()
+    .valid(...EXPENSE_CATEGORIES.map((category) => category.id))
+    .required(),
+  description: Joi.string().trim().max(500).required(),
+  gross: Joi.number().greater(0).required(),
+});
+
+const expenseDraftFields = {
+  vendor: id.required(),
+  department: id.required(),
+  transactionDate: Joi.date().required(),
+  vendorInvoiceNumber: Joi.string().trim().max(100).allow('', null),
+  payLater: Joi.boolean().required(),
+  dueDate: Joi.date().allow(null),
+  paidDirect: Joi.object()
+    .keys({
+      date: Joi.date().required(),
+      source: Joi.string().trim().max(100).allow('', null),
+      account: id.required(),
+    })
+    .allow(null),
+  lines: Joi.array().items(expenseLine).min(1).required(),
+  memo: Joi.string().trim().max(2000).allow('', null),
+};
+
+const expenseParam = { params: Joi.object().keys({ expenseId: id.required() }) };
+
+module.exports.getExpenses = {
+  query: Joi.object().keys({
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(100),
+    search: Joi.string().trim().allow(''),
+    status: Joi.alternatives().try(
+      Joi.string().valid(
+        'pending_verification',
+        'pending_approval',
+        'returned',
+        'rejected',
+        'cancelled',
+        'overdue',
+        'unpaid',
+        'paid'
+      ),
+      Joi.array().items(
+        Joi.string().valid(
+          'pending_verification',
+          'pending_approval',
+          'returned',
+          'rejected',
+          'cancelled',
+          'overdue',
+          'unpaid',
+          'paid'
+        )
+      )
+    ),
+    category: Joi.string().valid(...EXPENSE_CATEGORIES.map((category) => category.id)),
+    department: id,
+    startDate: Joi.date(),
+    endDate: Joi.date(),
+    sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber', 'total', 'dueDate'),
+    sortOrder: Joi.string().valid('asc', 'desc'),
+  }),
+};
+
+module.exports.createExpenseDraft = { body: Joi.object().keys(expenseDraftFields) };
+module.exports.getExpense = expenseParam;
+module.exports.updateExpenseDraft = {
+  ...expenseParam,
+  body: Joi.object().keys(expenseDraftFields),
+};
+module.exports.submitExpense = expenseParam;
+module.exports.verifyExpense = {
+  ...expenseParam,
+  body: Joi.object().keys({
+    lines: Joi.array()
+      .items(
+        Joi.object().keys({
+          index: Joi.number().integer().min(0).required(),
+          account: id.required(),
+          ppn: Joi.boolean().required(),
+        })
+      )
+      .min(1)
+      .required(),
+    pphType: Joi.string()
+      .valid(...Object.keys(EXPENSE_PPH))
+      .required(),
+    taxInvoiceNumber: Joi.string().trim().max(100).allow('', null),
+    note: Joi.string().trim().max(1000).allow('', null),
+  }),
+};
+module.exports.previewExpenseVerification = {
+  ...expenseParam,
+  body: Joi.object().keys({
+    lines: Joi.array()
+      .items(Joi.object().keys({ index: Joi.number().integer().min(0).required(), ppn: Joi.boolean().required() }))
+      .min(1)
+      .required(),
+    pphType: Joi.string()
+      .valid(...Object.keys(EXPENSE_PPH))
+      .required(),
+  }),
+};
+module.exports.returnExpense = {
+  ...expenseParam,
+  body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(1000).required() }),
+};
+module.exports.approveExpense = {
+  ...expenseParam,
+  body: Joi.object().keys({ note: Joi.string().trim().max(1000).allow('', null) }),
+};
+module.exports.rejectExpense = {
+  ...expenseParam,
+  body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(1000).required() }),
+};
+module.exports.cancelExpense = {
+  ...expenseParam,
+  body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(1000).required() }),
+};
+module.exports.uploadExpenseAttachments = expenseParam;
