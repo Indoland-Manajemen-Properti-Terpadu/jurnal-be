@@ -47,7 +47,7 @@ test('faktur DP, settlement request and voucher stay under Uang muka, separate f
       vouchers: [dpVoucher, finalVoucher],
     })
   );
-  expect(flow.map((stage) => stage.type)).toEqual(['order', 'advance', 'receipt']);
+  expect(flow.map((stage) => stage.type)).toEqual(['order', 'advance', 'receipt', 'completion']);
   expect(flow[1]).toMatchObject({
     label: 'Uang muka',
     purchaseBills: [{ id: 'faktur-dp' }],
@@ -84,7 +84,7 @@ test('retention release stays after receipt stages with its own bill, request an
   const flow = buildPurchaseChainFlow(
     input({ orders: [order], receipts: [receipt], bills: [bill], payRequests: [request], vouchers: [voucher] })
   );
-  expect(flow.map((stage) => stage.type)).toEqual(['order', 'receipt', 'retention']);
+  expect(flow.map((stage) => stage.type)).toEqual(['order', 'receipt', 'retention', 'completion']);
   expect(flow[2]).toMatchObject({
     purchaseBills: [{ id: 'retention-bill' }],
     paymentRequests: [{ id: 'pr-retention' }],
@@ -116,7 +116,7 @@ test('progress receipts keep their own invoices while a shared request appears w
       vouchers: [voucher],
     })
   );
-  expect(flow.map((stage) => stage.type)).toEqual(['order', 'receipt', 'receipt']);
+  expect(flow.map((stage) => stage.type)).toEqual(['order', 'receipt', 'receipt', 'completion']);
   expect(flow[1].purchaseBills.map((bill) => bill.id)).toEqual(['bill-1']);
   expect(flow[2].purchaseBills.map((bill) => bill.id)).toEqual(['bill-2']);
   expect(flow[1].paymentRequests.map((item) => item.id)).toEqual(['pr']);
@@ -132,6 +132,29 @@ test('CBD invoice from the order appears before its later receipt', () => {
     transactionDate: '2026-12-01',
   });
   const flow = buildPurchaseChainFlow(input({ orders: [order], receipts: [receipt], bills: [bill] }));
-  expect(flow.map((stage) => stage.type)).toEqual(['order', 'bill', 'receipt']);
+  expect(flow.map((stage) => stage.type)).toEqual(['order', 'bill', 'receipt', 'completion']);
   expect(flow[1].purchaseBills.map((item) => item.id)).toEqual(['bill']);
+});
+
+test('Pembelian selesai is the final stage and only marks a completed PO as Lunas', () => {
+  const completed = buildPurchaseChainFlow(input({ orders: [doc('po', { status: 'COMPLETED' })] }));
+  expect(completed[completed.length - 1]).toEqual({
+    type: 'completion',
+    label: 'Pembelian selesai',
+    purchaseOrderId: 'po',
+    completed: true,
+    status: 'COMPLETED',
+    statusLabel: 'Lunas',
+  });
+
+  const maintenance = buildPurchaseChainFlow(input({ orders: [doc('po', { status: 'MAINTENANCE' })] }));
+  expect(maintenance[maintenance.length - 1]).toMatchObject({
+    type: 'completion',
+    completed: false,
+    status: 'MAINTENANCE',
+    statusLabel: 'Masa pemeliharaan',
+  });
+  expect(buildPurchaseChainFlow(input({ orders: [doc('po', { status: 'CLOSED' })] })).map((stage) => stage.type)).toEqual([
+    'order',
+  ]);
 });

@@ -1,6 +1,7 @@
 const { BILL_KIND } = require('../purchaseBill/purchaseBill.constant');
 const { PAYMENT_REQUEST_KIND } = require('../purchasePayment/paymentRequest.constant');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
+const { PO_STATUS, orderStatusLabelOf } = require('../purchaseOrder/purchaseOrder.constant');
 
 const key = (value) => String((value && value._id) || value || '');
 const has = (values, value) => (values || []).some((item) => key(item) === key(value));
@@ -139,6 +140,17 @@ const buildPurchaseChainFlow = ({ requests, orders, receipts, bills, payRequests
           label: 'Pelepasan retensi',
           purchaseOrderId: orderId,
           ...paymentDocsOf(retentionBills, order, payRequests, vouchers, refs),
+        });
+      }
+      if (![PO_STATUS.CLOSED, PO_STATUS.VOID, PO_STATUS.REJECTED].includes(order.status)) {
+        const completed = order.status === PO_STATUS.COMPLETED;
+        flow.push({
+          type: 'completion',
+          label: 'Pembelian selesai',
+          purchaseOrderId: orderId,
+          completed,
+          status: order.status,
+          statusLabel: completed ? 'Lunas' : orderStatusLabelOf(order.status, order.isService),
         });
       }
     });
