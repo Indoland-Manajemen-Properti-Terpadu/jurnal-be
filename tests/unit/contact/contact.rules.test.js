@@ -5,10 +5,12 @@ const {
   findCategoryViolations,
   normalizeIdentityNumber,
   getIdentityError,
+  normalizeBankAccounts,
   resolvePaymentTermDays,
   findDuplicateDisplayNames,
   displayNameMatcher,
 } = require('../../../src/modules/contact/contact.rules');
+const contactValidation = require('../../../src/modules/contact/contact.validations');
 
 const acc = (id, categoryID, name = `Akun ${id}`) => ({
   _id: id,
@@ -63,6 +65,29 @@ describe('contact identity rules', () => {
     expect(normalizeIdentityNumber(3273012345670001)).toBe('3273012345670001');
     expect(normalizeIdentityNumber({ text: ' 123 ' })).toBe('123');
     expect(normalizeIdentityNumber(null)).toBe('');
+  });
+});
+
+describe('contact bank accounts', () => {
+  const full = { bankName: 'BCA', accountNumber: '123456789', accountHolder: 'PT Contoh', branch: '' };
+  const base = { displayName: 'Vendor', contactType: ['Supplier'], emails: ['vendor@example.com'] };
+
+  test('accepts a complete account and removes fully blank form rows', () => {
+    expect(normalizeBankAccounts([{}, { bankName: ' ', accountNumber: '', accountHolder: null }, full])).toEqual([full]);
+    const { error, value } = contactValidation.createContact.body.validate({ ...base, bankAccounts: [full, {}] });
+    expect(error).toBeUndefined();
+    expect(value.bankAccounts).toEqual([full]);
+  });
+
+  test.each([
+    [{ accountNumber: '123', accountHolder: 'PT Contoh' }, 'Nama bank'],
+    [{ bankName: 'BCA', accountHolder: 'PT Contoh' }, 'Nomor rekening'],
+    [{ bankName: 'BCA', accountNumber: '123' }, 'Nama pemilik rekening'],
+    [{ branch: 'Jakarta' }, 'Nama bank'],
+  ])('rejects a partially entered account', (bank, missing) => {
+    expect(() => normalizeBankAccounts([bank])).toThrow(missing);
+    const { error } = contactValidation.updateContact.body.validate({ bankAccounts: [bank] });
+    expect(error.message).toContain(missing);
   });
 });
 

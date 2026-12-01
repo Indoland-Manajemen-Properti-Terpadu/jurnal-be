@@ -104,6 +104,31 @@ const getIdentityError = (identity) => {
   return null;
 };
 
+/** Keep only complete bank accounts; a blank form/import row means no account. */
+const normalizeBankAccounts = (accounts = []) => {
+  if (!Array.isArray(accounts)) throw new ContactRowError('Bank Name', 'Data rekening harus berupa daftar');
+  return accounts.reduce((result, account, index) => {
+    const bank = {
+      bankName: String(account?.bankName ?? '').trim(),
+      branch: String(account?.branch ?? '').trim(),
+      accountHolder: String(account?.accountHolder ?? '').trim(),
+      accountNumber: String(account?.accountNumber ?? '').trim(),
+    };
+    if (!Object.values(bank).some(Boolean)) return result;
+    const required = [
+      ['bankName', 'Bank Name', 'Nama bank'],
+      ['accountNumber', 'Bank Account Number', 'Nomor rekening'],
+      ['accountHolder', 'Bank Account Holder', 'Nama pemilik rekening'],
+    ];
+    const missing = required.find(([key]) => !bank[key]);
+    if (missing) {
+      throw new ContactRowError(missing[1], `Rekening ${index + 1}: ${missing[2]} wajib diisi`);
+    }
+    result.push(bank);
+    return result;
+  }, []);
+};
+
 /**
  * Days of a "Default Payment Term" cell: a payment term name of the site, or a number of days
  * ("45", 45, "45 hari") so an exported contact whose term has no master data can be imported again.
@@ -154,6 +179,7 @@ module.exports = {
   findCategoryViolations,
   normalizeIdentityNumber,
   getIdentityError,
+  normalizeBankAccounts,
   resolvePaymentTermDays,
   findDuplicateDisplayNames,
   escapeRegex,
