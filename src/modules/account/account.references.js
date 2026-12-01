@@ -40,6 +40,8 @@ const ACCOUNT_REFERENCES = [
   { model: 'Expense', arrayPath: 'lines', path: 'expenseAccount' },
   { model: 'Expense', arrayPath: 'deductions', path: 'account' },
   { model: 'ExpensePayment', path: 'depositAccount' },
+  { model: 'Budget', arrayPath: 'lines', path: 'account' },
+  { model: 'Budget', arrayPath: 'history.lines', path: 'account' },
 ];
 
 // how a model is called in messages for the user
@@ -62,6 +64,7 @@ const REFERENCE_LABELS = {
   PettyCashVoucher: 'Voucher kas kecil',
   Expense: 'Biaya',
   ExpensePayment: 'Pembayaran biaya',
+  Budget: 'Anggaran',
 };
 
 /**
@@ -91,6 +94,7 @@ const MODEL_FILES = {
   PettyCashVoucher: '../pettyCash/pettyCashVoucher.model',
   Expense: '../expense/expense.model',
   ExpensePayment: '../expense/expensePayment.model',
+  Budget: '../budget/budget.model',
 };
 
 const loadModels = () => {
@@ -121,9 +125,13 @@ const findReferencesTo = async (accountIds, { session = null } = {}) => {
   await Promise.all(
     getAccountReferences().map(async ({ Model, model, path, arrayPath }) => {
       const fieldPath = arrayPath ? `${arrayPath}.${path}` : path;
+      const unwindStages = arrayPath
+        ? arrayPath.split('.').map((_, index, parts) => ({ $unwind: `$${parts.slice(0, index + 1).join('.')}` }))
+        : [];
       const groups = await Model.aggregate([
         { $match: { [fieldPath]: { $in: ids } } },
-        ...(arrayPath ? [{ $unwind: `$${arrayPath}` }, { $match: { [fieldPath]: { $in: ids } } }] : []),
+        ...unwindStages,
+        ...(arrayPath ? [{ $match: { [fieldPath]: { $in: ids } } }] : []),
         { $group: { _id: `$${fieldPath}`, count: { $sum: 1 } } },
       ]).session(session);
       groups.forEach((group) => {
@@ -157,7 +165,13 @@ const repointReferences = async (fromId, toId, { session = null, dryRun = false 
     const count = await Model.countDocuments({ [fieldPath]: from }).session(session);
     if (count > 0) {
       if (!dryRun) {
-        const update = arrayPath ? { $set: { [`${arrayPath}.$[el].${path}`]: to } } : { $set: { [path]: to } };
+        const arrayUpdatePath = arrayPath
+          ? `${arrayPath
+              .split('.')
+              .map((part, index, parts) => `${part}.${index === parts.length - 1 ? '$[el]' : '$[]'}`)
+              .join('.')}.${path}`
+          : path;
+        const update = { $set: { [arrayUpdatePath]: to } };
         const options = arrayPath ? { session, arrayFilters: [{ [`el.${path}`]: from }] } : { session };
         // eslint-disable-next-line no-await-in-loop
         await Model.collection.updateMany({ [fieldPath]: from }, update, options);

@@ -120,8 +120,8 @@ const APPROVAL_STEPS = {
     label: 'Biaya (sebelum dibukukan)',
     menuId: MENU.EXPENSE_APPROVAL,
     parentMenuId: MENU.EXPENSE,
-    // the amount is the total of the expense
-    supportsAmount: true,
+    supportsAmount: false,
+    enabled: false,
     defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
   },
   PETTY_CASH_COUNT: {

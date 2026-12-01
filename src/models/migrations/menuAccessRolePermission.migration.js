@@ -152,6 +152,7 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.BUDGET, create: tr, read: tr, update: tr },
       // approving an expense sits under Biaya, whose rights it does not inherit from the others: Super Admin gets it itself
       { menuId: MENU.EXPENSE_APPROVAL, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
@@ -173,6 +174,7 @@ const dataPermission = [
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
+      { menuId: MENU.BUDGET, create: tr, read: tr, update: tr },
       // closing the books is the accountant's job, but reopening a closed period (delete) stays with the Super Admin
       { menuId: MENU.PERIOD_CLOSING, create: tr, read: tr, update: tr },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },

@@ -49,7 +49,7 @@ module.exports.printPdf = catchAsync(async (req, res) => {
 
 module.exports.exportXlsx = catchAsync(async (req, res) => {
   const report = await loadForExport(req);
-  const buffer = exporter.toXlsx(report, viewOf(req));
+  const buffer = await exporter.toXlsx(report, viewOf(req));
   return send(
     res,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

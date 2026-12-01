@@ -20,6 +20,22 @@ const BILL_KIND = {
   RETENTION_RELEASE: 'RETENTION_RELEASE',
 };
 
+/** `biaya` uses the bill's payable, payment-request and voucher flow without becoming an order invoice. */
+const BILL_TYPE = {
+  INVOICE: 'faktur',
+  EXPENSE: 'biaya',
+};
+
+const EXPENSE_STAGE = {
+  DRAFT: 'DRAFT',
+  PENDING_VERIFICATION: 'PENDING_VERIFICATION',
+  RETURNED: 'RETURNED',
+  PENDING_APPROVAL: 'PENDING_APPROVAL',
+  REJECTED: 'REJECTED',
+  POSTED: 'POSTED',
+  CANCELLED: 'CANCELLED',
+};
+
 /**
  * Where the lines of a bill come from:
  *   RECEIPT  goods receipts / service acceptances (FPB/BAPP) of one vendor with the same payment term (3-way match);
@@ -96,6 +112,8 @@ const SINGLE_ATTACHMENT_KINDS = [ATTACHMENT_KIND.VENDOR_INVOICE, ATTACHMENT_KIND
 
 module.exports = {
   BILL_KIND,
+  BILL_TYPE,
+  EXPENSE_STAGE,
   BILL_STATUS,
   BILL_STATUS_LABEL,
   BILL_SOURCE,

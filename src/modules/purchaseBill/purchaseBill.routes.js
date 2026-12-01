@@ -30,6 +30,12 @@ const retentionTasks = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_REP
 const creditRead = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_PAYMENT], ACCESS_METHOD.READ)];
 const creditApply = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.CREATE)];
 const creditUndo = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.DELETE)];
+const expenseRead = [auth(), menuAccess.any([MENU.EXPENSE, MENU.EXPENSE_APPROVAL], ACCESS_METHOD.READ)];
+const expenseCreate = [auth(), menuAccess(MENU.EXPENSE, ACCESS_METHOD.CREATE)];
+const expenseUpdate = [auth(), menuAccess(MENU.EXPENSE, ACCESS_METHOD.UPDATE)];
+// Create rights are the expense authoring right; the service limits pre-posting cancellation to maker/Accounting.
+const expenseCancel = [auth(), menuAccess(MENU.EXPENSE, ACCESS_METHOD.CREATE)];
+const expenseDecide = [auth(), menuAccess(MENU.EXPENSE_APPROVAL, ACCESS_METHOD.UPDATE)];
 
 router
   .route('/')
@@ -40,6 +46,38 @@ router
 router.post('/preview', ...create, validate(validation.previewPurchaseBill), controller.previewPurchaseBill);
 router.get('/sources', ...read, validate(validation.getBillableSources), controller.getBillableSources);
 router.get('/vendor-credits', ...creditRead, validate(validation.getVendorCredits), controller.getVendorCredits);
+
+// Operational costs use the same PurchaseBill, Payment Request and voucher pipeline as vendor invoices.
+router
+  .route('/expenses')
+  .post(...expenseCreate, validate(validation.createExpenseDraft), controller.createExpenseDraft)
+  .get(...expenseRead, validate(validation.getExpenses), controller.getExpenses);
+router.get('/expenses/:expenseId', ...expenseRead, validate(validation.getExpense), controller.getExpense);
+router.put('/expenses/:expenseId', ...expenseUpdate, validate(validation.updateExpenseDraft), controller.updateExpenseDraft);
+router.post('/expenses/:expenseId/submit', ...expenseUpdate, validate(validation.submitExpense), controller.submitExpense);
+router.post(
+  '/expenses/:expenseId/preview',
+  ...expenseUpdate,
+  validate(validation.previewExpenseVerification),
+  controller.previewExpenseVerification
+);
+router.post('/expenses/:expenseId/verify', ...expenseUpdate, validate(validation.verifyExpense), controller.verifyExpense);
+router.post('/expenses/:expenseId/return', ...expenseUpdate, validate(validation.returnExpense), controller.returnExpense);
+router.post(
+  '/expenses/:expenseId/approve',
+  ...expenseDecide,
+  validate(validation.approveExpense),
+  controller.approveExpense
+);
+router.post('/expenses/:expenseId/reject', ...expenseDecide, validate(validation.rejectExpense), controller.rejectExpense);
+router.post('/expenses/:expenseId/cancel', ...expenseCancel, validate(validation.cancelExpense), controller.cancelExpense);
+router.post(
+  '/expenses/:expenseId/attachments',
+  ...expenseUpdate,
+  uploadAttachments,
+  validate(validation.uploadExpenseAttachments),
+  controller.uploadExpenseAttachments
+);
 
 // retention (retensi): held payable, reminders and the release document; declared before `/:billId`
 router.get('/retention', ...report, validate(validation.getRetention), controller.getRetentionPayables);

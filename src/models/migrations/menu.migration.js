@@ -17,6 +17,18 @@ const allEnabled = ['c', 'r', 'u', 'd'];
  */
 const data = [
   {
+    menuId: MENU.BUDGET,
+    name: 'Anggaran',
+    description:
+      'Rencana pendapatan dan biaya per akun laba rugi dan bulan, dibandingkan dengan jurnal yang sudah dibukukan.',
+    actions: {
+      create: 'Membuat anggaran tahunan.',
+      read: 'Melihat anggaran, riwayat revisi, dan perbandingan dengan realisasi jurnal.',
+      update: 'Merevisi nilai anggaran dan menyimpan riwayat sebelumnya.',
+    },
+    enabled: ['c', 'r', 'u'],
+  },
+  {
     menuId: MENU.GENLEDGER,
     name: 'General Ledger',
     description:

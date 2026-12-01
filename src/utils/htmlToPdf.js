@@ -1,6 +1,7 @@
 const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 const logger = require('../config/logger');
+const { paginateReportPages } = require('./reportPdfPagination');
 
 const CHROME_PATHS = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -51,12 +52,20 @@ const getBrowser = () => {
  *   (inline styles only; `<span class="pageNumber">` / `<span class="totalPages">` are filled by Chromium)
  * @returns {Promise<Buffer>}
  */
-const htmlToPdf = async (html, { format = 'A4', landscape = false, margin = '15mm', footerTemplate } = {}) => {
+const htmlToPdf = async (
+  html,
+  { format = 'A4', landscape = false, margin = '15mm', footerTemplate, continuationHeader } = {}
+) => {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
+    if (continuationHeader) await page.setViewport({ width: 794, height: 1123 });
     // a large table needs longer than the 30 seconds default of puppeteer
     await page.setContent(html, { waitUntil: 'load', timeout: RENDER_TIMEOUT_MS });
+    if (continuationHeader) {
+      await page.emulateMediaType('print');
+      await paginateReportPages(page, continuationHeader);
+    }
     const pdf = await page.pdf({
       timeout: RENDER_TIMEOUT_MS,
       format,
