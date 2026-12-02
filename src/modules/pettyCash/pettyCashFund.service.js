@@ -753,8 +753,11 @@ const recordPocketEvent = async (fundId, body, ctx) => {
     if (duplicate)
       throw new ApiError(httpStatus.CONFLICT, 'Referensi mutasi ini sudah dicatat pada kantong dan tanggal yang sama');
     if (fee) await common.assertExpenseAccounts([body.accountId], ctx.site, session);
-    else if (sweep) await common.assertBankAccount(body.accountId, ctx.site, session);
-    else await common.assertIncomeAccount(body.accountId, ctx.site, session);
+    else if (sweep) {
+      await common.assertBankAccount(body.accountId, ctx.site, session);
+      if (String(body.accountId) === String(fund.account))
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Bank tujuan pemindahan bunga harus berbeda dari akun dana kas kecil');
+    } else await common.assertIncomeAccount(body.accountId, ctx.site, session);
     const amount = calc.round2(body.amount);
     if (sweep) {
       const [pending] = await PettyCashCashBook.aggregate([
