@@ -18,6 +18,7 @@ const { disposalFigures } = require('../asset/asset.calculator');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const { isUnrestricted } = require('../../utils/permissionRights');
 const MediasModule = require('../medias');
 const { Medias } = require('../medias/medias.model');
 const { removeFile } = require('../../utils/multer');
@@ -212,7 +213,9 @@ const approveAssetReport = async (reportId, site, actor, note, signature = null)
     if (!signature) throw new ApiError(httpStatus.BAD_REQUEST, 'Unggah tanda tangan untuk menyetujui berita acara');
     const doc = await getAssetReportById(reportId, site);
     common.assertStatus(doc, [REPORT_STATUS.PENDING_APPROVAL], 'Berita acara tidak sedang menunggu persetujuan');
-    const isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
+    const isLast = engine.recordApproval(doc, actor, note, {
+      segregation: !isUnrestricted(actor) && (await common.getSegregationOfDuties(site)),
+    });
     // the signature is stored only after the approver is known to be allowed to decide
     [media] = await MediasModule.service.uploadFiles([signature], site);
     doc.approvalSignatures.push({ level: doc.approvals[doc.approvals.length - 1].level, by: actor.id, media: media._id });
@@ -262,7 +265,9 @@ const approveAssetReport = async (reportId, site, actor, note, signature = null)
 const rejectAssetReport = async (reportId, site, actor, reason) => {
   const doc = await getAssetReportById(reportId, site);
   common.assertStatus(doc, [REPORT_STATUS.PENDING_APPROVAL], 'Berita acara tidak sedang menunggu persetujuan');
-  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+  engine.recordRejection(doc, actor, reason, {
+    segregation: !isUnrestricted(actor) && (await common.getSegregationOfDuties(site)),
+  });
   doc.status = REPORT_STATUS.REJECTED;
   doc.updatedBy = actor.id;
   await doc.save();
