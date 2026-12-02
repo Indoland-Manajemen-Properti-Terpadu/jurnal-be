@@ -26,6 +26,16 @@ const EXPENSE_PPH = {
 
 const EXPENSE_PPN_ACCOUNT_NUMBER = '1-10407';
 
+const isExpenseAccountSelectable = (account) => {
+  if (!account || account.isArchived || account.isHead) return false;
+  const accountNumber = String(account.accountNumber || '');
+  const blockedName =
+    /(penyusutan|depresiasi|amortisasi|depreciation|amortization|amortisation|diskon\s+pembelian|retur\s+pembelian|purchase\s+discount|purchase\s+return)/i.test(
+      String(account.name || '')
+    );
+  return /^[56]-/.test(accountNumber) && !blockedName;
+};
+
 /** Use the supplier's payable account, or the site's mapping for an unpaid expense. */
 const resolveExpensePayableAccountId = async (paidDirect, vendorAccountId, getMappedAccount) => {
   if (paidDirect) return null;
@@ -68,6 +78,7 @@ module.exports = {
   EXPENSE_CATEGORIES,
   EXPENSE_PPH,
   EXPENSE_PPN_ACCOUNT_NUMBER,
+  isExpenseAccountSelectable,
   resolveExpensePayableAccountId,
   calculateExpense,
 };
