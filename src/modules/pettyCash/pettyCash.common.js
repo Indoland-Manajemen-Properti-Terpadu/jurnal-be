@@ -309,10 +309,13 @@ const assertBankAccount = async (accountId, site, session) => {
  * Account set in Settings > Pemetaan Akun for `key`.
  * @returns {Promise<ObjectId>}
  */
-const mappedAccount = async (site, key, label, session) => {
+const mappedAccount = async (site, key, label, session, fallbackKey = null) => {
   const mapping = await AccountMapping.findOne({ site, key })
     .setOptions({ autopopulate: false })
     .session(session || null);
+  if ((!mapping || !mapping.account) && fallbackKey) {
+    return mappedAccount(site, fallbackKey, label, session);
+  }
   if (!mapping || !mapping.account) {
     throw fail(
       httpStatus.BAD_REQUEST,
@@ -372,6 +375,12 @@ const buildExpenseLines = async (lines, { site, session, taxInvoiceNumber, allow
       'Kode pajak hanya boleh dipakai jika ada nomor faktur pajak. Tanpa faktur, PPN masuk ke nominal beban.'
     );
   }
+  if (taxInvoiceNumber && !taxIds.length) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Pilih kode pajak pembelian untuk faktur pajak agar PPN masukan tidak hilang'
+    );
+  }
   const taxes = await Tax.find({ _id: { $in: taxIds.map(oid) }, site })
     .setOptions({ autopopulate: false })
     .session(session || null);
@@ -383,14 +392,22 @@ const buildExpenseLines = async (lines, { site, session, taxInvoiceNumber, allow
 
   const built = lines.map((l, i) => {
     const tax = l.taxId ? taxById.get(String(l.taxId)) : null;
-    const amount = calc.round2(l.amount);
+    const inclusive = !!tax && !!l.taxInclusive;
+    const split = inclusive ? calc.splitInclusiveTax(l.amount, tax.rate) : null;
+    let amount = calc.round2(l.amount);
+    let taxAmount = tax ? calc.lineTax(amount, tax.rate) : 0;
+    if (split) {
+      amount = split.amount;
+      taxAmount = split.taxAmount;
+    }
     return {
       lineNo: i + 1,
       expenseAccount: l.expenseAccountId ? oid(l.expenseAccountId) : null,
       description: l.description || '',
       amount,
       tax: tax ? tax._id : null,
-      taxAmount: tax ? calc.lineTax(amount, tax.rate) : 0,
+      taxAmount,
+      taxInclusive: inclusive,
       tags: (l.tagIds || []).map(oid),
     };
   });

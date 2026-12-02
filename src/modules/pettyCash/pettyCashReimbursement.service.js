@@ -47,11 +47,15 @@ const accountLabel = (account) => (account ? `${account.accountNumber} - ${accou
 /**
  * Compute a reimbursement from the server data: never from amounts sent by the client.
  * @param {PettyCashFund} fund
- * @param {Object} params - { vouchers, bankAccountId, countId, voucherStatus, reimbursementId }
+ * @param {Object} params - { voucherIds, bankAccountId, countId, voucherStatus, reimbursementId, disbursementDate }
  * @param {ClientSession} [session]
  * @returns {Promise<Object>} amounts, breakdown, journal lines and warnings
  */
-const compute = async (fund, { voucherIds, bankAccountId, countId, voucherStatus, reimbursementId }, session) => {
+const compute = async (
+  fund,
+  { voucherIds, bankAccountId, countId, voucherStatus, reimbursementId, disbursementDate },
+  session
+) => {
   if (!voucherIds || voucherIds.length === 0) {
     throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.EMPTY_VOUCHER_SELECTION, 'Pilih minimal satu voucher');
   }
@@ -108,8 +112,12 @@ const compute = async (fund, { voucherIds, bankAccountId, countId, voucherStatus
   if (totalAmount <= 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Nominal reimbursement harus lebih dari 0. Pilih voucher lain.');
   }
+  const varianceKey = varianceAmount < 0 ? MAPPING_KEY.VARIANCE_SHORT : MAPPING_KEY.VARIANCE_OVER;
+  const varianceLabel = varianceAmount < 0 ? 'Beban Selisih Kas Kurang' : 'Pendapatan Selisih Kas Lebih';
   const varianceAccount =
-    varianceAmount !== 0 ? await common.mappedAccount(fund.site, MAPPING_KEY.VARIANCE, 'Selisih Kas', session) : null;
+    varianceAmount !== 0
+      ? await common.mappedAccount(fund.site, varianceKey, varianceLabel, session, MAPPING_KEY.VARIANCE)
+      : null;
 
   // expenses per account (tax excluded), input VAT per tax purchase account
   const expenseByAccount = new Map();
@@ -127,6 +135,10 @@ const compute = async (fund, { voucherIds, bankAccountId, countId, voucherStatus
   const taxes = await Tax.find({ _id: { $in: [...taxByTax.keys()].map(common.oid) } })
     .setOptions({ autopopulate: false })
     .session(session || null);
+  const taxAccountById = new Map(taxes.map((t) => [String(t._id), String(common.toId(t.purchaseAccount))]));
+  if ([...taxByTax.keys()].some((id) => !taxAccountById.has(id) || ['null', 'undefined'].includes(taxAccountById.get(id)))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pajak voucher belum punya akun PPN masukan yang aktif');
+  }
   const taxLines = taxes.map((t) => ({ account: String(t.purchaseAccount), amount: taxByTax.get(String(t._id)) }));
   const expenseLines = [...expenseByAccount.entries()].map(([account, amount]) => ({ account, amount }));
 
@@ -139,8 +151,29 @@ const compute = async (fund, { voucherIds, bankAccountId, countId, voucherStatus
     totalAmount,
   });
 
+  const journalEntries = calc.datedReimbursementJournals({
+    vouchers: vouchers.map((voucher) => ({
+      transactionDate: voucher.transactionDate,
+      lines: voucher.lines.map((line) => ({
+        expenseAccount: String(common.toId(line.expenseAccount)),
+        amount: line.amount,
+        taxAmount: line.taxAmount,
+        taxAccount: line.tax ? taxAccountById.get(String(common.toId(line.tax))) : null,
+      })),
+    })),
+    fundAccount: String(common.toId(fund.account)),
+    bankAccount: String(bankAccount._id),
+    varianceAmount,
+    varianceAccount: varianceAccount && String(common.toId(varianceAccount)),
+    totalAmount,
+    disbursementDate: disbursementDate || common.today(),
+  });
+  if (journalEntries.some((entry) => !calc.isBalanced(entry.lines))) {
+    throw fail(httpStatus.INTERNAL_SERVER_ERROR, ERROR_CODE.UNBALANCED_JOURNAL, 'Jurnal reimbursement tidak seimbang');
+  }
+
   const accounts = await Account.find(
-    { _id: { $in: lines.map((l) => common.oid(l.account)) } },
+    { _id: { $in: [...new Set(journalEntries.flatMap((entry) => entry.lines.map((l) => l.account)))].map(common.oid) } },
     { accountNumber: 1, name: 1 }
   )
     .setOptions({ autopopulate: false })
@@ -171,12 +204,22 @@ const compute = async (fund, { voucherIds, bankAccountId, countId, voucherStatus
       amount: t.amount,
     })),
     lines,
+    journalEntries,
     journalPreview: lines.map((l) => ({
       account: accountLabel(accountById.get(String(l.account))),
       debit: l.debit,
       credit: l.credit,
     })),
-    isBalanced: calc.isBalanced(lines),
+    datedJournalPreview: journalEntries.map((entry) => ({
+      date: entry.date,
+      kind: entry.kind,
+      lines: entry.lines.map((line) => ({
+        account: accountLabel(accountById.get(String(line.account))),
+        debit: line.debit,
+        credit: line.credit,
+      })),
+    })),
+    isBalanced: calc.isBalanced(lines) && journalEntries.every((entry) => calc.isBalanced(entry.lines)),
     cashAfterDisbursement: calc.round2(fund.cashBalance + totalAmount),
     warnings,
   };
@@ -192,10 +235,27 @@ const previewView = (result) => ({
   expenseBreakdown: result.expenseBreakdown,
   taxBreakdown: result.taxBreakdown,
   journalPreview: result.journalPreview,
+  datedJournalPreview: result.datedJournalPreview,
   isBalanced: result.isBalanced,
   cashAfterDisbursement: result.cashAfterDisbursement,
   warnings: result.warnings,
 });
+
+/** Warn before disbursement if a voucher would be posted to a locked period. */
+const warnLockedJournalDates = async (result, site) => {
+  // eslint-disable-next-line no-restricted-syntax
+  for (const date of [...new Set(result.journalEntries.map((entry) => entry.date))]) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await common.assertDateAllowed(date, site);
+    } catch (error) {
+      result.warnings.push({
+        code: error.data ? error.data.errorCode : ERROR_CODE.PERIOD_LOCKED,
+        message: error.message,
+      });
+    }
+  }
+};
 
 /**
  * Simulate a reimbursement. Nothing is saved.
@@ -204,13 +264,7 @@ const previewView = (result) => ({
 const previewReimbursement = async (body, ctx) => {
   const fund = await common.readFund(body.fundId, ctx.site);
   const result = await compute(fund, { ...body, voucherStatus: VOUCHER_STATUS.PENDING_REIMBURSE });
-  if (body.disbursementDate) {
-    try {
-      await common.assertDateAllowed(body.disbursementDate, ctx.site);
-    } catch (e) {
-      result.warnings.push({ code: e.data ? e.data.errorCode : ERROR_CODE.PERIOD_LOCKED, message: e.message });
-    }
-  }
+  await warnLockedJournalDates(result, ctx.site);
   return previewView(result);
 };
 
@@ -231,6 +285,7 @@ const previewDisbursement = async (reimbursementId, query, ctx) => {
     countId: null,
     voucherStatus: VOUCHER_STATUS.IN_REIMBURSEMENT,
     reimbursementId: reimbursement._id,
+    disbursementDate: query.disbursementDate,
   });
   const changedSinceSubmission = result.totalAmount !== calc.round2(reimbursement.totalAmount);
   if (changedSinceSubmission) {
@@ -241,13 +296,7 @@ const previewDisbursement = async (reimbursementId, query, ctx) => {
       )} menjadi Rp${result.totalAmount.toLocaleString('id-ID')} karena selisih opname yang disetujui setelah pengajuan`,
     });
   }
-  if (query.disbursementDate) {
-    try {
-      await common.assertDateAllowed(query.disbursementDate, ctx.site);
-    } catch (e) {
-      result.warnings.push({ code: e.data ? e.data.errorCode : ERROR_CODE.PERIOD_LOCKED, message: e.message });
-    }
-  }
+  await warnLockedJournalDates(result, ctx.site);
   return {
     ...previewView(result),
     reimbursementId: reimbursement.id,
@@ -467,9 +516,8 @@ const cancelReimbursement = async (reimbursementId, reason, ctx) => {
 };
 
 /**
- * "Terima dana": the fund receives the money of an approved reimbursement from the bank, all in one
- * transaction: journal (Dr expenses, input VAT and a short, Cr an over and the bank), vouchers REIMBURSED,
- * count and variance settled, cash book REPLENISHMENT into the receiving pocket.
+ * "Terima dana": atomically post expense/VAT journals on voucher dates and the bank replenishment on the
+ * disbursement date, mark vouchers and variance settled, then update the cash book.
  * @param {Object} body - { disbursementDate, bankAccountId, pocket, expectedTotalAmount }
  *   `expectedTotalAmount` (from `previewDisbursement`): rejected with REIMBURSEMENT_AMOUNT_CHANGED when it no longer matches
  */
@@ -508,6 +556,7 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
         countId: null,
         voucherStatus: VOUCHER_STATUS.IN_REIMBURSEMENT,
         reimbursementId: reimbursement._id,
+        disbursementDate: body.disbursementDate,
       },
       session
     );
@@ -526,17 +575,27 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
       );
     }
 
-    const journal = await common.postJournal(
-      {
-        site: fund.site,
-        date: body.disbursementDate,
-        notes: `Reimbursement kas kecil ${fund.code} ${reimbursement.reimbursementNumber} (${result.voucherCount} voucher)`,
-        sourceType: JOURNAL_SOURCE.REIMBURSEMENT,
-        sourceId: reimbursement._id,
-        lines: result.lines.map((l) => ({ ...l, description: `Reimbursement ${reimbursement.reimbursementNumber}` })),
-      },
-      txCtx
-    );
+    const journalIds = [];
+    let journal;
+    // eslint-disable-next-line no-restricted-syntax
+    for (const entry of result.journalEntries) {
+      // eslint-disable-next-line no-await-in-loop
+      await common.assertDateAllowed(entry.date, fund.site);
+      // eslint-disable-next-line no-await-in-loop
+      const posted = await common.postJournal(
+        {
+          site: fund.site,
+          date: entry.date,
+          notes: `${entry.kind} kas kecil ${fund.code} ${reimbursement.reimbursementNumber}`,
+          sourceType: JOURNAL_SOURCE.REIMBURSEMENT,
+          sourceId: reimbursement._id,
+          lines: entry.lines.map((line) => ({ ...line, description: `Reimbursement ${reimbursement.reimbursementNumber}` })),
+        },
+        txCtx
+      );
+      journalIds.push(posted._id);
+      if (entry.kind === 'FUNDING') journal = posted;
+    }
     await PettyCashVoucher.updateMany(
       { reimbursement: reimbursement._id, status: VOUCHER_STATUS.IN_REIMBURSEMENT },
       { $set: { status: VOUCHER_STATUS.REIMBURSED } },
@@ -586,6 +645,7 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
       disbursedAt: new Date(),
       disbursementDate: common.toDate(body.disbursementDate),
       journal: journal._id,
+      journals: journalIds,
     });
     await reimbursement.save({ session });
     await common.audit(
@@ -595,7 +655,7 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
         entityId: reimbursement._id,
         action: 'DISBURSE',
         before,
-        after: { status: reimbursement.status, totalAmount: result.totalAmount, journal: journal._id },
+        after: { status: reimbursement.status, totalAmount: result.totalAmount, journal: journal._id, journals: journalIds },
         ...(body.bankAccountId &&
           !common.sameId(body.bankAccountId, before.bankAccount) && { reason: 'Akun bank pembayar diganti saat pencairan' }),
       },

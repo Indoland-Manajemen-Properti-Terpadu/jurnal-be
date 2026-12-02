@@ -18,6 +18,7 @@ const expenseLineSchema = mongoose.Schema(
     // only allowed when the voucher has a tax invoice number (faktur pajak)
     tax: { type: ObjectId, ref: 'Tax', default: null },
     taxAmount: { type: Number, default: 0, min: 0 },
+    taxInclusive: { type: Boolean, default: false },
     tags: [{ type: ObjectId, ref: 'Tag' }],
   },
   { _id: false }

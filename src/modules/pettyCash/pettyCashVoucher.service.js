@@ -90,7 +90,7 @@ const submitInSession = async (voucher, fund, ctx) => {
   common.assertFundActive(fund);
   await common.assertDateAllowed(voucher.transactionDate, fund.site);
 
-  if (fund.attachmentRequiredThreshold !== null && voucher.totalAmount >= fund.attachmentRequiredThreshold) {
+  if (voucher.totalAmount >= (fund.attachmentRequiredThreshold ?? 0)) {
     const attachments = await attachmentService.countAttachments(
       ATTACHMENT_OWNER.VOUCHER,
       voucher._id,
@@ -101,13 +101,13 @@ const submitInSession = async (voucher, fund, ctx) => {
       throw fail(
         httpStatus.BAD_REQUEST,
         ERROR_CODE.ATTACHMENT_REQUIRED,
-        `Voucher mulai Rp${fund.attachmentRequiredThreshold.toLocaleString('id-ID')} wajib melampirkan bukti`
+        `Voucher mulai Rp${(fund.attachmentRequiredThreshold ?? 0).toLocaleString('id-ID')} wajib melampirkan bukti`
       );
     }
   }
   await common.assertAvailable(fund, voucher.totalAmount, ctx.session);
 
-  const needsApproval = fund.voucherApprovalThreshold !== null && voucher.totalAmount >= fund.voucherApprovalThreshold;
+  const needsApproval = voucher.totalAmount >= (fund.voucherApprovalThreshold ?? 0);
   const before = voucher.status;
   if (needsApproval) {
     // the levels of the rule PETTY_CASH_VOUCHER (Settings > Alur Persetujuan) that apply to this amount

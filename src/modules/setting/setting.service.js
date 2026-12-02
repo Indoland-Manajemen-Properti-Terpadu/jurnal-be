@@ -646,9 +646,23 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
   {
     // one account both ways: debit = cash short, credit = cash over. No default: the COA has no such account yet
     key: 'petty_cash_variance',
-    label: 'Selisih Kas (Kas Kecil)',
+    label: 'Selisih Kas (Kas Kecil, pengaturan lama)',
     group: 'other',
     isDebit: true,
+    accountNumber: null,
+  },
+  {
+    key: 'petty_cash_variance_short',
+    label: 'Beban Selisih Kas Kurang (Kas Kecil)',
+    group: 'other',
+    isDebit: true,
+    accountNumber: null,
+  },
+  {
+    key: 'petty_cash_variance_over',
+    label: 'Pendapatan Selisih Kas Lebih (Kas Kecil)',
+    group: 'other',
+    isDebit: false,
     accountNumber: null,
   },
   {

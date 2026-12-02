@@ -343,8 +343,9 @@ const data = [
     actions: {
       create: 'Mencatat dan mengajukan hasil opname kas.',
       read: 'Melihat riwayat opname dan selisih kas.',
+      delete: 'Membatalkan opname yang masih draft atau menunggu persetujuan, termasuk opname usang.',
     },
-    enabled: ['c', 'r'],
+    enabled: ['c', 'r', 'd'],
   },
   {
     menuId: MENU.PETTY_CASH_REIMBURSEMENT,

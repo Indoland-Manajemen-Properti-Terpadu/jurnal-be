@@ -173,6 +173,10 @@ router
   .route('/counts/:countId/reject')
   .post(...guard(APPROVAL_COUNT, UPDATE), validate(validation.countReason), idempotency(), controller.rejectCount);
 
+router
+  .route('/counts/:countId/cancel')
+  .post(...guard(COUNT, DELETE), validate(validation.countReason), idempotency(), controller.cancelCount);
+
 // ----------------------------------------------------------------- reimbursements
 
 const REIMBURSEMENT_READERS = [FUND, REIMBURSEMENT, DISBURSE, APPROVAL_RMB];

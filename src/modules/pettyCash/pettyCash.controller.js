@@ -208,6 +208,11 @@ module.exports.rejectCount = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Opname ditolak', data);
 });
 
+module.exports.cancelCount = catchAsync(async (req, res) => {
+  const data = await countService.cancelCount(req.params.countId, req.body.reason, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Opname dibatalkan', data);
+});
+
 // ----------------------------------------------------------------- reimbursements
 
 module.exports.previewReimbursement = catchAsync(async (req, res) => {

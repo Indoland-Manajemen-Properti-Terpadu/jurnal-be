@@ -56,6 +56,9 @@ const pettyCashCountSchema = mongoose.Schema(
     rejectedBy: { type: ObjectId, ref: 'User', default: null },
     rejectedAt: { type: Date, default: null },
     rejectedReason: { type: String, trim: true, default: null, maxlength: 255 },
+    cancelledBy: { type: ObjectId, ref: 'User', default: null },
+    cancelledAt: { type: Date, default: null },
+    cancelledReason: { type: String, trim: true, default: null, maxlength: 255 },
     settledByReimbursement: { type: ObjectId, ref: 'PettyCashReimbursement', default: null },
   },
   { timestamps: true }

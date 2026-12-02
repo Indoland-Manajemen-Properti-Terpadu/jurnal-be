@@ -18,6 +18,7 @@ const expenseLine = Joi.object().keys({
   description: Joi.string().trim().max(255).allow(''),
   amount: Joi.number().precision(2).min(0).required(),
   taxId: id().allow(null),
+  taxInclusive: Joi.boolean(),
   tagIds: Joi.array().items(id()),
 });
 

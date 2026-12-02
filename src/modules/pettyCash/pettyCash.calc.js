@@ -173,6 +173,13 @@ const advanceOutstanding = (amount, cashSettledNet = 0) => round2(amount - cashS
  */
 const lineTax = (amount, rate) => round2((amount * (Number(rate) || 0)) / 100);
 
+/** Split a tax-inclusive cash payment into its expense base and input tax. */
+const splitInclusiveTax = (total, rate) => {
+  const gross = round2(total);
+  const taxAmount = round2((gross * (Number(rate) || 0)) / (100 + (Number(rate) || 0)));
+  return { amount: round2(gross - taxAmount), taxAmount };
+};
+
 /**
  * Debit/credit lines of a reimbursement journal.
  * @param {Object} params
@@ -198,6 +205,68 @@ const reimbursementJournalLines = ({ expenses, taxes, varianceAmount, varianceAc
 /** Whether total debit equals total credit (compared in cents). */
 const isBalanced = (lines) => sumMoney(lines.map((l) => l.debit || 0)) === sumMoney(lines.map((l) => l.credit || 0));
 
+/**
+ * Post expenses on each voucher date and replenish the petty cash account on the bank transfer date.
+ * `taxAccount` is the purchase tax account resolved by the service for each taxed line.
+ */
+const datedReimbursementJournals = ({
+  vouchers,
+  fundAccount,
+  bankAccount,
+  varianceAmount,
+  varianceAccount,
+  totalAmount,
+  disbursementDate,
+}) => {
+  const byDate = new Map();
+  vouchers.forEach((voucher) => {
+    const date = moment.utc(voucher.transactionDate).format('YYYY-MM-DD');
+    if (!byDate.has(date)) byDate.set(date, { date, kind: 'VOUCHER', lines: [], total: 0 });
+    const entry = byDate.get(date);
+    voucher.lines.forEach((line) => {
+      if (line.amount > 0) entry.lines.push({ account: line.expenseAccount, debit: round2(line.amount), credit: 0 });
+      if (line.taxAmount > 0) entry.lines.push({ account: line.taxAccount, debit: round2(line.taxAmount), credit: 0 });
+      entry.total = round2(entry.total + line.amount + line.taxAmount);
+    });
+  });
+  const entries = [...byDate.values()]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((entry) => ({
+      date: entry.date,
+      kind: entry.kind,
+      lines: [...entry.lines, { account: fundAccount, debit: 0, credit: entry.total }],
+    }));
+  const fundingDate = moment.utc(disbursementDate).format('YYYY-MM-DD');
+  if (varianceAmount < 0) {
+    entries.push({
+      date: fundingDate,
+      kind: 'VARIANCE',
+      lines: [
+        { account: varianceAccount, debit: round2(-varianceAmount), credit: 0 },
+        { account: fundAccount, debit: 0, credit: round2(-varianceAmount) },
+      ],
+    });
+  } else if (varianceAmount > 0) {
+    entries.push({
+      date: fundingDate,
+      kind: 'VARIANCE',
+      lines: [
+        { account: fundAccount, debit: round2(varianceAmount), credit: 0 },
+        { account: varianceAccount, debit: 0, credit: round2(varianceAmount) },
+      ],
+    });
+  }
+  entries.push({
+    date: fundingDate,
+    kind: 'FUNDING',
+    lines: [
+      { account: fundAccount, debit: round2(totalAmount), credit: 0 },
+      { account: bankAccount, debit: 0, credit: round2(totalAmount) },
+    ],
+  });
+  return entries;
+};
+
 module.exports = {
   round2,
   sumMoney,
@@ -210,6 +279,8 @@ module.exports = {
   settlementCashDelta,
   advanceOutstanding,
   lineTax,
+  splitInclusiveTax,
   reimbursementJournalLines,
   isBalanced,
+  datedReimbursementJournals,
 };

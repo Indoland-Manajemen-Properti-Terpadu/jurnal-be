@@ -67,6 +67,7 @@ const REIMBURSEMENT_STATUS = {
 const COUNT_STATUS = {
   DRAFT: 'DRAFT',
   SUBMITTED: 'SUBMITTED',
+  CANCELLED: 'CANCELLED',
   APPROVED: 'APPROVED',
   SETTLED: 'SETTLED',
   REJECTED: 'REJECTED',
@@ -137,6 +138,8 @@ const JOURNAL_SOURCE = {
 /** Default account mapping keys (Settings > Pemetaan Akun) required by this module. */
 const MAPPING_KEY = {
   VARIANCE: 'petty_cash_variance',
+  VARIANCE_SHORT: 'petty_cash_variance_short',
+  VARIANCE_OVER: 'petty_cash_variance_over',
   EMPLOYEE_RECEIVABLE: 'petty_cash_employee_receivable',
 };
 

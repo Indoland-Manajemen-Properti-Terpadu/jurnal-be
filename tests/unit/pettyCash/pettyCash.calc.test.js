@@ -246,6 +246,55 @@ describe('petty cash formulas', () => {
 
     test('line tax', () => {
       expect(calc.lineTax(150000, 11)).toBe(16500);
+      expect(calc.splitInclusiveTax(111000, 11)).toEqual({ amount: 100000, taxAmount: 11000 });
+    });
+  });
+
+  describe('reimbursement journal dates', () => {
+    test('expense and VAT use voucher date while bank transfer uses disbursement date', () => {
+      const entries = calc.datedReimbursementJournals({
+        vouchers: [
+          {
+            transactionDate: '2026-11-30',
+            lines: [{ expenseAccount: 'EXP', amount: 100000, taxAccount: 'VAT', taxAmount: 11000 }],
+          },
+        ],
+        fundAccount: 'CASH',
+        bankAccount: 'BANK',
+        varianceAmount: 0,
+        varianceAccount: null,
+        totalAmount: 111000,
+        disbursementDate: '2026-12-02',
+      });
+      expect(entries.map((entry) => [entry.date, entry.kind])).toEqual([
+        ['2026-11-30', 'VOUCHER'],
+        ['2026-12-02', 'FUNDING'],
+      ]);
+      expect(entries[0].lines).toEqual([
+        { account: 'EXP', debit: 100000, credit: 0 },
+        { account: 'VAT', debit: 11000, credit: 0 },
+        { account: 'CASH', debit: 0, credit: 111000 },
+      ]);
+      expect(entries[1].lines).toEqual([
+        { account: 'CASH', debit: 111000, credit: 0 },
+        { account: 'BANK', debit: 0, credit: 111000 },
+      ]);
+      expect(entries.every((entry) => calc.isBalanced(entry.lines))).toBe(true);
+    });
+
+    test('short cash count posts to variance expense and keeps every journal balanced', () => {
+      const entries = calc.datedReimbursementJournals({
+        vouchers: [{ transactionDate: '2026-12-01', lines: [{ expenseAccount: 'EXP', amount: 100, taxAmount: 0 }] }],
+        fundAccount: 'CASH',
+        bankAccount: 'BANK',
+        varianceAmount: -20,
+        varianceAccount: 'SHORT',
+        totalAmount: 120,
+        disbursementDate: '2026-12-02',
+      });
+      expect(entries.map((entry) => entry.kind)).toEqual(['VOUCHER', 'VARIANCE', 'FUNDING']);
+      expect(entries.every((entry) => calc.isBalanced(entry.lines))).toBe(true);
+      expect(entries[1].lines[0]).toEqual({ account: 'SHORT', debit: 20, credit: 0 });
     });
   });
 });

@@ -40,6 +40,8 @@ const FUND_SETTING_FIELDS = [
   'advanceExcludeSaturday',
   'advanceExcludeSunday',
 ];
+const FUND_THRESHOLD_FIELDS = ['voucherApprovalThreshold', 'attachmentRequiredThreshold'];
+const normalizeFundSetting = (field, value) => (FUND_THRESHOLD_FIELDS.includes(field) && value === null ? 0 : value);
 
 const assertSiteUser = async (userId, site, label) => {
   const user = await User.findOne({ _id: userId, site }, { name: 1, isActive: 1 }).setOptions({ autopopulate: false });
@@ -109,6 +111,9 @@ const toView = async (funds) => {
   const lastCountByFund = new Map(lastCounts.map((c) => [String(c._id), c.lastCountAt]));
   const views = list.map((fund) => ({
     ...fund.toJSON(),
+    // Legacy funds with empty limits now use the safe default: every voucher needs review and proof.
+    voucherApprovalThreshold: fund.voucherApprovalThreshold ?? 0,
+    attachmentRequiredThreshold: fund.attachmentRequiredThreshold ?? 0,
     pockets: common.pocketsOf(fund),
     ...calc.fundBalances({
       pagu: fund.pagu,
@@ -187,7 +192,9 @@ const createFund = async (body, ctx) => {
           custodian: body.custodianId,
           custodianHistory: [{ custodian: body.custodianId, from: new Date(), changedBy: ctx.actor.id }],
           pockets,
-          ...Object.fromEntries(FUND_SETTING_FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, body[f]])),
+          ...Object.fromEntries(
+            FUND_SETTING_FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, normalizeFundSetting(f, body[f])])
+          ),
           createdBy: ctx.actor.id,
         },
       ],
@@ -281,10 +288,11 @@ const updateFund = async (fundId, body, ctx) => {
     const after = {};
     const set = {};
     FUND_SETTING_FIELDS.concat('status').forEach((field) => {
-      if (body[field] !== undefined && body[field] !== fund[field]) {
+      const value = normalizeFundSetting(field, body[field]);
+      if (body[field] !== undefined && value !== fund[field]) {
         before[field] = fund[field];
-        after[field] = body[field];
-        set[field] = body[field];
+        after[field] = value;
+        set[field] = value;
       }
     });
     const update = { $set: { ...set, updatedBy: ctx.actor.id } };
