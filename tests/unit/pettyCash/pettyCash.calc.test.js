@@ -5,6 +5,33 @@ const PAGU = 5000000;
 const VOUCHERS = 900000; // bensin 150rb + konsumsi 350rb + ATK 400rb (PRD v3.0 section 3)
 
 describe('petty cash formulas', () => {
+  describe('daily recipient control and evidence', () => {
+    test('split vouchers require approval once their combined amount reaches the threshold', () => {
+      const result = calc.dailyRecipientDecision({
+        priorAmount: 60000,
+        currentAmount: 50000,
+        limit: 200000,
+        approvalThreshold: 100000,
+      });
+      expect(result).toEqual({ dailyTotal: 110000, exceedsLimit: false, needsApproval: true });
+    });
+
+    test('combined vouchers above the daily limit are rejected even below the single-voucher limit', () => {
+      const result = calc.dailyRecipientDecision({
+        priorAmount: 90000,
+        currentAmount: 90000,
+        limit: 150000,
+        approvalThreshold: 200000,
+      });
+      expect(result).toEqual({ dailyTotal: 180000, exceedsLimit: true, needsApproval: false });
+    });
+
+    test('receipt and tax invoice numbers normalize case and whitespace', () => {
+      expect(calc.normalizeEvidenceNumber('  ab   123  ')).toBe('AB 123');
+      expect(calc.normalizeEvidenceNumber(null)).toBe('');
+    });
+  });
+
   describe('cash count and reimbursement (PRD K4-K6)', () => {
     test('K4: no variance, the fund is refilled by the voucher total', () => {
       const count = calc.countResult({ pagu: PAGU, pendingVoucherTotal: VOUCHERS, physicalCash: 4100000 });
@@ -127,6 +154,71 @@ describe('petty cash formulas', () => {
       expect(calc.isBalanced(lines)).toBe(true);
     });
 
+    test('a booked bank fee is replenished without posting the expense twice', () => {
+      const total = calc.reimbursementTotal(900000, 0, 6500);
+      expect(total).toBe(906500);
+      const lines = calc.reimbursementJournalLines({
+        expenses: [{ account: 'atk', amount: 900000 }],
+        taxes: [],
+        varianceAmount: 0,
+        varianceAccount: null,
+        bankAccount: 'bank',
+        fundAccount: 'kas-kecil',
+        pendingPocketAdjustment: 6500,
+        totalAmount: total,
+      });
+      expect(lines).toContainEqual({ account: 'kas-kecil', debit: 6500, credit: 0 });
+      expect(lines).toContainEqual({ account: 'bank', debit: 0, credit: 906500 });
+      expect(calc.isBalanced(lines)).toBe(true);
+    });
+
+    test('a bank fee can be reimbursed even when there are no vouchers', () => {
+      const total = calc.reimbursementTotal(0, 0, 6500);
+      const lines = calc.reimbursementJournalLines({
+        expenses: [],
+        taxes: [],
+        varianceAmount: 0,
+        varianceAccount: null,
+        bankAccount: 'bank',
+        fundAccount: 'kas-kecil',
+        pendingPocketAdjustment: 6500,
+        totalAmount: total,
+      });
+      expect(total).toBe(6500);
+      expect(lines).toEqual([
+        { account: 'kas-kecil', debit: 6500, credit: 0 },
+        { account: 'bank', debit: 0, credit: 6500 },
+      ]);
+      expect(calc.isBalanced(lines)).toBe(true);
+    });
+
+    test('booked interest reduces the next transfer and restores the pagu', () => {
+      const total = calc.reimbursementTotal(900000, 0, -1000);
+      expect(total).toBe(899000);
+      const balances = calc.fundBalances({
+        pagu: PAGU,
+        cashBalance: PAGU - 900000 + 1000,
+        pendingVoucherAmount: 900000,
+        pendingPocketAdjustment: -1000,
+      });
+      expect(balances.isBalanced).toBe(true);
+      expect(balances.replenishmentAmount).toBe(total);
+      expect(balances.cashBalance + total).toBe(PAGU);
+    });
+
+    test('sweeping excess interest restores the fund without a reimbursement', () => {
+      const afterInterest = calc.fundBalances({ pagu: PAGU, cashBalance: PAGU + 1000, pendingPocketAdjustment: -1000 });
+      const afterSweep = calc.fundBalances({
+        pagu: PAGU,
+        cashBalance: afterInterest.cashBalance - 1000,
+        pendingPocketAdjustment: 0,
+      });
+      expect(afterInterest.isBalanced).toBe(true);
+      expect(afterSweep.cashBalance).toBe(PAGU);
+      expect(afterSweep.replenishmentAmount).toBe(0);
+      expect(afterSweep.isBalanced).toBe(true);
+    });
+
     test('balance is compared in cents, not floats', () => {
       expect(
         calc.isBalanced([
@@ -167,6 +259,20 @@ describe('petty cash formulas', () => {
   });
 
   describe('cash advance settlement', () => {
+    test('immediate bank refill after conversion restores cash to pagu without future reimbursement', () => {
+      const outstanding = calc.advanceOutstanding(500000, 0);
+      const before = calc.fundBalances({
+        pagu: PAGU,
+        cashBalance: PAGU - outstanding,
+        outstandingAdvanceAmount: outstanding,
+      });
+      const after = calc.fundBalances({ pagu: PAGU, cashBalance: before.cashBalance + outstanding });
+      expect(before.isBalanced).toBe(true);
+      expect(after.cashBalance).toBe(PAGU);
+      expect(after.replenishmentAmount).toBe(0);
+      expect(after.isBalanced).toBe(true);
+    });
+
     test('leftover cash comes back to the fund', () => {
       expect(calc.settlementCashDelta(500000, 420000, 0)).toBe(80000);
       expect(calc.advanceOutstanding(500000, 80000)).toBe(420000);

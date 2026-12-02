@@ -27,7 +27,8 @@ const pettyCashCashBookSchema = mongoose.Schema(
     refType: { type: String, default: null, trim: true },
     refId: { type: ObjectId, default: null },
     journal: { type: ObjectId, ref: 'JournalTransaction', default: null },
-    // only for VARIANCE_ADJUSTMENT: the reimbursement that settled it in the general ledger
+    externalReference: { type: String, trim: true, default: null, maxlength: 100 },
+    // for variance and bank/e-wallet fee or interest: the reimbursement that settled the pending amount
     settledByReimbursement: { type: ObjectId, ref: 'PettyCashReimbursement', default: null },
     memo: { type: String, default: null, trim: true, maxlength: 255 },
     createdBy: { type: ObjectId, ref: 'User', default: null },

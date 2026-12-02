@@ -50,6 +50,8 @@ const pettyCashFundSchema = mongoose.Schema(
     warningThresholdPct: { type: Number, default: 20, min: 1, max: 100 },
     // vouchers with total >= threshold need approval before cash is handed out; 0 = all vouchers
     voucherApprovalThreshold: { type: Number, default: 0, min: 0 },
+    // maximum combined vouchers for one beneficiary on one calendar day; null uses the pagu
+    voucherDailyRecipientLimit: { type: Number, default: null, min: 0.01 },
     // vouchers with total >= threshold need an attachment; 0 = all vouchers
     attachmentRequiredThreshold: { type: Number, default: 0, min: 0 },
     requireCountBeforeReimbursement: { type: Boolean, default: true },

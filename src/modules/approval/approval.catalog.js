@@ -186,6 +186,15 @@ const APPROVAL_STEPS = {
     defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT],
     legacyMenuIds: [MENU.PETTY_CASH_APPROVAL],
   },
+  PETTY_CASH_VOUCHER_VERIFY: {
+    key: 'PETTY_CASH_VOUCHER_VERIFY',
+    feature: 'PETTY_CASH',
+    label: 'Verifikasi Voucher Kas Kecil (Finance)',
+    menuId: MENU.PETTY_CASH_VOUCHER_VERIFY,
+    parentMenuId: MENU.PETTY_CASH,
+    supportsAmount: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT],
+  },
 };
 
 /**

@@ -50,6 +50,8 @@ const MENU = {
   PETTY_CASH_APPROVAL_VCH: 'JP-PC-APR-VCH',
   PETTY_CASH_APPROVAL_ADV: 'JP-PC-APR-ADV',
   PETTY_CASH_APPROVAL_ADV_VERIFY: 'JP-PC-APR-AVF',
+  PETTY_CASH_VOUCHER_VERIFY: 'JP-PC-VFV',
+  PETTY_CASH_VOUCHER_CORRECT: 'JP-PC-COR',
   // procurement (quotations, winner), purchase / work orders (PO/SPK) and vendor bills
   PURCHASE: 'JP-PURCH',
   // purchase request (FPPBJ): any staff member can request; they see only their own requests

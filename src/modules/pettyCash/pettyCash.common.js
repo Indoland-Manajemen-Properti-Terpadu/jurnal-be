@@ -185,6 +185,7 @@ const appendCashBook = async (fund, entries, { session, actor }) => {
         refType: e.refType || null,
         refId: e.refId || null,
         journal: e.journal || null,
+        externalReference: e.externalReference || null,
         memo: e.memo || null,
         createdBy: actor ? actor.id : null,
       };
@@ -348,6 +349,15 @@ const assertExpenseAccounts = async (accountIds, site, session) => {
   }
 };
 
+/** Only a postable revenue account may receive bank or e-wallet interest. */
+const assertIncomeAccount = async (accountId, site, session) => {
+  const [account] = await findAccounts([accountId], site, session);
+  if (!isPostable(account) || !account.category || !['PDP', 'PLN'].includes(account.category.categoryID)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun bunga harus akun pendapatan yang aktif');
+  }
+  return account;
+};
+
 /**
  * Validate expense lines and compute their tax. A tax code is only allowed when the document has a
  * tax invoice number (faktur pajak); without it VAT is part of the expense amount.
@@ -460,42 +470,62 @@ const sumBy = async (Model, match, field, session) => {
  */
 const fundAmounts = async (fundIds, session) => {
   const ids = fundIds.map(oid);
-  const [reservedVoucher, pendingVoucher, reservedAdvance, outstandingAdvance, variance] = await Promise.all([
-    sumBy(
-      PettyCashVoucher,
-      { fund: { $in: ids }, deleted: false, status: VOUCHER_STATUS.PENDING_APPROVAL },
-      '$totalAmount',
-      session
-    ),
-    sumBy(
-      PettyCashVoucher,
-      {
-        fund: { $in: ids },
-        deleted: false,
-        status: { $in: [VOUCHER_STATUS.PENDING_REIMBURSE, VOUCHER_STATUS.IN_REIMBURSEMENT] },
-      },
-      '$totalAmount',
-      session
-    ),
-    sumBy(
-      PettyCashAdvance,
-      { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_RESERVED_STATUSES } },
-      '$amount',
-      session
-    ),
-    sumBy(
-      PettyCashAdvance,
-      { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_OUTSTANDING_STATUSES } },
-      { $subtract: ['$amount', '$cashSettledNet'] },
-      session
-    ),
-    sumBy(
-      PettyCashCashBook,
-      { fund: { $in: ids }, type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null },
-      { $cond: [{ $eq: ['$direction', DIRECTION.IN] }, '$amount', { $multiply: ['$amount', -1] }] },
-      session
-    ),
-  ]);
+  const [reservedVoucher, pendingVoucher, reservedAdvance, outstandingAdvance, variance, pocketAdjustments] =
+    await Promise.all([
+      sumBy(
+        PettyCashVoucher,
+        { fund: { $in: ids }, deleted: false, status: VOUCHER_STATUS.PENDING_APPROVAL },
+        '$totalAmount',
+        session
+      ),
+      sumBy(
+        PettyCashVoucher,
+        {
+          fund: { $in: ids },
+          deleted: false,
+          status: {
+            $in: [
+              VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION,
+              VOUCHER_STATUS.FINANCE_RETURNED,
+              VOUCHER_STATUS.PENDING_REIMBURSE,
+              VOUCHER_STATUS.IN_REIMBURSEMENT,
+            ],
+          },
+        },
+        '$totalAmount',
+        session
+      ),
+      sumBy(
+        PettyCashAdvance,
+        { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_RESERVED_STATUSES } },
+        '$amount',
+        session
+      ),
+      sumBy(
+        PettyCashAdvance,
+        { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_OUTSTANDING_STATUSES } },
+        { $subtract: ['$amount', '$cashSettledNet'] },
+        session
+      ),
+      sumBy(
+        PettyCashCashBook,
+        { fund: { $in: ids }, type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null },
+        { $cond: [{ $eq: ['$direction', DIRECTION.IN] }, '$amount', { $multiply: ['$amount', -1] }] },
+        session
+      ),
+      sumBy(
+        PettyCashCashBook,
+        {
+          fund: { $in: ids },
+          type: {
+            $in: [CASH_BOOK_TYPE.POCKET_ADMIN_FEE, CASH_BOOK_TYPE.POCKET_INTEREST, CASH_BOOK_TYPE.POCKET_INTEREST_SWEEP],
+          },
+          settledByReimbursement: null,
+        },
+        { $cond: [{ $eq: ['$direction', DIRECTION.OUT] }, '$amount', { $multiply: ['$amount', -1] }] },
+        session
+      ),
+    ]);
   return new Map(
     ids.map((id) => {
       const key = String(id);
@@ -504,6 +534,7 @@ const fundAmounts = async (fundIds, session) => {
         {
           reservedAmount: calc.round2((reservedVoucher.get(key) || 0) + (reservedAdvance.get(key) || 0)),
           pendingVoucherAmount: pendingVoucher.get(key) || 0,
+          pendingPocketAdjustment: pocketAdjustments.get(key) || 0,
           outstandingAdvanceAmount: outstandingAdvance.get(key) || 0,
           unsettledVariance: variance.get(key) || 0,
         },
@@ -811,6 +842,7 @@ module.exports = {
   assertBankAccount,
   mappedAccount,
   assertExpenseAccounts,
+  assertIncomeAccount,
   buildExpenseLines,
   assertDifferentUsers,
   assertStatus,

@@ -28,6 +28,7 @@ const saleCreatedByApiMigration = require('./saleCreatedByApi.migration');
 const accountBankAndCashMigration = require('./accountBankAndCash.migration');
 const assetCalendarScheduleMigration = require('./assetCalendarSchedule.migration');
 const accountHeaderAccessMigration = require('./accountHeaderAccess.migration');
+const pettyCashEvidenceIndexMigration = require('./pettyCashEvidenceIndex.migration');
 
 const startMigration = validate(async () => {
   console.log('--- Running Migrations ---');
@@ -37,6 +38,7 @@ const startMigration = validate(async () => {
   await menuMigration.migrate();
   // MenuAccessRolePermission, AccessRole
   await menuAccessRolePermissionMigration.migrate();
+  await pettyCashEvidenceIndexMigration.migrate();
   // User
   await testUserRoleMigration.migrate();
   // Category account

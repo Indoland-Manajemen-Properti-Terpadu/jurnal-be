@@ -83,7 +83,7 @@ describe('convertWaiting', () => {
 describe('petty cash approval steps', () => {
   const steps = Object.values(APPROVAL_STEPS).filter((s) => s.feature === 'PETTY_CASH');
 
-  test('the five steps are registered, each with its own approval menu under the petty cash menu', () => {
+  test('the six steps are registered, each with its own approval menu under the petty cash menu', () => {
     expect(steps.map((s) => s.key).sort()).toEqual(
       [
         'PETTY_CASH_ADVANCE',
@@ -91,6 +91,7 @@ describe('petty cash approval steps', () => {
         'PETTY_CASH_COUNT',
         'PETTY_CASH_REIMBURSEMENT',
         'PETTY_CASH_VOUCHER',
+        'PETTY_CASH_VOUCHER_VERIFY',
       ].sort()
     );
     expect(new Set(steps.map((s) => s.menuId)).size).toBe(steps.length);

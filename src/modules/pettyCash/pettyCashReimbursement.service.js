@@ -56,10 +56,7 @@ const compute = async (
   { voucherIds, bankAccountId, countId, voucherStatus, reimbursementId, disbursementDate },
   session
 ) => {
-  if (!voucherIds || voucherIds.length === 0) {
-    throw fail(httpStatus.BAD_REQUEST, ERROR_CODE.EMPTY_VOUCHER_SELECTION, 'Pilih minimal satu voucher');
-  }
-  const uniqueIds = [...new Set(voucherIds.map(String))];
+  const uniqueIds = [...new Set((voucherIds || []).map(String))];
   const vouchers = await PettyCashVoucher.find({
     _id: { $in: uniqueIds.map(common.oid) },
     fund: fund._id,
@@ -108,9 +105,13 @@ const compute = async (
 
   const voucherTotal = calc.sumMoney(vouchers.map((v) => v.totalAmount));
   const varianceAmount = balances.unsettledVariance;
-  const totalAmount = calc.reimbursementTotal(voucherTotal, varianceAmount);
+  const { pendingPocketAdjustment } = balances;
+  const totalAmount = calc.reimbursementTotal(voucherTotal, varianceAmount, pendingPocketAdjustment);
   if (totalAmount <= 0) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Nominal reimbursement harus lebih dari 0. Pilih voucher lain.');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Nominal penggantian harus lebih dari 0; pilih voucher atau catat biaya kantong yang perlu diganti'
+    );
   }
   const varianceKey = varianceAmount < 0 ? MAPPING_KEY.VARIANCE_SHORT : MAPPING_KEY.VARIANCE_OVER;
   const varianceLabel = varianceAmount < 0 ? 'Beban Selisih Kas Kurang' : 'Pendapatan Selisih Kas Lebih';
@@ -149,6 +150,8 @@ const compute = async (
     varianceAccount: varianceAccount && String(varianceAccount),
     bankAccount: String(bankAccount._id),
     totalAmount,
+    pendingPocketAdjustment,
+    fundAccount: String(common.toId(fund.account)),
   });
 
   const journalEntries = calc.datedReimbursementJournals({
@@ -190,6 +193,7 @@ const compute = async (
     bankAccount,
     voucherTotal,
     varianceAmount,
+    pendingPocketAdjustment,
     varianceType,
     totalAmount,
     voucherCount: vouchers.length,
@@ -227,6 +231,7 @@ const compute = async (
 
 const previewView = (result) => ({
   voucherTotal: result.voucherTotal,
+  pendingPocketAdjustment: result.pendingPocketAdjustment,
   varianceAmount: result.varianceAmount,
   varianceType: result.varianceType,
   totalAmount: result.totalAmount,
@@ -560,6 +565,13 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
       },
       session
     );
+    if (fund.requireCountBeforeReimbursement && result.warnings.some((warning) => warning.code === ERROR_CODE.COUNT_STALE)) {
+      throw fail(
+        httpStatus.BAD_REQUEST,
+        ERROR_CODE.COUNT_STALE,
+        'Ada mutasi setelah opname. Batalkan penggantian ini, lakukan opname ulang, lalu ajukan lagi.'
+      );
+    }
     if (!result.isBalanced) {
       throw fail(httpStatus.INTERNAL_SERVER_ERROR, ERROR_CODE.UNBALANCED_JOURNAL, 'Jurnal reimbursement tidak seimbang');
     }
@@ -608,6 +620,17 @@ const disburseReimbursement = async (reimbursementId, body, ctx) => {
     );
     await PettyCashCashBook.updateMany(
       { fund: fund._id, type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null },
+      { $set: { settledByReimbursement: reimbursement._id } },
+      { session }
+    );
+    await PettyCashCashBook.updateMany(
+      {
+        fund: fund._id,
+        type: {
+          $in: [CASH_BOOK_TYPE.POCKET_ADMIN_FEE, CASH_BOOK_TYPE.POCKET_INTEREST, CASH_BOOK_TYPE.POCKET_INTEREST_SWEEP],
+        },
+        settledByReimbursement: null,
+      },
       { $set: { settledByReimbursement: reimbursement._id } },
       { session }
     );

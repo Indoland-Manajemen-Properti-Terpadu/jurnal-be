@@ -85,6 +85,11 @@ module.exports.transferPocket = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Dana berhasil dipindahkan antar kantong', data);
 });
 
+module.exports.recordPocketEvent = catchAsync(async (req, res) => {
+  const data = await fundService.recordPocketEvent(req.params.fundId, req.body, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Biaya atau bunga kantong berhasil dicatat', data);
+});
+
 module.exports.getCashBook = catchAsync(async (req, res) => {
   const data = await fundService.getCashBook(req.params.fundId, req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Get petty cash book success', data);
@@ -118,8 +123,18 @@ module.exports.submitVoucher = catchAsync(async (req, res) => {
 });
 
 module.exports.approveVoucher = catchAsync(async (req, res) => {
-  const data = await voucherService.approveVoucher(req.params.voucherId, ctxOf(req));
+  const data = await voucherService.approveVoucher(req.params.voucherId, req.body, ctxOf(req));
   return ApiResponse.success(res, httpStatus.OK, 'Voucher disetujui', data);
+});
+
+module.exports.financeVerifyVoucher = catchAsync(async (req, res) => {
+  const data = await voucherService.financeVerifyVoucher(req.params.voucherId, req.body, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Voucher diverifikasi Finance', data);
+});
+
+module.exports.financeReturnVoucher = catchAsync(async (req, res) => {
+  const data = await voucherService.financeReturnVoucher(req.params.voucherId, req.body.reason, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Voucher dikembalikan untuk koreksi', data);
 });
 
 module.exports.rejectVoucher = catchAsync(async (req, res) => {
@@ -130,6 +145,11 @@ module.exports.rejectVoucher = catchAsync(async (req, res) => {
 module.exports.voidVoucher = catchAsync(async (req, res) => {
   const data = await voucherService.voidVoucher(req.params.voucherId, req.body.reason, ctxOf(req));
   return ApiResponse.success(res, httpStatus.OK, 'Voucher dibatalkan (void)', data);
+});
+
+module.exports.correctVoucher = catchAsync(async (req, res) => {
+  const data = await voucherService.correctVoucher(req.params.voucherId, req.body, ctxOf(req));
+  return ApiResponse.success(res, httpStatus.OK, 'Voucher berhasil dikoreksi dengan jurnal penyesuaian', data);
 });
 
 module.exports.addVoucherAttachments = catchAsync(async (req, res) => {

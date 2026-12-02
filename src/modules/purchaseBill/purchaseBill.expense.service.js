@@ -36,6 +36,7 @@ const common = require('../purchase/purchase.common');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const settingService = require('../setting/setting.service');
+const evidence = require('../pettyCash/pettyCashEvidence.service');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 const CATEGORY_BY_ID = new Map(EXPENSE_CATEGORIES.map((category) => [category.id, category]));
@@ -378,6 +379,16 @@ const submitExpense = async (expenseId, site, actor) => {
     }
     assertReadyToSubmit(doc);
     await common.assertPeriodOpen(doc.transactionDate, site);
+    await evidence.claimEvidence(
+      {
+        site,
+        ownerType: 'EXPENSE',
+        ownerId: doc._id,
+        receiptNumber: doc.vendorInvoiceNumber,
+        taxInvoiceNumber: doc.taxInvoiceNumber,
+      },
+      session
+    );
     const wasReturned = doc.expenseStage === EXPENSE_STAGE.RETURNED;
     doc.expenseStage = EXPENSE_STAGE.PENDING_VERIFICATION;
     doc.expenseReturnNote = '';
@@ -501,6 +512,16 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       verifiedAt: new Date(),
       verifiedBy: actor.id,
     });
+    await evidence.claimEvidence(
+      {
+        site,
+        ownerType: 'EXPENSE',
+        ownerId: doc._id,
+        receiptNumber: doc.vendorInvoiceNumber,
+        taxInvoiceNumber: doc.taxInvoiceNumber,
+      },
+      session
+    );
     const plan = await approvalService.getPlanFor(site, 'EXPENSE', totals.total);
     if (plan.length > 0) {
       approvalEngine.submitForApproval(doc, plan);
@@ -702,6 +723,7 @@ const voidExpense = async (expenseId, reason, site, actor) => {
       doc.updatedBy = actor.id;
       addEvent(doc, 'CANCELLED', actor, reason);
       await doc.save({ session });
+      await evidence.releaseEvidence(site, 'EXPENSE', doc._id, session);
       await session.commitTransaction();
       logger.info('Biaya sebelum dibukukan dibatalkan', { id: doc.id, by: actor.id });
       return doc;
@@ -758,6 +780,7 @@ const voidExpense = async (expenseId, reason, site, actor) => {
     doc.updatedBy = actor.id;
     addEvent(doc, 'CANCELLED', actor, reason);
     await doc.save({ session });
+    await evidence.releaseEvidence(site, 'EXPENSE', doc._id, session);
     await session.commitTransaction();
     logger.info('Biaya dibukukan dibatalkan', { id: doc.id, by: actor.id });
     return doc;

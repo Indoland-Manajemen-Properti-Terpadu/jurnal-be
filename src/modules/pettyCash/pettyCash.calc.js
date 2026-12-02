@@ -2,7 +2,7 @@
  * Pure petty cash formulas (no database access) so they can be unit tested in isolation.
  *
  * Imprest invariant kept by this module:
- *   cashBalance + pendingVoucherAmount + outstandingAdvanceAmount - unsettledVariance = pagu
+ *   cashBalance + pendingVoucherAmount + pendingPocketAdjustment + outstandingAdvanceAmount - unsettledVariance = pagu
  * where `unsettledVariance` is signed (short is negative).
  */
 const moment = require('moment-timezone');
@@ -85,7 +85,8 @@ const pocketCountResult = (pockets) => {
  * @param {number} varianceAmount - signed, short is negative
  * @returns {number}
  */
-const reimbursementTotal = (voucherTotal, varianceAmount) => round2(voucherTotal - varianceAmount);
+const reimbursementTotal = (voucherTotal, varianceAmount, pendingPocketAdjustment = 0) =>
+  round2(voucherTotal + pendingPocketAdjustment - varianceAmount);
 
 /**
  * Real-time balances of a fund.
@@ -103,25 +104,29 @@ const fundBalances = ({
   cashBalance,
   reservedAmount = 0,
   pendingVoucherAmount = 0,
+  pendingPocketAdjustment = 0,
   outstandingAdvanceAmount = 0,
   unsettledVariance = 0,
   warningThresholdPct = 20,
 }) => {
   const availableCash = round2(cashBalance - reservedAmount);
   // advances still out are not replenished: they are not an expense until the receipts come back
-  const replenishmentAmount = round2(pendingVoucherAmount - unsettledVariance);
+  const replenishmentAmount = round2(pendingVoucherAmount + pendingPocketAdjustment - unsettledVariance);
   return {
     pagu: round2(pagu),
     cashBalance: round2(cashBalance),
     availableCash,
     reservedAmount: round2(reservedAmount),
     pendingVoucherAmount: round2(pendingVoucherAmount),
+    pendingPocketAdjustment: round2(pendingPocketAdjustment),
     outstandingAdvanceAmount: round2(outstandingAdvanceAmount),
     unsettledVariance: round2(unsettledVariance),
     replenishmentAmount,
     availableCashRatio: pagu > 0 ? round2((availableCash / pagu) * 100) : 0,
     needsReplenishment: cashBalance <= (pagu * warningThresholdPct) / 100,
-    isBalanced: round2(cashBalance + pendingVoucherAmount + outstandingAdvanceAmount - unsettledVariance) === round2(pagu),
+    isBalanced:
+      round2(cashBalance + pendingVoucherAmount + pendingPocketAdjustment + outstandingAdvanceAmount - unsettledVariance) ===
+      round2(pagu),
   };
 };
 
@@ -191,19 +196,42 @@ const splitInclusiveTax = (total, rate) => {
  * @param {number} params.totalAmount
  * @returns {Array<{account: string, debit: number, credit: number}>}
  */
-const reimbursementJournalLines = ({ expenses, taxes, varianceAmount, varianceAccount, bankAccount, totalAmount }) => {
+const reimbursementJournalLines = ({
+  expenses,
+  taxes,
+  varianceAmount,
+  varianceAccount,
+  bankAccount,
+  totalAmount,
+  pendingPocketAdjustment = 0,
+  fundAccount = null,
+}) => {
   const lines = [
     ...expenses.filter((e) => e.amount > 0).map((e) => ({ account: e.account, debit: round2(e.amount), credit: 0 })),
     ...taxes.filter((t) => t.amount > 0).map((t) => ({ account: t.account, debit: round2(t.amount), credit: 0 })),
   ];
   if (varianceAmount < 0) lines.push({ account: varianceAccount, debit: round2(-varianceAmount), credit: 0 });
   if (varianceAmount > 0) lines.push({ account: varianceAccount, debit: 0, credit: round2(varianceAmount) });
+  if (pendingPocketAdjustment > 0) lines.push({ account: fundAccount, debit: round2(pendingPocketAdjustment), credit: 0 });
+  if (pendingPocketAdjustment < 0) lines.push({ account: fundAccount, debit: 0, credit: round2(-pendingPocketAdjustment) });
   lines.push({ account: bankAccount, debit: 0, credit: round2(totalAmount) });
   return lines;
 };
 
 /** Whether total debit equals total credit (compared in cents). */
 const isBalanced = (lines) => sumMoney(lines.map((l) => l.debit || 0)) === sumMoney(lines.map((l) => l.credit || 0));
+
+/** Limits and approval use the full daily amount, so splitting a payment does not bypass review. */
+const dailyRecipientDecision = ({ priorAmount, currentAmount, limit, approvalThreshold }) => {
+  const dailyTotal = round2(priorAmount + currentAmount);
+  return { dailyTotal, exceedsLimit: dailyTotal > limit, needsApproval: dailyTotal >= approvalThreshold };
+};
+
+const normalizeEvidenceNumber = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
 
 /**
  * Post expenses on each voucher date and replenish the petty cash account on the bank transfer date.
@@ -282,5 +310,7 @@ module.exports = {
   splitInclusiveTax,
   reimbursementJournalLines,
   isBalanced,
+  dailyRecipientDecision,
+  normalizeEvidenceNumber,
   datedReimbursementJournals,
 };

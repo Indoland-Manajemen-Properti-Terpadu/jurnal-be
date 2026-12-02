@@ -494,6 +494,30 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.PETTY_CASH_VOUCHER_VERIFY,
+    name: 'Verifikasi Finance Voucher Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Pemeriksaan Finance atas akun beban, pajak, dan bukti voucher yang uangnya sudah keluar tanpa persetujuan awal. Voucher belum dapat diganti sebelum verifikasi selesai.',
+    actions: {
+      read: 'Melihat voucher yang menunggu verifikasi Finance.',
+      update: 'Memverifikasi voucher agar bisa masuk penggantian dana, atau mengembalikannya ke pembuat untuk koreksi.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_VOUCHER_CORRECT,
+    name: 'Koreksi Voucher Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Koreksi akun dan pajak voucher yang sudah diganti, menggunakan jurnal penyesuaian seimbang tanpa mengubah uang kas yang telah keluar.',
+    actions: {
+      create: 'Membuat jurnal pembalik dan jurnal pengganti untuk akun atau pajak voucher yang sudah diganti.',
+      read: 'Melihat voucher dan riwayat koreksinya.',
+    },
+    enabled: ['c', 'r'],
+  },
+  {
     menuId: MENU.PETTY_CASH_ADVANCE_CONTROL,
     name: 'Kontrol Kasbon',
     parentMenuId: MENU.PETTY_CASH,

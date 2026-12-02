@@ -188,6 +188,8 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_APPROVAL_VCH },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV_VERIFY },
+      { menuId: MENU.PETTY_CASH_VOUCHER_VERIFY, read: tr, update: tr },
+      { menuId: MENU.PETTY_CASH_VOUCHER_CORRECT, create: tr, read: tr },
       // purchase (accounting): verification update/read now comes from its approval rule; cancellation remains
       // separate. Receipts are recorded by the warehouse / service PIC and vouchers paid by the cashier.
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },

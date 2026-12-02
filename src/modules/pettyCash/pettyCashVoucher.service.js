@@ -3,19 +3,45 @@ const httpStatus = require('http-status');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { PettyCashVoucher } = require('./pettyCashVoucher.model');
+const { Tax } = require('../tax/tax.model');
 const common = require('./pettyCash.common');
+const calc = require('./pettyCash.calc');
 const attachmentService = require('./pettyCashAttachment.service');
+const evidence = require('./pettyCashEvidence.service');
 const {
   ATTACHMENT_OWNER,
   CASH_BOOK_TYPE,
   DIRECTION,
   DOC_TYPE,
   ERROR_CODE,
+  JOURNAL_SOURCE,
   VOUCHER_SOURCE,
   VOUCHER_STATUS,
 } = require('./pettyCash.constant');
 
 const { fail } = common;
+const recipientKey = (name) =>
+  String(name || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+
+/** Aggregate every active voucher for a beneficiary on the voucher date, under the fund lock. */
+const dailyRecipientTotal = async (voucher, fund, session) => {
+  const vouchers = await PettyCashVoucher.find({
+    fund: fund._id,
+    transactionDate: voucher.transactionDate,
+    _id: { $ne: voucher._id },
+    status: { $nin: [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED, VOUCHER_STATUS.VOID] },
+  })
+    .select('beneficiary totalAmount')
+    .session(session);
+  return calc.sumMoney(
+    vouchers
+      .filter((other) => recipientKey(other.beneficiary) === recipientKey(voucher.beneficiary))
+      .map((other) => other.totalAmount)
+  );
+};
 
 const VOUCHER_POPULATE = [
   common.populateFund,
@@ -89,6 +115,45 @@ const getVouchers = async (site, query) => {
 const submitInSession = async (voucher, fund, ctx) => {
   common.assertFundActive(fund);
   await common.assertDateAllowed(voucher.transactionDate, fund.site);
+  if (voucher.pphDeclaration !== 'NOT_REQUIRED') {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Transaksi yang wajib potong PPh tidak boleh dibayar lewat kas kecil. Gunakan modul Biaya. Untuk transaksi lain, nyatakan PPh tidak diperlukan.'
+    );
+  }
+  await evidence.claimEvidence(
+    {
+      site: fund.site,
+      ownerType: 'PETTY_CASH_VOUCHER',
+      ownerId: voucher._id,
+      receiptNumber: voucher.receiptNumber,
+      taxInvoiceNumber: voucher.taxInvoiceNumber,
+    },
+    ctx.session
+  );
+  const cashAlreadyDisbursed = voucher.status === VOUCHER_STATUS.FINANCE_RETURNED;
+  const priorForRecipient = cashAlreadyDisbursed ? 0 : await dailyRecipientTotal(voucher, fund, ctx.session);
+  const dailyLimit = fund.voucherDailyRecipientLimit ?? fund.pagu;
+  const {
+    dailyTotal,
+    exceedsLimit,
+    needsApproval: dailyNeedsApproval,
+  } = calc.dailyRecipientDecision({
+    priorAmount: priorForRecipient,
+    currentAmount: voucher.totalAmount,
+    limit: dailyLimit,
+    approvalThreshold: fund.voucherApprovalThreshold ?? 0,
+  });
+  if (!cashAlreadyDisbursed && exceedsLimit) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.DAILY_RECIPIENT_LIMIT_EXCEEDED,
+      `Total voucher ${voucher.beneficiary} pada ${common.dateStr(
+        voucher.transactionDate
+      )} melebihi batas harian Rp${dailyLimit.toLocaleString('id-ID')}`,
+      { dailyTotal, dailyLimit }
+    );
+  }
 
   if (voucher.totalAmount >= (fund.attachmentRequiredThreshold ?? 0)) {
     const attachments = await attachmentService.countAttachments(
@@ -105,24 +170,23 @@ const submitInSession = async (voucher, fund, ctx) => {
       );
     }
   }
-  await common.assertAvailable(fund, voucher.totalAmount, ctx.session);
+  if (!cashAlreadyDisbursed) await common.assertAvailable(fund, voucher.totalAmount, ctx.session);
 
-  const needsApproval = voucher.totalAmount >= (fund.voucherApprovalThreshold ?? 0);
+  const needsApproval = !cashAlreadyDisbursed && dailyNeedsApproval;
   const before = voucher.status;
   if (needsApproval) {
     // the levels of the rule PETTY_CASH_VOUCHER (Settings > Alur Persetujuan) that apply to this amount
-    await common.submitForApproval(voucher, 'PETTY_CASH_VOUCHER', voucher.totalAmount);
+    await common.submitForApproval(voucher, 'PETTY_CASH_VOUCHER', dailyTotal);
   } else {
-    voucher.approvalPlan = [];
-    voucher.approvalStage = null;
-    voucher.approvals = [];
+    // Uang sudah keluar. Finance memeriksa akun, pajak, dan bukti sebelum voucher boleh diganti.
+    await common.submitForApproval(voucher, 'PETTY_CASH_VOUCHER_VERIFY', voucher.totalAmount);
   }
-  voucher.status = needsApproval ? VOUCHER_STATUS.PENDING_APPROVAL : VOUCHER_STATUS.PENDING_REIMBURSE;
+  voucher.status = needsApproval ? VOUCHER_STATUS.PENDING_APPROVAL : VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION;
   voucher.submittedAt = new Date();
   voucher.rejectedReason = null;
   await voucher.save({ session: ctx.session });
 
-  if (!needsApproval) {
+  if (!needsApproval && !cashAlreadyDisbursed) {
     await common.appendCashBook(
       fund,
       [
@@ -168,6 +232,7 @@ const voucherFields = async (body, fund, ctx) => {
     receiptNumber: body.receiptNumber || null,
     taxInvoiceNumber: body.taxInvoiceNumber || null,
     vendorTaxId: body.vendorTaxId || null,
+    pphDeclaration: body.pphDeclaration,
     lines,
     totalAmount: total,
   };
@@ -225,15 +290,32 @@ const updateVoucher = async (voucherId, body, ctx) => {
     const current = await findVoucherInSession(voucherId, site, session);
     const fund = await common.lockFund(current.fund, site, session);
     const voucher = await findVoucherInSession(voucherId, site, session);
-    common.assertStatus(voucher, [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED], 'Voucher');
+    common.assertStatus(
+      voucher,
+      [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED, VOUCHER_STATUS.FINANCE_RETURNED],
+      'Voucher'
+    );
     if (voucher.source !== VOUCHER_SOURCE.DIRECT) {
       throw fail(httpStatus.CONFLICT, ERROR_CODE.INVALID_STATE_TRANSITION, 'Voucher dari kasbon tidak bisa diubah');
     }
     common.assertCustodian(fund, ctx.actor);
     await common.assertDateAllowed(body.date, site);
     const before = { status: voucher.status, totalAmount: voucher.totalAmount };
-    Object.assign(voucher, await voucherFields(body, fund, txCtx), {
-      status: VOUCHER_STATUS.DRAFT,
+    const fields = await voucherFields(body, fund, txCtx);
+    if (
+      voucher.status === VOUCHER_STATUS.FINANCE_RETURNED &&
+      (fields.totalAmount !== voucher.totalAmount ||
+        fields.transactionDate.getTime() !== voucher.transactionDate.getTime() ||
+        fields.pocket !== voucher.pocket ||
+        fields.beneficiary !== voucher.beneficiary)
+    ) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Voucher yang uangnya sudah keluar hanya boleh dikoreksi tanpa mengubah total, tanggal, penerima, atau kantong'
+      );
+    }
+    Object.assign(voucher, fields, {
+      status: voucher.status === VOUCHER_STATUS.FINANCE_RETURNED ? VOUCHER_STATUS.FINANCE_RETURNED : VOUCHER_STATUS.DRAFT,
       updatedBy: ctx.actor.id,
     });
     await voucher.save({ session });
@@ -267,7 +349,11 @@ const withLockedVoucher = (voucherId, ctx, fn) =>
 
 const submitVoucher = async (voucherId, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
-    common.assertStatus(voucher, [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED], 'Voucher');
+    common.assertStatus(
+      voucher,
+      [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED, VOUCHER_STATUS.FINANCE_RETURNED],
+      'Voucher'
+    );
     common.assertCustodian(fund, ctx.actor);
     await submitInSession(voucher, fund, txCtx);
   });
@@ -278,9 +364,12 @@ const submitVoucher = async (voucherId, ctx) => {
  * Approve a voucher above the threshold, one level at a time (the levels of the rule PETTY_CASH_VOUCHER): only after
  * the last level may the cash be handed out.
  */
-const approveVoucher = async (voucherId, ctx) => {
+const approveVoucher = async (voucherId, body, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
     common.assertStatus(voucher, [VOUCHER_STATUS.PENDING_APPROVAL], 'Voucher');
+    if (body.pphReviewed !== true || voucher.pphDeclaration !== 'NOT_REQUIRED') {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Periksa kewajiban PPh sebelum menyetujui voucher');
+    }
     const level = voucher.approvalStage + 1;
     const isLast = await common.recordApproval(
       voucher,
@@ -309,6 +398,7 @@ const approveVoucher = async (voucherId, ctx) => {
       status: VOUCHER_STATUS.PENDING_REIMBURSE,
       approvedBy: ctx.actor.id,
       approvedAt: new Date(),
+      pphReviewedAt: new Date(),
     });
     await voucher.save({ session: txCtx.session });
     await common.appendCashBook(
@@ -341,6 +431,73 @@ const approveVoucher = async (voucherId, ctx) => {
   return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
+/** Finance confirms a paid voucher's account, tax and evidence before reimbursement. */
+const financeVerifyVoucher = async (voucherId, body, ctx) => {
+  await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
+    common.assertStatus(voucher, [VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION], 'Voucher');
+    if (body.pphReviewed !== true || voucher.pphDeclaration !== 'NOT_REQUIRED') {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Periksa kewajiban PPh sebelum memverifikasi voucher');
+    }
+    const level = voucher.approvalStage + 1;
+    const isLast = await common.recordApproval(
+      voucher,
+      fund,
+      [[voucher.requestedBy, 'Pembuat voucher tidak boleh memverifikasi voucher sendiri']],
+      txCtx
+    );
+    if (isLast) {
+      voucher.status = VOUCHER_STATUS.PENDING_REIMBURSE;
+      voucher.financeVerifiedBy = ctx.actor.id;
+      voucher.financeVerifiedAt = new Date();
+      voucher.pphReviewedAt = new Date();
+      voucher.rejectedReason = null;
+    }
+    await voucher.save({ session: txCtx.session });
+    await common.audit(
+      {
+        site: fund.site,
+        entityType: 'VOUCHER',
+        entityId: voucher._id,
+        action: `FINANCE_VERIFY_L${level}`,
+        after: { status: voucher.status, approvalStage: voucher.approvalStage },
+      },
+      txCtx
+    );
+  });
+  return getVoucher(voucherId, ctx.site, ctx.actor);
+};
+
+/** Return a paid voucher for correction; its cash movement remains unchanged. */
+const financeReturnVoucher = async (voucherId, reason, ctx) => {
+  await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
+    common.assertStatus(voucher, [VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION], 'Voucher');
+    common.assertApprovalLevel(voucher, ctx.actor);
+    await common.assertDifferentUsers(
+      fund,
+      voucher.requestedBy,
+      ctx.actor.id,
+      'Pembuat voucher tidak boleh memeriksa sendiri',
+      txCtx
+    );
+    common.recordRejection(voucher, reason, ctx);
+    voucher.status = VOUCHER_STATUS.FINANCE_RETURNED;
+    voucher.rejectedReason = reason;
+    await voucher.save({ session: txCtx.session });
+    await common.audit(
+      {
+        site: fund.site,
+        entityType: 'VOUCHER',
+        entityId: voucher._id,
+        action: 'FINANCE_RETURN',
+        reason,
+        after: { status: voucher.status },
+      },
+      txCtx
+    );
+  });
+  return getVoucher(voucherId, ctx.site, ctx.actor);
+};
+
 const rejectVoucher = async (voucherId, reason, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
     common.assertStatus(voucher, [VOUCHER_STATUS.PENDING_APPROVAL], 'Voucher');
@@ -360,6 +517,7 @@ const rejectVoucher = async (voucherId, reason, ctx) => {
       rejectedReason: reason,
     });
     await voucher.save({ session: txCtx.session });
+    await evidence.releaseEvidence(fund.site, 'PETTY_CASH_VOUCHER', voucher._id, txCtx.session);
     await common.audit(
       {
         site: fund.site,
@@ -381,7 +539,14 @@ const rejectVoucher = async (voucherId, reason, ctx) => {
  */
 const voidVoucher = async (voucherId, reason, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
-    if (![VOUCHER_STATUS.PENDING_APPROVAL, VOUCHER_STATUS.PENDING_REIMBURSE].includes(voucher.status)) {
+    if (
+      ![
+        VOUCHER_STATUS.PENDING_APPROVAL,
+        VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION,
+        VOUCHER_STATUS.FINANCE_RETURNED,
+        VOUCHER_STATUS.PENDING_REIMBURSE,
+      ].includes(voucher.status)
+    ) {
       throw fail(
         httpStatus.BAD_REQUEST,
         ERROR_CODE.VOUCHER_NOT_VOIDABLE,
@@ -404,7 +569,14 @@ const voidVoucher = async (voucherId, reason, ctx) => {
       voidReason: reason,
     });
     await voucher.save({ session: txCtx.session });
-    if (before === VOUCHER_STATUS.PENDING_REIMBURSE) {
+    await evidence.releaseEvidence(fund.site, 'PETTY_CASH_VOUCHER', voucher._id, txCtx.session);
+    if (
+      [
+        VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION,
+        VOUCHER_STATUS.FINANCE_RETURNED,
+        VOUCHER_STATUS.PENDING_REIMBURSE,
+      ].includes(before)
+    ) {
       await common.appendCashBook(
         fund,
         [
@@ -439,11 +611,122 @@ const voidVoucher = async (voucherId, reason, ctx) => {
   return getVoucher(voucherId, ctx.site, ctx.actor);
 };
 
+/** Correct the accounting of a reimbursed voucher in an open period, without moving cash again. */
+const correctVoucher = async (voucherId, body, ctx) => {
+  await common.assertDateAllowed(body.date, ctx.site);
+  await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
+    common.assertStatus(voucher, [VOUCHER_STATUS.REIMBURSED], 'Voucher');
+    await common.assertDifferentUsers(
+      fund,
+      voucher.requestedBy,
+      ctx.actor.id,
+      'Pembuat voucher tidak boleh mengoreksi jurnalnya sendiri',
+      txCtx
+    );
+    const built = await common.buildExpenseLines(body.lines, {
+      site: fund.site,
+      session: txCtx.session,
+      taxInvoiceNumber: body.taxInvoiceNumber,
+    });
+    if (built.total !== voucher.totalAmount) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Total koreksi harus sama dengan uang voucher yang sudah dibayar');
+    }
+    const oldLines = voucher.lines.map((line) => ({
+      expenseAccount: line.expenseAccount,
+      amount: line.amount,
+      tax: line.tax,
+      taxAmount: line.taxAmount,
+    }));
+    const taxIds = [
+      ...new Set([...oldLines, ...built.lines].map((line) => line.tax && String(common.toId(line.tax))).filter(Boolean)),
+    ];
+    const taxes = await Tax.find({ _id: { $in: taxIds.map(common.oid) } })
+      .setOptions({ autopopulate: false })
+      .session(txCtx.session);
+    const taxAccounts = new Map(taxes.map((tax) => [String(tax._id), common.toId(tax.purchaseAccount)]));
+    const accountingLines = [];
+    const addLines = (lines, reverse) =>
+      lines.forEach((line) => {
+        if (line.amount > 0)
+          accountingLines.push({
+            account: common.toId(line.expenseAccount),
+            description: `Koreksi ${voucher.voucherNumber}`,
+            [reverse ? 'credit' : 'debit']: line.amount,
+          });
+        if (line.taxAmount > 0) {
+          const account = taxAccounts.get(String(common.toId(line.tax)));
+          if (!account) throw new ApiError(httpStatus.BAD_REQUEST, 'Akun PPN masukan voucher tidak tersedia');
+          accountingLines.push({
+            account,
+            description: `Koreksi PPN ${voucher.voucherNumber}`,
+            [reverse ? 'credit' : 'debit']: line.taxAmount,
+          });
+        }
+      });
+    addLines(oldLines, true);
+    addLines(built.lines, false);
+    if (!common.netByAccount(accountingLines).length) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada perubahan akun atau pajak untuk dijurnal');
+    }
+    await evidence.claimEvidence(
+      {
+        site: fund.site,
+        ownerType: 'PETTY_CASH_VOUCHER',
+        ownerId: voucher._id,
+        receiptNumber: voucher.receiptNumber,
+        taxInvoiceNumber: body.taxInvoiceNumber,
+      },
+      txCtx.session
+    );
+    const journal = await common.postJournal(
+      {
+        site: fund.site,
+        date: body.date,
+        notes: `Koreksi ${voucher.voucherNumber}: ${body.reason}`,
+        sourceType: JOURNAL_SOURCE.VOUCHER_CORRECTION,
+        sourceId: voucher._id,
+        lines: accountingLines,
+      },
+      txCtx
+    );
+    voucher.lines = built.lines;
+    voucher.taxInvoiceNumber = body.taxInvoiceNumber || null;
+    voucher.correctionJournals.push({
+      journal: journal._id,
+      date: common.toDate(body.date),
+      by: ctx.actor.id,
+      reason: body.reason,
+    });
+    await voucher.save({ session: txCtx.session });
+    await common.audit(
+      {
+        site: fund.site,
+        entityType: 'VOUCHER',
+        entityId: voucher._id,
+        action: 'CORRECT_ACCOUNTING',
+        before: { lines: oldLines },
+        after: { lines: built.lines, journal: journal._id },
+        reason: body.reason,
+      },
+      txCtx
+    );
+  });
+  logger.info('Petty cash voucher corrected', { voucherId: String(voucherId) });
+  return getVoucher(voucherId, ctx.site, ctx.actor);
+};
+
 const addAttachments = async (voucherId, files, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
     common.assertStatus(
       voucher,
-      [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED, VOUCHER_STATUS.PENDING_APPROVAL, VOUCHER_STATUS.PENDING_REIMBURSE],
+      [
+        VOUCHER_STATUS.DRAFT,
+        VOUCHER_STATUS.REJECTED,
+        VOUCHER_STATUS.PENDING_APPROVAL,
+        VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION,
+        VOUCHER_STATUS.FINANCE_RETURNED,
+        VOUCHER_STATUS.PENDING_REIMBURSE,
+      ],
       'Voucher'
     );
     if (voucher.source !== VOUCHER_SOURCE.DIRECT) {
@@ -461,7 +744,7 @@ const addAttachments = async (voucherId, files, ctx) => {
 const removeAttachment = async (voucherId, attachmentId, ctx) => {
   const voucher = await PettyCashVoucher.findOne({ _id: voucherId, site: ctx.site });
   if (!voucher) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Voucher tidak ditemukan');
-  common.assertStatus(voucher, [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED], 'Voucher');
+  common.assertStatus(voucher, [VOUCHER_STATUS.DRAFT, VOUCHER_STATUS.REJECTED, VOUCHER_STATUS.FINANCE_RETURNED], 'Voucher');
   await attachmentService.removeAttachment(
     attachmentId,
     { ownerType: ATTACHMENT_OWNER.VOUCHER, ownerId: voucher._id },
@@ -481,8 +764,11 @@ module.exports = {
   updateVoucher,
   submitVoucher,
   approveVoucher,
+  financeVerifyVoucher,
+  financeReturnVoucher,
   rejectVoucher,
   voidVoucher,
+  correctVoucher,
   addAttachments,
   removeAttachment,
 };
