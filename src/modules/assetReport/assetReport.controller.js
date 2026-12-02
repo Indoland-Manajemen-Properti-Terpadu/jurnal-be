@@ -1,16 +1,21 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
-const { withApprovalView, getSegregationOfDuties } = require('../purchase/purchase.common');
-const { canDecide } = require('../approval/approval.engine');
+const { getSegregationOfDuties } = require('../purchase/purchase.common');
+const { approvalView, canDecide } = require('../approval/approval.engine');
+const { isUnrestricted } = require('../../utils/permissionRights');
 const service = require('./assetReport.service');
 const { buildSignatures } = require('./assetReport.signatures');
 const { printAssetReport } = require('./assetReport.print');
 const { filesOf } = require('./assetReport.upload');
 
 // the document as the screen needs it: with who can decide, and the signature blocks (the PDF shows the same ones)
+const decisionOptions = async (req) => ({
+  segregation: !isUnrestricted(req.user) && (await getSegregationOfDuties(req.site.id)),
+});
+
 const withView = async (doc, req) => {
-  const view = await withApprovalView(doc, req.user, req.site.id);
+  const view = { ...doc.toJSON(), ...approvalView(doc, req.user, await decisionOptions(req)) };
   return { ...view, signatures: buildSignatures(view) };
 };
 
@@ -23,8 +28,8 @@ module.exports.createAssetReport = catchAsync(async (req, res) => {
 module.exports.getAssetReports = catchAsync(async (req, res) => {
   const result = await service.getAssetReports(req.site.id, req.query);
   // the list shows the Setujui and Tolak buttons, so each row says whether this user can decide now
-  const segregation = await getSegregationOfDuties(req.site.id);
-  const data = result.data.map((doc) => ({ ...doc.toJSON(), canDecide: canDecide(doc, req.user, { segregation }) }));
+  const options = await decisionOptions(req);
+  const data = result.data.map((doc) => ({ ...doc.toJSON(), canDecide: canDecide(doc, req.user, options) }));
   return ApiResponse.success(res, httpStatus.OK, 'Daftar berita acara aset', { ...result, data });
 });
 
