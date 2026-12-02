@@ -7,6 +7,8 @@ const { round } = require('../../utils/math');
 const { roundMoney } = require('../../utils/money');
 const retryOnVersionConflict = require('../../utils/retryOnVersionConflict');
 const { PurchaseBill } = require('./purchaseBill.model');
+const { PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES } = require('../purchasePayment/paymentRequest.constant');
+const { paymentRequestRefsByBill } = require('./purchaseBill.paymentRequestRefs');
 const {
   BILL_STATUS,
   BILL_STATUS_LABEL,
@@ -104,16 +106,34 @@ const baseView = (doc, now) => {
   };
 };
 
+/** Load payment requests for several bills in one batch, keeping rejection history after cancellation. */
+const paymentRequestsOfBills = async (bills, site) => {
+  if (!bills.length) return [];
+  // eslint-disable-next-line global-require
+  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  return PurchasePaymentRequest.find({
+    site,
+    'items.bill': { $in: bills.map((bill) => bill._id) },
+    $or: [{ status: { $ne: 'CANCELLED' } }, { rejectedAt: { $ne: null } }],
+  })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber status items paymentVoucher rejectedAt rejectedBy rejectionReason')
+    .populate({ path: 'rejectedBy', select: 'name', options: { autopopulate: false } })
+    .lean();
+};
+
+/** Payment request references of several bills, queried and grouped in one batch. */
+const paymentRequestRefsOf = async (bills, site) => {
+  if (!bills.length) return new Map();
+  return paymentRequestRefsByBill(bills, await paymentRequestsOfBills(bills, site));
+};
+
 /**
  * Links of several bills, by bill id: numbers of their orders, receipts, payment requests and returns, and how much
  * of what each still owes is already held by open payment requests (`heldAmount`) or can still be requested
  * (`requestableAmount`).
  */
 const linksOf = async (bills, site) => {
-  // eslint-disable-next-line global-require
-  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
-  // eslint-disable-next-line global-require
-  const { PAYMENT_REQUEST_OPEN_STATUSES } = require('../purchasePayment/paymentRequest.constant');
   const ids = bills.map((b) => b._id);
   const [orders, receipts, requests, returns] = await Promise.all([
     refsOf(
@@ -126,10 +146,7 @@ const linksOf = async (bills, site) => {
       bills.flatMap((b) => b.goodsReceipts || []),
       site
     ),
-    PurchasePaymentRequest.find({ site, 'items.bill': { $in: ids }, status: { $ne: 'CANCELLED' } })
-      .setOptions({ autopopulate: false })
-      .select('transactionNumber status items paymentVoucher')
-      .lean(),
+    paymentRequestsOfBills(bills, site),
     mongoose.models.PurchaseReturn
       ? mongoose.models.PurchaseReturn.find({ site, bill: { $in: ids }, status: { $ne: 'VOID' } })
           .setOptions({ autopopulate: false })
@@ -137,24 +154,20 @@ const linksOf = async (bills, site) => {
           .lean()
       : [],
   ]);
+  const paymentRequestRefs = paymentRequestRefsByBill(bills, requests);
   return new Map(
     bills.map((bill) => {
       const billKey = String(bill._id);
       const own = requests.filter((r) => r.items.some((i) => String(i.bill) === billKey));
       const held = own
-        .filter((r) => PAYMENT_REQUEST_OPEN_STATUSES.includes(r.status))
+        .filter((r) => PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES.includes(r.status))
         .reduce((sum, r) => sum + r.items.filter((i) => String(i.bill) === billKey).reduce((t, i) => t + i.amount, 0), 0);
       return [
         billKey,
         {
           purchaseOrderRefs: (bill.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
           goodsReceiptRefs: (bill.goodsReceipts || []).map((id) => pick(receipts, id)).filter(Boolean),
-          paymentRequestRefs: own.map((r) => ({
-            id: String(r._id),
-            transactionNumber: r.transactionNumber,
-            status: r.status,
-            amount: r.items.filter((i) => String(i.bill) === billKey).reduce((t, i) => t + i.amount, 0),
-          })),
+          paymentRequestRefs: paymentRequestRefs.get(billKey) || [],
           returnRefs: returns
             .filter((r) => String(r.bill) === billKey)
             .map(({ _id, bill: ignored, ...rest }) => ({ id: String(_id), ...rest })),
@@ -1504,6 +1517,7 @@ const addPurchaseBillAttachments = async (billId, files, kind, site) => {
 
 module.exports = {
   toView,
+  paymentRequestRefsOf,
   getPurchaseBillById,
   createPurchaseBill,
   previewPurchaseBill,

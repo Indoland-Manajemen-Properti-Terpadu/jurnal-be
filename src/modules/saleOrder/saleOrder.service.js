@@ -5,6 +5,7 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { SaleOrder } = require('./saleOrder.model');
 const { ORDER_STATUS, ORDER_ACTION } = require('./saleOrder.constant');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
 const {
   INVOICEABLE_STATUSES,
   assertTransition,
@@ -21,7 +22,6 @@ const { buildUpdateSet, jakartaToday, addDays } = require('../saleQuote/saleQuot
 const { SaleQuote } = require('../saleQuote/saleQuote.model');
 const { QUOTE_STATUS } = require('../saleQuote/saleQuote.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
-const { renderDocument, toPdfBuffer } = require('../purchase/purchase.print');
 const {
   resolveRecipients,
   RESEND_MIN_SECONDS,
@@ -31,7 +31,7 @@ const {
 const { describeEmailError } = require('../sale/sale.email');
 const { assertEmailConfigured } = require('../sale/saleDocument.email');
 const { attachRefs } = require('../sale/saleDocument.refs');
-const { buildOrderDocument } = require('./saleOrder.print');
+const { buildOrderPdfHtml, orderPdfFooter } = require('./saleOrder.print');
 const { buildOrderEmail } = require('./saleOrder.email');
 const settingService = require('../setting/setting.service');
 const {
@@ -289,10 +289,19 @@ const transition = async (orderId, action, to, fields, site, userId) => {
 /** @returns {Promise<{buffer: Buffer, filename: string}>} */
 const printSaleOrder = async (orderId, site) => {
   const [doc, precision] = await Promise.all([getSaleOrderById(orderId, site), settingService.getDecimalPrecision(site)]);
-  const html = renderDocument(buildOrderDocument(doc, precision));
+  const printedAt = moment.tz(APP_TIMEZONE);
+  const html = buildOrderPdfHtml(doc, precision);
   // numbers can hold `/` (SO/2026/11/0001), which does not belong in a file name
   const filename = `pesanan-${doc.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`;
-  return { buffer: await toPdfBuffer(html), filename };
+  try {
+    const buffer = await htmlToPdf(html, {
+      margin: { top: '0mm', right: '0mm', bottom: '27mm', left: '0mm' },
+      footerTemplate: orderPdfFooter(doc.transactionNumber, printedAt),
+    });
+    return { buffer, filename };
+  } catch {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
+  }
 };
 
 /** Email the order PDF to `recipients`. Throws on any failure; the callers decide whether that is fatal. */

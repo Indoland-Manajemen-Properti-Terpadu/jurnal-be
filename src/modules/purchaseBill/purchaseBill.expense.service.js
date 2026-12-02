@@ -889,12 +889,13 @@ const expenseStatusLabel = (doc) => {
 };
 
 const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {}) => {
-  const [users, departments] = await Promise.all([
+  const [users, departments, paymentRequestRefs] = await Promise.all([
     eventUsers(docs),
     Department.find({ _id: { $in: docs.map((doc) => idOf(doc.department)).filter(Boolean) }, site })
       .setOptions({ autopopulate: false })
       .select('name')
       .lean(),
+    detailed ? Promise.resolve(null) : purchaseBillService.paymentRequestRefsOf(docs, site),
   ]);
   const departmentNames = new Map(departments.map((department) => [String(department._id), department.name]));
   const accountIds = docs
@@ -917,7 +918,9 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
     : false;
   return Promise.all(
     docs.map(async (doc) => {
-      const base = detailed ? await purchaseBillService.toView(doc, site) : doc.toJSON();
+      const base = detailed
+        ? await purchaseBillService.toView(doc, site)
+        : { ...doc.toJSON(), paymentRequestRefs: paymentRequestRefs.get(String(doc._id)) || [] };
       const usedApprovalIndexes = new Set();
       const expenseLog = (doc.expenseLog || []).map((entry) => {
         const approvalIndex =
