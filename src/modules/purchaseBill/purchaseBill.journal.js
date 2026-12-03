@@ -2,11 +2,21 @@ const { round } = require('../../utils/math');
 
 const cents = (value) => Math.round(value * 100);
 
+const billItemCost = (item) =>
+  round(item.amount - (item.capitalizeDiscount ? item.discountAmount || 0 : 0) + (item.freightAmount || 0), 2);
+
+/** A stocked line with a receipt needs the variance account when its billed cost differs from its accrual. */
+const hasInventoryPriceVariance = (items) =>
+  items.some((item) => {
+    const accrual = item.accrualCleared || 0;
+    return item.isInventory && accrual > 0 && round(billItemCost(item) - accrual, 2) !== 0;
+  });
+
 /**
  * Journal lines of a verified bill (one journal per document). Pure function: accounts are already resolved.
  *
- *   Dr expense / inventory      cost of the item on this bill (with its freight), less what the receipt already accrued
- *                               (the difference is a price difference and may be a credit)
+ *   Dr expense / inventory      cost that is not covered by a receipt
+ *   Dr/Cr purchase price variance for a stocked item when its bill differs from the receipt accrual
  *   Dr unbilled payable         the accrual that the receipt posted for the billed quantity
  *   Dr input VAT                tax of the item
  *     Cr accounts payable       final amount (total - withholding)
@@ -19,8 +29,9 @@ const cents = (value) => Math.round(value * 100);
  * `finalAmount = subtotal - discount + tax - retention - withholding`.
  * @param {Object} params
  * @param {Array<{expenseAccount, taxAccount, amount: number, discountAmount: number, freightAmount?: number, taxAmount: number,
- *   capitalizeDiscount: boolean, accrualCleared: number}>} params.items
- * @param {Object} params.accounts - `{ payable, discount, withholding, accrual, retention }` (`null` when not needed)
+ *   capitalizeDiscount: boolean, isInventory: boolean, accrualCleared: number}>} params.items
+ * @param {Object} params.accounts - `{ payable, discount, withholding, accrual, retention, inventoryPriceAdjustment }`
+ *   (`null` when not needed)
  * @param {Object} params.amounts - `{ withholdingAmount, retentionAmount, finalAmount }`
  * @param {string} params.description
  * @returns {Array<{account, description, debit: number, credit: number}>}
@@ -42,10 +53,17 @@ const buildBillJournalLines = ({ items, accounts, amounts, description }) => {
   items.forEach((item) => {
     const discount = item.discountAmount || 0;
     // the freight of the line belongs to its cost, like the receipt booked it
-    const cost = round(item.amount - (item.capitalizeDiscount ? discount : 0) + (item.freightAmount || 0), 2);
+    const cost = billItemCost(item);
     if (!item.capitalizeDiscount) expensedDiscount = round(expensedDiscount + discount, 2);
     const accrual = item.accrualCleared || 0;
-    post(item.expenseAccount, round(cost - accrual, 2), 'beban/persediaan');
+    // A receipt has already posted the stocked value to inventory and the stock ledger. Keep its value there;
+    // book a later vendor-price difference to the same purchase variance account used by PO price changes.
+    const costAccount = item.isInventory && accrual > 0 ? accounts.inventoryPriceAdjustment : item.expenseAccount;
+    post(
+      costAccount,
+      round(cost - accrual, 2),
+      item.isInventory && accrual > 0 ? 'penyesuaian harga persediaan' : 'beban/persediaan'
+    );
     post(accounts.accrual, accrual, 'hutang belum ditagih');
     post(item.taxAccount, item.taxAmount || 0, 'PPN masukan');
   });
@@ -71,4 +89,4 @@ const buildBillJournalLines = ({ items, accounts, amounts, description }) => {
   return lines;
 };
 
-module.exports = { buildBillJournalLines };
+module.exports = { buildBillJournalLines, hasInventoryPriceVariance };

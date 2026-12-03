@@ -22,7 +22,7 @@ const {
   PRICE_TOLERANCE_PERCENT,
   VARIANCE_TYPE,
 } = require('./purchaseBill.constant');
-const { buildBillJournalLines } = require('./purchaseBill.journal');
+const { buildBillJournalLines, hasInventoryPriceVariance } = require('./purchaseBill.journal');
 const { findTotalVariance, displayStatusOf } = require('./purchaseBill.calc');
 const { jakartaDay } = require('./purchaseBill.aging');
 const { checkBillLines, sourceTermOf } = require('./purchaseBill.sources');
@@ -691,8 +691,14 @@ const syncFullyPrepaidNoReceipt = (billItems, docs, sign) => {
   });
 };
 
-const resolveBillAccounts = async (bill, vendor, { itemAccounts, expensedDiscount, accrued }, site) => ({
+const resolveBillAccounts = async (
+  bill,
+  vendor,
+  { itemAccounts, expensedDiscount, accrued, inventoryPriceAdjustment },
+  site
+) => ({
   items: itemAccounts,
+  inventoryPriceAdjustment,
   payable:
     idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
     (await common.getMappedAccount(site, 'accounts_payable')),
@@ -844,10 +850,29 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
     ),
     2
   );
+  const journalItems = bill.items.map((item, index) => ({
+    expenseAccount: itemAccounts[index].expenseAccount,
+    isInventory: itemAccounts[index].isInventory,
+    taxAccount: itemAccounts[index].taxAccount,
+    amount: item.amount,
+    discountAmount: item.discountAmount,
+    freightAmount: item.freightAmount || 0,
+    taxAmount: item.taxAmount,
+    capitalizeDiscount: !!(itemAccounts[index].isInventory || itemAccounts[index].capitalizeDiscount),
+    accrualCleared: item.accrualCleared,
+  }));
+  const inventoryPriceAdjustment = hasInventoryPriceVariance(journalItems)
+    ? await common.getMappedAccount(site, 'purchase_inventory_adjustment')
+    : null;
   const accounts = await resolveBillAccounts(
     bill,
     vendor,
-    { itemAccounts, expensedDiscount, accrued: cleared.some((amount) => amount > 0) },
+    {
+      itemAccounts,
+      expensedDiscount,
+      accrued: cleared.some((amount) => amount > 0),
+      inventoryPriceAdjustment,
+    },
     site
   );
   const description = `Faktur pembelian ${bill.transactionNumber}${
@@ -856,16 +881,7 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
   let transactionDetail;
   try {
     transactionDetail = buildBillJournalLines({
-      items: bill.items.map((item, index) => ({
-        expenseAccount: accounts.items[index].expenseAccount,
-        taxAccount: accounts.items[index].taxAccount,
-        amount: item.amount,
-        discountAmount: item.discountAmount,
-        freightAmount: item.freightAmount || 0,
-        taxAmount: item.taxAmount,
-        capitalizeDiscount: !!(accounts.items[index].isInventory || accounts.items[index].capitalizeDiscount),
-        accrualCleared: item.accrualCleared,
-      })),
+      items: journalItems,
       accounts,
       amounts: bill,
       description,
