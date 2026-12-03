@@ -1,6 +1,9 @@
 const { buildPurchaseRequestHtml } = require('../../../src/modules/purchaseRequest/purchaseRequest.pdf');
+const { buildProcurementHtml } = require('../../../src/modules/purchaseRequest/purchaseRequest.procurement.pdf');
 const { buildReceiptHtml } = require('../../../src/modules/goodsReceipt/goodsReceipt.pdf');
 const { buildBillHtml } = require('../../../src/modules/purchaseBill/purchaseBill.pdf');
+const { buildPaymentRequestHtml } = require('../../../src/modules/purchasePayment/paymentRequest.pdf');
+const { buildPaymentVoucherHtml } = require('../../../src/modules/purchasePayment/purchasePayment.pdf');
 const { toneOf } = require('../../../src/modules/purchase/purchase.statusTone');
 const L = require('../../../src/modules/purchase/purchase.pdfLayout');
 
@@ -194,6 +197,111 @@ describe('bill PDF', () => {
     });
     expect(html).toContain('Tanpa PO');
     expect(html).toContain('PP/2026/11/0001 · Dibayar · Rp 1.010.100');
+  });
+});
+
+describe('procurement PDF', () => {
+  test('compares vendor quotations and marks the selected vendor', () => {
+    const request = {
+      transactionNumber: 'FPPBJ/2026/12/0001',
+      transactionDate: '2026-12-01',
+      purpose: 'Pengadaan kertas',
+      items: [{ _id: 'item-1', description: 'Kertas A4', quantity: 10, unit: { name: 'rim' } }],
+      procurement: {
+        route: 'BIDDING',
+        winner: 'vendor-1',
+        quotes: [
+          {
+            _id: 'quote-1',
+            vendor: { _id: 'vendor-1', companyName: 'PT Alfa' },
+            quotationNumber: 'Q-1',
+            lines: [{ requestItem: 'item-1', unitPrice: 10000, tax: { rate: 11 } }],
+          },
+        ],
+      },
+    };
+    const html = buildProcurementHtml({
+      request,
+      procurementView: {
+        biddingNumber: 'BID/2026/12/0001',
+        statusLabel: 'Disetujui',
+        precision: 0,
+        estimatedValue: 111000,
+        quotes: [{ id: 'quote-1', subtotal: 100000, discountAmount: 0, taxAmount: 11000, total: 111000, score: 4.2 }],
+      },
+      company,
+      departmentName: 'Umum',
+      precision: 0,
+    });
+    expect(html).toContain('DOKUMEN PENGADAAN');
+    expect(html).toContain('BID/2026/12/0001');
+    expect(html).toContain('PT Alfa');
+    expect(html).toContain('VENDOR TERPILIH');
+    expect(html).toContain('Q-1');
+    expect(html).toContain('Rp 111.000');
+  });
+});
+
+describe('payment request PDF', () => {
+  test('shows the DP source, vendor bank account and requested amount', () => {
+    const html = buildPaymentRequestHtml({
+      request: {
+        transactionNumber: 'PP/2026/12/0001',
+        transactionDate: '2026-12-02',
+        kind: 'DP',
+        status: 'APPROVED',
+        statusLabel: 'Menunggu PV',
+        amount: 500000,
+      },
+      company,
+      vendor: { companyName: 'PT Alfa' },
+      purchaseOrderRef: { transactionNumber: 'PO/2026/12/0001' },
+      vendorBankAccounts: [
+        {
+          vendor: 'vendor-1',
+          vendorName: 'PT Alfa',
+          bankAccounts: [{ bankName: 'BCA', accountNumber: '123', accountHolder: 'PT Alfa' }],
+        },
+      ],
+      createdBy: { name: 'Andi' },
+      precision: 0,
+    });
+    expect(html).toContain('PERMINTAAN PEMBAYARAN');
+    expect(html).toContain('PO/2026/12/0001');
+    expect(html).toContain('BCA · 123 · a.n. PT Alfa');
+    expect(html).toContain('Rp 500.000');
+    expect(html).toContain('Diajukan oleh');
+  });
+});
+
+describe('payment voucher PDF', () => {
+  test('shows source and target accounts, payment method and signatures', () => {
+    const html = buildPaymentVoucherHtml({
+      payment: {
+        transactionNumber: 'PV/2026/12/0001',
+        transactionDate: '2026-12-02',
+        paidAt: '2026-12-03',
+        status: 'PAID',
+        totalAmount: 100000,
+        paymentMethod: { name: 'Transfer bank' },
+        referenceNumber: 'TRX-1',
+      },
+      company,
+      vendor: { companyName: 'PT Alfa' },
+      rows: [{ description: 'Pembayaran faktur DP FKT/2026/12/0001', amount: 100000 }],
+      destinationAccount: { accountNumber: '1-10600', name: 'Bank Operasional' },
+      vendorBankAccounts: [{ bankName: 'BCA', accountNumber: '123', accountHolder: 'PT Alfa' }],
+      createdBy: { name: 'Andi' },
+      approvedBy: [{ id: 'u2', name: 'Maya', title: 'Finance' }],
+      paidBy: { name: 'Rudi' },
+      precision: 0,
+    });
+    expect(html).toContain('Pembayaran faktur DP FKT/2026/12/0001');
+    expect(html).toContain('Transfer bank');
+    expect(html).toContain('1-10600 · Bank Operasional');
+    expect(html).toContain('BCA · 123 · a.n. PT Alfa');
+    expect(html).toContain('Disetujui oleh');
+    expect(html).toContain('Dibayar oleh');
   });
 });
 

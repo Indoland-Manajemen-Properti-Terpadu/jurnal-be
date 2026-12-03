@@ -74,7 +74,8 @@ const taxLabelOf = (taxRates = []) => {
  * @param {string} [data.requestNumber] - the purchase request (FPPBJ) it came from
  * @param {Array<number>} [data.taxRates] - rate of the taxes of the lines, for the tax label
  * @param {{name: string, title?: string}} [data.createdBy]
- * @param {string} [data.approverTitle] - role of the last approver of the procurement ("Building Manager")
+ * @param {{name?: string, title?: string}} [data.approvedBy] - last approver of the procurement
+ * @param {string} [data.approverTitle] - legacy title of the last approver
  * @param {number} data.precision
  * @returns {string}
  */
@@ -86,6 +87,7 @@ const buildPurchaseOrderHtml = ({
   requestNumber,
   taxRates = [],
   createdBy,
+  approvedBy,
   approverTitle,
   precision,
 }) => {
@@ -96,6 +98,16 @@ const buildPurchaseOrderHtml = ({
   const dpp = (order.subtotal || 0) - (order.discountAmount || 0);
   const companyName = company.name || 'Perusahaan';
   const snapshot = order.termSnapshot;
+  const retentionAmount =
+    Number(order.retention && order.retention.totalAmount) ||
+    items.reduce((sum, item) => sum + Number((item.schedule && item.schedule.retentionAmount) || 0), 0);
+  let retentionDuration = order.retention && order.retention.maintenanceDuration;
+  if (retentionDuration == null) retentionDuration = order.retention && order.retention.maintenanceMonths;
+  if (retentionDuration == null) retentionDuration = snapshot && snapshot.maintenanceDuration;
+  if (retentionDuration == null) retentionDuration = snapshot && snapshot.maintenanceMonths;
+  const retentionUnit =
+    (order.retention && order.retention.maintenanceUnit) || (snapshot && snapshot.maintenanceUnit) || 'month';
+  const retentionUnitLabel = { day: 'hari', month: 'bulan', year: 'tahun' }[retentionUnit] || 'bulan';
 
   const otherCard = isService
     ? L.card({
@@ -172,13 +184,26 @@ const buildPurchaseOrderHtml = ({
       ${L.sumRows(totals)}
       ${L.grand(`Total ${docLabel}`, money(order.total))}
       ${order.advanceAmount > 0 ? L.sumRows([['Uang muka (DP)', money(order.advanceAmount)]]) : ''}
+      ${snapshot && snapshot.hasRetention ? L.sumRows([['Total retensi', money(retentionAmount)]]) : ''}
+      ${
+        snapshot && snapshot.hasRetention && retentionDuration != null
+          ? L.sumRows([['Masa pemeliharaan', `${retentionDuration} ${retentionUnitLabel}`]])
+          : ''
+      }
     </div>
   </div>
-  ${L.signatures([
-    { caption: 'Dibuat oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
-    { caption: 'Disetujui oleh', title: approverTitle },
-    { caption: 'Diterima vendor', name: vendor.pic, title: vendor.name },
-  ])}`);
+  ${L.signatures(
+    [
+      { caption: 'Dibuat oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
+      {
+        caption: 'Disetujui oleh',
+        name: approvedBy && approvedBy.name,
+        title: (approvedBy && approvedBy.title) || approverTitle,
+      },
+      { caption: 'Diterima vendor', name: vendor.pic, title: vendor.name },
+    ],
+    { compact: true }
+  )}`);
 };
 
 /** Footer of every page of the order. */

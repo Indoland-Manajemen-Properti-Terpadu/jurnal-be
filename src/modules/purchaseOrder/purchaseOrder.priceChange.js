@@ -12,13 +12,13 @@ const common = require('../purchase/purchase.common');
 const approvalService = require('../approval/approval.service');
 const approvalEngine = require('../approval/approval.engine');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
-const { proportionalAmount } = require('../purchase/purchase.calc');
 const journalService = require('../journal/journal.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
+const { unbilledPriceAdjustmentOf } = require('./purchaseOrder.priceChange.calc');
 
 const APPROVAL_KEY = 'PURCHASE_PRICE_CHANGE';
 const PRICE_CHANGE_STATUS = { PENDING: 'PENDING_APPROVAL', APPROVED: 'APPROVED', REJECTED: 'REJECTED' };
@@ -215,7 +215,7 @@ const postPriceAdjustmentEntries = async ({ entries, order, site, actor, session
   return journal;
 };
 
-const priceAdjustmentJournal = async (change, order, site, actor, session) => {
+const priceAdjustmentJournal = async (change, order, site, actor, session, previousAccrualByItem) => {
   const receipts = await GoodsReceipt.find({
     site,
     purchaseOrder: order._id,
@@ -229,13 +229,10 @@ const priceAdjustmentJournal = async (change, order, site, actor, session) => {
   const entries = change.items.map((changeItem) => {
     const item = order.items.id(changeItem.purchaseOrderItem);
     if (!item) throw new ApiError(httpStatus.CONFLICT, 'Item PO/SPK perubahan harga tidak ditemukan');
-    const qty = Math.max(0, Number(item.receivedQty || 0) - Number(item.clearedQty || 0));
-    changeItem.unbilledReceivedQty = qty;
-    const received = proportionalAmount(item.amount + (item.freightAmount || 0), item.quantity, item.receivedQty || 0);
-    const cleared = proportionalAmount(item.amount + (item.freightAmount || 0), item.quantity, item.clearedQty || 0);
-    const currentUnbilled = round((item.accruedAmount || 0) - (item.accrualClearedAmount || 0), 2);
-    const newUnbilled = Math.max(0, round(received - cleared, 2));
-    return { item, qty, amount: round(newUnbilled - currentUnbilled, 2) };
+    const previous = previousAccrualByItem.get(String(item._id)) || item;
+    const adjustment = unbilledPriceAdjustmentOf(item, previous);
+    changeItem.unbilledReceivedQty = adjustment.qty;
+    return { item, ...adjustment };
   });
   return postPriceAdjustmentEntries({
     entries,
@@ -251,6 +248,7 @@ const priceAdjustmentJournal = async (change, order, site, actor, session) => {
 };
 
 const applyApprovedPrices = async (change, order, site, actor, session) => {
+  const previousAccrualByItem = new Map();
   change.items.forEach((line) => {
     const item = order.items.id(line.purchaseOrderItem);
     if (!item || Number(item.unitPrice) !== Number(line.previousUnitPrice)) {
@@ -259,6 +257,12 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
         'Harga PO/SPK berubah setelah pengajuan dibuat; ajukan perubahan harga kembali'
       );
     }
+    previousAccrualByItem.set(String(item._id), {
+      receivedQty: item.receivedQty,
+      clearedQty: item.clearedQty,
+      accruedAmount: item.accruedAmount,
+      accrualClearedAmount: item.accrualClearedAmount,
+    });
     item.unitPrice = line.newUnitPrice;
   });
   const priced = await common.priceDocument(
@@ -310,7 +314,7 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
     order.items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),
     precision
   );
-  const journal = await priceAdjustmentJournal(change, order, site, actor, session);
+  const journal = await priceAdjustmentJournal(change, order, site, actor, session, previousAccrualByItem);
   if (journal) change.journalTransaction = journal._id;
   order.updatedBy = actorIdOf(actor);
   change.status = PRICE_CHANGE_STATUS.APPROVED;

@@ -1,5 +1,4 @@
 const httpStatus = require('http-status');
-const moment = require('moment-timezone');
 const mongoose = require('mongoose');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
@@ -8,8 +7,11 @@ const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { REORDER_INVALID_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { buildPurchaseOrderHtml } = require('../purchaseOrder/purchaseOrder.pdf');
 const { buildPurchaseRequestHtml } = require('../purchaseRequest/purchaseRequest.pdf');
+const { buildProcurementHtml } = require('../purchaseRequest/purchaseRequest.procurement.pdf');
 const { buildReceiptHtml } = require('../goodsReceipt/goodsReceipt.pdf');
 const { buildBillHtml } = require('../purchaseBill/purchaseBill.pdf');
+const { buildPaymentRequestHtml } = require('../purchasePayment/paymentRequest.pdf');
+const { buildPaymentVoucherHtml } = require('../purchasePayment/purchasePayment.pdf');
 const { PAGE_MARGIN, pageFooter } = require('./purchase.pdfLayout');
 const { usersOf, refsOf, pick } = require('./purchase.refs');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
@@ -21,6 +23,8 @@ const { BILL_DISPLAY_STATUS_LABEL } = require('../purchaseBill/purchaseBill.cons
 const { billRemaining, displayStatusOf } = require('../purchaseBill/purchaseBill.calc');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { Account } = require('../account/account.model');
+const { sourceStageOfBill } = require('../purchasePayment/paymentRequest.vouchers');
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -30,19 +34,11 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const { formatMoney } = require('../../utils/money');
 const settingService = require('../setting/setting.service');
 const companyProfileService = require('../companyProfile/companyProfile.service');
 
-/** Money formatter of the site's decimal precision (Settings > General). */
-const moneyOf = async (site) => {
-  const precision = await settingService.getDecimalPrecision(site);
-  return (value) => formatMoney(value, precision);
-};
-const day = (value) => (value ? moment(value).format('DD/MM/YYYY') : '-');
 /** A document number usable in a file name (numbers such as `PO/2026/11/0001` hold slashes). */
 const fileSafe = (value) => String(value || '').replace(/[^A-Za-z0-9._-]+/g, '-');
-const nameOf = (contact) => (contact ? contact.companyName || contact.displayName || '' : '');
 
 /**
  * HTML of a purchase document. Everything that comes from data is escaped.
@@ -147,9 +143,6 @@ const vendorBlock = (contact) => {
   };
 };
 
-/** Role of the approval of the last level of a document (the procurement), e.g. "Building Manager". */
-const lastApproverTitle = (doc) => (lastApproval(doc) || {}).title || '';
-
 /**
  * PDF of a purchase order (PO) or work order (SPK), laid out like the prototype's print.
  * @returns {Promise<{buffer: Buffer, filename: string}>}
@@ -161,7 +154,7 @@ const printPurchaseOrder = async (orderId, site) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK pesan ulang belum berlaku');
   }
   const warehouse = po.warehouse && typeof po.warehouse === 'object' ? po.warehouse : null;
-  const [precision, company, request, users] = await Promise.all([
+  const [precision, company, request] = await Promise.all([
     settingService.getDecimalPrecision(site),
     companyOf(site),
     po.purchaseRequest
@@ -170,8 +163,9 @@ const printPurchaseOrder = async (orderId, site) => {
           .select('transactionNumber approvals approvalPlan')
           .lean()
       : null,
-    usersOf([po.createdBy, warehouse && warehouse.picUserId]),
   ]);
+  const approval = lastApproval(po.reorder ? po : request);
+  const users = await usersOf([po.createdBy, warehouse && warehouse.picUserId, approval && approval.by]);
   const shipTo = warehouse
     ? {
         name: warehouse.name,
@@ -191,11 +185,33 @@ const printPurchaseOrder = async (orderId, site) => {
     requestNumber: request && request.transactionNumber,
     taxRates: po.items.map((i) => i.tax && i.tax.rate),
     createdBy: pick(users, po.createdBy),
-    approverTitle: lastApproverTitle(po.reorder ? po : request),
+    approvedBy: approval && pick(users, approval.by) ? { ...pick(users, approval.by), title: approval.title } : null,
     precision,
   });
   const buffer = await renderLayoutPdf(html, order.transactionNumber);
   return { buffer, filename: `${po.isService ? 'spk' : 'po'}-${fileSafe(po.transactionNumber)}.pdf` };
+};
+
+/**
+ * PDF of the vendor quotations and comparison in a procurement (BID) attached to an FPPBJ.
+ * @returns {Promise<{buffer: Buffer, filename: string}>}
+ */
+const printPurchaseProcurement = async (requestId, site, actor) => {
+  // required here: the request service calls the order service, which imports this module's neighbours
+  // eslint-disable-next-line global-require
+  const requestService = require('../purchaseRequest/purchaseRequest.service');
+  const doc = await requestService.getVisibleRequest(requestId, site, actor);
+  const [view, company] = await Promise.all([requestService.toView(doc, actor, site), companyOf(site)]);
+  const biddingNumber = view.procurementView.biddingNumber || doc.transactionNumber.replace(/^[^/-]+/, 'BID');
+  const html = buildProcurementHtml({
+    request: doc.toObject(),
+    procurementView: view.procurementView,
+    company,
+    departmentName: doc.department && doc.department.name,
+    precision: view.procurementView.precision,
+  });
+  const buffer = await renderLayoutPdf(html, biddingNumber);
+  return { buffer, filename: `pengadaan-${fileSafe(biddingNumber)}.pdf` };
 };
 
 /**
@@ -228,6 +244,35 @@ const printPurchaseRequest = async (requestId, site, actor) => {
     buffer: await renderLayoutPdf(html, doc.transactionNumber),
     filename: `fppbj-${fileSafe(doc.transactionNumber)}.pdf`,
   };
+};
+
+/**
+ * PDF of a payment request (DP or settlement).
+ * @returns {Promise<{buffer: Buffer, filename: string}>}
+ */
+const printPaymentRequest = async (requestId, site, actor) => {
+  // required here: the payment request service imports this module's neighbours
+  // eslint-disable-next-line global-require
+  const paymentRequestService = require('../purchasePayment/paymentRequest.service');
+  const doc = await paymentRequestService.getPaymentRequestById(requestId, site);
+  const [view, company] = await Promise.all([paymentRequestService.toView(doc, actor, site), companyOf(site)]);
+  const approval = lastApproval(doc);
+  const users = await usersOf([doc.createdBy, approval && approval.by]);
+  const vendor = doc.vendor && typeof doc.vendor === 'object' ? doc.vendor : {};
+  const html = buildPaymentRequestHtml({
+    request: { ...doc.toObject(), ...view },
+    company,
+    vendor,
+    purchaseOrderRef: view.purchaseOrderRef,
+    itemRefs: view.itemRefs,
+    vendorBankAccounts: view.vendorBankAccounts,
+    createdBy: pick(users, doc.createdBy),
+    approvedBy: approval && pick(users, approval.by) ? { ...pick(users, approval.by), title: approval.title } : null,
+    files: fileNames(doc.attachments),
+    precision: await settingService.getDecimalPrecision(site),
+  });
+  const buffer = await renderLayoutPdf(html, doc.transactionNumber);
+  return { buffer, filename: `payment-request-${fileSafe(doc.transactionNumber)}.pdf` };
 };
 
 /**
@@ -330,50 +375,80 @@ const printPurchaseBill = async (billId, site) => {
 const printPurchasePayment = async (paymentId, site) => {
   const payment = await PurchasePayment.findOne({ _id: paymentId, site });
   if (!payment) throw new ApiError(httpStatus.NOT_FOUND, 'Payment voucher tidak ditemukan');
-  const money = await moneyOf(site);
-  const bills = await PurchaseBill.find({ _id: { $in: payment.items.filter((i) => i.bill).map((i) => i.bill) }, site });
+  const billIds = payment.items.filter((i) => i.bill).map((i) => i.bill);
+  const bills = await PurchaseBill.find({ _id: { $in: billIds }, site })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber vendorInvoiceNumber dueDate items.purchaseOrder items.purchaseOrderItem')
+    .lean();
   const billOf = new Map(bills.map((b) => [String(b._id), b]));
-  const orders = await PurchaseOrder.find({
-    _id: { $in: payment.items.filter((i) => i.purchaseOrder).map((i) => i.purchaseOrder) },
-    site,
-  });
+  const orderIds = [
+    ...new Set(
+      [
+        ...payment.items.filter((i) => i.purchaseOrder).map((i) => i.purchaseOrder),
+        ...bills.flatMap((bill) => (bill.items || []).map((item) => item.purchaseOrder)),
+      ]
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const orders = await PurchaseOrder.find({ _id: { $in: orderIds }, site })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber items._id items.schedule')
+    .lean();
   const orderOf = new Map(orders.map((o) => [String(o._id), o]));
 
-  const rows = payment.items.map((item, index) => {
+  const rows = payment.items.map((item) => {
     const bill = item.bill && billOf.get(String(item.bill));
     const order = item.purchaseOrder && orderOf.get(String(item.purchaseOrder));
-    return [
-      String(index + 1),
-      bill ? `Pelunasan ${bill.transactionNumber}` : `Uang muka ${order ? order.transactionNumber : ''}`,
-      bill ? bill.vendorInvoiceNumber || '-' : '-',
-      bill ? day(bill.dueDate) : '-',
-      money(item.amount),
-    ];
+    const stage = bill ? sourceStageOfBill(bill, orderOf) : null;
+    return {
+      description: bill
+        ? `${stage === 'ADVANCE' ? 'Pembayaran faktur DP' : 'Pembayaran faktur'} ${bill.transactionNumber}`
+        : `Uang muka ${order ? order.transactionNumber : ''}`,
+      vendorInvoiceNumber: bill ? bill.vendorInvoiceNumber || '-' : '-',
+      dueDate: bill && bill.dueDate,
+      amount: item.amount,
+    };
   });
-  const html = renderDocument({
-    title: 'Payment Voucher',
-    number: payment.transactionNumber,
-    party: ['Dibayarkan kepada', nameOf(payment.vendor)],
-    meta: [
-      ['Tanggal', day(payment.transactionDate)],
-      ['Metode pembayaran', (payment.paymentMethod && payment.paymentMethod.name) || '-'],
-      ['No. referensi', payment.referenceNumber || '-'],
-    ],
-    columns: [
-      { label: 'No', align: 'center' },
-      { label: 'Keterangan' },
-      { label: 'No. faktur vendor' },
-      { label: 'Jatuh tempo' },
-      { label: 'Dibayar', align: 'right' },
-    ],
+  const [company, destinationAccount, approvalRequests] = await Promise.all([
+    companyOf(site),
+    payment.depositAccount
+      ? Account.findOne({ _id: payment.depositAccount, site })
+          .setOptions({ autopopulate: false })
+          .select('accountNumber name')
+          .lean()
+      : null,
+    PurchasePaymentRequest.find({ _id: { $in: payment.paymentRequests }, site })
+      .setOptions({ autopopulate: false })
+      .select('approvals approvalPlan')
+      .lean(),
+  ]);
+  const approverIds = approvalRequests.flatMap((request) => (request.approvals || []).map((entry) => entry.by));
+  const users = await usersOf([payment.createdBy, payment.paidBy, ...approverIds]);
+  const approvers = approvalRequests
+    .map((request) => {
+      const approval = lastApproval(request);
+      const approver = approval && pick(users, approval.by);
+      return approver ? { ...approver, title: approval.title } : null;
+    })
+    .filter(Boolean);
+  const vendor = payment.vendor && typeof payment.vendor === 'object' ? payment.vendor : {};
+  const html = buildPaymentVoucherHtml({
+    payment: payment.toObject(),
+    company,
+    vendor,
     rows,
-    totals: [
-      ['Total dibayar', money(payment.totalAmount)],
-      ['Biaya admin', money(payment.adminFee)],
-    ],
-    memo: payment.memo,
+    destinationAccount,
+    vendorBankAccounts: vendor.bankAccounts || [],
+    createdBy: pick(users, payment.createdBy),
+    approvedBy: approvers,
+    paidBy: pick(users, payment.paidBy),
+    precision: await settingService.getDecimalPrecision(site),
   });
-  return { buffer: await toPdfBuffer(html), filename: `payment-voucher-${fileSafe(payment.transactionNumber)}.pdf` };
+  return {
+    buffer: await renderLayoutPdf(html, payment.transactionNumber),
+    filename: `payment-voucher-${fileSafe(payment.transactionNumber)}.pdf`,
+  };
 };
 
 module.exports = {
@@ -381,7 +456,9 @@ module.exports = {
   renderDocument,
   toPdfBuffer,
   printPurchaseOrder,
+  printPurchaseProcurement,
   printPurchaseRequest,
+  printPaymentRequest,
   printGoodsReceipt,
   printPurchaseBill,
   printPurchasePayment,

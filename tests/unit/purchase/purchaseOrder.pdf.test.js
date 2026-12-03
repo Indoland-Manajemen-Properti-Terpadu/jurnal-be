@@ -85,6 +85,32 @@ describe('buildPurchaseOrderHtml', () => {
     expect(html).toContain('Total SPK');
   });
 
+  test('an SPK prints the retention amount, maintenance period and approver name', () => {
+    const html = buildPurchaseOrderHtml({
+      order: {
+        ...order,
+        isService: true,
+        retention: { totalAmount: 7500000, maintenanceDuration: 6, maintenanceUnit: 'month' },
+        termSnapshot: {
+          name: 'Termin',
+          hasRetention: true,
+          retentionPercent: 5,
+          maintenanceDuration: 6,
+          maintenanceUnit: 'month',
+        },
+      },
+      approvedBy: { name: 'Budi', title: 'Building Manager' },
+      precision: 0,
+    });
+    expect(html).toContain('Total retensi');
+    expect(html).toContain('Rp 7.500.000');
+    expect(html).toContain('Masa pemeliharaan');
+    expect(html).toContain('6 bulan');
+    expect(html).toContain('Budi');
+    expect(html).toContain('Building Manager');
+    expect(html).toContain('signs compact');
+  });
+
   test('the footer numbers the pages and names the order', () => {
     const footer = buildPurchaseOrderFooter(order, new Date('2026-11-04T03:00:00Z'));
     expect(footer).toContain('Dicetak 4 Nov 2026 dari Jurnal Accounting');

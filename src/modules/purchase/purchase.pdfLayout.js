@@ -109,6 +109,12 @@ const STYLES = `
   .grand-wrap { display: flex; justify-content: flex-end; margin-top: 4mm; }
   .grand-wrap .grand { min-width: 44%; white-space: nowrap; gap: 10mm; }
   .signs { display: grid; gap: 8mm; margin-top: 10mm; break-inside: avoid; }
+  .signs.compact { gap: 4mm; margin-top: 5mm; }
+  .signs.compact .sign-line { height: 9mm; margin-bottom: 1.5mm; }
+  .quote { margin-top: 6mm; padding: 4mm 5mm; border: 1px solid #d9e2ec; border-radius: 3mm; break-inside: avoid; }
+  .quote.winner { border: 2px solid ${PDF_COLOR}; background: #f8fafc; }
+  .quote-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 5mm; }
+  .quote-total { color: #102a43; font-size: 16px; font-weight: 700; white-space: nowrap; }
   .sign-line { height: 15mm; border-bottom: 1px solid #9aa5b1; margin: 0 4mm 3mm 0; }
   .sign-name { font-weight: 700; font-size: 12.5px; color: #102a43; }
   .sign-title, .sign-date { color: #7b8794; margin-top: 1mm; }
@@ -214,8 +220,8 @@ const grand = (label, value) =>
  * The signatures, in as many columns as given.
  * @param {Array<{caption: string, name?: string, title?: string}>} people
  */
-const signatures = (people) =>
-  `<div class="signs" style="grid-template-columns: repeat(${people.length}, 1fr)">${people
+const signatures = (people, { compact = false } = {}) =>
+  `<div class="signs${compact ? ' compact' : ''}" style="grid-template-columns: repeat(${people.length}, 1fr)">${people
     .map(
       ({ caption, name, title }) => `<div>
       <div class="cap">${escapeHtml(caption)}</div>

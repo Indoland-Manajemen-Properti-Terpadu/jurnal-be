@@ -4,6 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const service = require('./paymentRequest.service');
+const { printPaymentRequest } = require('../purchase/purchase.print');
 
 const id = (req) => req.params.requestId;
 const view = (doc, req) => service.toView(doc, req.user, req.site.id);
@@ -28,6 +29,16 @@ module.exports.getVendorOptions = catchAsync(async (req, res) => {
 module.exports.getPaymentRequest = catchAsync(async (req, res) => {
   const doc = await service.getPaymentRequestById(id(req), req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Detail payment request berhasil diambil', await view(doc, req));
+});
+
+module.exports.printPaymentRequest = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printPaymentRequest(id(req), req.site.id, req.user);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
 });
 
 module.exports.updatePaymentRequest = catchAsync(async (req, res) => {
