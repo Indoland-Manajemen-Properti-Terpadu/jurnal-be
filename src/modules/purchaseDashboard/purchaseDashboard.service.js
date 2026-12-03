@@ -45,6 +45,7 @@ const {
   PAYMENT_REQUEST_STATUS,
   PAYMENT_REQUEST_KIND,
   PAYMENT_REQUEST_OPEN_STATUSES,
+  PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES,
 } = require('../purchasePayment/paymentRequest.constant');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PAYMENT_STATUS } = require('../purchasePayment/purchasePayment.constant');
@@ -351,7 +352,7 @@ const getActions = async (site, actor, now = new Date()) => {
 
   const held = new Map();
   payRequests
-    .filter((r) => r.kind === PAYMENT_REQUEST_KIND.SETTLEMENT && PAYMENT_REQUEST_OPEN_STATUSES.includes(r.status))
+    .filter((r) => r.kind === PAYMENT_REQUEST_KIND.SETTLEMENT && PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES.includes(r.status))
     .forEach((r) => (r.items || []).forEach((i) => held.set(String(i.bill), (held.get(String(i.bill)) || 0) + i.amount)));
   bills.forEach((b) => {
     if (b.status === BILL_STATUS.DRAFT && can(MENU.PURCHASE, UPDATE)) {

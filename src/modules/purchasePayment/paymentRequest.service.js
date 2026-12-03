@@ -14,6 +14,7 @@ const {
   PAYMENT_REQUEST_KIND_LABEL,
   PAYMENT_REQUEST_EDITABLE_STATUSES,
   PAYMENT_REQUEST_OPEN_STATUSES,
+  PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES,
   PAYMENT_REQUEST_CANCELLABLE_STATUSES,
 } = require('./paymentRequest.constant');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
@@ -135,7 +136,7 @@ const heldByBill = async (site, billIds, excludeId, session) => {
     site: toObjectId(site),
     deleted: false,
     kind: PAYMENT_REQUEST_KIND.SETTLEMENT,
-    status: { $in: PAYMENT_REQUEST_OPEN_STATUSES },
+    status: { $in: PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES },
     'items.bill': { $in: ids },
   };
   if (excludeId) match._id = { $ne: toObjectId(excludeId) };

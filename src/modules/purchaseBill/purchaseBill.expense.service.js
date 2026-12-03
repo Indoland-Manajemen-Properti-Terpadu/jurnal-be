@@ -17,6 +17,7 @@ const {
   EXPENSE_CATEGORIES,
   EXPENSE_PPH,
   EXPENSE_PPN_ACCOUNT_NUMBER,
+  isExpenseAccountSelectable,
   resolveExpensePayableAccountId,
   calculateExpense,
 } = require('./purchaseBill.expense');
@@ -84,9 +85,14 @@ const accountById = async (accountId, site, session) => {
 
 const assertExpenseAccount = async (accountId, site, session) => {
   const account = await accountById(accountId, site, session);
-  const accountNumber = String(account && account.accountNumber);
-  const blockedName = /penyusutan|amortisasi|diskon pembelian|retur pembelian/i.test(String(account && account.name));
-  if (!account || account.isArchived || isHeadAccount(account) || !/^[56]-/.test(accountNumber) || blockedName) {
+  if (
+    !isExpenseAccountSelectable({
+      accountNumber: account && account.accountNumber,
+      name: account && account.name,
+      isArchived: account && account.isArchived,
+      isHead: account ? isHeadAccount(account) : false,
+    })
+  ) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih akun daun kelompok 5 atau 6 yang bisa dipakai untuk biaya');
   }
   await assertPostableAccounts([account._id]);
@@ -195,8 +201,40 @@ const addEvent = (doc, action, actor, note = '') => {
   doc.expenseLog.push({ action, by: actor._id || actor.id, at: new Date(), note: String(note || '').trim() });
 };
 
+const assertNoActiveExpenseDuplicate = async ({ doc, vendorId, invoiceNumber, site, session }) => {
+  if (!invoiceNumber) return;
+
+  const filter = {
+    site,
+    type: BILL_TYPE.EXPENSE,
+    vendor: vendorId,
+    vendorInvoiceNumber: invoiceNumber,
+    expenseStage: { $nin: [EXPENSE_STAGE.REJECTED, EXPENSE_STAGE.CANCELLED] },
+    status: { $ne: BILL_STATUS.VOID },
+  };
+  if (doc._id) filter._id = { $ne: doc._id };
+
+  let query = PurchaseBill.findOne(filter).select('transactionNumber').setOptions({ autopopulate: false });
+  if (session) query = query.session(session);
+  const duplicate = await query;
+  if (duplicate) {
+    const message = `Nomor tagihan "${invoiceNumber}" sudah digunakan pada biaya ${duplicate.transactionNumber} untuk vendor ini`;
+    throw new ApiError(httpStatus.BAD_REQUEST, message, [
+      { field: 'vendorInvoiceNumber', code: 'DUPLICATE_VENDOR_INVOICE', message },
+    ]);
+  }
+};
+
 const saveDraftData = async (doc, data, site, actorId, session) => {
   const vendor = await assertVendor(data.vendor, site, session);
+  const vendorInvoiceNumber = String(data.vendorInvoiceNumber || '').trim();
+  await assertNoActiveExpenseDuplicate({
+    doc,
+    vendorId: vendor._id,
+    invoiceNumber: vendorInvoiceNumber,
+    site,
+    session,
+  });
   const department = await assertDepartment(data.department, site, session);
   const transactionDate = new Date(data.transactionDate);
   if (Number.isNaN(transactionDate.getTime())) {
@@ -239,7 +277,7 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
   Object.assign(doc, {
     transactionDate,
     vendor: vendor._id,
-    vendorInvoiceNumber: data.vendorInvoiceNumber || '',
+    vendorInvoiceNumber,
     taxInvoiceNumber: '',
     department: department._id,
     source: BILL_SOURCE.MANUAL,
@@ -828,12 +866,13 @@ const expenseStatusLabel = (doc) => {
 };
 
 const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {}) => {
-  const [users, departments] = await Promise.all([
+  const [users, departments, paymentRequestRefs] = await Promise.all([
     eventUsers(docs),
     Department.find({ _id: { $in: docs.map((doc) => idOf(doc.department)).filter(Boolean) }, site })
       .setOptions({ autopopulate: false })
       .select('name')
       .lean(),
+    detailed ? Promise.resolve(null) : purchaseBillService.paymentRequestRefsOf(docs, site),
   ]);
   const departmentNames = new Map(departments.map((department) => [String(department._id), department.name]));
   const accountIds = docs
@@ -856,7 +895,9 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
     : false;
   return Promise.all(
     docs.map(async (doc) => {
-      const base = detailed ? await purchaseBillService.toView(doc, site) : doc.toJSON();
+      const base = detailed
+        ? await purchaseBillService.toView(doc, site)
+        : { ...doc.toJSON(), paymentRequestRefs: paymentRequestRefs.get(String(doc._id)) || [] };
       const usedApprovalIndexes = new Set();
       const expenseLog = (doc.expenseLog || []).map((entry) => {
         const approvalIndex =

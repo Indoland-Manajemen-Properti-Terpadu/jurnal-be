@@ -37,12 +37,20 @@ const PAYMENT_REQUEST_KIND_LABEL = {
 /** Can be edited and submitted (again). */
 const PAYMENT_REQUEST_EDITABLE_STATUSES = [PAYMENT_REQUEST_STATUS.DRAFT, PAYMENT_REQUEST_STATUS.REJECTED];
 
-/** Requests that still hold an amount of their bills or of the order's down payment. */
+/** Requests that remain in the workflow and can still be acted on, including a rejected request that can be resubmitted. */
 const PAYMENT_REQUEST_OPEN_STATUSES = [
   PAYMENT_REQUEST_STATUS.DRAFT,
   PAYMENT_REQUEST_STATUS.PENDING_APPROVAL,
   PAYMENT_REQUEST_STATUS.APPROVED,
   PAYMENT_REQUEST_STATUS.REJECTED,
+  PAYMENT_REQUEST_STATUS.PROCESSED,
+];
+
+/** Settlement requests that reserve a bill amount. A rejected request releases its amount for a new request. */
+const PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES = [
+  PAYMENT_REQUEST_STATUS.DRAFT,
+  PAYMENT_REQUEST_STATUS.PENDING_APPROVAL,
+  PAYMENT_REQUEST_STATUS.APPROVED,
   PAYMENT_REQUEST_STATUS.PROCESSED,
 ];
 
@@ -61,5 +69,6 @@ module.exports = {
   PAYMENT_REQUEST_KIND_LABEL,
   PAYMENT_REQUEST_EDITABLE_STATUSES,
   PAYMENT_REQUEST_OPEN_STATUSES,
+  PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES,
   PAYMENT_REQUEST_CANCELLABLE_STATUSES,
 };
