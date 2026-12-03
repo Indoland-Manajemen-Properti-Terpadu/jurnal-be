@@ -3,6 +3,13 @@ const REPORT_STATUS = {
   PENDING_APPROVAL: 'PENDING_APPROVAL',
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
+};
+
+/** Source of the official asset release document: generated from report data or uploaded by the submitter. */
+const REPORT_DOCUMENT_SOURCE = {
+  GENERATED: 'GENERATED',
+  UPLOADED: 'UPLOADED',
 };
 
 /** Why the asset leaves the books. Every release needs an approved berita acara (same values as `disposalType` of an asset). */
@@ -16,7 +23,7 @@ const REPORT_TYPE = {
 
 const REPORT_TYPE_LABEL = {
   [REPORT_TYPE.SOLD]: 'Dijual',
-  [REPORT_TYPE.SCRAPPED]: 'Dibuang / dilepas',
+  [REPORT_TYPE.SCRAPPED]: 'Dimusnahkan',
   [REPORT_TYPE.FULLY_DEPRECIATED]: 'Habis disusutkan',
   [REPORT_TYPE.DAMAGED]: 'Rusak berat',
   [REPORT_TYPE.LOST]: 'Hilang',
@@ -48,6 +55,7 @@ const MAX_EVIDENCE = 5;
 
 module.exports = {
   REPORT_STATUS,
+  REPORT_DOCUMENT_SOURCE,
   REPORT_TYPE,
   REPORT_TYPE_LABEL,
   REPORT_DOC_TITLE,

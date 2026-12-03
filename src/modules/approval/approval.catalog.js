@@ -103,7 +103,10 @@ const APPROVAL_STEPS = {
     parentMenuId: MENU.ASSET,
     // the amount is the book value that is written off
     supportsAmount: true,
-    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
   },
   STOCK_TRANSFER: {
     key: 'STOCK_TRANSFER',

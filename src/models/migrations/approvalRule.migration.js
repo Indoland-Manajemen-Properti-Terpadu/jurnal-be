@@ -31,6 +31,7 @@ const migrate = async () => {
           ? Object.fromEntries(FINANCE_ONLY_KEYS.map((key) => [key, FINANCE_ONLY_LEVELS]))
           : {};
       await approvalService.ensureRules(site._id, overrides);
+      await approvalService.upgradeAssetWriteOffRule(site._id);
       // Requests submitted before this step existed need a frozen plan before an approver can act.
       const requests = await PurchaseRequest.find({
         site: site._id,

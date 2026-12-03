@@ -2,7 +2,13 @@ jest.mock('../../../src/models', () => ({ Site: {} }));
 jest.mock('../../../src/modules/setting/setting.service', () => ({}));
 jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn() }));
 
-const { buildReportHtml } = require('../../../src/modules/assetReport/assetReport.print');
+const fs = require('fs');
+const { htmlToPdf } = require('../../../src/utils/htmlToPdf');
+const {
+  buildReportHtml,
+  printAssetReport,
+  pdfForProappsSync,
+} = require('../../../src/modules/assetReport/assetReport.print');
 
 const report = {
   number: 'BA/ASET/2026/10/0002',
@@ -42,6 +48,17 @@ describe('buildReportHtml', () => {
     expect(html).toContain('Rp 8.333.333,36');
     expect(html).toContain('Rugi yang dibukukan');
     expect(html).toContain('PT Contoh');
+  });
+
+  test('shows the figures and posting date actually booked after a period closes', () => {
+    const revised = buildReportHtml({
+      ...report,
+      result: { journalDate: '2026-11-01T00:00:00.000Z', accumulatedDepreciation: 2000000, bookValue: 8000000, gainLoss: 0 },
+    });
+    expect(revised).toContain('Rp 8.000.000,00');
+    expect(revised).not.toContain('Rp 8.333.333,36');
+    expect(revised).toContain('Tanggal jurnal');
+    expect(revised).toContain('01/11/2026');
   });
 
   test('puts the maker and the approver in the signature blocks', () => {
@@ -84,5 +101,39 @@ describe('buildReportHtml', () => {
     expect(withImage).toContain('class="when"');
     // without the file the electronic stamp is shown instead
     expect(buildReportHtml(signed, { images: {} })).toContain('class="stamp');
+  });
+});
+
+describe('uploaded official BA', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    htmlToPdf.mockReset();
+  });
+
+  test('returns the original uploaded PDF as the final document', async () => {
+    const bytes = Buffer.from('%PDF-1.7\nexample');
+    jest.spyOn(fs, 'readFileSync').mockReturnValue(bytes);
+    const document = await printAssetReport(
+      { ...report, documentSource: 'UPLOADED', sourceDocument: { filePath: 'uploads/ba.pdf', mimeType: 'application/pdf' } },
+      'site'
+    );
+    expect(document).toMatchObject({ buffer: bytes, contentType: 'application/pdf', filename: 'BA-ASET-2026-10-0002.pdf' });
+    expect(htmlToPdf).not.toHaveBeenCalled();
+  });
+
+  test('wraps an uploaded BA photo in a PDF only for ProApps sync', async () => {
+    const photo = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const pdf = Buffer.from('%PDF-1.7\nwrapped');
+    jest.spyOn(fs, 'readFileSync').mockReturnValue(photo);
+    htmlToPdf.mockResolvedValue(pdf);
+    const uploaded = {
+      ...report,
+      documentSource: 'UPLOADED',
+      sourceDocument: { filePath: 'uploads/ba.jpg', mimeType: 'image/jpeg' },
+    };
+    const document = await printAssetReport(uploaded, 'site');
+    expect(document).toMatchObject({ buffer: photo, contentType: 'image/jpeg' });
+    expect(await pdfForProappsSync(uploaded, 'site')).toBe(pdf);
+    expect(htmlToPdf.mock.calls[0][0]).toContain('data:image/jpeg;base64,');
   });
 });

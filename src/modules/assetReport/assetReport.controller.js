@@ -1,18 +1,15 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
-const { getSegregationOfDuties } = require('../purchase/purchase.common');
 const { approvalView, canDecide } = require('../approval/approval.engine');
-const { isUnrestricted } = require('../../utils/permissionRights');
 const service = require('./assetReport.service');
 const { buildSignatures } = require('./assetReport.signatures');
 const { printAssetReport } = require('./assetReport.print');
 const { filesOf } = require('./assetReport.upload');
 
 // the document as the screen needs it: with who can decide, and the signature blocks (the PDF shows the same ones)
-const decisionOptions = async (req) => ({
-  segregation: !isUnrestricted(req.user) && (await getSegregationOfDuties(req.site.id)),
-});
+// A BA always needs distinct people, even if the site's purchase segregation setting is disabled.
+const decisionOptions = () => ({ segregation: true });
 
 const withView = async (doc, req) => {
   const view = { ...doc.toJSON(), ...approvalView(doc, req.user, await decisionOptions(req)) };
@@ -20,8 +17,8 @@ const withView = async (doc, req) => {
 };
 
 module.exports.createAssetReport = catchAsync(async (req, res) => {
-  const { attachments, signature } = filesOf(req);
-  const doc = await service.createAssetReport(req.body, req.site.id, req.user.id, attachments, signature);
+  const { attachments, signature, documentFile } = filesOf(req);
+  const doc = await service.createAssetReport(req.body, req.site.id, req.user.id, attachments, signature, documentFile);
   return ApiResponse.success(res, httpStatus.CREATED, 'Berita acara diajukan', await withView(doc, req));
 });
 
@@ -44,7 +41,8 @@ module.exports.approveAssetReport = catchAsync(async (req, res) => {
     req.site.id,
     req.user,
     req.body.note,
-    filesOf(req).signature
+    filesOf(req).signature,
+    req.body.verifiedDocument
   );
   return ApiResponse.success(res, httpStatus.OK, 'Berita acara disetujui', await withView(doc, req));
 });
@@ -54,6 +52,11 @@ module.exports.rejectAssetReport = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Berita acara ditolak', await withView(doc, req));
 });
 
+module.exports.cancelAssetReport = catchAsync(async (req, res) => {
+  const doc = await service.cancelAssetReport(req.params.reportId, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Berita acara dibatalkan', await withView(doc, req));
+});
+
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
   const doc = await service.addAssetReportAttachments(req.params.reportId, req.site.id, filesOf(req).attachments);
   return ApiResponse.success(res, httpStatus.OK, 'Lampiran berhasil diunggah', await withView(doc, req));
@@ -61,9 +64,9 @@ module.exports.uploadAttachments = catchAsync(async (req, res) => {
 
 module.exports.printAssetReport = catchAsync(async (req, res) => {
   const doc = await service.getAssetReportById(req.params.reportId, req.site.id);
-  const { buffer, filename } = await printAssetReport(doc.toJSON(), req.site.id);
+  const { buffer, filename, contentType } = await printAssetReport(doc.toJSON(), req.site.id);
   res.set({
-    'Content-Type': 'application/pdf',
+    'Content-Type': contentType,
     'Content-Disposition': `attachment; filename=${filename}`,
     'Content-Length': buffer.length,
   });
