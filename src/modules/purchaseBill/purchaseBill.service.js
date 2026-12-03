@@ -22,7 +22,12 @@ const {
   PRICE_TOLERANCE_PERCENT,
   VARIANCE_TYPE,
 } = require('./purchaseBill.constant');
-const { buildBillJournalLines, hasInventoryPriceVariance } = require('./purchaseBill.journal');
+const {
+  buildBillJournalLines,
+  hasInventoryPriceVariance,
+  inventoryPriceVarianceOf,
+  buildInventoryVarianceReclassificationLines,
+} = require('./purchaseBill.journal');
 const { findTotalVariance, displayStatusOf } = require('./purchaseBill.calc');
 const { jakartaDay } = require('./purchaseBill.aging');
 const { checkBillLines, sourceTermOf } = require('./purchaseBill.sources');
@@ -47,6 +52,8 @@ const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const journalService = require('../journal/journal.service');
+const { JournalTransaction } = require('../journal/journal.model');
+const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { assertDifferentUser } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
 const { countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
@@ -189,6 +196,11 @@ const billJournalsOf = (doc, site) =>
   journalsOf(
     [
       { id: doc.journalTransaction, role: 'BILL', label: 'Verifikasi faktur' },
+      {
+        id: doc.inventoryVarianceReclassificationJournal,
+        role: 'INVENTORY_VARIANCE_RECLASSIFICATION',
+        label: 'Reklasifikasi selisih harga persediaan',
+      },
       ...(doc.creditApplications || [])
         .filter((a) => a.journalTransaction)
         .map((a) => ({ id: a.journalTransaction, role: 'ADVANCE', label: 'Potongan uang muka' })),
@@ -1369,6 +1381,145 @@ const verifyPurchaseBill = async (billId, options, site, actor) => {
 };
 
 /**
+ * Reclassify the inventory-side price variance of a posted, single-line stocked bill without changing its payment.
+ * The original journal must still contain exactly the variance this service would have posted to inventory.
+ */
+const reclassifyInventoryPriceVariance = async (billId, site, actor) => {
+  const session = await mongoose.startSession();
+  let bill;
+  let created = false;
+  let varianceAmount = 0;
+  try {
+    await session.withTransaction(async () => {
+      bill = await getPurchaseBillById(billId, site, { session });
+      if (bill.status === BILL_STATUS.VOID) {
+        throw new ApiError(httpStatus.CONFLICT, 'Faktur yang dibatalkan tidak bisa direklasifikasi');
+      }
+      if (bill.inventoryVarianceReclassificationJournal) return;
+      if (![BILL_STATUS.VERIFIED, BILL_STATUS.PARTIAL_PAID, BILL_STATUS.PAID].includes(bill.status)) {
+        throw new ApiError(httpStatus.CONFLICT, 'Hanya faktur yang sudah terposting yang bisa direklasifikasi');
+      }
+      if (bill.kind !== BILL_KIND.BILL || bill.items.length !== 1 || bill.returnedAmount > 0) {
+        throw new ApiError(
+          httpStatus.CONFLICT,
+          'Reklasifikasi otomatis hanya berlaku untuk faktur satu baris stok tanpa retur'
+        );
+      }
+
+      const [itemAccount] = await resolveItemAccounts(bill.items, site, session);
+      const item = bill.items[0];
+      const journalItem = {
+        amount: item.amount,
+        discountAmount: item.discountAmount,
+        freightAmount: item.freightAmount || 0,
+        capitalizeDiscount: !!(itemAccount.isInventory || itemAccount.capitalizeDiscount),
+        isInventory: itemAccount.isInventory,
+        accrualCleared: item.accrualCleared,
+      };
+      const variance = inventoryPriceVarianceOf(journalItem);
+      if (!itemAccount.isInventory || variance === 0 || Number(item.returnedQty || 0) !== 0) {
+        throw new ApiError(httpStatus.CONFLICT, 'Faktur ini tidak memiliki selisih harga stok yang bisa direklasifikasi');
+      }
+      varianceAmount = variance;
+
+      const originalJournal = await JournalTransaction.findOne({
+        _id: bill.journalTransaction,
+        site,
+        sourceType: JOURNAL_SOURCE.BILL,
+        sourceId: bill._id,
+        status: 'ACTIVE',
+      })
+        .setOptions({ autopopulate: false })
+        .session(session);
+      if (!originalJournal) {
+        throw new ApiError(httpStatus.CONFLICT, 'Jurnal verifikasi faktur tidak aktif atau tidak ditemukan');
+      }
+
+      const originalLines = await JournalTransactionDetail.find({
+        _id: { $in: originalJournal.transactionDetail },
+        site,
+        deleted: false,
+      })
+        .setOptions({ autopopulate: false })
+        .select('account debit credit')
+        .session(session)
+        .lean();
+      const postedInventoryVariance = round(
+        originalLines
+          .filter((line) => String(line.account) === String(itemAccount.expenseAccount))
+          .reduce((sum, line) => sum + Number(line.debit || 0) - Number(line.credit || 0), 0),
+        2
+      );
+      if (postedInventoryVariance !== variance) {
+        throw new ApiError(
+          httpStatus.CONFLICT,
+          'Nilai jurnal Persediaan tidak sama dengan selisih faktur yang dihitung; koreksi otomatis dibatalkan'
+        );
+      }
+
+      const existingJournal = await JournalTransaction.findOne({
+        site,
+        sourceType: JOURNAL_SOURCE.BILL_VARIANCE_RECLASSIFICATION,
+        sourceId: bill._id,
+      })
+        .setOptions({ autopopulate: false })
+        .session(session);
+      if (existingJournal) {
+        if (existingJournal.status !== 'ACTIVE') {
+          throw new ApiError(httpStatus.CONFLICT, 'Jurnal reklasifikasi faktur sudah dibatalkan');
+        }
+        bill.inventoryVarianceReclassificationJournal = existingJournal._id;
+        bill.updatedBy = actor.id || actor._id;
+        await bill.save({ session });
+        return;
+      }
+
+      const adjustmentAccount = await common.getMappedAccount(site, 'purchase_inventory_adjustment');
+      if (String(adjustmentAccount) === String(itemAccount.expenseAccount)) {
+        throw new ApiError(httpStatus.CONFLICT, 'Akun penyesuaian harga harus berbeda dari akun Persediaan');
+      }
+      const correctionDate = moment().tz('Asia/Jakarta').startOf('day').toDate();
+      await common.assertPeriodOpen(correctionDate, site);
+      const description = `Reklasifikasi selisih harga faktur ${bill.transactionNumber}`;
+      const transactionDetail = buildInventoryVarianceReclassificationLines({
+        inventoryAccount: itemAccount.expenseAccount,
+        adjustmentAccount,
+        variance,
+        description,
+      });
+      const journal = await journalService.createJournalTransaction(
+        {
+          site,
+          transactionDate: correctionDate,
+          notes: description,
+          transactionDetail,
+          sourceType: JOURNAL_SOURCE.BILL_VARIANCE_RECLASSIFICATION,
+          sourceId: bill._id,
+          tags: bill.tags,
+        },
+        session,
+        actor.id || actor._id
+      );
+      bill.inventoryVarianceReclassificationJournal = journal._id;
+      bill.updatedBy = actor.id || actor._id;
+      await bill.save({ session });
+      created = true;
+    });
+    if (created) {
+      logger.info('Selisih harga faktur direklasifikasi dari Persediaan', {
+        billId: String(bill._id),
+        transactionNumber: bill.transactionNumber,
+        amount: Math.abs(varianceAmount),
+        actorId: String(actor.id || actor._id),
+      });
+    }
+    return bill;
+  } finally {
+    await session.endSession();
+  }
+};
+
+/**
  * Void a bill that nothing has paid, returned or credited (the down payments it used are given back): the journal
  * is reversed and the billed quantities go back to the receipts and orders.
  */
@@ -1421,6 +1572,12 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
       for (const application of bill.creditApplications.filter((a) => !a.voided)) {
         // eslint-disable-next-line no-await-in-loop
         await credit.unapplyInSession(bill, application, site, userId, session);
+      }
+      if (bill.inventoryVarianceReclassificationJournal) {
+        await journalService.voidJournalTransaction(bill.inventoryVarianceReclassificationJournal, userId, {
+          session,
+          bypassSourceBlock: true,
+        });
       }
       await journalService.voidJournalTransaction(bill.journalTransaction, userId, { session, bypassSourceBlock: true });
     }
@@ -1541,6 +1698,7 @@ module.exports = {
   getPurchaseBills,
   updatePurchaseBill,
   verifyPurchaseBill,
+  reclassifyInventoryPriceVariance,
   verifyInSession,
   voidPurchaseBill,
   addPurchaseBillAttachments,

@@ -189,6 +189,12 @@ const purchaseBillSchema = mongoose.Schema(
       autopopulate: false,
       default: null,
     },
+    inventoryVarianceReclassificationJournal: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      autopopulate: false,
+      default: null,
+    },
     verifiedAt: { type: Date },
     verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
     bookedAt: { type: Date },

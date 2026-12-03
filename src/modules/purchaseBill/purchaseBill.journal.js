@@ -5,12 +5,39 @@ const cents = (value) => Math.round(value * 100);
 const billItemCost = (item) =>
   round(item.amount - (item.capitalizeDiscount ? item.discountAmount || 0 : 0) + (item.freightAmount || 0), 2);
 
+/** Signed purchase-price difference for one stocked bill line with a receipt accrual. */
+const inventoryPriceVarianceOf = (item) => {
+  const accrual = item.accrualCleared || 0;
+  if (!item.isInventory || accrual <= 0) return 0;
+  return round(billItemCost(item) - accrual, 2);
+};
+
 /** A stocked line with a receipt needs the variance account when its billed cost differs from its accrual. */
-const hasInventoryPriceVariance = (items) =>
-  items.some((item) => {
-    const accrual = item.accrualCleared || 0;
-    return item.isInventory && accrual > 0 && round(billItemCost(item) - accrual, 2) !== 0;
-  });
+const hasInventoryPriceVariance = (items) => items.some((item) => inventoryPriceVarianceOf(item) !== 0);
+
+/** Reclass an old bill variance: reverse its inventory side and post the same signed amount to purchase variance. */
+const buildInventoryVarianceReclassificationLines = ({ inventoryAccount, adjustmentAccount, variance, description }) => {
+  const amount = round(variance, 2);
+  if (!amount) return [];
+  if (!inventoryAccount || !adjustmentAccount) throw new Error('Akun persediaan dan penyesuaian harga harus ditentukan');
+  if (String(inventoryAccount) === String(adjustmentAccount))
+    throw new Error('Akun persediaan dan penyesuaian harga harus berbeda');
+  const inventoryCorrection = -amount;
+  return [
+    {
+      account: inventoryAccount,
+      description,
+      debit: inventoryCorrection > 0 ? inventoryCorrection : 0,
+      credit: inventoryCorrection < 0 ? -inventoryCorrection : 0,
+    },
+    {
+      account: adjustmentAccount,
+      description,
+      debit: amount > 0 ? amount : 0,
+      credit: amount < 0 ? -amount : 0,
+    },
+  ];
+};
 
 /**
  * Journal lines of a verified bill (one journal per document). Pure function: accounts are already resolved.
@@ -89,4 +116,9 @@ const buildBillJournalLines = ({ items, accounts, amounts, description }) => {
   return lines;
 };
 
-module.exports = { buildBillJournalLines, hasInventoryPriceVariance };
+module.exports = {
+  buildBillJournalLines,
+  hasInventoryPriceVariance,
+  inventoryPriceVarianceOf,
+  buildInventoryVarianceReclassificationLines,
+};

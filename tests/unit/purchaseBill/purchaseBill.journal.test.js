@@ -1,6 +1,8 @@
 const {
   buildBillJournalLines,
   hasInventoryPriceVariance,
+  inventoryPriceVarianceOf,
+  buildInventoryVarianceReclassificationLines,
 } = require('../../../src/modules/purchaseBill/purchaseBill.journal');
 
 const billLines = (amount, accrualCleared, isInventory = true) =>
@@ -60,6 +62,41 @@ describe('buildBillJournalLines inventory price variance', () => {
     expect(billLines(100, 100)).toEqual([
       { account: 'unbilled', description: 'Purchase bill', debit: 100, credit: 0 },
       { account: 'payable', description: 'Purchase bill', debit: 0, credit: 100 },
+    ]);
+  });
+
+  test('reclassifies a past credit to inventory into the purchase variance account', () => {
+    expect(
+      buildInventoryVarianceReclassificationLines({
+        inventoryAccount: 'inventory',
+        adjustmentAccount: 'purchase-price-variance',
+        variance: inventoryPriceVarianceOf({
+          amount: 80,
+          discountAmount: 0,
+          freightAmount: 0,
+          capitalizeDiscount: true,
+          isInventory: true,
+          accrualCleared: 100,
+        }),
+        description: 'Variance correction',
+      })
+    ).toEqual([
+      { account: 'inventory', description: 'Variance correction', debit: 20, credit: 0 },
+      { account: 'purchase-price-variance', description: 'Variance correction', debit: 0, credit: 20 },
+    ]);
+  });
+
+  test('reclassifies a past debit to inventory into a debit to purchase variance', () => {
+    expect(
+      buildInventoryVarianceReclassificationLines({
+        inventoryAccount: 'inventory',
+        adjustmentAccount: 'purchase-price-variance',
+        variance: 20,
+        description: 'Variance correction',
+      })
+    ).toEqual([
+      { account: 'inventory', description: 'Variance correction', debit: 0, credit: 20 },
+      { account: 'purchase-price-variance', description: 'Variance correction', debit: 20, credit: 0 },
     ]);
   });
 });

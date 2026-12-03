@@ -58,6 +58,16 @@ module.exports.verifyPurchaseBill = catchAsync(async (req, res) => {
   );
 });
 
+module.exports.reclassifyInventoryPriceVariance = catchAsync(async (req, res) => {
+  const doc = await service.reclassifyInventoryPriceVariance(req.params.billId, req.site.id, req.user);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Selisih harga faktur direklasifikasi; pembayaran tidak berubah',
+    await service.toView(doc, req.site.id)
+  );
+});
+
 module.exports.voidPurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.voidPurchaseBill(req.params.billId, req.body.reason, req.site.id, req.user.id);
   return ApiResponse.success(

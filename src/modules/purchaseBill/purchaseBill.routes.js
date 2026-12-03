@@ -121,6 +121,12 @@ router.post(
 
 // verifying posts the journal: it also checks the accounting period in the service
 router.post('/:billId/verify', ...update, validate(validation.verifyPurchaseBill), controller.verifyPurchaseBill);
+router.post(
+  '/:billId/reclassify-inventory-price-variance',
+  ...update,
+  validate(validation.getPurchaseBill),
+  controller.reclassifyInventoryPriceVariance
+);
 router.post('/:billId/void', ...remove, validate(validation.voidPurchaseBill), controller.voidPurchaseBill);
 // auth and permission first, so nobody without access can write files to disk
 router.post(
