@@ -11,6 +11,7 @@ const {
   typeProblem,
   evidenceProblem,
   approvalDocumentProblem,
+  decisionOptions,
 } = require('./assetReport.rules');
 const { Asset } = require('../asset/asset.model');
 const { Account } = require('../account/account.model');
@@ -274,7 +275,7 @@ const approveAssetReport = async (reportId, site, actor, note, signature = null,
       verifiedDocument: verifiedDocument === true,
     });
     if (documentProblem) throw new ApiError(httpStatus.BAD_REQUEST, documentProblem);
-    const isLast = engine.recordApproval(doc, actor, note, { segregation: true });
+    const isLast = engine.recordApproval(doc, actor, note, decisionOptions(actor));
     // Generated BA stores a signature at each level. Uploaded BA retains its original signed document.
     if (signature) {
       [media] = await MediasModule.service.uploadFiles([signature], site);
@@ -328,7 +329,7 @@ const approveAssetReport = async (reportId, site, actor, note, signature = null,
 const rejectAssetReport = async (reportId, site, actor, reason) => {
   const doc = await getAssetReportById(reportId, site);
   common.assertStatus(doc, [REPORT_STATUS.PENDING_APPROVAL], 'Berita acara tidak sedang menunggu persetujuan');
-  engine.recordRejection(doc, actor, reason, { segregation: true });
+  engine.recordRejection(doc, actor, reason, decisionOptions(actor));
   doc.status = REPORT_STATUS.REJECTED;
   doc.updatedBy = actor.id;
   await doc.save();

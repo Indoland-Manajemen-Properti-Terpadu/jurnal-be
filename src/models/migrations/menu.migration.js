@@ -864,7 +864,7 @@ const data = [
     name: 'Persetujuan Berita Acara Aset',
     parentMenuId: MENU.ASSET,
     description:
-      'Persetujuan berita acara pelepasan aset oleh Chief Finance lalu Building Manager. Untuk BA ProApps, penyetuju menandatangani di aplikasi; untuk BA perusahaan, penyetuju memverifikasi berkas. Aset dilepas dan jurnal dibuat sesudah persetujuan terakhir. Pengaju tidak bisa menyetujui BA sendiri.',
+      'Persetujuan berita acara pelepasan aset oleh Chief Finance lalu Building Manager. Untuk BA ProApps, penyetuju menandatangani di aplikasi; untuk BA perusahaan, penyetuju memverifikasi berkas. Aset dilepas dan jurnal dibuat sesudah persetujuan terakhir. Pengaju biasa tidak bisa menyetujui BA sendiri; Super Admin bisa menyetujui kedua tingkat.',
     actions: {
       read: 'Melihat berita acara aset yang menunggu persetujuan.',
       update: 'Menandatangani atau memverifikasi dan menyetujui berita acara sesuai giliran, atau menolaknya dengan alasan.',

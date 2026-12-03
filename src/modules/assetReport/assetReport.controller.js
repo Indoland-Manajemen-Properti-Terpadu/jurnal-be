@@ -6,13 +6,11 @@ const service = require('./assetReport.service');
 const { buildSignatures } = require('./assetReport.signatures');
 const { printAssetReport } = require('./assetReport.print');
 const { filesOf } = require('./assetReport.upload');
+const { decisionOptions } = require('./assetReport.rules');
 
 // the document as the screen needs it: with who can decide, and the signature blocks (the PDF shows the same ones)
-// A BA always needs distinct people, even if the site's purchase segregation setting is disabled.
-const decisionOptions = () => ({ segregation: true });
-
 const withView = async (doc, req) => {
-  const view = { ...doc.toJSON(), ...approvalView(doc, req.user, await decisionOptions(req)) };
+  const view = { ...doc.toJSON(), ...approvalView(doc, req.user, decisionOptions(req.user)) };
   return { ...view, signatures: buildSignatures(view) };
 };
 
@@ -25,7 +23,7 @@ module.exports.createAssetReport = catchAsync(async (req, res) => {
 module.exports.getAssetReports = catchAsync(async (req, res) => {
   const result = await service.getAssetReports(req.site.id, req.query);
   // the list shows the Setujui and Tolak buttons, so each row says whether this user can decide now
-  const options = await decisionOptions(req);
+  const options = decisionOptions(req.user);
   const data = result.data.map((doc) => ({ ...doc.toJSON(), canDecide: canDecide(doc, req.user, options) }));
   return ApiResponse.success(res, httpStatus.OK, 'Daftar berita acara aset', { ...result, data });
 });

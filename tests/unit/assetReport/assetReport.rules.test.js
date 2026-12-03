@@ -5,7 +5,54 @@ const {
   typeProblem,
   evidenceProblem,
   approvalDocumentProblem,
+  decisionOptions,
 } = require('../../../src/modules/assetReport/assetReport.rules');
+const { canDecide, recordApproval, submitForApproval } = require('../../../src/modules/approval/approval.engine');
+
+describe('asset report decision', () => {
+  const plan = [
+    { name: 'Chief Finance', mode: 'ANY', roles: [{ role: 'finance', name: 'Chief Finance' }] },
+    { name: 'Building Manager', mode: 'ANY', roles: [{ role: 'building', name: 'Building Manager' }] },
+  ];
+  const makeReport = () => {
+    const report = { createdBy: 'maker', approvals: [] };
+    submitForApproval(report, plan);
+    return report;
+  };
+  const superAdmin = {
+    id: 'maker',
+    accessRole: [{ id: 'sa', isDefault: true, name: 'Super Admin' }],
+  };
+
+  test('Super Admin who submitted the BA can approve Chief Finance and Building Manager in order', () => {
+    const report = makeReport();
+    expect(canDecide(report, superAdmin, decisionOptions(superAdmin))).toBe(true);
+    expect(recordApproval(report, superAdmin, undefined, decisionOptions(superAdmin))).toBe(false);
+    expect(report.approvals[0].role).toBe('finance');
+    expect(canDecide(report, superAdmin, decisionOptions(superAdmin))).toBe(true);
+    expect(recordApproval(report, superAdmin, undefined, decisionOptions(superAdmin))).toBe(true);
+    expect(report.approvals[1].role).toBe('building');
+    expect(report.approvalStage).toBeNull();
+  });
+
+  test('ordinary submitter still cannot approve their own BA', () => {
+    const actor = { id: 'maker', accessRole: [{ id: 'finance' }] };
+    expect(canDecide(makeReport(), actor, decisionOptions(actor))).toBe(false);
+  });
+
+  test('ordinary approver cannot approve both levels', () => {
+    const report = makeReport();
+    const actor = { id: 'approver', accessRole: [{ id: 'finance' }, { id: 'building' }] };
+    expect(recordApproval(report, actor, undefined, decisionOptions(actor))).toBe(false);
+    expect(canDecide(report, actor, decisionOptions(actor))).toBe(false);
+  });
+
+  test('API token cannot approve even though it has unrestricted permissions', () => {
+    const actor = { id: 'maker', isApiToken: true, accessRole: [] };
+    expect(decisionOptions(actor).segregation).toBe(true);
+    expect(canDecide(makeReport(), actor, decisionOptions(actor))).toBe(false);
+  });
+});
 
 describe('formatReportNumber', () => {
   test('is per month with a four digit running number', () => {

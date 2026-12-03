@@ -1,6 +1,10 @@
 /**
  * Pure rules of the asset berita acara (no mongoose, so they can be unit tested).
  */
+const { isUnrestricted } = require('../../utils/permissionRights');
+
+/** Super Admin may sign each BA approval level, including a BA they submitted. API tokens never approve. */
+const decisionOptions = (actor) => ({ segregation: !(actor && !actor.isApiToken && isUnrestricted(actor)) });
 
 /** `BA/ASET/2026/11/0001`: the running number is per site and month. */
 const formatReportNumber = (year, month, seq) =>
@@ -72,6 +76,7 @@ const approvalDocumentProblem = (source, { hasSignature = false, verifiedDocumen
 };
 
 module.exports = {
+  decisionOptions,
   formatReportNumber,
   reportBlocker,
   incidentDateProblem,
