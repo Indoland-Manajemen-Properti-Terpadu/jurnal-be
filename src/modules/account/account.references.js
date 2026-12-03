@@ -42,6 +42,14 @@ const ACCOUNT_REFERENCES = [
   { model: 'ExpensePayment', path: 'depositAccount' },
   { model: 'Budget', arrayPath: 'lines', path: 'account' },
   { model: 'Budget', arrayPath: 'history.lines', path: 'account' },
+  { model: 'Asset', path: 'assetAccount' },
+  { model: 'Asset', path: 'accumDeprAccount' },
+  { model: 'Asset', path: 'deprExpenseAccount' },
+  { model: 'Asset', path: 'creditAccount' },
+  { model: 'Asset', path: 'disposalProceedsAccount' },
+  { model: 'Asset', path: 'disposalGainLossAccount' },
+  { model: 'AssetReport', path: 'proceedsAccount' },
+  { model: 'AssetReport', path: 'gainLossAccount' },
 ];
 
 // how a model is called in messages for the user
@@ -65,6 +73,8 @@ const REFERENCE_LABELS = {
   Expense: 'Biaya',
   ExpensePayment: 'Pembayaran biaya',
   Budget: 'Anggaran',
+  Asset: 'Aset tetap',
+  AssetReport: 'Berita acara aset',
 };
 
 /**
@@ -95,6 +105,8 @@ const MODEL_FILES = {
   Expense: '../expense/expense.model',
   ExpensePayment: '../expense/expensePayment.model',
   Budget: '../budget/budget.model',
+  Asset: '../asset/asset.model',
+  AssetReport: '../assetReport/assetReport.model',
 };
 
 const loadModels = () => {

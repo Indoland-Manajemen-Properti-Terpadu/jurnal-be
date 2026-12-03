@@ -141,6 +141,11 @@ describe('Super Admin', () => {
     expect(d.approvals[0].role).toBe('a');
   });
 
+  test('may approve their own report when the report flow exempts them from segregation', () => {
+    const d = doc([{ name: 'L', mode: 'ANY', roles: [role('a')] }], 'root');
+    expect(recordApproval(d, superAdmin, undefined, off)).toBe(true);
+  });
+
   test('an API token is never an approver', () => {
     expect(canDecide(doc([{ name: 'L', mode: 'ANY', roles: [role('a')] }]), { isApiToken: true, accessRole: [] })).toBe(
       false

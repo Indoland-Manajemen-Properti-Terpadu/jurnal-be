@@ -8,7 +8,7 @@ const { PDF_COLOR } = require('../../constant/pdf');
 const { formatMoney } = require('../../utils/money');
 const { Site } = require('../../models');
 const settingService = require('../setting/setting.service');
-const { REPORT_TYPE_LABEL, REPORT_DOC_TITLE, REPORT_OCCURRENCE } = require('./assetReport.constant');
+const { REPORT_TYPE_LABEL, REPORT_DOC_TITLE, REPORT_OCCURRENCE, REPORT_DOCUMENT_SOURCE } = require('./assetReport.constant');
 const { buildSignatures } = require('./assetReport.signatures');
 
 const escapeHtml = (value) =>
@@ -123,6 +123,7 @@ const signatureRows = (signatures, images) => {
 const buildReportHtml = (report, { siteName = '', precision = 2, images = {} } = {}) => {
   const money = (value) => `Rp ${formatMoney(value, precision)}`;
   const s = report.snapshot;
+  const booked = report.result || null;
   const gainLoss = report.result ? report.result.gainLoss : s.estimatedGainLoss;
   const side = gainLoss < 0 ? 'rugi' : 'laba';
   const gainLossLabel = report.result ? `${side === 'rugi' ? 'Rugi' : 'Laba'} yang dibukukan` : `Perkiraan ${side}`;
@@ -135,8 +136,11 @@ const buildReportHtml = (report, { siteName = '', precision = 2, images = {} } =
     s.serialNumber && ['Nomor seri', s.serialNumber],
     ['Tanggal perolehan', day(s.acquisitionDate)],
     ['Nilai perolehan', money(s.acquisitionCost)],
-    ['Akumulasi penyusutan s/d tanggal kejadian', money(s.accumulatedDepreciation)],
-    ['Nilai buku', money(s.bookValue)],
+    [
+      booked ? 'Akumulasi penyusutan saat pelepasan' : 'Akumulasi penyusutan s/d tanggal kejadian',
+      money(booked ? booked.accumulatedDepreciation : s.accumulatedDepreciation),
+    ],
+    ['Nilai buku', money(booked ? booked.bookValue : s.bookValue)],
   ].filter(Boolean);
   const received =
     report.proceedsAmount > 0
@@ -191,6 +195,11 @@ const buildReportHtml = (report, { siteName = '', precision = 2, images = {} } =
   <table>
     <thead><tr><th colspan="2">Dampak Pembukuan</th></tr></thead>
     <tbody>
+      ${
+        booked && booked.journalDate
+          ? `<tr><td class="label">Tanggal jurnal</td><td class="right">${escapeHtml(day(booked.journalDate))}</td></tr>`
+          : ''
+      }
       <tr><td class="label">${
         report.type === 'sold' ? 'Harga jual' : 'Klaim, ganti rugi, atau hasil barang bekas'
       }</td><td class="right">${escapeHtml(received)}</td></tr>
@@ -229,12 +238,48 @@ const embeddedImages = (report) =>
   );
 
 /**
- * The PDF of a berita acara.
+ * The BA document: generated PDF or the original file supplied by the user.
  * @param {Object} report - the JSON of the report
  * @param {string} site
- * @returns {Promise<{buffer: Buffer, filename: string}>}
+ * @returns {Promise<{buffer: Buffer, filename: string, contentType: string}>}
  */
 const printAssetReport = async (report, site) => {
+  if (report.documentSource === REPORT_DOCUMENT_SOURCE.UPLOADED) {
+    const source = report.sourceDocument;
+    if (!source || !source.filePath) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Dokumen berita acara tidak ditemukan');
+    }
+    try {
+      const uploadRoot = path.resolve('./uploads');
+      const sourcePath = path.resolve(source.filePath);
+      const relativePath = path.relative(uploadRoot, sourcePath);
+      if (!relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+        throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Dokumen berita acara tidak dapat dibaca');
+      }
+      const buffer = fs.readFileSync(sourcePath); // eslint-disable-line security/detect-non-literal-fs-filename
+      const documentTypes = {
+        'application/pdf': { extension: 'pdf', valid: () => buffer.subarray(0, 5).toString('ascii') === '%PDF-' },
+        'image/jpeg': { extension: 'jpg', valid: () => buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) },
+        'image/png': {
+          extension: 'png',
+          valid: () => buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+        },
+      };
+      const type = documentTypes[source.mimeType];
+      if (!type || !type.valid()) {
+        throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Dokumen berita acara tidak dapat dibaca');
+      }
+      return {
+        buffer,
+        filename: `${report.number.replace(/\//g, '-')}.${type.extension}`,
+        contentType: source.mimeType,
+      };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membaca dokumen berita acara');
+    }
+  }
+
   const [siteDoc, precision] = await Promise.all([
     Site.findById(site).select('name').lean(),
     settingService.getDecimalPrecision(site),
@@ -243,10 +288,19 @@ const printAssetReport = async (report, site) => {
     const html = buildReportHtml(report, { siteName: siteDoc && siteDoc.name, precision, images: embeddedImages(report) });
     // the margin of the other reports
     const buffer = await htmlToPdf(html, { format: 'A4', margin: '10mm' });
-    return { buffer, filename: `${report.number.replace(/\//g, '-')}.pdf` };
+    return { buffer, filename: `${report.number.replace(/\//g, '-')}.pdf`, contentType: 'application/pdf' };
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
   }
 };
 
-module.exports = { buildReportHtml, printAssetReport };
+/** ProApps' sync field is always a PDF, including when the official uploaded BA is a photo. */
+const pdfForProappsSync = async (report, site) => {
+  const document = await printAssetReport(report, site);
+  if (document.contentType === 'application/pdf') return document.buffer;
+  const source = `data:${document.contentType};base64,${document.buffer.toString('base64')}`;
+  const html = `<!doctype html><html><head><style>@page{size:A4;margin:10mm}body{margin:0}img{display:block;max-width:100%;max-height:277mm;object-fit:contain;margin:auto}</style></head><body><img src="${source}" alt="Berita acara aset"></body></html>`;
+  return htmlToPdf(html, { format: 'A4', margin: '10mm' });
+};
+
+module.exports = { buildReportHtml, printAssetReport, pdfForProappsSync };

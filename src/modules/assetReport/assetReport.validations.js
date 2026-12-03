@@ -1,6 +1,6 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { REPORT_STATUS, REPORT_TYPE } = require('./assetReport.constant');
+const { REPORT_STATUS, REPORT_TYPE, REPORT_DOCUMENT_SOURCE } = require('./assetReport.constant');
 
 module.exports.createAssetReport = {
   body: Joi.object().keys({
@@ -8,6 +8,11 @@ module.exports.createAssetReport = {
     type: Joi.string()
       .valid(...Object.values(REPORT_TYPE))
       .required(),
+    documentSource: Joi.string()
+      .valid(...Object.values(REPORT_DOCUMENT_SOURCE))
+      .default(REPORT_DOCUMENT_SOURCE.GENERATED),
+    companyDocumentNumber: Joi.string().trim().max(100).allow('', null),
+    uploadedDocumentConfirmed: Joi.boolean().default(false),
     incidentDate: Joi.date().iso().required(),
     description: Joi.string().trim().min(10).max(5000).required(),
     // sale price, insurance claim or compensation received; 0 when there is none
@@ -37,10 +42,13 @@ module.exports.getAssetReport = {
   params: Joi.object().keys({ reportId: Joi.string().custom(objectId).required() }),
 };
 
-// the signature comes as multipart `signature`; the service refuses an approval without it
+// Generated BA uses `signature`; an uploaded BA requires explicit verification instead.
 module.exports.approveAssetReport = {
   params: Joi.object().keys({ reportId: Joi.string().custom(objectId).required() }),
-  body: Joi.object().keys({ note: Joi.string().trim().max(1000).allow('', null) }),
+  body: Joi.object().keys({
+    note: Joi.string().trim().max(1000).allow('', null),
+    verifiedDocument: Joi.boolean(),
+  }),
 };
 
 module.exports.rejectAssetReport = {

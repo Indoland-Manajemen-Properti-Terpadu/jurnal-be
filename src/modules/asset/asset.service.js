@@ -939,8 +939,8 @@ const getDisposalPreview = async (siteId, assetId, data) => {
   if (!asset) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
   }
-  if (asset.status !== 'active') {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset aktif yang bisa dilepas');
+  if (!['active', 'fully_depreciated'].includes(asset.status)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset aktif atau habis disusutkan yang bisa dilepas');
   }
   if (moment(data.disposalDate).isBefore(asset.acquisitionDate, 'day')) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal pelepasan tidak boleh sebelum tanggal perolehan');
@@ -963,8 +963,8 @@ const getDisposalPreview = async (siteId, assetId, data) => {
 
 /**
  * What proapps is told when an asset leaves the books: date, type and, when a berita acara backs it, its number and
- * PDF (base64). Reads the report again so the PDF carries the approval signatures. A PDF that fails is left out: the
- * status itself must still go through.
+ * PDF (base64). Generated reports include the approval signatures; uploaded reports send their original PDF. A PDF
+ * that fails is left out: the status itself must still go through.
  */
 const disposedPayload = async (siteId, asset) => {
   const payload = {
@@ -980,10 +980,10 @@ const disposedPayload = async (siteId, asset) => {
     // eslint-disable-next-line global-require
     const { getAssetReportById } = require('../assetReport/assetReport.service');
     // eslint-disable-next-line global-require
-    const { printAssetReport } = require('../assetReport/assetReport.print');
+    const { pdfForProappsSync } = require('../assetReport/assetReport.print');
     const report = await getAssetReportById(asset.disposalReport, siteId);
     payload.reportNumber = report.number;
-    const { buffer } = await printAssetReport(report.toJSON(), siteId);
+    const buffer = await pdfForProappsSync(report.toJSON(), siteId);
     payload.reportPdf = buffer.toString('base64');
   } catch (error) {
     logger.warn(`BAPP of asset ${asset.code} not sent to proapps: ${error.message}`);
@@ -1011,8 +1011,8 @@ const disposeAsset = async (siteId, assetId, data, actorId = null, hooks = {}) =
     if (!asset) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
     }
-    if (asset.status !== 'active') {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset aktif yang bisa dilepas');
+    if (!['active', 'fully_depreciated'].includes(asset.status)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset aktif atau habis disusutkan yang bisa dilepas');
     }
     if (moment(data.disposalDate).isBefore(asset.acquisitionDate, 'day')) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal pelepasan tidak boleh sebelum tanggal perolehan');

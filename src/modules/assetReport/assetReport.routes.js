@@ -5,7 +5,7 @@ const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./assetReport.controller');
 const validation = require('./assetReport.validations');
-const { uploadEvidence, uploadSignature } = require('./assetReport.upload');
+const { uploadAssetReport, uploadEvidence, uploadSignature, cleanFilesOnError } = require('./assetReport.upload');
 
 const router = express.Router();
 
@@ -19,7 +19,12 @@ const decide = [auth(), menuAccess(MENU.ASSET_WRITE_OFF_APPROVAL, ACCESS_METHOD.
 router
   .route('/')
   // auth and permission first, so nobody without access can write files to disk
-  .post(...create, uploadEvidence, validate(validation.createAssetReport), controller.createAssetReport)
+  .post(
+    ...create,
+    uploadAssetReport,
+    cleanFilesOnError(validate(validation.createAssetReport)),
+    controller.createAssetReport
+  )
   .get(...read, validate(validation.getAssetReports), controller.getAssetReports);
 
 router.get('/:reportId', ...read, validate(validation.getAssetReport), controller.getAssetReport);
@@ -27,7 +32,7 @@ router.post(
   '/:reportId/attachments',
   ...create,
   uploadEvidence,
-  validate(validation.addAttachments),
+  cleanFilesOnError(validate(validation.addAttachments)),
   controller.uploadAttachments
 );
 router.get('/:reportId/pdf', ...read, validate(validation.getAssetReport), controller.printAssetReport);
@@ -36,9 +41,16 @@ router.post(
   '/:reportId/approve',
   ...decide,
   uploadSignature,
-  validate(validation.approveAssetReport),
+  cleanFilesOnError(validate(validation.approveAssetReport)),
   controller.approveAssetReport
 );
 router.post('/:reportId/reject', ...decide, validate(validation.rejectAssetReport), controller.rejectAssetReport);
+router.post(
+  '/:reportId/cancel',
+  auth(),
+  menuAccess(MENU.ASSET_WRITE_OFF, ACCESS_METHOD.DELETE),
+  validate(validation.getAssetReport),
+  controller.cancelAssetReport
+);
 
 module.exports = router;

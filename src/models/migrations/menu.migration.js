@@ -825,24 +825,24 @@ const data = [
     name: 'Pengajuan Berita Acara Aset',
     parentMenuId: MENU.ASSET,
     description:
-      'Siapa yang boleh mengajukan pelepasan aset: dijual, dibuang, habis disusutkan, rusak berat, atau hilang. Aset tidak bisa dilepas tanpa berita acara yang disetujui (lihat menu Persetujuan Berita Acara Aset). Pengaju mengunggah tanda tangan dan bukti pendukung.',
+      'Siapa yang boleh mengajukan pelepasan aset: dijual, dimusnahkan, rusak berat, atau hilang. Pengaju dapat membuat BA di ProApps atau mengunggah BA perusahaan yang sudah ditandatangani. Aset tidak bisa dilepas tanpa berita acara yang disetujui.',
     actions: {
       read: 'Melihat daftar dan detail berita acara aset dan mengunduh PDF-nya.',
       create:
-        'Mengajukan berita acara pelepasan aset beserta tanda tangan dan bukti pendukung, dan menambah bukti selama berita acara menunggu persetujuan. Aset tetap aktif sampai berita acara disetujui.',
+        'Mengajukan berita acara pelepasan aset dengan tanda tangan di ProApps atau dokumen perusahaan, dan menambah bukti selama berita acara menunggu persetujuan. Aset tetap aktif sampai persetujuan terakhir.',
+      delete: 'Membatalkan berita acara milik sendiri selama masih menunggu persetujuan.',
     },
-    enabled: ['c', 'r'],
+    enabled: ['c', 'r', 'd'],
   },
   {
     menuId: MENU.ASSET_WRITE_OFF_APPROVAL,
     name: 'Persetujuan Berita Acara Aset',
     parentMenuId: MENU.ASSET,
     description:
-      'Persetujuan berita acara pelepasan aset (dijual, dibuang, habis disusutkan, rusak berat, atau hilang). Saat disetujui, aset dilepas dan jurnalnya dibukukan. Role penyetuju diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui berita acara yang diajukan sendiri.',
+      'Persetujuan berita acara pelepasan aset oleh Chief Finance lalu Building Manager. Untuk BA ProApps, penyetuju menandatangani di aplikasi; untuk BA perusahaan, penyetuju memverifikasi berkas. Aset dilepas dan jurnal dibuat sesudah persetujuan terakhir. Pengaju tidak bisa menyetujui BA sendiri.',
     actions: {
       read: 'Melihat berita acara aset yang menunggu persetujuan.',
-      update:
-        'Menyetujui berita acara (aset dilepas dan jurnal pelepasan atau penjualan dibukukan) atau menolaknya dengan alasan.',
+      update: 'Menandatangani atau memverifikasi dan menyetujui berita acara sesuai giliran, atau menolaknya dengan alasan.',
     },
     enabled: ['r', 'u'],
   },

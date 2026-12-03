@@ -200,6 +200,7 @@ const dataPermission = [
       { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
       { menuId: MENU.EXPENSE_APPROVAL },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
+      { menuId: MENU.ASSET_WRITE_OFF, delete: tr },
       // the sub menus of Asset follow it (submitting a berita acara: create and read); approving is given by the approval rule
       { menuId: MENU.ASSET_WRITE_OFF_APPROVAL },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
