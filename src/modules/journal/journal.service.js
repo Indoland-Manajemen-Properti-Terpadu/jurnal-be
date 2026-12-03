@@ -4,7 +4,8 @@ const httpStatus = require('http-status');
 const _ = require('lodash');
 const csv = require('csv');
 const moment = require('moment');
-const { JournalTransaction } = require('./journal.model');
+const { JournalTransaction, JournalTransactionSequence } = require('./journal.model');
+const { allocateNextJournalNumber } = require('./journal.numbering');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
 const { buildJournalListFilter, escapeRegex } = require('./journal.filter');
@@ -465,11 +466,9 @@ const assertReferenceNumberAvailable = async (referenceNumber, site, session = n
   }
 };
 
-module.exports.generateTransactionNumber = async (site, session = null) => {
+module.exports.generateTransactionNumber = async (site) => {
   try {
-    const lastTransaction = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 }).session(session);
-    const lastNumber = lastTransaction ? parseInt(lastTransaction.transactionNumber, 10) : 0;
-    return lastNumber + 1;
+    return await allocateNextJournalNumber({ site, JournalTransaction, JournalTransactionSequence });
   } catch (error) {
     logger.error('Error calculating next transaction number:', error);
     throw error;
@@ -565,7 +564,7 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     session
   );
 
-  const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site, session));
+  const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site));
   const transactionData = {
     ...data,
     transactionNumber,

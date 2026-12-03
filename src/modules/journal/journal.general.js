@@ -10,6 +10,9 @@ const { getModule, MODULE_GROUPS } = require('./journal.source');
 
 const sum = (items, key) => items.reduce((total, item) => total + (item[key] || 0), 0);
 
+/** Date and journal number define the display order; `_id` keeps page boundaries stable when old numbers repeat. */
+const generalJournalSort = (order = 'asc') => `transactionDate:${order},transactionNumber:${order},_id:${order}`;
+
 /**
  * Debit lines first, then credit lines; the order of the lines inside each group is kept.
  * @param {Array<Object>} lines
@@ -82,4 +85,4 @@ const buildSummary = ({ journalCount, debit, credit }, precision = DEFAULT_PRECI
   return { journalCount, totalDebit, totalCredit, difference, balanced: difference === 0 };
 };
 
-module.exports = { sortLines, toReportJournal, buildModuleCounts, buildSummary };
+module.exports = { sortLines, toReportJournal, buildModuleCounts, buildSummary, generalJournalSort };

@@ -3,10 +3,8 @@ const { JournalTransaction } = require('./journal.model');
 const journalService = require('./journal.service');
 const settingService = require('../setting/setting.service');
 const { getModuleFilter } = require('./journal.source');
-const { toReportJournal, buildModuleCounts, buildSummary } = require('./journal.general');
+const { toReportJournal, buildModuleCounts, buildSummary, generalJournalSort } = require('./journal.general');
 const { resolvePeriod } = require('../../utils/reportFilter');
-
-const sortOf = (order) => `transactionDate:${order},transactionNumber:${order}`;
 
 /** The filter of a query the way mongoose casts it (ids, dates), so it can be used in an aggregation. */
 const castFilter = (filter) => JournalTransaction.find(filter).cast(JournalTransaction);
@@ -69,7 +67,7 @@ module.exports.getGeneralJournal = async ({ site, filters = {}, order = 'asc', p
   const filter = moduleConditions.length ? { ...base, $and: [...(base.$and || []), { $or: moduleConditions }] } : base;
 
   const [paginated, totals, modules] = await Promise.all([
-    JournalTransaction.paginate(filter, { sortBy: sortOf(order), page, limit, autopopulate: false }),
+    JournalTransaction.paginate(filter, { sortBy: generalJournalSort(order), page, limit, autopopulate: false }),
     loadTotals(filter),
     loadModuleCounts(base),
   ]);
@@ -100,7 +98,13 @@ module.exports.getGeneralJournalForExport = async ({ site, filters = {}, order =
   const range = periodOf({ period, startDate, endDate });
   const exportFilters = { ...rest, startDate: range.startDate, endDate: range.endDate, searchAccounts: true };
   const [journals, precision, totals] = await Promise.all([
-    journalService.getAllJournalTransactions({ site, filters: exportFilters, sortBy: sortOf(order), maxJournals, format }),
+    journalService.getAllJournalTransactions({
+      site,
+      filters: exportFilters,
+      sortBy: generalJournalSort(order),
+      maxJournals,
+      format,
+    }),
     settingService.getDecimalPrecision(site),
     journalService.resolveJournalFilter(site, exportFilters).then((filter) => loadTotals(filter)),
   ]);

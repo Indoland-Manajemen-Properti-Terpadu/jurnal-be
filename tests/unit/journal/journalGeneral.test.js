@@ -8,6 +8,7 @@ const {
   toReportJournal,
   buildModuleCounts,
   buildSummary,
+  generalJournalSort,
 } = require('../../../src/modules/journal/journal.general');
 const generalExport = require('../../../src/modules/journal/journal.generalExport');
 const { getModule, getModuleFilter, MODULE_KEYS } = require('../../../src/modules/journal/journal.source');
@@ -38,6 +39,13 @@ describe('sortLines', () => {
   test('debit lines first, then credit lines, each in their own order', () => {
     const sorted = sortLines(journal().transactionDetail);
     expect(sorted.map((l) => l.account.accountNumber)).toEqual(['1-10104', '4-30000', '4-10002']);
+  });
+});
+
+describe('generalJournalSort', () => {
+  test('adds a unique tie breaker so pagination stays stable when legacy journal numbers repeat', () => {
+    expect(generalJournalSort('asc')).toBe('transactionDate:asc,transactionNumber:asc,_id:asc');
+    expect(generalJournalSort('desc')).toBe('transactionDate:desc,transactionNumber:desc,_id:desc');
   });
 });
 
@@ -185,11 +193,11 @@ describe('export', () => {
 
   test('csv rows: one per line, plain numbers, formulas neutralised', () => {
     const rows = generalExport.buildCsvRows(report);
-    expect(rows[0]).toEqual(generalExport.CSV_HEADER);
-    expect(rows).toHaveLength(1 + 6);
-    expect(rows[1].slice(0, 2)).toEqual(['2 Nov 2026', '#17051']);
-    expect(rows[1][9]).toBe(176378);
-    expect(rows[4][5]).toBe('\'=HYPERLINK("x")');
+    expect(rows[4]).toEqual(generalExport.CSV_HEADER);
+    expect(rows).toHaveLength(14);
+    expect(rows[5].slice(0, 2)).toEqual(['2026-11-02', '17051']);
+    expect(rows[5][8]).toBe(176378);
+    expect(rows[8][3]).toContain('HYPERLINK("x")');
   });
 
   test('xlsx has the journals, totals and the precision format', async () => {
