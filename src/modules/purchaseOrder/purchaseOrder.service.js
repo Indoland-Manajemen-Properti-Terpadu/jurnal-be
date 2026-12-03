@@ -40,6 +40,7 @@ const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
+const { paymentStagesForOrder } = require('../purchase/paymentStage');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount', 'expectedDate'];
 
@@ -268,6 +269,7 @@ const toView = async (doc, site, actor) => {
     ...baseView(doc, refs),
     ...summary,
     ...related,
+    paymentStages: paymentStagesForOrder(doc),
     ...approvalView(doc, canApprove ? actor : null, { segregation }),
     items,
     activityLog,

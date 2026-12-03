@@ -38,20 +38,33 @@ const { ITEM_KIND } = require('./purchaseRequest.constant');
 
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { REORDER_INACTIVE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
+const { paymentStagesForOrder, mergePaymentStages } = require('../purchase/paymentStage');
+
+const idOf = (value) => (value && value._id ? value._id : value) || null;
 
 const hasActiveReorders = (orders) =>
   orders.some((order) => order.reorder?.sourceOrder && !REORDER_INACTIVE_STATUSES.includes(order.status));
 
-const requestOrderFields = (doc, orders) => {
-  const purchaseOrderRefs = (doc.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean);
+const requestOrderFields = (doc, orders, scheduleOrders = new Map()) => {
+  const purchaseOrderRefs = (doc.purchaseOrders || [])
+    .map((id) => {
+      const ref = pick(orders, id);
+      const order = scheduleOrders.get(String(idOf(id)));
+      return ref ? { ...ref, paymentStages: paymentStagesForOrder(order) } : null;
+    })
+    .filter(Boolean);
   const status =
     doc.status === PR_STATUS.COMPLETED && hasActiveReorders(purchaseOrderRefs) ? PR_STATUS.IN_PROCUREMENT : doc.status;
-  return { status, statusLabel: PR_STATUS_LABEL[status], purchaseOrderRefs };
+  return {
+    status,
+    statusLabel: PR_STATUS_LABEL[status],
+    purchaseOrderRefs,
+    paymentStages: mergePaymentStages(purchaseOrderRefs.flatMap((order) => order.paymentStages || [])),
+  };
 };
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'requiredDate'];
 
-const idOf = (value) => (value && value._id ? value._id : value) || null;
 const sameId = (a, b) => !!a && !!b && String(idOf(a)) === String(idOf(b));
 const actorId = (actor) => actor && (actor.id || actor._id);
 
@@ -227,7 +240,7 @@ const procurementView = async (doc, site, users = new Map()) => {
 /** A request as the frontend needs it: labels, the approval of the procurement and the comparison. */
 const toView = async (doc, actor, site) => {
   const segregation = await common.getSegregationOfDuties(site);
-  const [users, orders, warehouses] = await Promise.all([
+  const [users, orders, warehouses, scheduleOrders] = await Promise.all([
     usersOf([
       doc.requester,
       doc.createdBy,
@@ -238,11 +251,16 @@ const toView = async (doc, actor, site) => {
     ]),
     refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
     refsOf('Warehouse', [doc.deliveryWarehouse], site),
+    PurchaseOrder.find({ _id: { $in: (doc.purchaseOrders || []).map(idOf).filter(Boolean) }, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber termSnapshot.periodUnit items._id items.schedule')
+      .lean(),
   ]);
+  const scheduleOrdersById = new Map(scheduleOrders.map((order) => [String(order._id), order]));
   return {
     ...(await common.withApprovalView(doc, actor, site)),
     requestApprovalView: engine.approvalView(doc.requestApproval, actor, { segregation }),
-    ...requestOrderFields(doc, orders),
+    ...requestOrderFields(doc, orders, scheduleOrdersById),
     deliveryWarehouseId: doc.deliveryWarehouse ? String(idOf(doc.deliveryWarehouse)) : null,
     deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
     isOwner: isOwner(doc, actor),
@@ -369,7 +387,7 @@ const getPurchaseRequests = async (site, query, actor) => {
     }),
     summarizePurchaseList(PurchaseRequest, scope, metrics),
   ]);
-  const [users, orders, warehouses] = await Promise.all([
+  const [users, orders, warehouses, scheduleOrders] = await Promise.all([
     usersOf(result.results.flatMap((d) => [d.requester, d.createdBy])),
     refsOf(
       'PurchaseOrder',
@@ -381,10 +399,18 @@ const getPurchaseRequests = async (site, query, actor) => {
       result.results.map((d) => d.deliveryWarehouse),
       site
     ),
+    PurchaseOrder.find({
+      _id: { $in: result.results.flatMap((doc) => (doc.purchaseOrders || []).map(idOf)).filter(Boolean) },
+      site,
+    })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber termSnapshot.periodUnit items._id items.schedule')
+      .lean(),
   ]);
+  const scheduleOrdersById = new Map(scheduleOrders.map((order) => [String(order._id), order]));
   result.results = result.results.map((doc) => ({
     ...doc.toJSON(),
-    ...requestOrderFields(doc, orders),
+    ...requestOrderFields(doc, orders, scheduleOrdersById),
     deliveryWarehouseId: doc.deliveryWarehouse ? String(idOf(doc.deliveryWarehouse)) : null,
     deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
     requesterInfo: pick(users, doc.requester || doc.createdBy),

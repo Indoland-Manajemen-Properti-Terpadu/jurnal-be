@@ -45,7 +45,7 @@ const { GR_STATUS } = require('../goodsReceipt/goodsReceipt.constant');
 const { Contact } = require('../contact/contact.model');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
-const { snapshotOf, termKey, dueDateFor, advanceToApply, SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
+const { snapshotOf, termKey, dueDateFor, SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { AMOUNT_TYPE, allocate, proportionalAmount } = require('../purchase/purchase.calc');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
@@ -64,6 +64,8 @@ const { Tax } = require('../tax/tax.model');
 const { PurchaseOrderPriceChange } = require('../purchaseOrder/purchaseOrderPriceChange.model');
 const { postPriceAdjustmentEntries } = require('../purchaseOrder/purchaseOrder.priceChange');
 const { accrualToClear } = require('./purchaseBill.accrual');
+const { planAdvanceApplications } = require('./purchaseBill.advanceApplication');
+const { paymentStagesForLines } = require('../purchase/paymentStage');
 
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'];
 const QTY_PRECISION = 4;
@@ -142,7 +144,17 @@ const paymentRequestRefsOf = async (bills, site) => {
  */
 const linksOf = async (bills, site) => {
   const ids = bills.map((b) => b._id);
-  const [orders, receipts, requests, returns] = await Promise.all([
+  const scheduleOrderIds = [
+    ...new Set(
+      bills.flatMap((bill) =>
+        (bill.items || [])
+          .map((item) => item.purchaseOrder)
+          .filter(Boolean)
+          .map(String)
+      )
+    ),
+  ];
+  const [orders, receipts, requests, returns, scheduleOrders] = await Promise.all([
     refsOf(
       'PurchaseOrder',
       bills.flatMap((b) => b.purchaseOrders || []),
@@ -160,8 +172,13 @@ const linksOf = async (bills, site) => {
           .select('transactionNumber status settlement finalAmount bill')
           .lean()
       : [],
+    PurchaseOrder.find({ _id: { $in: scheduleOrderIds }, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber termSnapshot.periodUnit items._id items.schedule')
+      .lean(),
   ]);
   const paymentRequestRefs = paymentRequestRefsByBill(bills, requests);
+  const scheduleOrdersById = new Map(scheduleOrders.map((order) => [String(order._id), order]));
   return new Map(
     bills.map((bill) => {
       const billKey = String(bill._id);
@@ -174,6 +191,7 @@ const linksOf = async (bills, site) => {
         {
           purchaseOrderRefs: (bill.purchaseOrders || []).map((id) => pick(orders, id)).filter(Boolean),
           goodsReceiptRefs: (bill.goodsReceipts || []).map((id) => pick(receipts, id)).filter(Boolean),
+          paymentStages: paymentStagesForLines(bill.items, scheduleOrdersById),
           paymentRequestRefs: paymentRequestRefs.get(billKey) || [],
           returnRefs: returns
             .filter((r) => String(r.bill) === billKey)
@@ -723,71 +741,52 @@ const resolveBillAccounts = async (
   retention: bill.retentionAmount > 0 ? await common.getMappedAccount(site, 'purchase_retention_payable') : null,
 });
 
+/** Paid DP requests and exact amounts this bill will apply, without writing to them. */
+const advanceApplicationsForBill = async (bill, docs, site, session) => {
+  // eslint-disable-next-line global-require
+  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  // eslint-disable-next-line global-require
+  const { PAYMENT_REQUEST_KIND, PAYMENT_REQUEST_STATUS } = require('../purchasePayment/paymentRequest.constant');
+  const precision = await common.getPrecision(site);
+  let remainingAmount = Number(bill.remainingAmount ?? bill.finalAmount) || 0;
+  const applications = [];
+
+  // eslint-disable-next-line no-restricted-syntax
+  for (const orderId of (bill.purchaseOrders || []).map(String)) {
+    const order = docs.orders.get(orderId);
+    if (order) {
+      // eslint-disable-next-line no-await-in-loop
+      const requests = await PurchasePaymentRequest.find({
+        site,
+        purchaseOrder: order._id,
+        kind: PAYMENT_REQUEST_KIND.DP,
+        status: PAYMENT_REQUEST_STATUS.PAID,
+      })
+        .sort({ transactionDate: 1 })
+        .session(session || null);
+      const planned = planAdvanceApplications({ bill, order, requests, remainingAmount, precision });
+      applications.push(...planned.map((application) => ({ ...application, order })));
+      remainingAmount = Math.max(
+        0,
+        round(remainingAmount - planned.reduce((sum, application) => sum + application.amount, 0), precision)
+      );
+    }
+  }
+
+  return applications;
+};
+
 /**
  * Use the paid down payments of the bill's orders: each order gives its share (bill / order) of what was paid, or,
  * when the down payment is billed apart from the instalments, only what its down payment lines hold. Posted as
  * credit applications (Dr accounts payable, Cr advance) dated with the bill.
  */
 const applyAdvances = async (bill, docs, site, actorId, session) => {
-  // eslint-disable-next-line global-require
-  const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
-  // eslint-disable-next-line global-require
-  const { PAYMENT_REQUEST_KIND, PAYMENT_REQUEST_STATUS } = require('../purchasePayment/paymentRequest.constant');
-  const precision = await common.getPrecision(site);
+  const applications = await advanceApplicationsForBill(bill, docs, site, session);
   // eslint-disable-next-line no-restricted-syntax
-  for (const orderId of bill.purchaseOrders.map(String)) {
-    const order = docs.orders.get(orderId);
+  for (const { request, amount } of applications) {
     // eslint-disable-next-line no-await-in-loop
-    const requests = await PurchasePaymentRequest.find({
-      site,
-      purchaseOrder: order._id,
-      kind: PAYMENT_REQUEST_KIND.DP,
-      status: PAYMENT_REQUEST_STATUS.PAID,
-    })
-      .sort({ transactionDate: 1 })
-      .session(session);
-    const paid = requests.reduce((sum, r) => sum + r.amount, 0);
-    if (paid > 0) {
-      const lines = bill.items.filter((l) => key(l.purchaseOrder) === orderId);
-      const gross = (l) => l.amount - l.discountAmount + l.taxAmount;
-      const billAmount = round(
-        lines.reduce((sum, l) => sum + gross(l), 0),
-        precision
-      );
-      const advanceBillAmount = round(
-        lines
-          .filter((l) => {
-            const poItem = order.items.id(l.purchaseOrderItem);
-            return poItem && poItem.schedule && poItem.schedule.kind === SCHEDULE_KIND.ADVANCE;
-          })
-          .reduce((sum, l) => sum + gross(l), 0),
-        precision
-      );
-      let toApply = Math.min(
-        advanceToApply(
-          {
-            billAmount,
-            orderAmount: order.total,
-            advanceBillAmount,
-            paid,
-            used: requests.reduce((sum, r) => sum + r.advanceAppliedAmount, 0),
-            outside: !!(order.termSnapshot && order.termSnapshot.advanceOutsideInstallments),
-          },
-          precision
-        ),
-        bill.remainingAmount
-      );
-      // eslint-disable-next-line no-restricted-syntax
-      for (const request of requests) {
-        const free = round(request.amount - request.advanceAppliedAmount, 2);
-        const amount = Math.min(free, toApply);
-        if (amount > 0) {
-          // eslint-disable-next-line no-await-in-loop
-          await credit.applyAdvance(bill, request, amount, bill.transactionDate, actorId, session);
-          toApply = round(toApply - amount, 2);
-        }
-      }
-    }
+    await credit.applyAdvance(bill, request, amount, bill.transactionDate, actorId, session);
   }
 };
 
@@ -1012,7 +1011,8 @@ const createPurchaseBill = async (data, site, actor) => {
  * The numbers a new bill would get from this request, worked out exactly as `createPurchaseBill` does (same lines,
  * prices, discount share, tax, withholding, term and due date) but without saving anything. The form shows them
  * before the bill is recorded, so the screen and the saved bill agree.
- * Not included: the paid down payments that verifying applies (they are applied on verify).
+ * Paid down-payment applications are returned separately for the preview; `finalAmount` stays before DP so the
+ * saved bill's established amount contract does not change.
  */
 const previewPurchaseBill = async (data, site) => {
   const raw = [
@@ -1033,6 +1033,12 @@ const previewPurchaseBill = async (data, site) => {
   const priced = await priceBill(data, lines, docs, vendor, site);
   const withholding = await resolveWithholdingAccount(data, null, site);
   const precision = await common.getPrecision(site);
+  const previewBill = { ...priced, remainingAmount: priced.finalAmount };
+  const advanceApplications = await advanceApplicationsForBill(previewBill, docs, site);
+  const advanceDeductionAmount = round(
+    advanceApplications.reduce((sum, application) => sum + application.amount, 0),
+    precision
+  );
   return {
     source: data.source,
     vendor: { id: String(vendor._id), displayName: vendor.displayName },
@@ -1058,10 +1064,19 @@ const previewPurchaseBill = async (data, site) => {
     ...withholding,
     // accounts payable of the bill (before paid down payments are applied on verify)
     finalAmount: priced.finalAmount,
+    // Paid DPs expected to be applied automatically at verification; `finalAmount` remains the pre-DP amount.
+    advanceDeductionAmount,
+    payableAfterAdvance: Math.max(0, round(priced.finalAmount - advanceDeductionAmount, precision)),
+    advanceApplications: advanceApplications.map(({ order, request, amount }) => ({
+      purchaseOrder: { id: String(order._id), transactionNumber: order.transactionNumber },
+      paymentRequest: { id: String(request._id), transactionNumber: request.transactionNumber },
+      amount,
+    })),
     vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
     variances: priced.variances,
     purchaseOrders: priced.purchaseOrders,
     goodsReceipts: priced.goodsReceipts,
+    paymentStages: paymentStagesForLines(priced.items, docs.orders),
     priceChangePending: !!pendingPriceChange,
     pendingPriceChange: pendingPriceChange
       ? { id: String(pendingPriceChange._id), purchaseOrder: String(pendingPriceChange.purchaseOrder) }

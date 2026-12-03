@@ -47,6 +47,7 @@ const warehouseService = require('../warehouse/warehouse.service');
 const settingService = require('../setting/setting.service');
 const stockService = require('../stock/stock.service');
 const { STOCK_SOURCE } = require('../stock/stock.constant');
+const { paymentStagesForLines } = require('../purchase/paymentStage');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber'];
 // quantities may have decimals; compare them with a tolerance
@@ -64,7 +65,8 @@ const getGoodsReceiptById = async (receiptId, site, { session } = {}) => {
 
 /** Number of the order and of the bills of several receipts, by receipt id. */
 const linksOf = async (receipts, site) => {
-  const [orders, bills] = await Promise.all([
+  const orderIds = [...new Set(receipts.map((receipt) => String(idOf(receipt.purchaseOrder))))];
+  const [orders, bills, scheduleOrders] = await Promise.all([
     refsOf(
       'PurchaseOrder',
       receipts.map((r) => r.purchaseOrder),
@@ -74,12 +76,21 @@ const linksOf = async (receipts, site) => {
       .setOptions({ autopopulate: false })
       .select('transactionNumber status goodsReceipts')
       .lean(),
+    PurchaseOrder.find({ _id: { $in: orderIds }, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber termSnapshot.periodUnit items._id items.schedule')
+      .lean(),
   ]);
+  const scheduleOrdersById = new Map(scheduleOrders.map((order) => [String(order._id), order]));
   return new Map(
     receipts.map((r) => [
       String(r._id),
       {
         purchaseOrderRef: pick(orders, r.purchaseOrder),
+        paymentStages: paymentStagesForLines(
+          (r.items || []).map((item) => ({ ...(item.toJSON ? item.toJSON() : item), purchaseOrder: r.purchaseOrder })),
+          scheduleOrdersById
+        ),
         billRefs: bills
           .filter((b) => (b.goodsReceipts || []).some((id) => String(id) === String(r._id)))
           .map((b) => ({ id: String(b._id), transactionNumber: b.transactionNumber, status: b.status })),

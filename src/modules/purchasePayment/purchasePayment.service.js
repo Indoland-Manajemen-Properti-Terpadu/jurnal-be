@@ -12,7 +12,9 @@ const { buildPaymentJournalLines } = require('./purchasePayment.journal');
 const { paidAdvanceVoucherBlockReason } = require('../purchaseOrder/purchaseOrder.advanceCancellation.rules');
 const { pendingLines, voucherIdsOf, statusFromVouchers } = require('./paymentRequest.vouchers');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
+const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { billRemaining, billStatusAfterSettlement } = require('../purchaseBill/purchaseBill.calc');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { Contact } = require('../contact/contact.model');
@@ -27,6 +29,7 @@ const common = require('../purchase/purchase.common');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { journalsOf } = require('../purchase/purchase.journals');
+const { paymentStagesForLines, paymentStagesForOrder } = require('../purchase/paymentStage');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'];
 
@@ -42,7 +45,8 @@ const getPurchasePaymentById = async (paymentId, site, { session } = {}) => {
 /** Numbers of what several vouchers pay (requests, bills, orders), on their lines, by voucher id. */
 const linesOf = async (vouchers, site) => {
   const items = vouchers.flatMap((v) => v.items || []);
-  const [requests, bills, orders] = await Promise.all([
+  const billIds = items.map((item) => item.bill).filter(Boolean);
+  const [requests, bills, orders, billStageDocs] = await Promise.all([
     refsOf(
       'PurchasePaymentRequest',
       items.map((i) => i.paymentRequest),
@@ -58,7 +62,25 @@ const linesOf = async (vouchers, site) => {
       items.map((i) => i.purchaseOrder),
       site
     ),
+    PurchaseBill.find({ _id: { $in: billIds }, site })
+      .setOptions({ autopopulate: false })
+      .select('items.purchaseOrder items.purchaseOrderItem')
+      .lean(),
   ]);
+  const scheduleOrderIds = [
+    ...items.map((item) => item.purchaseOrder).filter(Boolean),
+    ...billStageDocs.flatMap((bill) => (bill.items || []).map((line) => line.purchaseOrder).filter(Boolean)),
+  ];
+  const scheduleOrders = scheduleOrderIds.length
+    ? await PurchaseOrder.find({ _id: { $in: scheduleOrderIds }, site })
+        .setOptions({ autopopulate: false })
+        .select('transactionNumber termSnapshot.periodUnit items._id items.schedule')
+        .lean()
+    : [];
+  const scheduleOrdersById = new Map(scheduleOrders.map((order) => [String(order._id), order]));
+  const billStagesById = new Map(
+    billStageDocs.map((bill) => [String(bill._id), paymentStagesForLines(bill.items, scheduleOrdersById)])
+  );
   return new Map(
     vouchers.map((v) => [
       String(v._id),
@@ -69,6 +91,9 @@ const linesOf = async (vouchers, site) => {
           purchaseOrder: pick(orders, i.purchaseOrder),
           kind: i.kind,
           amount: i.amount,
+          paymentStages: i.bill
+            ? billStagesById.get(String(idOf(i.bill))) || []
+            : paymentStagesForOrder(scheduleOrdersById.get(String(idOf(i.purchaseOrder))), [SCHEDULE_KIND.ADVANCE]),
         })),
       },
     ])
@@ -92,8 +117,6 @@ const retentionNoticesOf = async (doc, site) => {
     ...new Set(bills.filter((b) => b.kind !== 'RETENTION_RELEASE').flatMap((b) => b.purchaseOrders.map(String))),
   ];
   if (orderIds.length === 0) return [];
-  // eslint-disable-next-line global-require
-  const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
   // eslint-disable-next-line global-require
   const release = require('../purchaseBill/purchaseBill.release');
   const orders = await PurchaseOrder.find({ _id: { $in: orderIds }, site, status: 'MAINTENANCE' })

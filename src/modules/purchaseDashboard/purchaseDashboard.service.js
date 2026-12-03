@@ -55,6 +55,8 @@ const { canDecide } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
 const settingService = require('../setting/setting.service');
 const { buildPurchaseChainFlow } = require('./purchaseDashboard.chain');
+const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
+const { paymentStagesForLines, paymentStagesForOrder, mergePaymentStages } = require('../purchase/paymentStage');
 
 const { CREATE, READ, UPDATE } = ACCESS_METHOD;
 const lean = (query) => query.setOptions({ autopopulate: false }).lean();
@@ -709,14 +711,14 @@ const getChain = async (site, { type, id }) => {
     PurchaseOrder,
     orderFilter,
     // The ADVANCE schedule must retain its item id to match bill.items.purchaseOrderItem.
-    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason advanceAmount items._id items.schedule retention.heldAmount'
+    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason advanceAmount termSnapshot.periodUnit items._id items.schedule retention.heldAmount'
   );
   const orderObjectIds = orders.map((o) => o._id);
   const [receipts, bills] = await Promise.all([
     find(
       GoodsReceipt,
       { purchaseOrder: { $in: orderObjectIds } },
-      'transactionNumber status kind purchaseOrder transactionDate'
+      'transactionNumber status kind purchaseOrder transactionDate items.purchaseOrderItem'
     ),
     find(
       PurchaseBill,
@@ -747,8 +749,33 @@ const getChain = async (site, { type, id }) => {
   const vouchers = await find(
     PurchasePayment,
     { paymentRequests: { $in: payRequests.map((r) => r._id) } },
-    'transactionNumber status totalAmount paidAt paymentRequests'
+    'transactionNumber status totalAmount paidAt paymentRequests items.kind items.bill items.purchaseOrder'
   );
+
+  const ordersById = new Map(orders.map((order) => [String(order._id), order]));
+  const billsById = new Map(bills.map((bill) => [String(bill._id), bill]));
+  const paymentStagesForRequest = (request) =>
+    request.kind === PAYMENT_REQUEST_KIND.DP
+      ? paymentStagesForOrder(ordersById.get(String(request.purchaseOrder)), [SCHEDULE_KIND.ADVANCE])
+      : mergePaymentStages(
+          (request.items || []).flatMap((item) => {
+            const bill = billsById.get(String(item.bill));
+            return bill ? paymentStagesForLines(bill.items, ordersById) : [];
+          })
+        );
+  const paymentStagesForVoucher = (voucher) =>
+    mergePaymentStages(
+      (voucher.items || []).flatMap((item) => {
+        if (item.bill) {
+          const bill = billsById.get(String(item.bill));
+          return bill ? paymentStagesForLines(bill.items, ordersById) : [];
+        }
+        if (item.purchaseOrder) {
+          return paymentStagesForOrder(ordersById.get(String(item.purchaseOrder)), [SCHEDULE_KIND.ADVANCE]);
+        }
+        return [];
+      })
+    );
 
   const refs = {
     purchaseRequests: refList(
@@ -763,8 +790,14 @@ const getChain = async (site, { type, id }) => {
       }),
       (d) => {
         const proc = d.procurement || {};
+        const requestStages = mergePaymentStages(
+          orders
+            .filter((order) => String(order.purchaseRequest) === String(d._id))
+            .flatMap((order) => paymentStagesForOrder(order))
+        );
         return {
           purpose: d.purpose,
+          paymentStages: requestStages,
           procurement: proc.route
             ? {
                 route: proc.route,
@@ -779,6 +812,7 @@ const getChain = async (site, { type, id }) => {
     purchaseOrders: refList(orders, (d) => ({
       isService: d.isService,
       total: d.total,
+      paymentStages: paymentStagesForOrder(d),
       ...(d.reorder?.sourceOrder
         ? {
             reorderSource: String(d.reorder.sourceOrder),
@@ -792,14 +826,29 @@ const getChain = async (site, { type, id }) => {
           }
         : {}),
     })),
-    goodsReceipts: refList(receipts, (d) => ({ kind: d.kind })),
+    goodsReceipts: refList(receipts, (d) => ({
+      kind: d.kind,
+      paymentStages: paymentStagesForLines(
+        (d.items || []).map((item) => ({ ...item, purchaseOrder: d.purchaseOrder })),
+        ordersById
+      ),
+    })),
     purchaseBills: refList(bills, (d) => ({
       source: d.source,
       finalAmount: d.finalAmount,
       remainingAmount: d.remainingAmount,
+      paymentStages: paymentStagesForLines(d.items, ordersById),
     })),
-    paymentRequests: refList(payRequests, (d) => ({ kind: d.kind, amount: d.amount })),
-    purchasePayments: refList(vouchers, (d) => ({ totalAmount: d.totalAmount, paidAt: d.paidAt })),
+    paymentRequests: refList(payRequests, (d) => ({
+      kind: d.kind,
+      amount: d.amount,
+      paymentStages: paymentStagesForRequest(d),
+    })),
+    purchasePayments: refList(vouchers, (d) => ({
+      totalAmount: d.totalAmount,
+      paidAt: d.paidAt,
+      paymentStages: paymentStagesForVoucher(d),
+    })),
     purchaseReturns: refList(returns, (d) => ({ settlement: d.settlement, finalAmount: d.finalAmount })),
   };
 

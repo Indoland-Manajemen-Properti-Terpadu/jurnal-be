@@ -36,6 +36,8 @@ const MediasModule = require('../medias');
 const { vendorTotalsOf, vendorsOf, sourceStageOfBill } = require('./paymentRequest.vouchers');
 const { vendorOptionsOf } = require('./paymentRequest.vendorOptions');
 const { getDecimalPrecision } = require('../setting/setting.service');
+const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
+const { paymentStagesForLines, paymentStagesForOrder, mergePaymentStages } = require('../purchase/paymentStage');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
@@ -79,14 +81,22 @@ const linksOf = async (requests, site) => {
       .lean(),
   ]);
   const stageOrders = await PurchaseOrder.find({
-    _id: { $in: billStageDocs.flatMap((bill) => (bill.items || []).map((item) => item.purchaseOrder)).filter(Boolean) },
+    _id: {
+      $in: [
+        ...billStageDocs.flatMap((bill) => (bill.items || []).map((item) => item.purchaseOrder)),
+        ...requests.map((request) => request.purchaseOrder),
+      ].filter(Boolean),
+    },
     site,
   })
     .setOptions({ autopopulate: false })
-    .select('items._id items.schedule')
+    .select('transactionNumber termSnapshot.periodUnit items._id items.schedule')
     .lean();
   const orderById = new Map(stageOrders.map((order) => [String(order._id), order]));
   const billStageById = new Map(billStageDocs.map((bill) => [String(bill._id), sourceStageOfBill(bill, orderById)]));
+  const billPaymentStagesById = new Map(
+    billStageDocs.map((bill) => [String(bill._id), paymentStagesForLines(bill.items, orderById)])
+  );
   const vendorName = new Map(vendorDocs.map((v) => [String(v._id), v.displayName]));
   const vendorBanks = new Map(vendorDocs.map((v) => [String(v._id), v.bankAccounts || []]));
   return new Map(
@@ -95,10 +105,17 @@ const linksOf = async (requests, site) => {
       {
         purchaseOrderRef: pick(orders, r.purchaseOrder),
         paymentVoucherRef: pick(vouchers, r.paymentVoucher),
+        paymentStages:
+          r.kind === PAYMENT_REQUEST_KIND.DP
+            ? paymentStagesForOrder(orderById.get(String(idOf(r.purchaseOrder))), [SCHEDULE_KIND.ADVANCE])
+            : mergePaymentStages(
+                (r.items || []).flatMap((item) => billPaymentStagesById.get(String(idOf(item.bill))) || [])
+              ),
         itemRefs: (r.items || []).map((i) => ({
           bill: pick(bills, i.bill),
           // ADVANCE marks a faktur DP even though the PR itself is correctly a SETTLEMENT.
           sourceStage: billStageById.get(String(idOf(i.bill))) || null,
+          paymentStages: billPaymentStagesById.get(String(idOf(i.bill))) || [],
           amount: i.amount,
           vendor: idOf(i.vendor) ? String(idOf(i.vendor)) : null,
           voucher: pick(vouchers, i.voucher),
