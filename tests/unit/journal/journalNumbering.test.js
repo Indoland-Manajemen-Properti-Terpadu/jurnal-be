@@ -1,7 +1,7 @@
 const { allocateNextJournalNumber, nextSequencePipeline } = require('../../../src/modules/journal/journal.numbering');
 
 const makeJournalModel = (transactionNumber) => ({
-  findOneWithDeleted: jest.fn(() => ({
+  findOne: jest.fn(() => ({
     sort: jest.fn().mockReturnThis(),
     select: jest.fn().mockReturnThis(),
     lean: jest.fn().mockResolvedValue(transactionNumber === null ? null : { transactionNumber }),

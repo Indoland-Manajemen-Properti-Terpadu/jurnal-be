@@ -34,7 +34,8 @@ const nextSequencePipeline = (highestExistingNumber) => [
 const allocateNextJournalNumber = async ({ site, JournalTransaction, JournalTransactionSequence }) => {
   await ensureSequenceIndex(JournalTransactionSequence);
 
-  const latest = await JournalTransaction.findOneWithDeleted({ site })
+  // This model does not override `findOne`; its normal query already includes soft-deleted journals.
+  const latest = await JournalTransaction.findOne({ site })
     .sort({ transactionNumber: -1 })
     .select({ transactionNumber: 1 })
     .lean();
