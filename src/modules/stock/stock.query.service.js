@@ -11,6 +11,7 @@ const { Product } = require('../product/product.model');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const { WarehouseMinStock } = require('../warehouse/warehouseMinStock.model');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
+const { PurchaseReturn } = require('../purchaseReturn/purchaseReturn.model');
 const { StockOpname } = require('./stockOpname.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
@@ -216,8 +217,12 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
 /** Document number of the documents that moved stock, by `sourceType`. */
 const loadDocumentNumbers = async (site, movements) => {
   const idsOf = (type) => [...new Set(movements.filter((m) => m.sourceType === type).map((m) => String(m.sourceId)))];
-  const [receipts, transfers, opnames] = await Promise.all([
+  const [receipts, purchaseReturns, transfers, opnames] = await Promise.all([
     GoodsReceipt.find({ _id: { $in: idsOf(STOCK_SOURCE.RECEIPT) }, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber')
+      .lean(),
+    PurchaseReturn.find({ _id: { $in: idsOf(STOCK_SOURCE.PURCHASE_RETURN) }, site })
       .setOptions({ autopopulate: false })
       .select('transactionNumber')
       .lean(),
@@ -229,7 +234,9 @@ const loadDocumentNumbers = async (site, movements) => {
       .lean(),
   ]);
   const opnameNumbers = opnames.map((o) => ({ _id: o._id, transactionNumber: o.number }));
-  return new Map([...receipts, ...transfers, ...opnameNumbers].map((d) => [String(d._id), d.transactionNumber]));
+  return new Map(
+    [...receipts, ...purchaseReturns, ...transfers, ...opnameNumbers].map((d) => [String(d._id), d.transactionNumber])
+  );
 };
 
 const roundBreakdown = (b, precision) => ({
@@ -238,15 +245,16 @@ const roundBreakdown = (b, precision) => ({
   vat: roundMoney(b.vat || 0, precision),
 });
 
-/**
- * The "Riwayat mutasi" tab, newest first. Quantities in and out are totalled only when one product is chosen:
- * quantities of different products have different units.
- * @param {string} site
-/** Ids of the documents (receipts, transfers, opnames) whose number contains the text. */
+/** Ids of the documents (receipts, returns, transfers, opnames) whose number contains the text. */
 const sourceIdsOfDocuments = async (site, text) => {
   const number = { $regex: escapeRegex(text), $options: 'i' };
-  const [receipts, transfers, opnames] = await Promise.all([
+  const [receipts, purchaseReturns, transfers, opnames] = await Promise.all([
     GoodsReceipt.find({ site, transactionNumber: number })
+      .setOptions({ autopopulate: false })
+      .select('_id')
+      .limit(500)
+      .lean(),
+    PurchaseReturn.find({ site, transactionNumber: number })
       .setOptions({ autopopulate: false })
       .select('_id')
       .limit(500)
@@ -254,7 +262,7 @@ const sourceIdsOfDocuments = async (site, text) => {
     StockTransfer.find({ site, transactionNumber: number }).select('_id').limit(500).lean(),
     StockOpname.find({ site, number }).select('_id').limit(500).lean(),
   ]);
-  return [...receipts, ...transfers, ...opnames].map((d) => d._id);
+  return [...receipts, ...purchaseReturns, ...transfers, ...opnames].map((d) => d._id);
 };
 
 /**

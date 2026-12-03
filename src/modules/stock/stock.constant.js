@@ -30,7 +30,12 @@ const MOVEMENT_LABEL = {
 };
 
 /** `StockMovement.sourceType` of the documents that move stock. */
-const STOCK_SOURCE = { RECEIPT: 'GoodsReceipt', TRANSFER: 'StockTransfer', OPNAME: 'StockOpname' };
+const STOCK_SOURCE = {
+  RECEIPT: 'GoodsReceipt',
+  PURCHASE_RETURN: 'PurchaseReturn',
+  TRANSFER: 'StockTransfer',
+  OPNAME: 'StockOpname',
+};
 
 /**
  * Status of a transfer document. A transfer waits for approval and moves stock only when it is approved; a rejected

@@ -16,9 +16,14 @@ const { BILL_STATUS, BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchase
 const { billRemaining, billStatusAfterSettlement } = require('../purchaseBill/purchaseBill.calc');
 const { buildBillJournalLines } = require('../purchaseBill/purchaseBill.journal');
 const { Contact } = require('../contact/contact.model');
+const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
+const { MOVEMENT_TYPE, STOCK_SOURCE } = require('../stock/stock.constant');
+const stockService = require('../stock/stock.service');
+const { StockMovement } = require('../stock/stockMovement.model');
+const warehouseService = require('../warehouse/warehouse.service');
 const { assertDifferentUser } = require('../approval/approval.engine');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const journalService = require('../journal/journal.service');
@@ -244,6 +249,58 @@ const postPurchaseReturn = async (returnId, site, actor) => {
       };
     });
     const itemAccounts = await resolveItemAccounts(billItems, site, session);
+    const stockMovements = [];
+    if (itemAccounts.some((account) => account.isInventory)) {
+      let warehouseId = idOf(doc.warehouse);
+      if (!warehouseId) {
+        const receiptIds = fields.items
+          .filter((line, index) => itemAccounts[index].isInventory)
+          .map((line) => idOf(bill.items.id(line.billItem).goodsReceipt))
+          .filter(Boolean);
+        if (receiptIds.length > 0) {
+          const receipts = await GoodsReceipt.find({ _id: { $in: receiptIds }, site })
+            .setOptions({ autopopulate: false })
+            .select('warehouse')
+            .session(session)
+            .lean();
+          const sourceWarehouses = [
+            ...new Set(
+              receipts
+                .map((receipt) => idOf(receipt.warehouse))
+                .filter(Boolean)
+                .map(String)
+            ),
+          ];
+          if (sourceWarehouses.length > 1) {
+            throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih gudang untuk retur yang berasal dari beberapa gudang');
+          }
+          warehouseId = sourceWarehouses[0] || null;
+        }
+      }
+      const warehouse = await warehouseService.resolveWarehouse(site, warehouseId, session);
+      doc.warehouse = warehouse._id;
+      await fields.items.reduce(
+        (previous, line, index) =>
+          previous.then(async () => {
+            if (itemAccounts[index].isInventory) {
+              stockMovements.push(
+                await stockService.issue({
+                  site,
+                  product: idOf(line.product),
+                  warehouse: warehouse._id,
+                  quantity: line.quantity,
+                  date: doc.transactionDate,
+                  type: MOVEMENT_TYPE.PURCHASE_RETURN,
+                  source: { type: STOCK_SOURCE.PURCHASE_RETURN, id: doc._id, itemId: doc.items[index]._id },
+                  userId: actor.id,
+                  session,
+                })
+              );
+            }
+          }),
+        Promise.resolve()
+      );
+    }
     const expensedDiscount = round(
       fields.items.reduce((sum, line, index) => sum + (itemAccounts[index].isInventory ? 0 : line.discountAmount), 0),
       2
@@ -281,6 +338,47 @@ const postPurchaseReturn = async (returnId, site, actor) => {
       throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, error.message);
     }
 
+    // Stock leaves at moving-average cost. Keep the journal's inventory credit at that same value; put the
+    // difference from the vendor-bill cost on the existing purchase inventory adjustment account.
+    if (stockMovements.length > 0) {
+      const addSignedLine = (account, amount, lineDescription) => {
+        if (!amount) return;
+        const existing = transactionDetail.find((entry) => String(entry.account) === String(account));
+        if (existing) {
+          const signed = round(existing.debit - existing.credit + amount, 2);
+          existing.debit = Math.max(signed, 0);
+          existing.credit = Math.max(-signed, 0);
+        } else {
+          transactionDetail.push({
+            account,
+            description: lineDescription,
+            debit: amount > 0 ? amount : 0,
+            credit: amount < 0 ? -amount : 0,
+          });
+        }
+      };
+      const movementByItem = new Map(stockMovements.map((movement) => [String(movement.sourceItemId), movement]));
+      const inventoryAdjustments = fields.items
+        .map((line, index) => {
+          if (!itemAccounts[index].isInventory) return null;
+          const movement = movementByItem.get(String(doc.items[index]._id));
+          const billedCost = round(line.amount - line.discountAmount, 2);
+          const stockCost = round(Math.abs(movement.value), 2);
+          return { account: itemAccounts[index].expenseAccount, delta: round(stockCost - billedCost, 2) };
+        })
+        .filter((entry) => entry && entry.delta !== 0);
+      if (inventoryAdjustments.length > 0) {
+        const adjustmentAccount = await common.getMappedAccount(site, 'purchase_inventory_adjustment');
+        if (inventoryAdjustments.some((entry) => String(entry.account) === String(adjustmentAccount))) {
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Akun penyesuaian harga persediaan harus berbeda dari akun persediaan');
+        }
+        inventoryAdjustments.forEach(({ account, delta }) => {
+          addSignedLine(account, -delta, description);
+          addSignedLine(adjustmentAccount, delta, `${description} (penyesuaian nilai persediaan)`);
+        });
+      }
+    }
+
     const journal = await journalService.createJournalTransaction(
       {
         site,
@@ -293,6 +391,13 @@ const postPurchaseReturn = async (returnId, site, actor) => {
       session,
       actor.id
     );
+    if (stockMovements.length > 0) {
+      await StockMovement.updateMany(
+        { _id: { $in: stockMovements.map((movement) => movement._id) }, site },
+        { $set: { journalTransaction: journal._id } },
+        { session }
+      );
+    }
 
     // DEDUCT: the bill owes less, as far as it still owes anything; the rest (and all of CREDIT and REFUND) stays
     // as credit with the vendor
@@ -366,7 +471,19 @@ const voidPurchaseReturn = async (returnId, reason, site, userId) => {
         doc.refundJournal = null;
         doc.refundAmount = 0;
       }
-      await journalService.voidJournalTransaction(doc.journalTransaction, userId, { session, bypassSourceBlock: true });
+      const voided = await journalService.voidJournalTransaction(doc.journalTransaction, userId, {
+        session,
+        bypassSourceBlock: true,
+      });
+      const returnSource = { type: STOCK_SOURCE.PURCHASE_RETURN, id: doc._id };
+      await stockService.reverse({ site, source: returnSource, userId, session });
+      await stockService.pointReversalsToJournal({
+        site,
+        source: returnSource,
+        from: doc.journalTransaction,
+        to: voided && voided.reversedBy,
+        session,
+      });
 
       const bill = await PurchaseBill.findOne({ _id: doc.bill, site }).session(session);
       doc.items.forEach((line) => {
