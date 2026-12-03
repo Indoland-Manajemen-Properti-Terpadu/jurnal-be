@@ -165,10 +165,8 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
   ]);
   const siteBalances = allBalances || balances;
   const products = new Map(tracked.map((p) => [String(p._id), productInfo(p)]));
-  // a product that is no longer tracked can still hold stock
-  const strays = [...new Set(balances.map((b) => String(b.product)))].filter((id) => !products.has(id));
-  if (strays.length > 0)
-    (await loadProducts(site, { _id: { $in: strays } })).forEach((p) => products.set(String(p._id), productInfo(p)));
+  // Historical balances of products no longer tracked are not inventory and are excluded from reconciliation.
+  const trackedBalances = balances.filter((b) => products.has(String(b.product)));
 
   // the table, the cards and "Habis" all look at the same products: the ones that pass the category and search filters
   const inCategory = categoryId
@@ -177,22 +175,22 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
   const needle = q ? String(q).toLowerCase() : null;
   const matches = (id, name, sku) =>
     (!inCategory || inCategory.has(String(id))) && (!needle || `${name} ${sku || ''}`.toLowerCase().includes(needle));
-  const rows = buildBalanceRows(balances, products).filter((r) => matches(r.id, r.name, r.sku));
+  const rows = buildBalanceRows(trackedBalances, products).filter((r) => matches(r.id, r.name, r.sku));
   const scoped = tracked.filter((p) => {
     const info = products.get(String(p._id));
     return matches(p._id, info.name, info.sku);
   });
-  const holding = new Set(balances.filter((b) => b.quantity > 0).map((b) => String(b.warehouse)));
+  const holding = new Set(trackedBalances.filter((b) => b.quantity > 0).map((b) => String(b.warehouse)));
   const columns = warehouses
     .filter((w) => w.isActive || holding.has(String(w._id)))
     .map((w) => ({ id: String(w._id), code: w.code, name: w.name, isActive: w.isActive, isDefault: w.isDefault }));
 
   const scopedIds = new Set(scoped.map((p) => String(p._id)));
   const below = productsBelowMin(
-    balances,
+    trackedBalances,
     mins.filter((m) => scopedIds.has(String(m.product)) && (!warehouse || String(m.warehouse) === String(warehouse)))
   );
-  const stocked = new Set(balances.filter((b) => b.quantity > 0).map((b) => String(b.product)));
+  const stocked = new Set(trackedBalances.filter((b) => b.quantity > 0).map((b) => String(b.product)));
   const totalValue = rows.reduce((sum, r) => sum + r.value, 0);
   const reconciliation = await getReconciliation(site, siteBalances, tracked, asOf, precision);
 
