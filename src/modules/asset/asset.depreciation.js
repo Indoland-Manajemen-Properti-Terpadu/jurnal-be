@@ -22,6 +22,17 @@ const monthKey = (index) => `${Math.floor(index / 12)}-${String((index % 12) + 1
 /** The month before `today` (`YYYY-MM-DD`): the last month that is over, so its depreciation can be booked. */
 const previousMonth = (today) => monthKey(monthIndex(today.slice(0, 7)) - 1);
 
+/** An asset is fully depreciated when its booked amount reaches cost less residual value. */
+const isFullyDepreciated = (asset) => {
+  const depreciable = round((asset.acquisitionCost || 0) - (asset.residualValue || 0));
+  return (
+    asset.depreciationMethod !== 'none' &&
+    asset.usefulLifeYears > 0 &&
+    depreciable > 0 &&
+    round(asset.accumulatedDepreciation || 0) >= depreciable
+  );
+};
+
 /** Last day of a `YYYY-MM` month, as the date the month's depreciation journal is booked on. */
 const lastDayOf = (month) => {
   const index = monthIndex(month);
@@ -60,4 +71,4 @@ const installmentsDue = (asset, upTo) => {
   return due;
 };
 
-module.exports = { monthIndex, monthKey, previousMonth, lastDayOf, installmentsDue };
+module.exports = { monthIndex, monthKey, previousMonth, lastDayOf, installmentsDue, isFullyDepreciated };

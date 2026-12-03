@@ -21,7 +21,7 @@ const { AssetReport } = require('../assetReport/assetReport.model');
 const { REPORT_STATUS } = require('../assetReport/assetReport.constant');
 const { deletionBlocker } = require('./asset.deletion');
 const { summarizeAssets } = require('./asset.summary');
-const { installmentsDue, previousMonth, lastDayOf } = require('./asset.depreciation');
+const { installmentsDue, previousMonth, lastDayOf, isFullyDepreciated } = require('./asset.depreciation');
 const { withLiveVendor } = require('./asset.vendor');
 const contactService = require('../contact/contact.service');
 const ApiError = require('../../utils/ApiError');
@@ -353,7 +353,9 @@ const postPurchaseJournal = (siteId, asset, data, opening, actorId, session, ext
       transactionDetail: [
         { account: data.assetAccount, description, debit: asset.acquisitionCost, credit: 0 },
         ...(opening > 0 ? [{ account: data.accumDeprAccount, description, debit: 0, credit: opening }] : []),
-        { account: data.creditAccount, description, debit: 0, credit: round2(asset.acquisitionCost - opening) },
+        ...(round2(asset.acquisitionCost - opening) > 0
+          ? [{ account: data.creditAccount, description, debit: 0, credit: round2(asset.acquisitionCost - opening) }]
+          : []),
       ],
       tags: asset.tags.map((tag) => String(tag._id || tag)),
       sourceType: JOURNAL_SOURCE.PURCHASE,
@@ -371,7 +373,15 @@ const applyActivation = (asset, data, opening) => {
   const depreciates = method !== 'none';
   const life = depreciates ? data.usefulLifeYears : 0;
   Object.assign(asset, {
-    status: 'active',
+    status: isFullyDepreciated({
+      acquisitionCost: asset.acquisitionCost,
+      residualValue: data.residualValue,
+      depreciationMethod: method,
+      usefulLifeYears: life,
+      accumulatedDepreciation: opening,
+    })
+      ? 'fully_depreciated'
+      : 'active',
     depreciationMethod: method,
     usefulLifeYears: life,
     residualValue: data.residualValue,
@@ -457,7 +467,7 @@ const reconfigureAsset = async (siteId, assetId, data, actorId = null) => {
     if (!asset) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Aset tidak ditemukan');
     }
-    if (asset.status !== 'active') {
+    if (!['active', 'fully_depreciated'].includes(asset.status)) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Hanya aset aktif yang akun dan penyusutannya bisa diubah');
     }
     await assertActivationInput(siteId, data, asset.acquisitionCost, session);
@@ -619,7 +629,7 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
   }
   const wasPending = asset.status === 'pending';
   if (data.activation) {
-    if (!wasPending && asset.status !== 'active') {
+    if (!wasPending && !['active', 'fully_depreciated'].includes(asset.status)) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Akun dan penyusutan aset yang sudah dilepas tidak bisa diubah');
     }
     // checked before anything is saved, against the cost this edit leaves
@@ -733,6 +743,7 @@ const postAssetDepreciation = async (siteId, assetId, due, actorId) => {
     const amount = round2(due.reduce((sum, row) => sum + row.amount, 0));
     asset.accumulatedDepreciation = round2(asset.accumulatedDepreciation + amount);
     asset.netBookValue = round2(asset.acquisitionCost - asset.accumulatedDepreciation);
+    if (isFullyDepreciated(asset)) asset.status = 'fully_depreciated';
     asset.depreciatedThrough = due[due.length - 1].month;
     await asset.save({ session });
     await session.commitTransaction();

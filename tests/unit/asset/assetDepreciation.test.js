@@ -4,6 +4,7 @@ const {
   previousMonth,
   lastDayOf,
   installmentsDue,
+  isFullyDepreciated,
 } = require('../../../src/modules/asset/asset.depreciation');
 
 const laptop = {
@@ -92,5 +93,36 @@ describe('installmentsDue', () => {
     expect(due).toHaveLength(60);
     expect(due[0].month).toBe('2005-01');
     expect(due[59].month).toBe('2009-12');
+  });
+});
+
+describe('historical asset status', () => {
+  test('a 2014 asset with four years of depreciation and no residual value is fully depreciated in 2026', () => {
+    const asset = {
+      acquisitionDate: '2014-01-15',
+      acquisitionCost: 12000000,
+      residualValue: 0,
+      depreciationMethod: 'straight_line',
+      usefulLifeYears: 4,
+      accumulatedDepreciation: 12000000,
+    };
+
+    expect(installmentsDue(asset, '2026-11')).toEqual([]);
+    expect(isFullyDepreciated(asset)).toBe(true);
+    expect(asset.acquisitionCost - asset.accumulatedDepreciation).toBe(0);
+    expect(isFullyDepreciated({ ...asset, accumulatedDepreciation: 11999999 })).toBe(false);
+  });
+
+  test('a residual value remains the book value after full depreciation', () => {
+    const asset = {
+      acquisitionCost: 12000000,
+      residualValue: 2000000,
+      depreciationMethod: 'straight_line',
+      usefulLifeYears: 4,
+      accumulatedDepreciation: 10000000,
+    };
+
+    expect(isFullyDepreciated(asset)).toBe(true);
+    expect(asset.acquisitionCost - asset.accumulatedDepreciation).toBe(2000000);
   });
 });
