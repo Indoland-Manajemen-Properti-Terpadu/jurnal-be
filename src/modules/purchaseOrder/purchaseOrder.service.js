@@ -251,13 +251,13 @@ const baseView = (doc, refs) => {
 const toView = async (doc, site, actor) => {
   const canApprove = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_REORDER, ACCESS_METHOD.UPDATE);
   const canApprovePrice = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_PRICE, ACCESS_METHOD.UPDATE);
-  const [summaries, refs, related, segregation, activityLog, pendingPriceChange] = await Promise.all([
+  const [summaries, refs, related, segregation, activityLog, priceChangeHistory] = await Promise.all([
     summariesOf([doc], site),
     reorder.sourceRefs([doc], site),
     reorder.relatedReorders(doc._id, site),
     doc.reorder && canApprove ? common.getSegregationOfDuties(site) : false,
     doc.reorder ? activity.listFor(site, ACTIVITY_DOC_TYPE.PURCHASE_ORDER, doc._id) : [],
-    priceChange.getPendingPriceChange(doc._id, site, canApprovePrice ? actor : null),
+    priceChange.getPriceChangeHistory(doc._id, site, canApprovePrice ? actor : null),
   ]);
   const summary = summaries.get(String(doc._id));
   const items = (summary.items || doc.toJSON().items).map((item, index) => ({
@@ -271,7 +271,9 @@ const toView = async (doc, site, actor) => {
     ...approvalView(doc, canApprove ? actor : null, { segregation }),
     items,
     activityLog,
-    pendingPriceChange,
+    priceChangeHistory,
+    pendingPriceChange:
+      priceChangeHistory.find((change) => change.status === priceChange.PRICE_CHANGE_STATUS.PENDING) || null,
   };
 };
 

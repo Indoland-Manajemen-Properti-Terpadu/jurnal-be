@@ -7,6 +7,8 @@ const itemSchema = mongoose.Schema(
     purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId, required: true },
     previousUnitPrice: { type: Number, required: true, min: 0 },
     newUnitPrice: { type: Number, required: true, min: 0 },
+    // Snapshot of ordered quantity still awaiting a bill when this change was submitted.
+    unbilledQty: { type: Number, min: 0 },
     unbilledReceivedQty: { type: Number, default: 0, min: 0 },
   },
   { _id: false }
@@ -29,6 +31,7 @@ const purchaseOrderPriceChangeSchema = mongoose.Schema(
     },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false, required: true },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    rejectedApprovalStage: { type: Number, min: 0 },
     ...approvalFields,
   },
   { timestamps: true }

@@ -119,6 +119,7 @@ const createPriceChange = async (orderId, data, site, actor) => {
             purchaseOrderItem: candidate._id,
             previousUnitPrice,
             newUnitPrice: candidateNewPrice,
+            unbilledQty: remaining,
             unbilledReceivedQty: Math.max(0, Number(candidate.receivedQty || 0) - Number(candidate.clearedQty || 0)),
             approvalQty: remaining,
           });
@@ -336,7 +337,14 @@ const decidePriceChange = async (changeId, data, site, actor, reject = false) =>
       const order = await getOrder(change.purchaseOrder, site, session);
       const segregation = await common.getSegregationOfDuties(site);
       if (reject) {
+        const rejectedApprovalStage = change.approvalStage;
+        const priorApprovals = (change.approvals || []).map((approval) =>
+          typeof approval.toObject === 'function' ? approval.toObject() : approval
+        );
         approvalEngine.recordRejection(change, actor, data.reason, { segregation });
+        // Keep earlier approvals so a rejected price change retains its full decision trail.
+        change.approvals = priorApprovals;
+        change.rejectedApprovalStage = rejectedApprovalStage;
         change.status = PRICE_CHANGE_STATUS.REJECTED;
         change.updatedBy = actorIdOf(actor);
       } else {
@@ -387,30 +395,55 @@ const getPriceChanges = async (site, query = {}, actor) => {
   return result;
 };
 
-const getPendingPriceChange = async (orderId, site, actor) => {
-  const change = await PurchaseOrderPriceChange.findOne({
-    site,
-    purchaseOrder: orderId,
-    status: PRICE_CHANGE_STATUS.PENDING,
-  });
-  if (!change) return null;
-  const segregation = await common.getSegregationOfDuties(site);
-  const order = await PurchaseOrder.findOne({ _id: orderId, site })
-    .setOptions({ autopopulate: false })
-    .select('transactionNumber items._id items.description')
-    .lean();
+const getPriceChangeHistory = async (orderId, site, actor) => {
+  const [changes, segregation, order, precision] = await Promise.all([
+    PurchaseOrderPriceChange.find({ site, purchaseOrder: orderId })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'createdBy', select: 'name' })
+      .populate({ path: 'approvals.by', select: 'name' })
+      .populate({ path: 'rejectedBy', select: 'name' })
+      .sort({ createdAt: -1 }),
+    common.getSegregationOfDuties(site),
+    PurchaseOrder.findOne({ _id: orderId, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber items._id items.description')
+      .lean(),
+    common.getPrecision(site),
+  ]);
   const itemOf = new Map((order?.items || []).map((item) => [String(item._id), item]));
-  const view = viewOf(change, actor, segregation);
-  return {
-    ...view,
-    items: view.items.map((line) => ({
-      ...line,
-      description: (itemOf.get(String(line.purchaseOrderItem)) || {}).description || 'Item PO/SPK',
-    })),
-    purchaseOrderRef: order
-      ? { id: String(order._id), transactionNumber: order.transactionNumber }
-      : { id: String(orderId) },
-  };
+
+  return changes.map((change) => {
+    const view = viewOf(change, actor, segregation);
+    return {
+      ...view,
+      items: view.items.map((line) => {
+        const rawUnitPriceDelta = Number(line.newUnitPrice) - Number(line.previousUnitPrice);
+        const unitPriceDelta = round(rawUnitPriceDelta, precision);
+        const unbilledQty =
+          line.unbilledQty !== undefined && line.unbilledQty !== null && Number.isFinite(Number(line.unbilledQty))
+            ? Number(line.unbilledQty)
+            : null;
+        return {
+          ...line,
+          description: (itemOf.get(String(line.purchaseOrderItem)) || {}).description || 'Item PO/SPK',
+          unitPriceDelta,
+          unbilledQty,
+          unbilledAmountImpact: unbilledQty === null ? null : round(rawUnitPriceDelta * unbilledQty, precision),
+        };
+      }),
+      approvals: (view.approvals || []).map((approval) => {
+        const level = (view.approvalPlan || [])[approval.level];
+        const role = level && level.roles.find((candidate) => String(candidate.role) === String(approval.role));
+        return { ...approval, roleName: (role && role.name) || '' };
+      }),
+      purchaseOrderRef: order ? { id: String(order._id), transactionNumber: order.transactionNumber } : null,
+    };
+  });
+};
+
+const getPendingPriceChange = async (orderId, site, actor) => {
+  const history = await getPriceChangeHistory(orderId, site, actor);
+  return history.find((change) => change.status === PRICE_CHANGE_STATUS.PENDING) || null;
 };
 
 module.exports = {
@@ -419,6 +452,7 @@ module.exports = {
   createPriceChange,
   decidePriceChange,
   getPriceChanges,
+  getPriceChangeHistory,
   getPendingPriceChange,
   getChange,
   hasPendingPriceChange,
