@@ -9,6 +9,7 @@ const { allocateNextJournalNumber } = require('./journal.numbering');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
 const { buildJournalListFilter, escapeRegex } = require('./journal.filter');
+const { stableJournalSort } = require('./journal.general');
 
 const MediasModule = require('../medias');
 const { removeFile, readFile } = require('../../utils/multer');
@@ -300,7 +301,7 @@ module.exports.getJournalTransactions = async ({ site, filters = {}, options = {
   const filter = await resolveJournalFilter(site, filters);
   const paginated = await JournalTransaction.paginate(filter, {
     ...options,
-    sortBy: options.sortBy || 'transactionDate:desc,transactionNumber:desc',
+    sortBy: stableJournalSort(options.sortBy),
     autopopulate: false,
   });
 

@@ -13,6 +13,19 @@ const sum = (items, key) => items.reduce((total, item) => total + (item[key] || 
 /** Date and journal number define the display order; `_id` keeps page boundaries stable when old numbers repeat. */
 const generalJournalSort = (order = 'asc') => `transactionDate:${order},transactionNumber:${order},_id:${order}`;
 
+/** Append stable tie breakers to a journal list sort, including client supplied single-field sorts. */
+const stableJournalSort = (sortBy = 'transactionDate:desc') => {
+  const keys = sortBy
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const firstDirection = (keys[0] || '').split(':')[1] === 'asc' ? 'asc' : 'desc';
+  const fields = new Set(keys.map((part) => part.split(':')[0]));
+  if (!fields.has('transactionNumber')) keys.push(`transactionNumber:${firstDirection}`);
+  if (!fields.has('_id')) keys.push(`_id:${firstDirection}`);
+  return keys.join(',');
+};
+
 /**
  * Debit lines first, then credit lines; the order of the lines inside each group is kept.
  * @param {Array<Object>} lines
@@ -85,4 +98,4 @@ const buildSummary = ({ journalCount, debit, credit }, precision = DEFAULT_PRECI
   return { journalCount, totalDebit, totalCredit, difference, balanced: difference === 0 };
 };
 
-module.exports = { sortLines, toReportJournal, buildModuleCounts, buildSummary, generalJournalSort };
+module.exports = { sortLines, toReportJournal, buildModuleCounts, buildSummary, generalJournalSort, stableJournalSort };

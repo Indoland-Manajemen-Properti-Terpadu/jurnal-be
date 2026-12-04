@@ -26,17 +26,12 @@ describe('verificationErrors', () => {
       taxAmount: 5,
       attachmentKinds: [],
     });
-    expect(errors.map((e) => e.field)).toEqual([
-      'vendorInvoiceNumber',
-      'vendorInvoiceFile',
-      'vendorInvoiceTotal',
-      'taxInvoiceFile',
-    ]);
+    expect(errors.map((e) => e.field)).toEqual(['vendorInvoiceNumber', 'vendorInvoiceFile', 'taxInvoiceFile']);
     expect(errors.every((e) => typeof e.message === 'string' && e.message.length > 0)).toBe(true);
   });
 
-  test('the vendor invoice total is required only for a bill made from receipts', () => {
-    expect(fields({ ...complete, vendorInvoiceTotal: null })).toEqual(['vendorInvoiceTotal']);
+  test('the vendor invoice comparison total is optional for every bill source', () => {
+    expect(fields({ ...complete, vendorInvoiceTotal: null })).toEqual([]);
     expect(fields({ ...complete, source: 'ORDER', vendorInvoiceTotal: null })).toEqual([]);
     expect(fields({ ...complete, source: 'MANUAL', vendorInvoiceTotal: null })).toEqual([]);
   });

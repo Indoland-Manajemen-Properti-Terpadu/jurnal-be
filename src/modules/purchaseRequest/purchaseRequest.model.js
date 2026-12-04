@@ -2,7 +2,13 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
-const { PR_STATUS, ITEM_KIND, PROCUREMENT_ROUTE, PROCUREMENT_STATUS } = require('./purchaseRequest.constant');
+const {
+  PR_STATUS,
+  ITEM_KIND,
+  PROCUREMENT_ROUTE,
+  PROCUREMENT_STATUS,
+  PROCUREMENT_REJECT_KIND,
+} = require('./purchaseRequest.constant');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
@@ -86,6 +92,24 @@ const procurementSchema = mongoose.Schema(
       ],
       default: [],
     },
+    rejectionHistory: {
+      type: [
+        {
+          _id: false,
+          rejectKind: { type: String, enum: Object.values(PROCUREMENT_REJECT_KIND), required: true },
+          reason: { type: String, required: true },
+          rejectedAt: { type: Date, required: true },
+          rejectedBy: userRef,
+          winner: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', autopopulate: false, default: null },
+          amount: { type: Number, default: 0 },
+          snapshot: { type: mongoose.Schema.Types.Mixed, required: true },
+          legacy: { type: Boolean, default: false },
+        },
+      ],
+      default: [],
+    },
+    revisionNote: { type: String, trim: true, default: '' },
+    revisionCount: { type: Number, default: 0 },
     status: { type: String, enum: Object.values(PROCUREMENT_STATUS), default: PROCUREMENT_STATUS.DRAFT },
     // total of the winning quotation when it was submitted (the amount of the approval)
     amount: { type: Number, default: 0 },

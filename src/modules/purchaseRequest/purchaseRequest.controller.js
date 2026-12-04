@@ -58,7 +58,7 @@ module.exports.updateProcurement = catchAsync(async (req, res) => {
 });
 
 module.exports.submitProcurement = catchAsync(async (req, res) => {
-  const doc = await service.submitProcurement(id(req), req.site.id, req.user);
+  const doc = await service.submitProcurement(id(req), req.site.id, req.user, req.body);
   return ApiResponse.success(res, httpStatus.OK, 'Pengadaan berhasil diajukan', await view(doc, req));
 });
 
@@ -72,7 +72,7 @@ module.exports.approveProcurement = catchAsync(async (req, res) => {
 });
 
 module.exports.rejectProcurement = catchAsync(async (req, res) => {
-  const doc = await service.rejectProcurement(id(req), req.site.id, req.user, req.body.reason);
+  const doc = await service.rejectProcurement(id(req), req.site.id, req.user, req.body);
   return ApiResponse.success(res, httpStatus.OK, 'Pengadaan ditolak', await view(doc, req));
 });
 

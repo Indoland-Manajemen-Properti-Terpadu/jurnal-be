@@ -125,6 +125,7 @@ const updateProcurement = {
       winner: id.allow(null),
       reason: text(1000),
       negotiationNote: text(1000),
+      revisionNote: text(1000),
     })
     .min(1),
 };
@@ -139,12 +140,15 @@ module.exports = {
   returnPurchaseRequest: { ...idParam, body: noteBody(true) },
   cancelPurchaseRequest: { ...idParam, body: Joi.object().keys({ reason: Joi.string().trim().max(500).required() }) },
   updateProcurement,
-  submitProcurement: idParam,
+  submitProcurement: { ...idParam, body: Joi.object().keys({ revisionNote: Joi.string().trim().max(1000) }) },
   createOrders: idParam,
   approveProcurement: { ...idParam, body: noteBody(false) },
   rejectProcurement: {
     ...idParam,
-    body: Joi.object().keys({ reason: Joi.string().trim().max(1000).required() }),
+    body: Joi.object().keys({
+      rejectKind: Joi.string().valid('REVISION', 'VENDOR').required(),
+      reason: Joi.string().trim().max(1000).required(),
+    }),
   },
   uploadAttachments: {
     ...idParam,

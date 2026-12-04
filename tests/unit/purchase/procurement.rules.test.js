@@ -142,6 +142,16 @@ describe('clearFinalPrices', () => {
     expect(q.lines.map((l) => l.finalPrice)).toEqual([null, null]);
     expect(rules.quoteTotals(items, q, () => 0).subtotal).toBe(3500000);
   });
+
+  test('a rejected vendor quotation stays frozen when the route changes', () => {
+    const rejected = quote('v1', { a1: 100, a2: 100 });
+    const replacement = quote('v2', { a1: 110, a2: 110 });
+    rejected.lines[0].finalPrice = 90;
+    replacement.lines[0].finalPrice = 95;
+    rules.clearFinalPrices([rejected, replacement], { rejectedWinners: [{ vendor: 'v1' }] });
+    expect(rejected.lines[0].finalPrice).toBe(90);
+    expect(replacement.lines[0].finalPrice).toBeNull();
+  });
 });
 
 describe('canEditProcurement', () => {
@@ -220,7 +230,69 @@ describe('rejected winners', () => {
       'Vendor pemenang sudah ditolak pada pengajuan sebelumnya: pilih vendor lain'
     );
     proc.winner = 'v2';
-    // another vendor can win (not the cheapest, so the reason explains it)
+    expect(rules.submitErrors(items, proc, rateOf)).toContain(
+      'Bidding butuh minimal 2 penawaran lengkap, sekarang baru ada 1'
+    );
+  });
+});
+
+describe('procurement resubmission', () => {
+  const eligibleQuote = (vendor, prices) => {
+    const result = quote(vendor, prices, {
+      quotationNumber: `Q-${vendor}`,
+      validUntil: new Date('2026-12-31'),
+      leadDays: 7,
+      paymentTerm: 'term1',
+      attachments: ['file1'],
+    });
+    result.lines = result.lines.map((line) => ({ ...line, specification: 'Sesuai permintaan' }));
+    return result;
+  };
+  const submitted = () => ({
+    route: 'BIDDING',
+    status: 'SUBMITTED',
+    winner: 'v1',
+    quotes: [eligibleQuote('v1', { a1: 100, a2: 100 }), eligibleQuote('v2', { a1: 110, a2: 110 })],
+  });
+
+  test('revision keeps the winner and requires a note plus a real change', () => {
+    const proc = submitted();
+    const snapshot = rules.submissionSnapshot(items, proc);
+    proc.status = 'REJECTED';
+    proc.revisionNote = 'Sudah diperiksa';
+    proc.rejectionHistory = [{ rejectKind: 'REVISION', snapshot }];
+    expect(rules.submitErrors(items, proc, rateOf)).toContain('Belum ada yang diubah dari pengajuan yang ditolak');
+    proc.quotes[0].lines[0].unitPrice = 95;
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([]);
+    proc.revisionNote = '';
+    expect(rules.submitErrors(items, proc, rateOf)).toContain('Catatan revisi wajib diisi untuk pengajuan ulang');
+  });
+
+  test('vendor rejection needs a replacement quotation to meet the bidding minimum', () => {
+    const proc = submitted();
+    proc.status = 'REJECTED';
+    proc.revisionNote = 'Ganti vendor';
+    proc.rejectionHistory = [{ rejectKind: 'VENDOR', snapshot: rules.submissionSnapshot(items, proc) }];
+    rules.recordRejectedWinner(proc, { by: 'u1', reason: 'Vendor ditolak' });
+    proc.winner = 'v2';
+    expect(rules.submitErrors(items, proc, rateOf)).toContain('Butuh 1 penawaran lagi dari vendor lain (1/2 sah)');
+    proc.quotes.push(eligibleQuote('v3', { a1: 120, a2: 120 }));
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([]);
+  });
+
+  test('snapshot ignores generated nested ids', () => {
+    const proc = submitted();
+    proc.quotes[0].termSnapshot = { _id: 'generated-1', name: 'DP' };
+    const first = rules.submissionSnapshot(items, proc);
+    proc.quotes[0].termSnapshot._id = 'generated-2';
+    expect(rules.submissionSnapshot(items, proc)).toEqual(first);
+  });
+
+  test('legacy revision can be resubmitted with a note when the original snapshot is unavailable', () => {
+    const proc = submitted();
+    proc.status = 'REJECTED';
+    proc.revisionNote = 'Sudah diperbaiki sebelum migrasi';
+    proc.rejectionHistory = [{ rejectKind: 'REVISION', legacy: true, snapshot: rules.submissionSnapshot(items, proc) }];
     expect(rules.submitErrors(items, proc, rateOf)).toEqual([]);
   });
 });

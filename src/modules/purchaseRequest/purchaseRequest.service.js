@@ -200,10 +200,10 @@ const procurementView = async (doc, site, users = new Map()) => {
       rejected: rules.isRejectedVendor(proc, q.vendor),
     };
   });
-  const complete = quotes.filter((q) => q.complete);
+  const complete = quotes.filter((q) => q.complete && !q.rejected);
   const cheapest = complete.length ? complete.reduce((a, b) => (b.total < a.total ? b : a)) : null;
   // the best scored quotation (label "TERTINGGI" in the comparison); null until a quotation is scored
-  const scored = quotes.filter((q) => q.score !== null && q.score !== undefined);
+  const scored = quotes.filter((q) => !q.rejected && q.score !== null && q.score !== undefined);
   const best = scored.length ? scored.reduce((a, b) => (b.score > a.score ? b : a)) : null;
   const estimated = rules.estimatedValue(doc.items, proc, rateOf, precision);
   const history = await vendorHistory(
@@ -225,6 +225,18 @@ const procurementView = async (doc, site, users = new Map()) => {
       // `{ id, name, email, title }` of who rejected it, for "Ditolak oleh ..."
       rejectedByInfo: pick(users, r.rejectedBy),
     })),
+    rejectionHistory: (proc.rejectionHistory || []).map((rejection) => ({
+      rejectKind: rejection.rejectKind,
+      reason: rejection.reason,
+      rejectedAt: rejection.rejectedAt,
+      rejectedBy: String(idOf(rejection.rejectedBy)),
+      rejectedByInfo: pick(users, rejection.rejectedBy),
+      winner: String(idOf(rejection.winner)),
+      amount: rejection.amount,
+      snapshot: rejection.snapshot,
+      legacy: !!rejection.legacy,
+    })),
+    revisionCount: proc.revisionCount || 0,
     cheapestVendor: cheapest ? cheapest.vendor : null,
     highestScoreVendor: best ? best.vendor : null,
     estimatedValue: estimated,
@@ -248,6 +260,7 @@ const toView = async (doc, actor, site) => {
       doc.returnedBy,
       doc.rejectedBy,
       ...((doc.procurement && doc.procurement.rejectedWinners) || []).map((r) => r.rejectedBy),
+      ...((doc.procurement && doc.procurement.rejectionHistory) || []).map((r) => r.rejectedBy),
     ]),
     refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
     refsOf('Warehouse', [doc.deliveryWarehouse], site),
@@ -582,6 +595,7 @@ const buildQuotes = async (doc, quotes, site) => {
   // Prototype/product rule: a mixed goods + services FPPBJ follows goods terms.
   const isService = rules.isServiceOrder(doc.items);
   const existing = new Map((doc.procurement.quotes || []).map((q) => [String(q._id), q]));
+  const existingByVendor = new Map((doc.procurement.quotes || []).map((q) => [String(idOf(q.vendor)), q]));
   const vendors = new Set();
   const taxIds = new Set();
   const result = [];
@@ -631,13 +645,26 @@ const buildQuotes = async (doc, quotes, site) => {
 
     const kept = q.id && existing.get(String(q.id));
     const { termOverrides, id, ...fields } = q;
-    result.push({
+    const vendorChanged =
+      (kept && !sameId(kept.vendor, q.vendor)) ||
+      (doc.procurement.status === PROCUREMENT_STATUS.REJECTED &&
+        (doc.procurement.rejectedWinners || []).length > 0 &&
+        !existingByVendor.has(String(q.vendor)));
+    const candidate = {
       ...(kept ? { _id: kept._id, attachments: kept.attachments.map((a) => idOf(a)) } : {}),
       ...fields,
       paymentTerm: q.paymentTerm || null,
       termSnapshot,
-      lines: q.lines.map((l) => ({ ...l, tax: l.tax || null, finalPrice: l.finalPrice ?? null })),
-    });
+      lines: q.lines.map((l) => ({ ...l, tax: l.tax || null, finalPrice: vendorChanged ? null : l.finalPrice ?? null })),
+      ...(vendorChanged ? { scores: undefined } : {}),
+    };
+    if (rules.isRejectedVendor(doc.procurement, q.vendor)) {
+      const frozen = existingByVendor.get(String(q.vendor));
+      if (!frozen || JSON.stringify(rules.quoteSnapshot(candidate)) !== JSON.stringify(rules.quoteSnapshot(frozen))) {
+        throw new ApiError(httpStatus.UNPROCESSABLE_ENTITY, `${label}: penawaran vendor yang ditolak tidak boleh diubah`);
+      }
+    }
+    result.push(candidate);
   }
   if (taxIds.size > 0) {
     const found = await Tax.countDocuments({ _id: { $in: [...taxIds] }, site });
@@ -674,7 +701,7 @@ const updateProcurement = async (requestId, data, site, actor) => {
   rules.withdrawProcurement(doc);
   const proc = doc.procurement;
   const fromRoute = proc.route;
-  ['route', 'singleReason', 'belowMinQuotesReason', 'reason', 'negotiationNote'].forEach((field) => {
+  ['route', 'singleReason', 'belowMinQuotesReason', 'reason', 'negotiationNote', 'revisionNote'].forEach((field) => {
     if (data[field] !== undefined) proc[field] = data[field];
   });
   if (data.quotes) proc.quotes = await buildQuotes(doc, data.quotes, site);
@@ -689,7 +716,7 @@ const updateProcurement = async (requestId, data, site, actor) => {
   }
   // a bidding is won on the quoted prices (the reason and negotiation proof explain the choice); only a single
   // vendor is negotiated to a final price, as in the prototype
-  if (proc.route === PROCUREMENT_ROUTE.BIDDING) rules.clearFinalPrices(proc.quotes);
+  if (proc.route === PROCUREMENT_ROUTE.BIDDING) rules.clearFinalPrices(proc.quotes, proc);
   if (proc.winner && !proc.quotes.some((q) => sameId(q.vendor, proc.winner))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor pemenang harus salah satu vendor yang memberi penawaran');
   }
@@ -712,16 +739,19 @@ const updateProcurement = async (requestId, data, site, actor) => {
 };
 
 /** Accounting sends the procurement to approval; the amount is the total of the winning quotation. */
-const submitProcurement = async (requestId, site, actor) => {
+const submitProcurement = async (requestId, site, actor, data = {}) => {
   const doc = await getPurchaseRequestById(requestId, site);
   common.assertStatus(doc, [PR_STATUS.IN_PROCUREMENT], 'Pilih jalur pengadaan terlebih dahulu');
   if (!PROCUREMENT_EDITABLE_STATUSES.includes(doc.procurement.status)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan sudah diajukan');
   }
+  const resubmitting = doc.procurement.status === PROCUREMENT_STATUS.REJECTED;
+  if (data.revisionNote !== undefined) doc.procurement.revisionNote = data.revisionNote;
   const precision = await common.getPrecision(site);
   const rateOf = await taxRatesOf(doc, site);
   const errors = rules.submitErrors(doc.items, doc.procurement, rateOf, precision);
-  if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('. '));
+  if (errors.length)
+    throw new ApiError(resubmitting ? httpStatus.UNPROCESSABLE_ENTITY : httpStatus.BAD_REQUEST, errors.join('. '));
   // every quotation must be complete, as the prototype's quotation form asks
   const vendorName = (vendorId) => {
     const quote = doc.procurement.quotes.find((q) => String(idOf(q.vendor)) === vendorId);
@@ -729,7 +759,11 @@ const submitProcurement = async (requestId, site, actor) => {
     return vendor && typeof vendor === 'object' ? vendor.companyName || vendor.displayName || '' : '';
   };
   common.assertComplete(
-    required.quoteSubmitErrors(doc.items, doc.procurement.quotes, vendorName),
+    required.quoteSubmitErrors(
+      doc.items,
+      doc.procurement.quotes.filter((q) => !rules.isRejectedVendor(doc.procurement, q.vendor)),
+      vendorName
+    ),
     'Lengkapi penawaran sebelum diajukan'
   );
 
@@ -738,6 +772,7 @@ const submitProcurement = async (requestId, site, actor) => {
   doc.procurement.status = PROCUREMENT_STATUS.SUBMITTED;
   doc.procurement.amount = amount;
   doc.procurement.submittedBy = actorId(actor);
+  if (resubmitting) doc.procurement.revisionCount = (doc.procurement.revisionCount || 0) + 1;
   doc.markModified('procurement');
   doc.updatedBy = actorId(actor);
   await doc.save();
@@ -749,6 +784,7 @@ const submitProcurement = async (requestId, site, actor) => {
     stage: ACTIVITY_STAGE.PROCUREMENT,
     actor,
     totalLevels: (doc.approvalPlan || []).length || null,
+    note: resubmitting ? `Diajukan ulang (revisi ke-${doc.procurement.revisionCount}): ${doc.procurement.revisionNote}` : '',
   });
   logger.info('Pengadaan diajukan', { id: doc.id, amount });
   return doc;
@@ -844,31 +880,54 @@ const createOrders = async (requestId, site, actor) => {
 };
 
 /** Reject the procurement: it goes back to accounting to be revised and sent again. */
-const rejectProcurement = async (requestId, site, actor, reason) => {
-  const doc = await getPurchaseRequestById(requestId, site);
-  if (doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
+const rejectProcurement = async (requestId, site, actor, { rejectKind, reason }) => {
+  const session = await mongoose.startSession();
+  try {
+    let doc;
+    await session.withTransaction(async () => {
+      doc = await getPurchaseRequestById(requestId, site, { session });
+      if (doc.procurement.status !== PROCUREMENT_STATUS.SUBMITTED) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Pengadaan tidak sedang menunggu persetujuan');
+      }
+      const rejectionMeta = activity.rejectionMeta(doc, actor);
+      const rejectedAt = new Date();
+      const rejection = {
+        rejectKind,
+        reason,
+        rejectedAt,
+        rejectedBy: actorId(actor),
+        winner: doc.procurement.winner,
+        amount: doc.procurement.amount,
+        snapshot: rules.submissionSnapshot(doc.items, doc.procurement),
+      };
+      engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+      doc.procurement.rejectionHistory.push(rejection);
+      if (rejectKind === 'VENDOR')
+        rules.recordRejectedWinner(doc.procurement, { by: actorId(actor), reason, at: rejectedAt });
+      doc.procurement.status = PROCUREMENT_STATUS.REJECTED;
+      doc.procurement.revisionNote = '';
+      doc.markModified('procurement');
+      doc.updatedBy = actorId(actor);
+      await doc.save({ session });
+      await activity.record(
+        {
+          site,
+          documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
+          document: doc,
+          action: ACTIVITY_ACTION.REJECT,
+          stage: ACTIVITY_STAGE.PROCUREMENT,
+          actor,
+          note: `${rejectKind === 'VENDOR' ? 'Tolak vendor' : 'Minta revisi'}: ${reason}`,
+          ...rejectionMeta,
+        },
+        { session }
+      );
+    });
+    logger.info('Pengadaan ditolak', { id: doc.id, by: actorId(actor), rejectKind });
+    return doc;
+  } finally {
+    await session.endSession();
   }
-  const rejectionMeta = activity.rejectionMeta(doc, actor);
-  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
-  // the rejected winner cannot win this request again
-  rules.recordRejectedWinner(doc.procurement, { by: actorId(actor), reason });
-  doc.procurement.status = PROCUREMENT_STATUS.REJECTED;
-  doc.markModified('procurement');
-  doc.updatedBy = actorId(actor);
-  await doc.save();
-  await activity.record({
-    site,
-    documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST,
-    document: doc,
-    action: ACTIVITY_ACTION.REJECT,
-    stage: ACTIVITY_STAGE.PROCUREMENT,
-    actor,
-    note: reason,
-    ...rejectionMeta,
-  });
-  logger.info('Pengadaan ditolak', { id: doc.id, by: actorId(actor) });
-  return doc;
 };
 
 /**

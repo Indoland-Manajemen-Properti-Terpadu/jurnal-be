@@ -4,12 +4,14 @@
  */
 const { calculatePurchaseTotals, AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
+const { quoteSubmitErrors } = require('../purchase/purchase.required');
 const { round } = require('../../utils/math');
 const {
   PROCUREMENT_ROUTE,
   ITEM_KIND,
   PROCUREMENT_STATUS,
   PROCUREMENT_EDITABLE_STATUSES,
+  PROCUREMENT_REJECT_KIND,
 } = require('./purchaseRequest.constant');
 
 /** A bidding above this estimated value needs `MIN_QUOTES_HIGH` quotations, otherwise `MIN_QUOTES_LOW`. */
@@ -27,6 +29,8 @@ const SCORE_CRITERIA = [
 
 const idOf = (value) => String((value && (value._id || value.id)) || value || '');
 const isBlank = (value) => !value || !String(value).trim();
+const isRejectedVendor = (procurement, vendor) =>
+  !!vendor && ((procurement && procurement.rejectedWinners) || []).some((r) => idOf(r.vendor) === idOf(vendor));
 
 /** The line of a quotation for a request item. */
 const quoteLineOf = (quote, itemId) => (quote.lines || []).find((l) => idOf(l.requestItem) === idOf(itemId));
@@ -48,8 +52,9 @@ const quoteDiscountOf = (quote) => {
 };
 
 /** A bidding is decided on the quoted prices: drop any final price from its quotations. */
-const clearFinalPrices = (quotes) => {
+const clearFinalPrices = (quotes, procurement = {}) => {
   (quotes || []).forEach((quote) => {
+    if (isRejectedVendor(procurement, quote.vendor)) return;
     (quote.lines || []).forEach((line) => {
       // eslint-disable-next-line no-param-reassign
       line.finalPrice = null;
@@ -113,7 +118,7 @@ const quoteTermSchedule = (quote, totals, precision = 2) =>
  * @returns {number}
  */
 const estimatedValue = (items, procurement, taxRateOf, precision) => {
-  const quotes = (procurement && procurement.quotes) || [];
+  const quotes = ((procurement && procurement.quotes) || []).filter((q) => !isRejectedVendor(procurement, q.vendor));
   const complete = quotes.map((q) => ({ q, t: quoteTotals(items, q, taxRateOf, precision) })).filter((x) => x.t.complete);
   if (complete.length === 0) return 0;
   const winner = complete.find((x) => procurement.winner && idOf(x.q.vendor) === idOf(procurement.winner));
@@ -153,9 +158,57 @@ const winnerAfterUpdate = (saved, { fromRoute, toRoute, winner }) => {
   return saved || null;
 };
 
-/** Whether the vendor won an earlier submission of this procurement that the approver rejected. */
-const isRejectedVendor = (procurement, vendor) =>
-  !!vendor && ((procurement && procurement.rejectedWinners) || []).some((r) => idOf(r.vendor) === idOf(vendor));
+const stableValue = (value) =>
+  value ? JSON.parse(JSON.stringify(value, (key, entry) => (key === '_id' || key === 'id' ? undefined : entry))) : null;
+
+const quoteSnapshot = (quote) => ({
+  vendor: idOf(quote.vendor),
+  quotationNumber: quote.quotationNumber || '',
+  validUntil: quote.validUntil ? new Date(quote.validUntil).toISOString() : null,
+  description: quote.description || '',
+  attachments: (quote.attachments || []).map(idOf),
+  paymentTerm: idOf(quote.paymentTerm),
+  termSnapshot: stableValue(quote.termSnapshot),
+  leadDays: Number(quote.leadDays) || 0,
+  warranty: quote.warranty || '',
+  withReceipt: quote.withReceipt !== false,
+  isPriceIncludeTax: !!quote.isPriceIncludeTax,
+  discountType: quote.discountType || null,
+  discountValue: Number(quote.discountValue) || 0,
+  discountAmount: Number(quote.discountAmount) || 0,
+  shippingAmount: Number(quote.shippingAmount) || 0,
+  lines: (quote.lines || []).map((line) => ({
+    requestItem: idOf(line.requestItem),
+    unitPrice: Number(line.unitPrice),
+    finalPrice: line.finalPrice == null ? null : Number(line.finalPrice),
+    specification: line.specification || '',
+    tax: idOf(line.tax),
+  })),
+  scores: stableValue(quote.scores),
+});
+
+/** Canonical content sent for approval, excluding workflow fields and the revision note itself. */
+const submissionSnapshot = (items, procurement) => ({
+  items: (items || []).map((item) => ({
+    id: idOf(item._id || item.id),
+    product: idOf(item.product),
+    kind: item.kind,
+    description: item.description || '',
+    specification: item.specification || '',
+    quantity: Number(item.quantity),
+    unit: idOf(item.unit),
+  })),
+  route: procurement.route,
+  singleReason: procurement.singleReason || '',
+  belowMinQuotesReason: procurement.belowMinQuotesReason || '',
+  winner: idOf(procurement.winner),
+  reason: procurement.reason || '',
+  negotiationNote: procurement.negotiationNote || '',
+  negotiationAttachments: (procurement.negotiationAttachments || []).map(idOf),
+  quotes: (procurement.quotes || []).map(quoteSnapshot),
+});
+
+const lastRejection = (procurement) => (procurement.rejectionHistory || []).slice(-1)[0] || null;
 
 /**
  * Keep the winner of a rejected procurement so it cannot win this request again, and clear the winner: accounting
@@ -202,26 +255,46 @@ const submitErrors = (items, procurement, taxRateOf, precision) => {
   if (!Object.values(PROCUREMENT_ROUTE).includes(proc.route)) return ['Pilih jalur pengadaan (bidding atau vendor tunggal)'];
   if (items.length === 0) return ['Permintaan tidak punya item'];
 
-  const totals = quotes.map((q) => ({ q, t: quoteTotals(items, q, taxRateOf, precision) }));
+  const totals = quotes
+    .filter((q) => !isRejectedVendor(proc, q.vendor))
+    .map((q) => ({ q, t: quoteTotals(items, q, taxRateOf, precision) }));
   const complete = totals.filter((x) => x.t.complete);
+  const rejection = lastRejection(proc);
+  const eligible = rejection ? complete.filter((x) => quoteSubmitErrors(items, [x.q]).length === 0) : complete;
+  if (proc.status === PROCUREMENT_STATUS.REJECTED) {
+    if (isBlank(proc.revisionNote)) errors.push('Catatan revisi wajib diisi untuk pengajuan ulang');
+    if (
+      rejection &&
+      rejection.rejectKind === PROCUREMENT_REJECT_KIND.REVISION &&
+      !rejection.legacy &&
+      JSON.stringify(submissionSnapshot(items, proc)) === JSON.stringify(rejection.snapshot)
+    ) {
+      errors.push('Belum ada yang diubah dari pengajuan yang ditolak');
+    }
+  }
 
   if (proc.route === PROCUREMENT_ROUTE.SINGLE) {
     if (isBlank(proc.singleReason)) errors.push('Alasan vendor tunggal wajib diisi');
     if (quotes.length === 0) errors.push('Isi penawaran dari vendor tunggal');
   } else {
     const needed = minQuotesFor(estimatedValue(items, proc, taxRateOf, precision));
-    if (complete.length < needed && isBlank(proc.belowMinQuotesReason)) {
-      errors.push(`Bidding butuh minimal ${needed} penawaran lengkap, sekarang baru ada ${complete.length}`);
+    if (eligible.length < needed && (rejection || isBlank(proc.belowMinQuotesReason))) {
+      errors.push(
+        rejection
+          ? `Butuh ${needed - eligible.length} penawaran lagi dari vendor lain (${eligible.length}/${needed} sah)`
+          : `Bidding butuh minimal ${needed} penawaran lengkap, sekarang baru ada ${complete.length}`
+      );
     }
   }
 
   const winner = totals.find((x) => proc.winner && idOf(x.q.vendor) === idOf(proc.winner));
   if (!winner) {
-    errors.push('Pilih vendor pemenang');
+    errors.push(
+      proc.winner && isRejectedVendor(proc, proc.winner)
+        ? 'Vendor pemenang sudah ditolak pada pengajuan sebelumnya: pilih vendor lain'
+        : 'Pilih vendor pemenang'
+    );
     return errors;
-  }
-  if (isRejectedVendor(proc, proc.winner)) {
-    errors.push('Vendor pemenang sudah ditolak pada pengajuan sebelumnya: pilih vendor lain');
   }
   if (!winner.t.complete) errors.push('Penawaran pemenang harus berisi harga untuk semua item');
 
@@ -273,6 +346,9 @@ module.exports = {
   withdrawProcurement,
   winnerAfterUpdate,
   isRejectedVendor,
+  quoteSnapshot,
+  submissionSnapshot,
+  lastRejection,
   recordRejectedWinner,
   HIGH_VALUE_LIMIT,
   MIN_QUOTES_HIGH,

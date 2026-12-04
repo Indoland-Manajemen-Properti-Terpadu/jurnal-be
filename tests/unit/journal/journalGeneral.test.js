@@ -9,6 +9,7 @@ const {
   buildModuleCounts,
   buildSummary,
   generalJournalSort,
+  stableJournalSort,
 } = require('../../../src/modules/journal/journal.general');
 const generalExport = require('../../../src/modules/journal/journal.generalExport');
 const { getModule, getModuleFilter, MODULE_KEYS } = require('../../../src/modules/journal/journal.source');
@@ -47,6 +48,14 @@ describe('generalJournalSort', () => {
     expect(generalJournalSort('asc')).toBe('transactionDate:asc,transactionNumber:asc,_id:asc');
     expect(generalJournalSort('desc')).toBe('transactionDate:desc,transactionNumber:desc,_id:desc');
   });
+});
+
+test('journal list pagination always has a unique sort when FE sends one field', () => {
+  expect(stableJournalSort('transactionDate:desc')).toBe('transactionDate:desc,transactionNumber:desc,_id:desc');
+  expect(stableJournalSort('createdAt:asc')).toBe('createdAt:asc,transactionNumber:asc,_id:asc');
+  expect(stableJournalSort('transactionDate:desc,transactionNumber:asc')).toBe(
+    'transactionDate:desc,transactionNumber:asc,_id:desc'
+  );
 });
 
 describe('toReportJournal', () => {
