@@ -35,6 +35,7 @@ const { GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
 
 const reorder = require('./purchaseOrder.reorder');
 const priceChange = require('./purchaseOrder.priceChange');
+const { advanceOnlyPriceChangeEligible } = require('./purchaseOrder.priceChangeEligibility');
 const { approvalView } = require('../approval/approval.engine');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
@@ -270,6 +271,7 @@ const toView = async (doc, site, actor) => {
     ...summary,
     ...related,
     paymentStages: paymentStagesForOrder(doc),
+    advanceOnlyPriceChangeEligible: advanceOnlyPriceChangeEligible(doc),
     ...approvalView(doc, canApprove ? actor : null, { segregation }),
     items,
     activityLog,

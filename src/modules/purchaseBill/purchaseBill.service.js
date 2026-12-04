@@ -63,6 +63,7 @@ const { journalsOf } = require('../purchase/purchase.journals');
 const { Tax } = require('../tax/tax.model');
 const { PurchaseOrderPriceChange } = require('../purchaseOrder/purchaseOrderPriceChange.model');
 const { postPriceAdjustmentEntries } = require('../purchaseOrder/purchaseOrder.priceChange');
+const { advanceOnlyPriceChangeEligible } = require('../purchaseOrder/purchaseOrder.priceChangeEligibility');
 const { accrualToClear } = require('./purchaseBill.accrual');
 const { planAdvanceApplications } = require('./purchaseBill.advanceApplication');
 const { paymentStagesForLines } = require('../purchase/paymentStage');
@@ -1078,6 +1079,12 @@ const previewPurchaseBill = async (data, site) => {
     goodsReceipts: priced.goodsReceipts,
     paymentStages: paymentStagesForLines(priced.items, docs.orders),
     priceChangePending: !!pendingPriceChange,
+    advanceOnlyPriceChangeEligible:
+      data.source === BILL_SOURCE.ORDER &&
+      docs.orders.size === 1 &&
+      [...docs.orders.values()].some(advanceOnlyPriceChangeEligible) &&
+      priced.items.length > 0 &&
+      priced.items.every((line) => isAdvanceLine(line, docs)),
     pendingPriceChange: pendingPriceChange
       ? { id: String(pendingPriceChange._id), purchaseOrder: String(pendingPriceChange.purchaseOrder) }
       : null,
@@ -1220,6 +1227,7 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
       isPriceIncludeTax: !!o.isPriceIncludeTax,
       lines: openOrderLines(o, rateOf, (i) => o.withReceipt === false || isBillOnly(i)),
       selected: !!picked && String(o._id) === String(picked._id),
+      advanceOnlyPriceChangeEligible: advanceOnlyPriceChangeEligible(o),
     }))
     .map((o) => ({
       ...o,

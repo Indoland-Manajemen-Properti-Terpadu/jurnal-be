@@ -73,6 +73,14 @@ Contoh pengajuan harga:
 
 ## Approval dan akuntansi
 
+### Faktur DP CBD (PO barang, bayar 100% di muka)
+
+Untuk faktur yang hanya berisi baris uang muka, FE membaca `data.advanceOnlyPriceChangeEligible` dari `POST /v1/purchase-bills/preview`. Nilai yang sama tersedia sebagai `data[].advanceOnlyPriceChangeEligible` pada `GET /v1/purchase-bills/sources?source=ORDER&purchaseOrder=<id>` dan `data.advanceOnlyPriceChangeEligible` pada detail PO. `true` hanya untuk PO barang dengan `termSnapshot.advanceType=full`, tagihan sekali, dan baris `ADVANCE` bernilai positif yang belum difaktur. DP sebagian, SPK jasa, dan baris DP yang sudah difaktur bernilai `false`. Tombol pengajuan tetap ditahan bila `priceChangePending=true`, faktur draf PO sudah ada, atau lebih dari satu PO dipilih.
+
+Contoh PO/2026/12/0009 sebelum perubahan: `advanceOnlyPriceChangeEligible: true`, `advanceAmount: 3330000`, `total: 3330000`, baris `ADVANCE` 1 × 3000000 dan baris fisik 50 × 0. Contoh DP 30% + pelunasan: `advanceOnlyPriceChangeEligible: false` meskipun memiliki baris `ADVANCE`.
+
+Untuk perubahan harga CBD dari DPP Rp 3.000.000 menjadi Rp 3.250.000, kirim `POST /v1/purchase-orders/<orderId>/price-changes` dengan `items: [{ purchaseOrderItem: "<id baris ADVANCE>", newUnitPrice: 3250000 }]` dan `reason`. Respons pengajuan berstatus `PENDING_APPROVAL`; belum mengubah PO. Setelah approval terakhir, respons keputusan berstatus `APPROVED`. Muat ulang detail PO: harga baris ADVANCE menjadi Rp 3.250.000, `advanceAmount` dan `total` menjadi Rp 3.607.500 dengan PPN 11%, sedangkan baris fisik tetap 50 × Rp 0. Muat ulang pratinjau faktur DP sebelum menyimpannya.
+
 - Tampilkan tombol keputusan hanya jika `$can(MENU.PURCHASE_APPROVAL_PRICE, 'update') && pendingPriceChange.canDecide`. Kirim `approvalStage` terbaru (berindeks nol). Ambil urutan dan nama approver dari `approvalPlan`, karena admin dapat mengatur alurnya di Pengaturan > Alur Persetujuan.
 - Setelah keputusan pertama, status pengajuan tetap `PENDING_APPROVAL`. Setelah keputusan terakhir menjadi `APPROVED`; harga PO/SPK dan baris jadwal yang belum difaktur dihitung ulang. Jika ditolak, PO/SPK tetap pada harga lama.
 - Untuk FPB/BAPP yang telah diposting, approval terakhir membuat jurnal penyesuaian pada tanggal approval untuk qty yang telah diterima tetapi belum difaktur. Item persediaan memakai akun penyesuaian persediaan `8-10001`; barang nonstok/jasa memakai akun bebannya, dengan lawan akun Barang Diterima Belum Ditagih. Nilai persediaan stok yang sudah tercatat tidak dinilai ulang.
