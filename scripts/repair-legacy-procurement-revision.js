@@ -12,18 +12,45 @@ const { PurchaseRequest } = require('../src/modules/purchaseRequest/purchaseRequ
 const rules = require('../src/modules/purchaseRequest/procurement.rules');
 
 const idOf = (value) => String((value && value._id) || value || '');
+const stateOf = (doc) => ({
+  site: idOf(doc.site),
+  status: doc.status,
+  procurementStatus: doc.procurement.status,
+  winner: idOf(doc.procurement.winner) || null,
+  rejectedWinners: (doc.procurement.rejectedWinners || []).map((entry) => ({
+    vendor: idOf(entry.vendor),
+    rejectedAt: entry.rejectedAt,
+  })),
+  quoteVendors: (doc.procurement.quotes || []).map((quote) => idOf(quote.vendor)),
+  rejectionHistoryCount: (doc.procurement.rejectionHistory || []).length,
+  orderCount: (doc.purchaseOrders || []).length,
+});
 
 const planFor = (doc) => {
   if (doc.status !== 'IN_PROCUREMENT' || doc.procurement.status !== 'REJECTED') {
     throw new Error('FPPBJ harus dalam pengadaan dengan status REJECTED');
   }
   if ((doc.procurement.rejectionHistory || []).length) throw new Error('Sudah ada riwayat penolakan baru');
-  if ((doc.procurement.rejectedWinners || []).length !== 1 || doc.procurement.winner) {
-    throw new Error('Perbaikan hanya untuk satu pemenang lama yang terkunci dan pemenang sekarang kosong');
-  }
   if ((doc.purchaseOrders || []).length) throw new Error('FPPBJ sudah punya PO/SPK');
-  const rejected = doc.procurement.rejectedWinners[0];
+  const rejectedWinners = doc.procurement.rejectedWinners || [];
+  if (!rejectedWinners.length) throw new Error('Tidak ada vendor terkunci pada penolakan lama');
+  const latest = rejectedWinners.filter(
+    (entry) =>
+      doc.rejectedAt &&
+      entry.rejectedAt &&
+      Math.abs(new Date(entry.rejectedAt).getTime() - new Date(doc.rejectedAt).getTime()) < 10000 &&
+      idOf(entry.rejectedBy) === idOf(doc.rejectedBy)
+  );
+  let rejected = null;
+  if (latest.length === 1) [rejected] = latest;
+  else if (rejectedWinners.length === 1) {
+    [rejected] = rejectedWinners;
+  }
+  if (!rejected) throw new Error('Ada beberapa vendor terkunci dan penolakan terakhir tidak bisa ditentukan dengan pasti');
   const winner = idOf(rejected.vendor);
+  if (doc.procurement.winner && idOf(doc.procurement.winner) !== winner) {
+    throw new Error('Pemenang sekarang berbeda dari vendor terkunci; jangan timpa pilihan vendor pengganti');
+  }
   if (!(doc.procurement.quotes || []).some((quote) => idOf(quote.vendor) === winner)) {
     throw new Error('Penawaran vendor lama tidak ditemukan');
   }
@@ -39,7 +66,7 @@ const planFor = (doc) => {
     legacy: true,
   };
   if (!history.rejectedAt || !history.rejectedBy) throw new Error('Waktu atau approver penolakan tidak tersedia');
-  return { winner, history };
+  return { winner, history, remainingRejectedWinners: rejectedWinners.filter((entry) => entry !== rejected) };
 };
 
 const main = async (args) => {
@@ -55,13 +82,15 @@ const main = async (args) => {
       autopopulate: false,
     });
     if (!doc) throw new Error('FPPBJ tidak ditemukan');
+    console.log(JSON.stringify({ mode: apply ? 'apply-check' : 'dry-run-check', number, state: stateOf(doc) }));
     const plan = planFor(doc);
     console.log(
       JSON.stringify({
-        mode: apply ? 'apply' : 'dry-run',
+        mode: 'plan',
         site: idOf(doc.site),
         number,
         winner: plan.winner,
+        remainingRejectedWinners: plan.remainingRejectedWinners.map((entry) => idOf(entry.vendor)),
         history: plan.history,
       })
     );
@@ -71,7 +100,9 @@ const main = async (args) => {
       {
         $set: {
           'procurement.winner': plan.winner,
-          'procurement.rejectedWinners': [],
+          'procurement.rejectedWinners': plan.remainingRejectedWinners.map((entry) =>
+            entry.toObject ? entry.toObject() : entry
+          ),
           'procurement.rejectionHistory': [plan.history],
           'procurement.revisionNote': '',
           updatedAt: new Date(),
@@ -79,6 +110,7 @@ const main = async (args) => {
       }
     );
     if (result.matchedCount !== 1) throw new Error('FPPBJ berubah setelah dry-run; ulangi pemeriksaan');
+    console.log(JSON.stringify({ mode: 'applied', site, number, winner: plan.winner }));
   } finally {
     await mongoose.disconnect();
   }
@@ -91,4 +123,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { planFor };
+module.exports = { planFor, stateOf };
