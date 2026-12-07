@@ -122,3 +122,14 @@ module.exports.resetAccount = {
     confirmed: Joi.boolean().default(true),
   }),
 };
+
+module.exports.importAccountFile = {
+  file: Joi.object().keys({ path: Joi.string().required(), originalname: Joi.string().required() }).unknown(true).required(),
+};
+
+module.exports.confirmImportAccount = {
+  body: Joi.object().keys({
+    correctData: Joi.array().items(Joi.object().unknown(true)).min(1).max(5000),
+    previewToken: Joi.string().max(4096),
+  }),
+};

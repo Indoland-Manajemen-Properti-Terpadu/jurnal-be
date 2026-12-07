@@ -166,8 +166,15 @@ module.exports.createJournal = {
   }),
 };
 
-module.exports.importJournal = {
-  datas: Joi.array().required().min(2),
+module.exports.importJournalFile = {
+  file: Joi.object()
+    .keys({
+      path: Joi.string().required(),
+      originalname: Joi.string().required(),
+    })
+    .unknown(true)
+    .required()
+    .messages({ 'any.required': 'Pilih file Excel atau CSV untuk diimport.' }),
 };
 
 // General journal report (Laporan > Jurnal Umum): the period is a preset (default this month) or custom dates

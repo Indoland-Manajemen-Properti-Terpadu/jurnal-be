@@ -11,12 +11,10 @@ const journalTransactionService = require('./journal.service');
 const auditLogService = require('./journalAuditLog.service');
 const generalExport = require('./journal.generalExport');
 const generalJournalService = require('./journal.general.service');
-const { csvHasError } = require('../../utils/csvHasError');
 const pick = require('../../utils/pick');
 const { ld } = require('../../utils/lodash');
 const ApiResponse = require('../../utils/ApiResponse');
 const { API_ACTOR } = require('../../constant/actor');
-// const { csvHasError } = require('../../utils/csvHasError');
 
 module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   const body = { ...req.body, site: req.site.id, attachments: req.files };
@@ -51,12 +49,26 @@ module.exports.voidJournalTransaction = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Journal transaction voided and reversed successfully');
 });
 
+module.exports.downloadImportTemplate = catchAsync(async (req, res) => {
+  const precision = await settingService.getDecimalPrecision(req.site.id);
+  const buffer = await journalTransactionService.getImportTemplateBuffer(req.site.id, precision);
+  res.setHeader('Content-Disposition', 'attachment; filename="journals-template.xlsx"');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return res.send(buffer);
+});
+
+module.exports.previewJournalImport = catchAsync(async (req, res) => {
+  const precision = await settingService.getDecimalPrecision(req.site.id);
+  const data = await journalTransactionService.previewJournalImport(req.file, req.site.id, req.user.id, precision);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau import jurnal', data);
+});
+
 module.exports.importJournalTransaction = catchAsync(async (req, res) => {
-  const data = await journalTransactionService.importJournalTransaction(req.file, req.site.id);
-  if (csvHasError(data)) {
-    return res.status(httpStatus.BAD_REQUEST).send(data);
-  }
-  res.status(httpStatus.OK).send(data);
+  const data = await journalTransactionService.importJournalTransaction(req.file, req.site.id, req.user.id, {
+    previewToken: req.body.previewToken,
+    performedByName: req.user.name,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Jurnal berhasil diimport', data);
 });
 
 module.exports.getJournalTransactions = catchAsync(async (req, res) => {

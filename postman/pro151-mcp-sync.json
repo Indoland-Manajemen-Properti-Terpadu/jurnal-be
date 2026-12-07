@@ -1,0 +1,73 @@
+{
+  "ticket": "PRO-151",
+  "collection": {
+    "uid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+    "name": "All Features",
+    "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+    "url": "https://go.postman.co/collection/30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c"
+  },
+  "sourceContract": "docs/journal-import.openapi.yaml",
+  "delivery": "Postman MCP request-level updates; no live application requests executed",
+  "requests": [
+    {
+      "role": "accountTemplate",
+      "id": "fb560e41-223a-4552-8afe-a1eeedb73f23",
+      "method": "GET",
+      "url": "{{base_url}}/v1/accounts/import/template"
+    },
+    {
+      "role": "accountPreview",
+      "id": "02f05d75-991f-4b33-8b4c-94ebc9c7e7f3",
+      "method": "POST",
+      "url": "{{base_url}}/v1/accounts/import"
+    },
+    {
+      "role": "accountCommit",
+      "id": "4f3d9c60-6769-4993-bf0e-1dca4a20bb24",
+      "method": "POST",
+      "url": "{{base_url}}/v1/accounts/commit/import"
+    },
+    {
+      "role": "journalTemplate",
+      "id": "cacc5b2f-b19d-4459-bbd0-8a39b6e5d130",
+      "method": "GET",
+      "url": "{{base_url}}/v1/journal/template/download"
+    },
+    {
+      "role": "journalPreview",
+      "id": "69aaeed7-1db3-4383-aa1d-121e3f69eef4",
+      "method": "POST",
+      "url": "{{base_url}}/v1/journal/import/preview"
+    },
+    {
+      "role": "journalCommit",
+      "id": "6dccef18-da42-467a-87d7-e510b53a4cd7",
+      "method": "POST",
+      "url": "{{base_url}}/v1/journal/import"
+    },
+    {
+      "role": "accountDetail",
+      "id": "915fd1c5-b236-4f5d-8066-59d1e20efcc3",
+      "method": "GET",
+      "url": "{{base_url}}/v1/accounts/:accountId"
+    },
+    {
+      "role": "journalDetail",
+      "id": "f2d9ff9b-6e34-4d63-9f70-a45a9ec9f93a",
+      "method": "GET",
+      "url": "{{base_url}}/v1/journal/detail/:id"
+    }
+  ],
+  "examples": {
+    "synthetic": true,
+    "count": 9
+  },
+  "verification": {
+    "unitTestsPassed": 78,
+    "permissionRoutesChecked": 463
+  },
+  "frontend": {
+    "productionOwner": "Separate frontend team",
+    "localPreviewRepositoryExcludedFromBackendPush": true
+  }
+}

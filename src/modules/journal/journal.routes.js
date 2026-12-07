@@ -151,12 +151,24 @@ router
   .route('/:journalId/void')
   .post(accessMiddleware(prefetchJournalDate, checkPeriodLock, journalTransactionController.voidJournalTransaction).delete);
 
+router.route('/template/download').get(accessMiddleware(journalTransactionController.downloadImportTemplate).read);
+
+router
+  .route('/import/preview')
+  .post(
+    accessMiddleware(
+      upload.single(FILE_UPLOAD_FIELD),
+      validate(journalValidation.importJournalFile),
+      journalTransactionController.previewJournalImport
+    ).create
+  );
+
 router
   .route('/import')
   .post(
     accessMiddleware(
       upload.single(FILE_UPLOAD_FIELD),
-      checkPeriodLock,
+      validate(journalValidation.importJournalFile),
       journalTransactionController.importJournalTransaction
     ).create
   );

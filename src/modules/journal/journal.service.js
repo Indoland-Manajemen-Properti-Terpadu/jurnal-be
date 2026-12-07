@@ -2,7 +2,6 @@
 const mongoose = require('mongoose');
 const httpStatus = require('http-status');
 const _ = require('lodash');
-const csv = require('csv');
 const moment = require('moment');
 const { JournalTransaction, JournalTransactionSequence } = require('./journal.model');
 const { allocateNextJournalNumber } = require('./journal.numbering');
@@ -12,10 +11,7 @@ const { buildJournalListFilter, escapeRegex } = require('./journal.filter');
 const { stableJournalSort } = require('./journal.general');
 
 const MediasModule = require('../medias');
-const { removeFile, readFile } = require('../../utils/multer');
-const validateCsv = require('../../middlewares/validateCsv');
-const { importJournal } = require('./journal.validations');
-const { csvHasError } = require('../../utils/csvHasError');
+const journalImportService = require('./journal.import.service');
 const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
@@ -34,9 +30,6 @@ const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constan
 const { buildAssetInfo } = require('../asset/asset.info');
 const { withLiveVendor } = require('../asset/asset.vendor');
 const {
-  getLineError,
-  hasDistinctAccounts,
-  isTransactionDateAllowed,
   normalizeReferenceNumber,
   MESSAGES: JOURNAL_RULE_MESSAGES,
 } = require('./journal.rules');
@@ -44,8 +37,6 @@ const { buildReversalDetails } = require('./journal.reversal');
 const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
 const {
   assertPostableAccounts,
-  isHeadAccount,
-  isPostableEnforced,
   buildAccountTree,
   getDescendantIds,
 } = require('../account/account.hierarchy');
@@ -507,6 +498,7 @@ const resolveTags = async (tags, site) => {
  * @param {String} [performedBy]
  * @param {Object} [options]
  * @param {Boolean} [options.allowHeadForReversal] set only when voiding a journal that still sits on a head account
+ * @param {Boolean} [options.skipAuditLog] import batches defer audit until after their transaction commits
  * @returns {Promise<JournalTransaction>}
  */
 module.exports.createJournalTransaction = async (data, session = null, performedBy = null, options = {}) => {
@@ -577,18 +569,20 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   };
   const created = await JournalTransaction.create([transactionData], { session }).then((res) => res[0]);
 
-  // Write audit log (fire-and-forget — does not affect the main transaction)
-  auditLogService.writeAuditLog({
-    action: 'CREATE',
-    journal: created._id,
-    site: data.site,
-    performedBy,
-    snapshot: {
-      transactionNumber: created.transactionNumber,
-      referenceNumber: created.referenceNumber,
-      transactionDate: created.transactionDate,
-    },
-  });
+  // Import batches publish their audit records only after the complete batch commits.
+  if (!options.skipAuditLog) {
+    auditLogService.writeAuditLog({
+      action: 'CREATE',
+      journal: created._id,
+      site: data.site,
+      performedBy,
+      snapshot: {
+        transactionNumber: created.transactionNumber,
+        referenceNumber: created.referenceNumber,
+        transactionDate: created.transactionDate,
+      },
+    });
+  }
 
   return created;
 };
@@ -694,138 +688,13 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
   }
 };
 
-module.exports.importJournalTransaction = async (file, site) => {
-  try {
-    const result = await new Promise((resolve, reject) => {
-      const csvData = [];
-      csv.parse(
-        readFile(file.path),
-        {
-          columns: true,
-          trim: true,
-        },
-        async (err, data) => {
-          if (err) {
-            reject(err);
-          } else {
-            if (data.length > 0) {
-              try {
-                const datas = _.map(data, _.values);
-                const valid = await validateCsv({ datas }, importJournal);
-                if (valid) {
-                  const accountNumbers = _.chain(valid.datas)
-                    .map((e) => e[2])
-                    .uniq()
-                    .value();
-                  const accounts = _.keyBy(
-                    await Account.find({ accountNumber: { $in: accountNumbers }, site }),
-                    'accountNumber'
-                  );
-                  const map = (e, i, a) => {
-                    const errors = [];
-                    const mapData = {
-                      transactionNumber: parseInt(e[0], 10),
-                      transactionDate: moment(e[1], 'DD/MM/YYYY').format('YYYY-MM-DD'),
-                      accountNumber: e[2],
-                      description: e[3],
-                      debit: parseInt(e[4], 10) || 0,
-                      credit: parseInt(e[5], 10) || 0,
-                      notes: e[6],
-                    };
-                    let countTransaction = 0;
-                    let totalTransaction = 0;
-                    const groupAccounts = [];
-                    _.chain(a)
-                      .groupBy((f) => `${f[0]}_${f[1]}`)
-                      .get(`${e[0]}_${e[1]}`)
-                      .forEach((g) => {
-                        countTransaction += 1;
-                        totalTransaction += parseInt(g[4], 10) || 0;
-                        totalTransaction -= parseInt(g[5], 10) || 0;
-                        groupAccounts.push({ account: g[2] });
-                      })
-                      .value();
+/** Import a validated Excel/CSV batch using the shared posting service. */
+module.exports.importJournalTransaction = (file, site, performedBy, options) =>
+  journalImportService.importJournalTransaction(file, site, performedBy, this.createJournalTransaction, options);
 
-                    if (countTransaction < 2 || !isTransactionDateAllowed(mapData.transactionDate)) {
-                      errors.push('transactionNumber');
-                      errors.push('transactionDate');
-                    }
-                    // all lines on one account change nothing
-                    if (!hasDistinctAccounts(groupAccounts)) {
-                      errors.push('accountNumber');
-                    }
-                    // a head account only groups its sub accounts, it cannot be posted to
-                    if (!accounts[mapData.accountNumber] || (isPostableEnforced() && isHeadAccount(accounts[mapData.accountNumber]))) {
-                      errors.push('accountNumber');
-                    }
-                    if (getLineError(mapData) || totalTransaction !== 0) {
-                      errors.push('debit');
-                      errors.push('credit');
-                    }
-                    // if
-                    return _.merge(mapData, { errors });
-                  };
-                  const output = valid.datas.map(map);
+module.exports.previewJournalImport = journalImportService.previewJournalImport;
 
-                  csvData.push(...output);
-                }
-              } catch (error) {
-                reject(new Error(error));
-              }
-            }
-            resolve(csvData);
-          }
-        }
-      );
-    });
-    removeFile(file.path);
-    if (!csvHasError(result)) {
-      const accountNumbers = _.chain(result)
-        .map((e) => e.accountNumber)
-        .uniq()
-        .value();
-      const accounts = _.keyBy(await Account.find({ accountNumber: { $in: accountNumbers }, site }), 'accountNumber');
-
-      const grouped = _.chain(result)
-        .groupBy((item) => `${item.transactionNumber}_${item.transactionDate}`)
-        .map((value) => {
-          return this.createJournalTransaction({
-            transactionNumber: value[0].transactionNumber,
-            transactionDate: value[0].transactionDate,
-            transactionDetail: _.map(value, (e) => {
-              return {
-                account: accounts[e.accountNumber].id,
-                accountNumber: e.accountNumber,
-                description: e.description,
-                debit: e.debit,
-                credit: e.credit,
-              };
-            }),
-            notes: value[0].notes,
-            site,
-          });
-        })
-        .value();
-      const exec = await Promise.all(grouped);
-
-      // Write audit log for each imported journal (fire-and-forget)
-      exec.forEach((j) => {
-        auditLogService.writeAuditLog({
-          action: 'IMPORT',
-          journal: j._id,
-          site,
-          snapshot: { transactionNumber: j.transactionNumber, transactionDate: j.transactionDate },
-        });
-      });
-
-      return exec;
-    }
-    return result;
-  } catch (err) {
-    removeFile(file.path);
-    throw new ApiError(httpStatus.BAD_REQUEST, err);
-  }
-};
+module.exports.getImportTemplateBuffer = journalImportService.getTemplateBuffer;
 
 module.exports.findJournalTransactionById = async (id) => {
   const journalF = await JournalTransaction.findOne({ _id: id });

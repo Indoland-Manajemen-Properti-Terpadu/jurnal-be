@@ -69,13 +69,22 @@ module.exports.deleteAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.importAccount = catchAsync(async (req, res) => {
-  const accounts = await accountService.importAccount(req.file, getSiteId(req));
+  const accounts = await accountService.importAccount(req.file, getSiteId(req), req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'Import account preview', accounts);
 });
 
 module.exports.confirmImportAccount = catchAsync(async (req, res) => {
-  const createAccounts = await accountService.confirmImportAccount(req.body.correctData, getSiteId(req));
-  return ApiResponse.success(res, httpStatus.OK, 'Import account confirmed', createAccounts);
+  const createAccounts = await accountService.confirmImportAccount(req.body.correctData, getSiteId(req), {
+    file: req.file,
+    previewToken: req.body.previewToken,
+    performedBy: req.user.id,
+    performedByName: req.user.name,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Import account confirmed', {
+    imported: createAccounts.length,
+    importedLines: createAccounts.length,
+    failed: 0,
+  });
 });
 
 module.exports.downloadImportTemplate = catchAsync(async (req, res) => {

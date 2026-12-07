@@ -49,8 +49,24 @@ router
   .post(accessMiddleware(validate(accountValidation.commitCashAccount), accountController.commitCashAccount).create);
 
 // Import account
-router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), accountController.importAccount).create);
-router.route('/commit/import').post(accessMiddleware(accountController.confirmImportAccount).create);
+router
+  .route('/import')
+  .post(
+    accessMiddleware(
+      upload.single(FILE_UPLOAD_FIELD),
+      validate(accountValidation.importAccountFile),
+      accountController.importAccount
+    ).create
+  );
+router
+  .route('/commit/import')
+  .post(
+    accessMiddleware(
+      upload.single(FILE_UPLOAD_FIELD),
+      validate(accountValidation.confirmImportAccount),
+      accountController.confirmImportAccount
+    ).create
+  );
 
 // Category info (possible sub, possible head, suggested account number) — call when user selects a category
 router

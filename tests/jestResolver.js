@@ -10,6 +10,8 @@ const path = require('path');
 const SHIM_DIR = path.join(os.tmpdir(), 'jest-node-core-shims');
 
 module.exports = (request, options) => {
+  // csv exposes its synchronous API through an exports map, unsupported by Jest 26.
+  if (request === 'csv/sync') return require.resolve(request);
   if (!request.startsWith('node:')) return options.defaultResolver(request, options);
   const name = request.slice('node:'.length);
   const file = path.join(SHIM_DIR, `${name.replace(/\//g, '__')}.js`);
