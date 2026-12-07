@@ -13,8 +13,8 @@ const { excelMoneyFormat } = require('../../../src/utils/money');
 
 const header = COLUMNS.map((column) => column.key);
 const data = [
-  [17001, '01/12/2026', '001-100', 'Kas', 1000.125, 0, 'Setoran'],
-  [17001, '01/12/2026', '003-100', 'Modal', 0, 1000.125, ''],
+  ['J1', '01/12/2026', '001-100', 'Kas', 1000.125, 0, 'Setoran'],
+  ['J1', '01/12/2026', '003-100', 'Modal', 0, 1000.125, ''],
 ];
 const workbookBuffer = (rows, bookType = 'xlsx') => {
   const workbook = XLSX.utils.book_new();
@@ -37,7 +37,7 @@ describe('journal import decoding and monetary validation', () => {
     const [lines] = validateImportRows(rows);
     expect(lines[0]).toMatchObject({
       row: 2,
-      transactionNumber: 17001,
+      journalCode: 'J1',
       transactionDate: '2026-12-01',
       accountNumber: '001-100',
       debit: 1000.125,
@@ -102,11 +102,18 @@ describe('journal import decoding and monetary validation', () => {
       'transactionDate',
     ],
     [
-      'partial number',
+      'missing group code',
       (rows) => {
-        rows[0][0] = '17001junk';
+        rows[0][0] = '';
       },
-      'transactionNumber',
+      'journalCode',
+    ],
+    [
+      'oversized group code',
+      (rows) => {
+        rows[0][0] = 'J'.repeat(51);
+      },
+      'journalCode',
     ],
     [
       'missing account',
@@ -220,6 +227,29 @@ describe('journal import decoding and monetary validation', () => {
       1000.125
     );
   });
+
+  test.each(['Transaction Number', 'transactionNumber', 'Nomor Transaksi'])(
+    'treats legacy header %s as a file-local grouping alias, preserving text codes',
+    (legacyHeader) => {
+      const legacy = [legacyHeader, ...header.slice(1)];
+      const [group] = groupsOf([legacy, ...data]);
+      expect(group[0]).toMatchObject({ journalCode: 'J1' });
+      expect(group[0]).not.toHaveProperty('transactionNumber');
+      expect(() => groupsOf([[...header, legacyHeader], ...data])).toThrow('tidak boleh berulang');
+    }
+  );
+
+  test('keeps codes as trimmed case-sensitive text and groups nonadjacent rows', () => {
+    const records = [
+      ...data.map((row) => row.map((value, i) => (i === 0 ? ' 001 ' : value))),
+      ...data.map((row) => row.map((value, i) => (i === 0 ? 'j1' : value))),
+      ...data,
+    ];
+    const order = [0, 2, 4, 1, 3, 5];
+    const groups = groupsOf([header, ...order.map((i) => records[i])]);
+    expect(groups.map((group) => group[0].journalCode)).toEqual(['001', 'j1', 'J1']);
+    expect(groups.map((group) => group.length)).toEqual([2, 2, 2]);
+  });
 });
 
 describe('styled journal template', () => {
@@ -244,7 +274,7 @@ describe('styled journal template', () => {
     expect(input.getCell('A1').font).toMatchObject({ name: 'Calibri', size: 14, bold: true, color: { argb: 'FF1E3A8A' } });
     expect(input.getCell('A4').fill.fgColor.argb).toBe('FF002B7F');
     expect(input.getCell('C4').fill.fgColor.argb).toBe('FF0284C7');
-    expect(input.getCell('A5').value).toBe('Transaction Number *');
+    expect(input.getCell('A5').value).toBe('Journal Code *');
     expect(input.getCell('A6').fill.fgColor.argb).toBe('FFFFFFFF');
     expect(input.getCell('A7').fill.fgColor.argb).toBe('FFF8FAFC');
     expect(input.getCell('E6').numFmt).toBe(excelMoneyFormat(3));

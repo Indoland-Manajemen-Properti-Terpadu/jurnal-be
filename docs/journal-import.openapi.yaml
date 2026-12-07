@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: PRO-151 Account and Journal Excel Import
-  version: 1.1.0
+  version: 2.0.0
   description: |
     Import jurnal manual per site. Excel (.xlsx/.xls) dan CSV didukung.
     Unggahan maksimal 5 MB dan 5000 baris data. Seluruh batch divalidasi
@@ -10,6 +10,8 @@ info:
     Respons import kini menggunakan envelope ApiResponse untuk Excel dan CSV;
     klien CSV lama yang membaca array mentah perlu memakai data.imported dan data.importedLines.
     Kontrak dan pengujian ini bersifat lokal; dependensi eksternal belum diverifikasi.
+    Kode kelompok journalCode hanya berlaku dalam file; nomor jurnal sistem dibuat otomatis saat commit.
+    Header transactionNumber lama tetap dibaca sebagai alias kode kelompok, bukan nomor yang akan disimpan.
 security:
   - bearerAuth: []
 paths:
@@ -101,6 +103,8 @@ paths:
         marked invalid; other valid journals are still shown separately. No postings,
         receipts or account balance changes are written during preview.
         Money in preview rows uses the site's precision; validation and storage retain raw values.
+        rows[].journalCode is the file-local group code (string). rows[].transactionNumber
+        is null: preview never reserves a system number. System numbers are assigned on commit.
       requestBody:
         required: true
         content:
@@ -133,6 +137,7 @@ paths:
         Lembar Journal Template, Reference & Options Guide, dan Account Reference.
         Referensi hanya berisi akun aktif site yang dapat diposting.
         Format tampilan debit/kredit mengikuti GeneralSetting.decimalPrecision.
+        Kolom Journal Code berisi kode kelompok dalam file (contoh J1), bukan nomor jurnal sistem.
       responses:
         '200':
           description: journals-template.xlsx
@@ -154,17 +159,23 @@ paths:
         Gunakan worksheet Journal Template atau worksheet pertama (file lama).
         Header boleh berada di baris 1-10; template memakai baris 5.
         Urutan kolom boleh berubah; nama kolom template atau camelCase diterima:
-        transactionNumber, transactionDate, accountNumber, description, debit, credit, notes.
+        journalCode, transactionDate, accountNumber, description, debit, credit, notes.
         Ketujuh kolom wajib ada; description dan notes boleh kosong.
-        transactionNumber adalah bilangan bulat positif yang belum dipakai di site;
-        semua baris bernomor sama membentuk satu jurnal dengan tanggal sama.
+        journalCode adalah kode kelompok wajib (teks/angka, maksimal 50 karakter setelah trim,
+        peka huruf besar/kecil); semua baris berkode sama membentuk satu jurnal dengan tanggal sama.
+        Kode hanya berlaku dalam file dan boleh dipakai lagi pada file lain atau bulan berikutnya.
+        Header lama Transaction Number/transactionNumber/Nomor Transaksi tetap diterima sebagai
+        alias journalCode; nilainya juga hanya kode kelompok dan tidak menentukan nomor jurnal sistem.
+        Nomor jurnal sistem dialokasikan otomatis oleh createJournalTransaction saat commit,
+        memakai sequence atomik yang sama dengan jurnal lain. Preview tidak memesan nomor.
+        Alokasi nomor yang sudah dilakukan dapat meninggalkan celah bila batch dibatalkan.
         Minimal 2 baris dan 2 akun berbeda per jurnal, tepat satu sisi positif per baris,
         jumlah debit dan kredit sama termasuk pecahannya. Nominal maksimal mengikuti
         journal.rules.MAX_AMOUNT. Angka Excel atau teks desimal tanpa pemisah ribuan
         diterima, dengan titik atau koma desimal. Digit pecahan tidak dibulatkan untuk penyimpanan.
         CSV menerima delimiter koma atau titik koma dan BOM UTF-8.
         Tanggal menerima DD/MM/YYYY, YYYY-MM-DD, tanggal Excel dan serial tanggal Excel.
-        Akun induk, arsip, akun di site lain, nomor transaksi terpakai, rumus Excel,
+        Akun induk, arsip, akun di site lain, kode kelompok kosong/terlalu panjang, rumus Excel,
         tanggal tidak valid, label deskripsi Opening Balance yang khusus menu Saldo Awal,
         periode dikunci/ditutup dan tanggal lebih dari setahun ke depan ditolak.
         Frontend harus menjalankan /import/preview, menampilkan seluruh hitungan dan kesalahan,
@@ -207,7 +218,7 @@ paths:
                     type: string
                   data:
                     type: object
-                    required: [imported, importedLines]
+                    required: [imported, importedLines, journals]
                     properties:
                       imported:
                         type: integer
@@ -215,10 +226,23 @@ paths:
                       importedLines:
                         type: integer
                         description: Number of journal detail lines saved
+                      journals:
+                        type: array
+                        description: Mapping from file-local codes to system-assigned journal numbers, returned only after commit
+                        items:
+                          type: object
+                          required: [journalCode, id, transactionNumber]
+                          properties:
+                            journalCode: { type: string, example: J1 }
+                            id: { type: string }
+                            transactionNumber: { type: integer }
               example:
                 code: 200
                 message: Jurnal berhasil diimport
-                data: { imported: 1, importedLines: 2 }
+                data:
+                  imported: 1
+                  importedLines: 2
+                  journals: [{ journalCode: J1, id: '507f1f77bcf86cd799439011', transactionNumber: 17001 }]
         '400':
           description: Invalid file or batch; no journals from the batch are committed
           content:

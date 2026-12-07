@@ -21,7 +21,9 @@ const buildPreview = (groups, details, precision) => {
     .flat()
     .map((line) => ({
       row: line.row,
-      transactionNumber: Number.isFinite(line.transactionNumber) ? line.transactionNumber : null,
+      journalCode: line.journalCode,
+      // No number is reserved by a read-only preview. Retained as null for older consumers.
+      transactionNumber: null,
       transactionDate: line.transactionDate,
       accountNumber: line.accountNumber,
       description: line.description,

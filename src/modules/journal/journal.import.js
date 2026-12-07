@@ -11,7 +11,13 @@ const { getLineError, hasDistinctAccounts, isTransactionDateAllowed, MESSAGES } 
 
 const MAX_IMPORT_ROWS = 5000;
 const COLUMNS = [
-  { key: 'transactionNumber', title: 'Transaction Number', aliases: ['Nomor Transaksi'], required: true, width: 24 },
+  {
+    key: 'journalCode',
+    title: 'Journal Code',
+    aliases: ['Kode Jurnal', 'Kode Kelompok', 'transactionNumber', 'Transaction Number', 'Nomor Transaksi'],
+    required: true,
+    width: 24,
+  },
   { key: 'transactionDate', title: 'Transaction Date', aliases: ['Tanggal Transaksi'], required: true, width: 23 },
   { key: 'accountNumber', title: 'Account Number', aliases: ['Nomor Akun'], required: true, width: 24 },
   { key: 'description', title: 'Description', aliases: ['Deskripsi'], width: 40 },
@@ -135,17 +141,22 @@ const readImportRows = (buffer, filename) => {
   return rows;
 };
 
-/** Validate every line and group by journal number before any database writes. */
+/** Validate every line and group by file-local code, never by the system journal number. */
 const inspectImportRows = (rows) => {
   const details = rows.flatMap((row) => row.errors || []);
   const groups = new Map();
   rows.forEach((raw) => {
     const line = { ...raw };
     const addError = (field, message) => details.push({ row: line.row, field, message });
-    const numberText = String(line.transactionNumber || '').trim();
-    line.transactionNumber = Number(numberText);
-    if (!/^\d+$/.test(numberText) || !Number.isSafeInteger(line.transactionNumber) || line.transactionNumber < 1) {
-      addError('transactionNumber', 'Nomor transaksi harus bilangan bulat positif.');
+    const rawCode = line.journalCode;
+    line.journalCode = isBlank(rawCode) ? '' : String(rawCode).trim();
+    if (
+      !['string', 'number'].includes(typeof rawCode) ||
+      (typeof rawCode === 'number' && !Number.isFinite(rawCode)) ||
+      !line.journalCode ||
+      line.journalCode.length > 50
+    ) {
+      addError('journalCode', 'Kode kelompok jurnal wajib diisi, maksimal 50 karakter (contoh J1).');
     }
     if (!line.transactionDate) addError('transactionDate', 'Tanggal wajib valid: DD/MM/YYYY atau YYYY-MM-DD.');
     else if (!isTransactionDateAllowed(line.transactionDate)) addError('transactionDate', MESSAGES.futureDate);
@@ -163,7 +174,7 @@ const inspectImportRows = (rows) => {
       const error = getLineError(line);
       if (error) addError('debit/credit', error);
     }
-    const key = String(line.transactionNumber);
+    const key = line.journalCode;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(line);
   });
@@ -171,7 +182,7 @@ const inspectImportRows = (rows) => {
     let message;
     if (lines.length < 2) message = 'Setiap jurnal harus memiliki minimal 2 baris.';
     else if (new Set(lines.map((line) => line.transactionDate)).size > 1)
-      message = 'Tanggal harus sama untuk nomor transaksi yang sama.';
+      message = 'Tanggal harus sama untuk kode kelompok jurnal yang sama.';
     else if (new Set(lines.map((line) => line.notes).filter(Boolean)).size > 1)
       message = 'Catatan harus sama untuk satu jurnal (boleh diisi hanya di baris pertama).';
     else if (!hasDistinctAccounts(lines.map((line) => ({ account: line.accountNumber })))) message = MESSAGES.sameAccount;

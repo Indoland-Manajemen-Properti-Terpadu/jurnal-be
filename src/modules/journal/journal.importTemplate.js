@@ -21,7 +21,7 @@ const createTemplateWorkbook = (accounts = [], precision = DEFAULT_PRECISION) =>
   sheet.getRow(1).height = 26;
   sheet.mergeCells('A2:G2');
   sheet.getCell('A2').value =
-    'Isi mulai baris 6. Kolom (*) wajib. Satu nomor transaksi = satu jurnal, minimal 2 akun berbeda dan total debit = kredit. Lihat lembar petunjuk dan referensi akun.';
+    'Isi mulai baris 6. Kolom (*) wajib. Satu kode kelompok = satu jurnal. Nomor jurnal dibuat otomatis saat disimpan. Minimal 2 akun berbeda; total debit = kredit.';
   sheet.getCell('A2').font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
   sheet.getCell('A2').alignment = { wrapText: true, vertical: 'middle' };
   sheet.getRow(2).height = 30;
@@ -85,9 +85,14 @@ const createTemplateWorkbook = (accounts = [], precision = DEFAULT_PRECISION) =>
   const guideRows = [
     ['Field Name', 'Input Rule', 'Example Value'],
     [
-      'Transaction Number',
-      'Wajib bilangan bulat positif, belum dipakai. Ulangi nomor yang sama pada seluruh baris satu jurnal. Jurnal berbeda harus memakai nomor berbeda.',
-      '17001',
+      'Journal Code',
+      'Wajib, maksimal 50 karakter. Kode ini hanya mengelompokkan baris dalam file, bukan nomor jurnal sistem. Ulangi kode yang sama untuk satu jurnal; gunakan kode berbeda untuk jurnal berbeda. Peka huruf besar/kecil.',
+      'J1, J2',
+    ],
+    [
+      'Nomor jurnal otomatis',
+      'Nomor jurnal dibuat sistem saat disimpan, bukan saat pratinjau. Kode J1 boleh dipakai lagi pada file lain atau bulan berikutnya. Hasil import menampilkan kode dan nomor jurnal sistem.',
+      'J1 → nomor dari sistem',
     ],
     [
       'Transaction Date',
@@ -151,13 +156,13 @@ const createTemplateWorkbook = (accounts = [], precision = DEFAULT_PRECISION) =>
   const exampleRow = guideRows.length + 5;
   guide.mergeCells(exampleRow, 1, exampleRow, 3);
   guide.getCell(exampleRow, 1).value =
-    'CONTOH SAJA — salin ke template dan ganti nomor jurnal, tanggal serta akun sesuai site.';
+    'CONTOH SAJA — salin ke template dan ganti kode kelompok, tanggal serta akun sesuai site.';
   guide.getCell(exampleRow, 1).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E3A8A' } };
   guide.getRow(exampleRow).height = 26;
-  guide.getCell(exampleRow + 1, 1).value = '17001 | 01/12/2026';
+  guide.getCell(exampleRow + 1, 1).value = 'J1 | 01/12/2026';
   guide.getCell(exampleRow + 1, 2).value = 'Akun kas (pilih nomor dari Account Reference)';
   guide.getCell(exampleRow + 1, 3).value = 'Debit 1000.125';
-  guide.getCell(exampleRow + 2, 1).value = '17001 | 01/12/2026';
+  guide.getCell(exampleRow + 2, 1).value = 'J1 | 01/12/2026';
   guide.getCell(exampleRow + 2, 2).value = 'Akun modal (pilih nomor dari Account Reference)';
   guide.getCell(exampleRow + 2, 3).value = 'Credit 1000.125';
   guide.views = [{ state: 'frozen', ySplit: 3 }];

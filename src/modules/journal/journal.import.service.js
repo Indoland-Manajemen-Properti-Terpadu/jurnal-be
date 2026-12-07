@@ -4,7 +4,6 @@ const { readFile, removeFile } = require('../../utils/multer');
 const { Account } = require('../account/account.model');
 const { assertPostableAccounts, isHeadAccount } = require('../account/account.hierarchy');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
-const { JournalTransaction } = require('./journal.model');
 const auditLogService = require('./journalAuditLog.service');
 const logger = require('../../config/logger');
 const { readImportRows, inspectImportRows, importError } = require('./journal.import');
@@ -31,9 +30,6 @@ const getTemplateBuffer = async (site, precision) => {
 const inspectBatch = async (rows, site, session = null) => {
   const { groups, details: rowErrors } = inspectImportRows(rows);
   const accountNumbers = [...new Set(rows.map((row) => String(row.accountNumber).trim()))];
-  const numbers = groups
-    .map((lines) => lines[0].transactionNumber)
-    .filter((number) => Number.isSafeInteger(number) && number > 0);
   const accounts = await Account.find(
     { site, accountNumber: { $in: accountNumbers }, deleted: false },
     { accountNumber: 1, name: 1, level: 1, subAccount: 1, isArchived: 1 },
@@ -42,14 +38,6 @@ const inspectBatch = async (rows, site, session = null) => {
     .session(session)
     .lean();
   const byNumber = new Map(accounts.map((account) => [String(account.accountNumber), account]));
-  const existing = await JournalTransaction.find(
-    { site, transactionNumber: { $in: numbers }, deleted: false },
-    { transactionNumber: 1 },
-    { autopopulate: false }
-  )
-    .session(session)
-    .lean();
-  const taken = new Set(existing.map((journal) => journal.transactionNumber));
   const periods = await AccountingPeriod.find({ site, isActive: true, deleted: false }).session(session).lean();
   const details = [...rowErrors];
   const funds = await PettyCashFund.find(
@@ -68,7 +56,6 @@ const inspectBatch = async (rows, site, session = null) => {
         addError('accountNumber', 'Gunakan akun aktif yang dapat diposting, bukan akun induk.');
       if (account && pettyCashIds.has(String(account._id)))
         addError('accountNumber', 'Akun kas kecil aktif hanya dapat dipakai melalui menu Kas Kecil.');
-      if (taken.has(line.transactionNumber)) addError('transactionNumber', 'Nomor transaksi sudah digunakan.');
       const date = new Date(line.transactionDate);
       if (periods.some((period) => new Date(period.startDate) <= date && new Date(period.endDate) >= date)) {
         addError('transactionDate', 'Tanggal berada dalam periode yang dikunci atau ditutup buku.');
@@ -108,7 +95,7 @@ const previewJournalImport = async (file, site, performedBy, precision) => {
  * @param {String} performedBy
  * @param {Function} createJournal
  * @param {Object} options authenticated actor name and optional preview token
- * @returns {Promise<{imported: number, importedLines: number}>}
+ * @returns {Promise<{imported: number, importedLines: number, journals: Array}>}
  */
 const importJournalTransaction = async (file, site, performedBy, createJournal, options = {}) => {
   let session;
@@ -161,7 +148,7 @@ const importJournalTransaction = async (file, site, performedBy, createJournal, 
         // eslint-disable-next-line no-await-in-loop
         const journal = await createJournal(
           {
-            transactionNumber: first.transactionNumber,
+            // Omit transactionNumber: the shared posting service allocates a number atomically.
             transactionDate: first.transactionDate,
             transactionDetail: lines.map((line) => ({
               account: byNumber.get(line.accountNumber)._id,
@@ -178,7 +165,7 @@ const importJournalTransaction = async (file, site, performedBy, createJournal, 
           performedBy,
           { skipAuditLog: true }
         );
-        created.push(journal);
+        created.push({ journalCode: first.journalCode, journal });
       } catch (error) {
         if (error instanceof ApiError)
           throw importError(lines.map((line) => ({ row: line.row, field: 'journal', message: error.message })));
@@ -187,7 +174,7 @@ const importJournalTransaction = async (file, site, performedBy, createJournal, 
     }
     await session.commitTransaction();
     // Publish audit records only after commit, so a rolled back batch leaves no phantom journal logs.
-    created.forEach((journal) => {
+    created.forEach(({ journal }) => {
       auditLogService.writeAuditLog({
         action: 'IMPORT',
         journal: journal._id,
@@ -197,7 +184,15 @@ const importJournalTransaction = async (file, site, performedBy, createJournal, 
       });
     });
     logger.info('Journal batch imported', { site, performedBy, imported: created.length, importedLines: rows.length });
-    return { imported: created.length, importedLines: rows.length };
+    return {
+      imported: created.length,
+      importedLines: rows.length,
+      journals: created.map(({ journalCode, journal }) => ({
+        journalCode,
+        id: String(journal._id),
+        transactionNumber: journal.transactionNumber,
+      })),
+    };
   } catch (error) {
     if (session && session.inTransaction()) await session.abortTransaction();
     throw error;

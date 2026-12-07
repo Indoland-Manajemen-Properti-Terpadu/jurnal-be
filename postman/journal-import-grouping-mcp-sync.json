@@ -1,0 +1,89 @@
+{
+  "contractVersion": "2.0.0",
+  "summary": "Excel journalCode groups rows within one file; system journal numbers are allocated atomically on commit.",
+  "updatedRequests": [
+    {
+      "role": "journalPreview",
+      "requestId": "69aaeed7-1db3-4383-aa1d-121e3f69eef4",
+      "description": "PRO-151. Izin JP-GL create, Bearer {{accessToken}}, site user login. Preview bersifat read-only: tidak membuat jurnal, tidak mengubah saldo, tidak membuat receipt import. Multipart key attachments. Response {code:200,message:'Pratinjau import jurnal',data:{precision,totalRows,validRows,invalidRows,totalTransactions,validTransactions,invalidTransactions,canImport,previewToken,rows:[{row,journalCode,transactionNumber:null,transactionDate,accountNumber,description,notes,debit,credit,errors:[{row,field,message}]}]}}. Satu baris invalid membuat seluruh jurnal dengan kode kelompok sama invalid; jurnal lain tetap dihitung terpisah. previewToken null bila ada error; token valid 30 menit dan terikat file, actor dan site. Script menyimpan journalImportPreviewToken hanya untuk file valid. Simpan file ASLI untuk commit karena nominal preview sudah mengikuti precision tampilan, sedangkan validasi dan penyimpanan memakai seluruh pecahan asli. 400: file/struktur tidak dapat dibaca; 409 IMPORT_ALREADY_COMPLETED: file sudah selesai. Jangan set Content-Type multipart secara manual.\nKontrak v2: journalCode adalah kode kelompok lokal dalam file (misalnya J1, J2), trim, maksimal 50 karakter, peka huruf besar/kecil. Kode boleh dipakai ulang pada file lain atau bulan berikutnya. Preview tidak mengalokasikan nomor: rows[].transactionNumber selalu null. Nomor sistem baru tersedia pada data.journals setelah commit. Header lama Transaction Number/transactionNumber/Nomor Transaksi tetap diterima sebagai alias journalCode dan tidak menentukan nomor sistem.",
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('journalImportPreviewToken');",
+              "pm.test('Preview returned 200', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              " const body = pm.response.json(); const p = body.data;",
+              " pm.test('Preview counts agree', function () { pm.expect(body.code).to.eql(200); pm.expect(p.totalRows).to.eql(p.validRows + p.invalidRows); pm.expect(p.totalTransactions).to.eql(p.validTransactions + p.invalidTransactions); pm.expect(p.rows).to.have.lengthOf(p.totalRows); });",
+              " pm.test('Precision and per-row errors are available', function () { pm.expect(p.precision).to.be.within(0, 4); p.rows.forEach(function(r) { pm.expect(r.errors).to.be.an('array'); }); });",
+              " pm.test('Commit requires every row valid', function () { pm.expect(p.canImport).to.eql(p.totalRows > 0 && p.invalidRows === 0); if (!p.canImport) pm.expect(p.previewToken).to.eql(null); });",
+              " if (p.canImport && p.previewToken) pm.collectionVariables.set('journalImportPreviewToken', p.previewToken);",
+              " pm.test('File-local codes and unallocated numbers', function () { p.rows.forEach(function(r) { pm.expect(r.journalCode).to.be.a('string'); pm.expect(r.transactionNumber).to.eql(null); }); pm.expect(new Set(p.rows.map(function(r) { return r.journalCode; })).size).to.eql(p.totalTransactions); if(p.canImport) p.rows.forEach(function(r) { pm.expect(r.journalCode.length).to.be.within(1, 50); }); });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "responses": [
+        {
+          "id": "a6849335-61b0-4da8-9b82-1b68547d8295",
+          "text": "{\n  \"code\": 200,\n  \"message\": \"Pratinjau import jurnal\",\n  \"data\": {\n    \"precision\": 3,\n    \"rows\": [\n      {\n        \"row\": 6,\n        \"transactionNumber\": null,\n        \"transactionDate\": \"2026-12-01\",\n        \"accountNumber\": \"1-19001\",\n        \"description\": \"Setoran modal\",\n        \"notes\": \"Setoran awal\",\n        \"debit\": 1000.125,\n        \"credit\": 0,\n        \"errors\": [],\n        \"journalCode\": \"J1\"\n      },\n      {\n        \"row\": 7,\n        \"transactionNumber\": null,\n        \"transactionDate\": \"2026-12-01\",\n        \"accountNumber\": \"3-10001\",\n        \"description\": \"Modal\",\n        \"notes\": \"\",\n        \"debit\": 0,\n        \"credit\": 1000.125,\n        \"errors\": [],\n        \"journalCode\": \"J1\"\n      }\n    ],\n    \"totalRows\": 2,\n    \"validRows\": 2,\n    \"invalidRows\": 0,\n    \"totalTransactions\": 1,\n    \"validTransactions\": 1,\n    \"invalidTransactions\": 0,\n    \"canImport\": true,\n    \"previewToken\": \"EXAMPLE_ONLY_SIGNED_PREVIEW_TOKEN\"\n  }\n}"
+        },
+        {
+          "id": "4fa2fde3-0931-41d3-9b95-e1278e9abc92",
+          "text": "{\n  \"code\": 200,\n  \"message\": \"Pratinjau import jurnal\",\n  \"data\": {\n    \"precision\": 3,\n    \"rows\": [\n      {\n        \"row\": 6,\n        \"transactionNumber\": null,\n        \"transactionDate\": \"2026-12-01\",\n        \"accountNumber\": \"1-19001\",\n        \"description\": \"Setoran modal\",\n        \"notes\": \"Setoran awal\",\n        \"debit\": 1000.125,\n        \"credit\": 0,\n        \"errors\": [\n          {\n            \"row\": 6,\n            \"field\": \"journal\",\n            \"message\": \"Total debit dan kredit jurnal harus seimbang.\"\n          }\n        ],\n        \"journalCode\": \"J1\"\n      },\n      {\n        \"row\": 7,\n        \"transactionNumber\": null,\n        \"transactionDate\": \"2026-12-01\",\n        \"accountNumber\": \"3-10001\",\n        \"description\": \"Modal\",\n        \"notes\": \"\",\n        \"debit\": 0,\n        \"credit\": 1000,\n        \"errors\": [\n          {\n            \"row\": 7,\n            \"field\": \"journal\",\n            \"message\": \"Total debit dan kredit jurnal harus seimbang.\"\n          }\n        ],\n        \"journalCode\": \"J1\"\n      }\n    ],\n    \"totalRows\": 2,\n    \"validRows\": 0,\n    \"invalidRows\": 2,\n    \"totalTransactions\": 1,\n    \"validTransactions\": 0,\n    \"invalidTransactions\": 1,\n    \"canImport\": false,\n    \"previewToken\": null\n  }\n}"
+        }
+      ]
+    },
+    {
+      "role": "journalCommit",
+      "requestId": "6dccef18-da42-467a-87d7-e510b53a4cd7",
+      "description": "PRO-151 — Import Excel COA dan Jurnal.\nAuth: Bearer {{accessToken}}; site mengikuti user login. Permission JP-GL: read untuk unduh template, create untuk preview/commit. Jangan memakai x-api-token. Maksimal 5 MB / 5000 baris data. Pilih file melalui Postman; jangan menetapkan Content-Type multipart secara manual.\nAlur FE: Download Journal Import Template → Preview Import Journal → commit file ASLI yang sama + previewToken. Mendukung .xlsx/.xls/.csv. Token 30 menit terikat user/site/file; previewToken opsional hanya untuk kompatibilitas endpoint langsung lama, FE production harus menggunakannya. Header template baris 5, data mulai baris 6; CSV/Excel flat lama baris 1 juga diterima. Kolom: journalCode, transactionDate, accountNumber, description, debit, credit, notes (nama header template juga diterima). Journal Code adalah kode kelompok lokal file (contoh J1, J2), maksimal 50 karakter setelah trim dan peka huruf besar/kecil. Seluruh baris berkode sama membentuk satu jurnal dan wajib bertanggal sama. Kode boleh dipakai lagi pada file lain/bulan berikutnya. Header lama Transaction Number/transactionNumber/Nomor Transaksi tetap diterima sebagai alias journalCode, bukan nomor yang akan disimpan. Nomor jurnal sistem dibuat otomatis oleh sequence atomik saat commit; preview tidak mengalokasikan nomor. Rollback dapat meninggalkan celah nomor tanpa menyimpan jurnal. Minimal 2 akun berbeda, satu sisi positif per baris, total debit = kredit termasuk pecahan. Desimal dipertahankan; tampilan mengikuti precision site. Akun head/arsip/site lain/kas kecil aktif, periode terkunci, formula dan label Opening Balance ditolak. 200: {code:200,message:'Jurnal berhasil diimport',data:{imported:1,importedLines:2,journals:[{journalCode:'J1',id:'507f1f77bcf86cd799439011',transactionNumber:32001}]}}. 400 JOURNAL_IMPORT_INVALID: data.details:[{row,field,message}]. 409 IMPORT_ALREADY_COMPLETED: file sudah berhasil. Seluruh batch atomic; audit IMPORT setelah commit; detail memuat importInfo. Respons array CSV lama sudah diganti envelope. Menjalankan request ini membuat jurnal dan mengubah saldo; gunakan site uji.\nGunakan data.journals untuk menampilkan pasangan kode Excel dan nomor jurnal sistem setelah berhasil. journalCode tidak disimpan sebagai nomor custom/referenceNumber. File yang sama tetap ditolak melalui fingerprint ImportBatch; pemakaian kode yang sama pada file lain bukan duplikat dengan sendirinya.",
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Import committed successfully', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) { const d=pm.response.json().data; pm.test('System number mapping matches committed groups', function () { pm.expect(d.journals).to.be.an('array').with.lengthOf(d.imported); d.journals.forEach(function(j) { pm.expect(j.journalCode).to.be.a('string'); pm.expect(j.id).to.be.a('string'); pm.expect(Number.isSafeInteger(j.transactionNumber)).to.eql(true); pm.expect(j.transactionNumber).to.be.above(0); }); pm.expect(new Set(d.journals.map(function(j) { return j.journalCode; })).size).to.eql(d.imported); pm.expect(new Set(d.journals.map(function(j) { return j.transactionNumber; })).size).to.eql(d.imported); }); }",
+              "if (pm.response.code === 200) { const b = pm.response.json(); pm.test('Standard import counts', function () { pm.expect(b.code).to.eql(200); pm.expect(b.data.imported).to.be.above(0); pm.expect(b.data.importedLines).to.be.at.least(b.data.imported); }); pm.collectionVariables.unset('journalImportPreviewToken'); }"
+            ]
+          }
+        }
+      ],
+      "responses": [
+        {
+          "id": "f4d6fa0f-49a0-4a41-bce4-e9c277a6a829",
+          "text": "{\n  \"code\": 200,\n  \"message\": \"Jurnal berhasil diimport\",\n  \"data\": {\n    \"imported\": 1,\n    \"importedLines\": 2,\n    \"journals\": [\n      {\n        \"journalCode\": \"J1\",\n        \"id\": \"507f1f77bcf86cd799439011\",\n        \"transactionNumber\": 32001\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    {
+      "role": "journalTemplate",
+      "requestId": "cacc5b2f-b19d-4459-bbd0-8a39b6e5d130",
+      "description": "PRO-151. Izin JP-GL read, Bearer {{accessToken}}, site user login. Respons file journals-template.xlsx (MIME application/vnd.openxmlformats-officedocument.spreadsheetml.sheet). Template mengikuti gaya import kontak: judul biru Calibri, pita kelompok kolom, header baris 5, data mulai baris 6, 100 baris kosong bergantian, filter/freeze panes. Workbook berisi Journal Template, Reference & Options Guide dan Account Reference (akun aktif yang dapat diposting). Format debit/kredit mengikuti decimalPrecision site. Setelah mengisi file jalankan Preview Import Journal.\nKontrak v2: kolom pertama Journal Code (*) / journalCode. Gunakan J1 pada seluruh baris satu jurnal, J2 untuk jurnal lain. Kode wajib maksimal 50 karakter (trim, peka huruf besar/kecil), hanya berlaku dalam file, dan boleh dipakai ulang di file lain atau bulan berikutnya. Nomor jurnal sistem dibuat otomatis saat commit dan tidak perlu diisi/dicari oleh pengguna. Header lama Transaction Number tetap diterima sebagai alias kode kelompok. Panduan dan contoh J1 tersedia pada Reference & Options Guide.",
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Journal template downloaded', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type')).to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); });"
+            ]
+          }
+        }
+      ],
+      "responses": []
+    }
+  ],
+  "verification": {
+    "unitTestsPassed": 55,
+    "permissionRoutesChecked": 467,
+    "requestAndResponseReadbackMatched": true,
+    "liveApplicationRequestsExecuted": false,
+    "examples": "synthetic contract examples; no live journal was created"
+  }
+}

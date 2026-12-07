@@ -80,7 +80,11 @@ beforeEach(() => {
   JournalTransaction.find.mockReturnValue(query([]));
   AccountingPeriod.find.mockReturnValue(query([]));
   PettyCashFund.find.mockReturnValue(query([]));
-  createJournal = jest.fn(async (data) => ({ ...data, _id: `id-${data.transactionNumber}` }));
+  let nextNumber = 32000;
+  createJournal = jest.fn(async (data) => {
+    nextNumber += 1;
+    return { ...data, _id: `id-${nextNumber}`, transactionNumber: nextNumber };
+  });
 });
 
 test('previews every row without posting; one invalid line invalidates the complete journal', async () => {
@@ -178,12 +182,21 @@ test('a duplicate receipt blocks replay without creating journals', async () => 
 });
 
 test('posts the complete batch with preserved decimals, session and actor, and audits only after commit', async () => {
+  let nextNumber = 32000;
   createJournal.mockImplementation(async (data) => {
     expect(audit.writeAuditLog).not.toHaveBeenCalled();
-    return { ...data, _id: `id-${data.transactionNumber}` };
+    nextNumber += 1;
+    return { ...data, _id: `id-${nextNumber}`, transactionNumber: nextNumber };
   });
   const result = await importJournalTransaction(file, 'site-a', 'actor', createJournal);
-  expect(result).toEqual({ imported: 2, importedLines: 4 });
+  expect(result).toEqual({
+    imported: 2,
+    importedLines: 4,
+    journals: [
+      { journalCode: '17001', id: 'id-32001', transactionNumber: 32001 },
+      { journalCode: '17002', id: 'id-32002', transactionNumber: 32002 },
+    ],
+  });
   expect(createJournal).toHaveBeenCalledTimes(2);
   expect(createJournal.mock.calls[0][0]).toMatchObject({
     site: 'site-a',
@@ -199,10 +212,9 @@ test('posts the complete batch with preserved decimals, session and actor, and a
   expect(audit.writeAuditLog).toHaveBeenCalledTimes(2);
   expect(audit.writeAuditLog.mock.calls[0][0]).toMatchObject({ action: 'IMPORT', site: 'site-a', performedBy: 'actor' });
   expect(Account.find.mock.calls[0][0]).toMatchObject({ site: 'site-a', deleted: false });
-  expect(JournalTransaction.find.mock.calls[0][0]).toMatchObject({
-    site: 'site-a',
-    transactionNumber: { $in: [17001, 17002] },
-  });
+  expect(createJournal.mock.calls.every(([data]) => !('transactionNumber' in data) && !('journalCode' in data))).toBe(true);
+  expect(JournalTransaction.find).not.toHaveBeenCalled();
+  expect(audit.writeAuditLog.mock.calls[0][0].snapshot.transactionNumber).toBe(32001);
   expect(session.endSession).toHaveBeenCalled();
   expect(removeFile).toHaveBeenCalledWith(file.path);
 });
@@ -223,11 +235,10 @@ test('rolls back all writes when a later journal fails and produces no audit ent
   expect(removeFile).toHaveBeenCalled();
 });
 
-test.each(['missing', 'head', 'archived', 'duplicate', 'locked'])('rejects %s before posting anything', async (reason) => {
+test.each(['missing', 'head', 'archived', 'locked'])('rejects %s before posting anything', async (reason) => {
   if (reason === 'missing') Account.find.mockReturnValue(query(accounts.slice(0, 1)));
   if (reason === 'head') Account.find.mockReturnValue(query([{ ...accounts[0], subAccount: ['child'] }, accounts[1]]));
   if (reason === 'archived') Account.find.mockReturnValue(query([{ ...accounts[0], isArchived: true }, accounts[1]]));
-  if (reason === 'duplicate') JournalTransaction.find.mockReturnValue(query([{ transactionNumber: 17002 }]));
   if (reason === 'locked')
     AccountingPeriod.find.mockReturnValue(query([{ startDate: '2026-12-02', endDate: '2026-12-31' }]));
   await expect(importJournalTransaction(file, 'site-a', 'actor', createJournal)).rejects.toMatchObject({
@@ -260,5 +271,33 @@ test('the actual downloaded Excel template can be populated and imported through
   expect(validateImportRows(readImportRows(filled, 'filled.xlsx'))[0][0].debit).toBe(1000.125);
   readFile.mockReturnValue(filled);
   const result = await importJournalTransaction({ ...file, originalname: 'filled.xlsx' }, 'site-a', 'actor', createJournal);
-  expect(result).toEqual({ imported: 1, importedLines: 2 });
+  expect(result).toEqual({
+    imported: 1,
+    importedLines: 2,
+    journals: [{ journalCode: '17001', id: 'id-32001', transactionNumber: 32001 }],
+  });
+});
+
+test('reuses J1 in a different file and month while system numbers continue independently', async () => {
+  const first = lines.slice(0, 2).map((line) => line.map((value, index) => (index === 0 ? 'J1' : value)));
+  readFile.mockReturnValue(csv(first));
+  JournalTransaction.find.mockReturnValue(query([{ transactionNumber: 1 }]));
+  const preview = await previewJournalImport(file, 'site-a', 'actor', 3);
+  expect(preview.canImport).toBe(true);
+  expect(preview.rows[0]).toMatchObject({ journalCode: 'J1', transactionNumber: null });
+  expect(createJournal).not.toHaveBeenCalled();
+  const result = await importJournalTransaction(file, 'site-a', 'actor', createJournal, {
+    previewToken: preview.previewToken,
+  });
+  expect(result.journals[0]).toMatchObject({ journalCode: 'J1', transactionNumber: 32001 });
+
+  const nextMonth = first.map((line) => line.map((value, index) => (index === 1 ? '01/01/2027' : value)));
+  readFile.mockReturnValue(csv(nextMonth));
+  const nextPreview = await previewJournalImport(file, 'site-a', 'actor', 3);
+  const nextResult = await importJournalTransaction(file, 'site-a', 'actor', createJournal, {
+    previewToken: nextPreview.previewToken,
+  });
+  expect(nextResult.journals[0]).toMatchObject({ journalCode: 'J1', transactionNumber: 32002 });
+  expect(JournalTransaction.find).not.toHaveBeenCalled();
+  expect(receipts.claim.mock.calls[0][0].fingerprint).not.toBe(receipts.claim.mock.calls[1][0].fingerprint);
 });
