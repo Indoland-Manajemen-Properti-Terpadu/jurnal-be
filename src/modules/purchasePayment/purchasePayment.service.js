@@ -18,7 +18,6 @@ const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { billRemaining, billStatusAfterSettlement } = require('../purchaseBill/purchaseBill.calc');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { Contact } = require('../contact/contact.model');
-const { Account } = require('../account/account.model');
 const { PaymentMethod } = require('../paymentMethod/paymentMethod.model');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
@@ -30,6 +29,7 @@ const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { journalsOf } = require('../purchase/purchase.journals');
 const { paymentStagesForLines, paymentStagesForOrder } = require('../purchase/paymentStage');
+const { getFundingAccount } = require('./paymentRequest.funding');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'];
 
@@ -151,14 +151,42 @@ const toView = async (doc, site) => ({
 
 const assertAccountsExist = async ({ depositAccount, paymentMethod }, site) => {
   if (depositAccount) {
-    if (!(await Account.exists({ _id: depositAccount, site }))) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Akun kas/bank tidak ditemukan');
-    }
+    await getFundingAccount(depositAccount, site);
     await assertPostableAccounts([depositAccount]);
   }
   if (paymentMethod && !(await PaymentMethod.exists({ _id: paymentMethod, site }))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Metode pembayaran tidak ditemukan');
   }
+};
+
+const paymentSourceOf = (requests, requestedAccount) => {
+  const accounts = [
+    ...new Set(
+      requests
+        .map((request) => idOf(request.depositAccount))
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  if (accounts.length > 1) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment request memakai rekening sumber berbeda; buat PV terpisah');
+  }
+  if (accounts.length && requestedAccount && !sameId(accounts[0], requestedAccount)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Rekening sumber PV harus sama dengan rekening Dibayarkan dari pada PR');
+  }
+  return accounts[0] || requestedAccount || null;
+};
+
+const paymentScheduleOf = (requests) => {
+  const dates = [
+    ...new Set(
+      requests
+        .map((request) => request.paymentSchedule && new Date(request.paymentSchedule).toISOString().slice(0, 10))
+        .filter(Boolean)
+    ),
+  ];
+  if (dates.length > 1) throw new ApiError(httpStatus.BAD_REQUEST, 'Jadwal bayar PR berbeda; buat PV terpisah');
+  return dates.length ? new Date(dates[0]) : null;
 };
 
 /** Voucher lines of the requests for one vendor: one per down payment, one per bill of a settlement not on a voucher yet. */
@@ -223,6 +251,8 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
   const items = itemsOf(requests, vendorId);
   if (items.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada tagihan vendor ini yang siap dibayar');
   const involved = requests.filter((r) => items.some((i) => String(i.paymentRequest) === String(r._id)));
+  const depositAccount = paymentSourceOf(involved, data.depositAccount);
+  if (depositAccount) await getFundingAccount(depositAccount, site, session);
   const transactionNumber = await generatePurchaseNumber(site, 'paymentVoucher', { session });
   const [doc] = await PurchasePayment.create(
     [
@@ -230,6 +260,7 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
         site,
         transactionNumber,
         transactionDate: data.transactionDate,
+        paymentSchedule: paymentScheduleOf(involved),
         vendor: vendorId,
         paymentRequests: involved.map((r) => r._id),
         items,
@@ -238,7 +269,7 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
           2
         ),
         paymentMethod: data.paymentMethod || null,
-        depositAccount: data.depositAccount || null,
+        depositAccount,
         referenceNumber: data.referenceNumber,
         tags: data.tags,
         memo: data.memo,
@@ -359,6 +390,11 @@ const updatePurchasePayment = async (paymentId, data, site, userId) => {
   await assertAccountsExist(data, site);
   const doc = await getPurchasePaymentById(paymentId, site);
   common.assertStatus(doc, [PAYMENT_STATUS.DRAFT], 'Hanya payment voucher yang belum dibayar yang bisa diubah');
+  const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site });
+  if ((data.depositAccount === '' || data.depositAccount === null) && requests.some((request) => request.depositAccount)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Rekening sumber dari PR tidak dapat dikosongkan pada PV');
+  }
+  paymentSourceOf(requests, data.depositAccount === undefined ? doc.depositAccount : data.depositAccount);
   Object.assign(doc, data);
   if (data.paymentMethod === '') doc.paymentMethod = null;
   if (data.depositAccount === '') doc.depositAccount = null;
@@ -392,6 +428,10 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
     await common.assertPeriodOpen(doc.transactionDate, site);
 
     const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site }).session(session);
+    const expectedAccount = paymentSourceOf(requests, doc.depositAccount);
+    if (expectedAccount && !sameId(expectedAccount, doc.depositAccount)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Rekening sumber PV harus sama dengan rekening pada PR');
+    }
     const requestOf = new Map(requests.map((r) => [String(r._id), r]));
     const billIds = doc.items.filter((i) => i.bill).map((i) => idOf(i.bill));
     const bills = await PurchaseBill.find({ _id: { $in: billIds }, site }).session(session);

@@ -98,7 +98,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui pengadaan, perubahan harga PO/SPK, BAPP, dan payment request pembelian di tingkat pertama (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
+• Default menyetujui pengadaan, perubahan harga PO/SPK, pembatalan DP, BAPP, dan payment request pembelian (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
 • Default menyetujui biaya sebelum dibukukan (diatur di Pengaturan > Alur Persetujuan) dan melihat laporan biaya
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
@@ -138,6 +138,7 @@ const noPurchaseApprovals = [
   { menuId: MENU.PURCHASE_APPROVAL_BAPP },
   { menuId: MENU.PURCHASE_APPROVAL_PRICE },
   { menuId: MENU.PURCHASE_APPROVAL_PAY },
+  { menuId: MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL },
 ];
 
 const dataPermission = [

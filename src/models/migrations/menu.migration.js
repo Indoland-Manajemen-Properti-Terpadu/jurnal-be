@@ -653,9 +653,20 @@ const data = [
     description: 'Membatalkan kewajiban uang muka pada PO/SPK sebelum dibayar, serta permintaan pembayaran DP lama.',
     actions: {
       delete:
-        'Membatalkan DP pada PO/SPK setelah faktur terkait dibatalkan, atau membatalkan payment request DP dan voucher lama yang belum dibayar.',
+        'Mengajukan pembatalan DP pada PO/SPK setelah faktur terkait dibatalkan, atau membatalkan payment request DP dan voucher lama yang belum dibayar.',
     },
     enabled: ['d'],
+  },
+  {
+    menuId: MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL,
+    name: 'Persetujuan Pembatalan DP',
+    parentMenuId: MENU.PURCHASE,
+    description: 'Persetujuan pembatalan DP PO/SPK sebelum perubahan jadwal pembayaran berlaku. Default oleh Chief Finance.',
+    actions: {
+      read: 'Melihat pengajuan pembatalan DP dan alasan pada PO/SPK.',
+      update: 'Menyetujui atau menolak pembatalan DP. DP baru dilepas setelah persetujuan akhir.',
+    },
+    enabled: ['r', 'u'],
   },
   {
     menuId: MENU.PURCHASE_APPROVAL_PROC,

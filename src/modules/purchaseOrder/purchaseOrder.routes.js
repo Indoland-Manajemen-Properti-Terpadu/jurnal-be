@@ -71,6 +71,20 @@ router.post(
   controller.cancelAdvancePlan
 );
 router.post(
+  '/:orderId/advance/cancel/approve',
+  auth(),
+  menuAccess(MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL, ACCESS_METHOD.UPDATE),
+  validate(validation.approveAdvancePlan),
+  controller.approveAdvancePlan
+);
+router.post(
+  '/:orderId/advance/cancel/reject',
+  auth(),
+  menuAccess(MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL, ACCESS_METHOD.UPDATE),
+  validate(validation.rejectAdvancePlan),
+  controller.rejectAdvancePlan
+);
+router.post(
   '/:orderId/advances/:requestId/cancel',
   auth(),
   menuAccess(MENU.PURCHASE_ADVANCE_CANCEL, ACCESS_METHOD.DELETE),

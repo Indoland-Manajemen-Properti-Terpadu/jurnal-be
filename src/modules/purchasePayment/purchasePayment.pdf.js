@@ -39,6 +39,7 @@ const buildPaymentVoucherHtml = ({
   })}
   ${L.metaBox([
     { label: 'Tanggal voucher', value: L.longDate(payment.transactionDate) },
+    { label: 'Jadwal pembayaran', value: payment.paymentSchedule ? L.longDate(payment.paymentSchedule) : '' },
     { label: 'Tanggal bayar', value: payment.paidAt ? L.longDate(payment.paidAt) : '' },
     { label: 'Metode pembayaran', value: payment.paymentMethod && payment.paymentMethod.name },
     { label: 'No. referensi', value: payment.referenceNumber },

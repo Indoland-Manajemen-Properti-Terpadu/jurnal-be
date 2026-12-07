@@ -72,7 +72,7 @@ describe('cancelling an unbilled DP plan', () => {
       hasRetention: true,
     };
     expect(withoutAdvanceTerm(term)).toMatchObject({
-      name: 'Pelunasan tanpa DP',
+      name: 'Pembayaran di akhir',
       advanceType: 'none',
       advancePercent: 0,
       dueDays: 14,

@@ -34,6 +34,15 @@ const paymentRequestSchema = mongoose.Schema(
     amount: { type: Number, required: true, min: 0.01 },
     // when the vendor expects the money (the earliest due date of the bills, or the date asked)
     dueDate: { type: Date },
+    // Planned transfer date and the ledger cash/bank account chosen by the requester.
+    paymentSchedule: { type: Date, default: null },
+    depositAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    fundingTransfers: [
+      {
+        journal: { type: mongoose.Schema.Types.ObjectId, ref: 'JournalTransaction', autopopulate: false },
+        amount: { type: Number, min: 0 },
+      },
+    ],
     // a down payment: the asset account it is posted to when paid, and how much of it bills have used
     advanceAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
     advanceAppliedAmount: { type: Number, default: 0, min: 0 },

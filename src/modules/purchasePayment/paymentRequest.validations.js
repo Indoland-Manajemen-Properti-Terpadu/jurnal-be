@@ -19,6 +19,9 @@ module.exports.createPaymentRequest = {
       .required(),
     transactionDate: Joi.date().required(),
     dueDate: Joi.date(),
+    paymentSchedule: Joi.date(),
+    depositAccount: id,
+    fundingTransferJournals: Joi.array().items(id).unique(),
     // a down payment: the order and the amount (default: what is left of its down payment)
     purchaseOrder: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: id.required(), otherwise: Joi.forbidden() }),
     amount: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: Joi.number().min(0.01), otherwise: Joi.forbidden() }),
@@ -44,6 +47,9 @@ module.exports.updatePaymentRequest = {
     .keys({
       transactionDate: Joi.date(),
       dueDate: Joi.date(),
+      paymentSchedule: Joi.date(),
+      depositAccount: id,
+      fundingTransferJournals: Joi.array().items(id).unique(),
       amount: Joi.number().min(0.01),
       advanceAccount: id.allow(null),
       vendors: Joi.array().items(id).min(1),
@@ -75,6 +81,7 @@ module.exports.getPaymentRequests = {
 };
 
 module.exports.getPaymentRequest = idParam;
+module.exports.getFundingOptions = { query: Joi.object().keys({ amount: Joi.number().min(0).default(0) }) };
 module.exports.getVendorOptions = {
   query: Joi.object().keys({
     source: Joi.string()

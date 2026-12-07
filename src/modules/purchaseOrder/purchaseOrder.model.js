@@ -2,10 +2,9 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
+const { approvalFields } = require('../approval/approval.fields');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { PO_STATUS } = require('./purchaseOrder.constant');
-
-const { approvalFields } = require('../approval/approval.fields');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
@@ -56,12 +55,16 @@ const orderItemSchema = mongoose.Schema({
 
 const advanceCancellationSchema = mongoose.Schema(
   {
-    canceledAt: { type: Date, required: true },
+    status: { type: String, enum: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED'], default: 'PENDING_APPROVAL' },
+    requestedAt: { type: Date },
+    createdBy: userRef,
+    canceledAt: { type: Date },
     canceledBy: userRef,
     reason: { type: String, trim: true },
     originalPaymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: false },
     originalTermSnapshot: { type: termSnapshotSchema },
     originalItems: { type: [orderItemSchema], default: [] },
+    ...approvalFields,
   },
   { _id: false }
 );

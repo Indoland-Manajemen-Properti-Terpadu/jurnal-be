@@ -30,6 +30,7 @@ const ACCOUNT_REFERENCES = [
   { model: 'PurchaseBill', arrayPath: 'items', path: 'account' },
   { model: 'PurchaseBill', arrayPath: 'items', path: 'expenseTaxAccount' },
   { model: 'PurchasePaymentRequest', path: 'advanceAccount' },
+  { model: 'PurchasePaymentRequest', path: 'depositAccount' },
   { model: 'PurchasePayment', path: 'depositAccount' },
   { model: 'PurchaseReturn', path: 'refundAccount' },
   { model: 'BankStatement', path: 'account' },

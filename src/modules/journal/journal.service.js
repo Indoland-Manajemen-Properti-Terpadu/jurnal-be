@@ -338,7 +338,10 @@ module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy, 
     const [field, direction] = key.trim().split(':');
     sort[field] = direction === 'asc' ? 1 : -1;
   });
-  if (!sort.transactionNumber) sort.transactionNumber = Object.values(sort)[0];
+  if (!sort.transactionNumber) {
+    const [direction] = Object.values(sort);
+    sort.transactionNumber = direction;
+  }
   const docs = await JournalTransaction.find({ ...filter, deleted: false }, {}, { autopopulate: false }).sort(sort);
   return attachJournalDetails(docs.map((doc) => doc.toJSON()));
 };
@@ -502,6 +505,20 @@ const resolveTags = async (tags, site) => {
  * @returns {Promise<JournalTransaction>}
  */
 module.exports.createJournalTransaction = async (data, session = null, performedBy = null, options = {}) => {
+  if (!session) {
+    const ownSession = await mongoose.startSession();
+    ownSession.startTransaction();
+    try {
+      const created = await this.createJournalTransaction(data, ownSession, performedBy, options);
+      await ownSession.commitTransaction();
+      return created;
+    } catch (error) {
+      await ownSession.abortTransaction();
+      throw error;
+    } finally {
+      ownSession.endSession();
+    }
+  }
   let attachments = [];
   if (data.attachments && data.attachments.length > 0) {
     if (mongoose.Types.ObjectId.isValid(data.attachments[0]) || typeof data.attachments[0] === 'string' || data.attachments[0]._id) {
@@ -717,8 +734,6 @@ module.exports.getJournalTransactionByAccountReconcile = async (filter, options)
   if (expenditure) {
     filterDetail.credit = { $gte: 0 };
   }
-  const account = await Account.findOne({ _id: transactionDetail.account, site: filter.site });
-
   const dataDetail = ld
     .chain(await JournalTransactionDetail.find(filterDetail))
     .map((e) => e.toJSON())

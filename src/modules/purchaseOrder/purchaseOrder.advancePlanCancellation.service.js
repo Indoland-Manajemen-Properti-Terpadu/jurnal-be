@@ -16,12 +16,14 @@ const { calculatePurchaseTotals } = require('../purchase/purchase.calc');
 const { round } = require('../../utils/math');
 const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_ACTION, ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
+const approvalService = require('../approval/approval.service');
+const engine = require('../approval/approval.engine');
 const { withoutAdvanceLines, withoutAdvanceTerm } = require('./purchaseOrder.advancePlanCancellation');
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 
-/** Cancel the unbilled DP obligation while retaining the order and its full vendor total. */
-const cancelAdvancePlan = async (orderId, reason, site, userId) => {
+/** Request a DP waiver, or apply it after the configured approver's final decision. */
+const cancelAdvancePlan = async (orderId, reason, site, userId, { actor = null, note = '' } = {}) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -29,6 +31,9 @@ const cancelAdvancePlan = async (orderId, reason, site, userId) => {
     if (!order) throw new ApiError(httpStatus.NOT_FOUND, 'PO/SPK tidak ditemukan');
     if (order.advanceCancellation && order.advanceCancellation.canceledAt) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'DP PO/SPK sudah dibatalkan');
+    }
+    if (!actor && order.advanceCancellation && order.advanceCancellation.status === 'PENDING_APPROVAL') {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pembatalan DP sudah menunggu persetujuan');
     }
     if (
       !PO_WAITING_STATUSES.includes(order.status) ||
@@ -87,6 +92,51 @@ const cancelAdvancePlan = async (orderId, reason, site, userId) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Selesaikan persetujuan perubahan harga PO/SPK terlebih dahulu');
     }
 
+    if (!actor) {
+      order.advanceCancellation = { status: 'PENDING_APPROVAL', requestedAt: new Date(), createdBy: userId, reason };
+      engine.submitForApproval(order.advanceCancellation, await approvalService.getPlanFor(site, 'PURCHASE_DP_WAIVER'));
+      order.updatedBy = userId;
+      await order.save({ session });
+      await activity.record(
+        {
+          site,
+          documentType: ACTIVITY_DOC_TYPE.PURCHASE_ORDER,
+          document: order,
+          action: ACTIVITY_ACTION.SUBMIT,
+          actor: userId,
+          note: `Pembatalan DP diajukan: ${reason}`,
+        },
+        { session }
+      );
+      await session.commitTransaction();
+      logger.info('Pembatalan DP PO/SPK diajukan', { orderId, by: userId });
+      return order;
+    }
+    if (!order.advanceCancellation || order.advanceCancellation.status !== 'PENDING_APPROVAL') {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pembatalan DP tidak sedang menunggu persetujuan');
+    }
+    const waiver = order.advanceCancellation;
+    const isLast = engine.recordApproval(waiver, actor, note, {
+      segregation: await common.getSegregationOfDuties(site),
+    });
+    if (!isLast) {
+      order.updatedBy = userId;
+      await order.save({ session });
+      await activity.record(
+        {
+          site,
+          documentType: ACTIVITY_DOC_TYPE.PURCHASE_ORDER,
+          document: order,
+          action: ACTIVITY_ACTION.APPROVE,
+          actor: userId,
+          note,
+        },
+        { session }
+      );
+      await session.commitTransaction();
+      return order;
+    }
+
     const originalItems = order.items.map((item) => item.toObject({ depopulate: true }));
     const originalTermSnapshot = order.termSnapshot && order.termSnapshot.toObject({ depopulate: true });
     if (!originalTermSnapshot) throw new ApiError(httpStatus.BAD_REQUEST, 'Jadwal pembayaran PO/SPK tidak ditemukan');
@@ -120,9 +170,11 @@ const cancelAdvancePlan = async (orderId, reason, site, userId) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Nilai pesanan berubah saat DP dibatalkan; jadwal perlu ditinjau manual');
     }
     order.advanceCancellation = {
+      ...waiver.toObject({ depopulate: true }),
+      status: 'APPROVED',
       canceledAt: new Date(),
       canceledBy: userId,
-      reason,
+      reason: waiver.reason,
       originalPaymentTerm: idOf(order.paymentTerm),
       originalTermSnapshot,
       originalItems,
@@ -145,9 +197,20 @@ const cancelAdvancePlan = async (orderId, reason, site, userId) => {
         site,
         documentType: ACTIVITY_DOC_TYPE.PURCHASE_ORDER,
         document: order,
+        action: ACTIVITY_ACTION.APPROVE,
+        actor: userId,
+        note,
+      },
+      { session }
+    );
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PURCHASE_ORDER,
+        document: order,
         action: ACTIVITY_ACTION.CANCEL,
         actor: userId,
-        note: `DP dibatalkan: ${reason}`,
+        note: `DP dibatalkan setelah persetujuan: ${waiver.reason}`,
       },
       { session }
     );
@@ -162,4 +225,40 @@ const cancelAdvancePlan = async (orderId, reason, site, userId) => {
   }
 };
 
-module.exports = { cancelAdvancePlan };
+/** Reject a pending waiver; the PO and its DP remain unchanged. */
+const rejectAdvancePlan = async (orderId, reason, site, actor) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const order = await PurchaseOrder.findOne({ _id: orderId, site }).session(session);
+    if (!order || !order.advanceCancellation || order.advanceCancellation.status !== 'PENDING_APPROVAL') {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pembatalan DP tidak sedang menunggu persetujuan');
+    }
+    engine.recordRejection(order.advanceCancellation, actor, reason, {
+      segregation: await common.getSegregationOfDuties(site),
+    });
+    order.advanceCancellation.status = 'REJECTED';
+    order.updatedBy = actor.id;
+    await order.save({ session });
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PURCHASE_ORDER,
+        document: order,
+        action: ACTIVITY_ACTION.REJECT,
+        actor: actor.id,
+        note: reason,
+      },
+      { session }
+    );
+    await session.commitTransaction();
+    return order;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+module.exports = { cancelAdvancePlan, rejectAdvancePlan };

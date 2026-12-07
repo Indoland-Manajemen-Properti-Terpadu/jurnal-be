@@ -1492,18 +1492,29 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
     linesByAccount.get(key).push(trans);
   });
 
-  await Promise.all(
-    [...linesByAccount.entries()].map(async ([accountId, lines]) => {
-      const account = await Account.findById(accountId).session(session);
-      if (!account) return;
-
+  // Guard every cash/bank outflow. The conditional update prevents concurrent journals from
+  // spending the same balance; a read-then-check outside the update would allow an overdraft.
+  const entries = [...linesByAccount.entries()];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const [accountId, lines] of entries) {
+    // eslint-disable-next-line no-await-in-loop
+    const account = await Account.findById(accountId).session(session);
+    if (account) {
       const { total } = applyLinesToAmount(lines, account, 0);
       // $inc so a journal saved at the same time on this account is not lost either
+      const guard = account.isBankAndCash && total < 0 ? { amount: { $gte: -total } } : {};
+      // eslint-disable-next-line no-await-in-loop
       const updated = await Account.findOneAndUpdate(
-        { _id: account._id },
+        { _id: account._id, ...guard },
         { $inc: { amount: total }, $set: { isLocked: true } }, // lock account once it has a journal transaction
         { new: true, session, autopopulate: false }
       );
+      if (!updated && account.isBankAndCash && total < 0) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Saldo akun ${account.accountNumber} - ${account.name} tidak cukup untuk transaksi ini`
+        );
+      }
 
       // Attach the balance snapshot after each line to the transaction detail
       const { balances } = applyLinesToAmount(lines, account, (updated ? updated.amount : account.amount + total) - total);
@@ -1511,8 +1522,8 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
         // eslint-disable-next-line no-param-reassign
         trans.balance = balances[i];
       });
-    })
-  );
+    }
+  }
 };
 
 module.exports.sumAmountByType = async (site, type) => {

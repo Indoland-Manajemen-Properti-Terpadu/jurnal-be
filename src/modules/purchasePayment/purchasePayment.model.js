@@ -28,6 +28,7 @@ const purchasePaymentSchema = mongoose.Schema(
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     transactionNumber: { type: String, required: true, trim: true },
     transactionDate: { type: Date, required: true },
+    paymentSchedule: { type: Date, default: null },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     paymentRequests: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PurchasePaymentRequest', autopopulate: false }],
     items: { type: [paymentItemSchema], default: [] },

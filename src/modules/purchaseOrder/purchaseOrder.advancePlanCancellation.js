@@ -45,7 +45,7 @@ const withoutAdvanceLines = (items, precision = 2) => {
 const withoutAdvanceTerm = (snapshot) => ({
   ...snapshot,
   paymentTerm: null,
-  name: snapshot.billingSplit === BILLING_SPLIT.SINGLE ? 'Pelunasan tanpa DP' : 'Termin tanpa DP',
+  name: snapshot.billingSplit === BILLING_SPLIT.SINGLE ? 'Pembayaran di akhir' : 'Termin progres',
   advanceType: ADVANCE_TYPE.NONE,
   advancePercent: 0,
   advanceOutsideInstallments: false,

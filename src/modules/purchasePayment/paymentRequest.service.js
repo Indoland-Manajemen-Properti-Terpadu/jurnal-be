@@ -39,6 +39,7 @@ const { vendorOptionsOf } = require('./paymentRequest.vendorOptions');
 const { getDecimalPrecision } = require('../setting/setting.service');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { paymentStagesForLines, paymentStagesForOrder, mergePaymentStages } = require('../purchase/paymentStage');
+const funding = require('./paymentRequest.funding');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
@@ -145,6 +146,7 @@ const toView = async (doc, actor, site) => ({
   ...(await common.withApprovalView(doc, actor, site)),
   ...labels(doc),
   ...(await linksOf([doc], site)).get(String(doc._id)),
+  ...(await funding.getFundingView(doc, site)),
 });
 
 /** Amount other open requests already hold of each bill. */
@@ -378,6 +380,16 @@ const createPaymentRequest = async (data, site, userId, files = []) => {
     }
     const advanceAccount =
       data.kind === PAYMENT_REQUEST_KIND.DP ? await resolveAdvanceAccount(data.advanceAccount, site) : null;
+    if (data.fundingTransferJournals && !data.depositAccount) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih rekening sumber sebelum menautkan jurnal transfer');
+    }
+    if (data.depositAccount) await funding.getFundingAccount(data.depositAccount, site, session);
+    const fundingTransfers = await funding.resolveFundingTransfers(
+      data.fundingTransferJournals || [],
+      data.depositAccount,
+      site,
+      session
+    );
     const transactionNumber = await generatePurchaseNumber(site, 'paymentRequest', { session });
     const attachments = files.length
       ? (await MediasModule.service.uploadFiles(files, site, session)).map((media) => media._id)
@@ -391,6 +403,9 @@ const createPaymentRequest = async (data, site, userId, files = []) => {
           kind: data.kind,
           ...prepared,
           dueDate: data.dueDate || prepared.dueDate || data.transactionDate,
+          paymentSchedule: data.paymentSchedule || null,
+          depositAccount: data.depositAccount || null,
+          fundingTransfers,
           advanceAccount,
           memo: data.memo,
           attachments,
@@ -479,6 +494,14 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
       doc._id,
       session
     );
+    const depositAccount = data.depositAccount || doc.depositAccount;
+    if (data.depositAccount) await funding.getFundingAccount(data.depositAccount, site, session);
+    const journalIds =
+      data.fundingTransferJournals ||
+      (data.depositAccount && String(data.depositAccount) !== String(doc.depositAccount)
+        ? []
+        : (doc.fundingTransfers || []).map((row) => row.journal));
+    const fundingTransfers = await funding.resolveFundingTransfers(journalIds, depositAccount, site, session);
     Object.assign(doc, {
       items: prepared.items,
       vendor: prepared.vendor || doc.vendor,
@@ -486,6 +509,9 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
       amount: prepared.amount,
       transactionDate: data.transactionDate || doc.transactionDate,
       dueDate: data.dueDate || prepared.dueDate || doc.dueDate,
+      paymentSchedule: data.paymentSchedule || doc.paymentSchedule,
+      depositAccount,
+      fundingTransfers,
       memo: data.memo ?? doc.memo,
       updatedBy: userId,
     });
@@ -507,6 +533,11 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
 const submitPaymentRequest = async (requestId, site, userId) => {
   const doc = await getPaymentRequestById(requestId, site);
   common.assertStatus(doc, PAYMENT_REQUEST_EDITABLE_STATUSES, 'Hanya payment request draf atau ditolak yang bisa diajukan');
+  if (!doc.paymentSchedule || !doc.depositAccount) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Isi jadwal pembayaran dan rekening Dibayarkan dari sebelum mengajukan PR');
+  }
+  const sourceAccount = await funding.getFundingAccount(doc.depositAccount, site);
+  funding.assertFundingAvailable(sourceAccount, doc.amount, await getDecimalPrecision(site));
   common.assertComplete(
     required.paymentRequestSubmitErrors(doc, { isAdvance: doc.kind === PAYMENT_REQUEST_KIND.DP }),
     'Lengkapi payment request sebelum diajukan'
@@ -556,6 +587,10 @@ const approvePaymentRequest = async (requestId, site, actor, note) => {
   const doc = await getPaymentRequestById(requestId, site);
   common.assertStatus(doc, [PAYMENT_REQUEST_STATUS.PENDING_APPROVAL], 'Payment request tidak sedang menunggu persetujuan');
   const isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
+  if (isLast && doc.depositAccount) {
+    const sourceAccount = await funding.getFundingAccount(doc.depositAccount, site);
+    funding.assertFundingAvailable(sourceAccount, doc.amount, await getDecimalPrecision(site));
+  }
   if (isLast) {
     doc.status = PAYMENT_REQUEST_STATUS.APPROVED;
     doc.approvedAt = new Date();
@@ -664,6 +699,7 @@ const addPaymentRequestAttachments = async (requestId, files, site) => {
 module.exports = {
   toView,
   getPaymentRequestById,
+  getFundingOptions: funding.getFundingOptions,
   createPaymentRequest,
   getPaymentRequests,
   getVendorOptions,

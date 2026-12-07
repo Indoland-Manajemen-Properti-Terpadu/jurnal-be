@@ -253,12 +253,13 @@ const baseView = (doc, refs) => {
 const toView = async (doc, site, actor) => {
   const canApprove = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_REORDER, ACCESS_METHOD.UPDATE);
   const canApprovePrice = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_PRICE, ACCESS_METHOD.UPDATE);
+  const canApproveWaiver = actor && menuAccess.can(actor, MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL, ACCESS_METHOD.UPDATE);
   const [summaries, refs, related, segregation, activityLog, priceChangeHistory] = await Promise.all([
     summariesOf([doc], site),
     reorder.sourceRefs([doc], site),
     reorder.relatedReorders(doc._id, site),
     doc.reorder && canApprove ? common.getSegregationOfDuties(site) : false,
-    doc.reorder ? activity.listFor(site, ACTIVITY_DOC_TYPE.PURCHASE_ORDER, doc._id) : [],
+    activity.listFor(site, ACTIVITY_DOC_TYPE.PURCHASE_ORDER, doc._id),
     priceChange.getPriceChangeHistory(doc._id, site, canApprovePrice ? actor : null),
   ]);
   const summary = summaries.get(String(doc._id));
@@ -278,6 +279,12 @@ const toView = async (doc, site, actor) => {
     priceChangeHistory,
     pendingPriceChange:
       priceChangeHistory.find((change) => change.status === priceChange.PRICE_CHANGE_STATUS.PENDING) || null,
+    effectivePaymentTermLabel: doc.termSnapshot?.name || doc.paymentTerm?.name || null,
+    advanceCancellationApproval: doc.advanceCancellation
+      ? approvalView(doc.advanceCancellation, canApproveWaiver ? actor : null, {
+          segregation: await common.getSegregationOfDuties(site),
+        })
+      : null,
   };
 };
 

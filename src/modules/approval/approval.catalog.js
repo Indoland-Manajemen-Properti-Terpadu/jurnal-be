@@ -83,6 +83,16 @@ const APPROVAL_STEPS = {
       { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
     ],
   },
+  PURCHASE_DP_WAIVER: {
+    key: 'PURCHASE_DP_WAIVER',
+    feature: 'PURCHASE',
+    label: 'Pembatalan Uang Muka PO/SPK',
+    menuId: MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL,
+    parentMenuId: MENU.PURCHASE,
+    includeCustomHolders: false,
+    supportsAmount: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
+  },
   PURCHASE_RECEIPT_SERVICE: {
     key: 'PURCHASE_RECEIPT_SERVICE',
     feature: 'PURCHASE',

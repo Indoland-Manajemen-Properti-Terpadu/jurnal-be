@@ -65,6 +65,11 @@ const buildPaymentRequestHtml = ({
   ${L.metaBox([
     { label: 'Tanggal pengajuan', value: L.longDate(request.transactionDate) },
     { label: 'Jatuh tempo', value: request.dueDate ? L.longDate(request.dueDate) : '' },
+    { label: 'Jadwal pembayaran', value: request.paymentSchedule ? L.longDate(request.paymentSchedule) : '' },
+    {
+      label: 'Dibayarkan dari',
+      value: request.funding?.account ? `${request.funding.account.accountNumber} · ${request.funding.account.name}` : '',
+    },
     { label: 'Jenis', value: isAdvance ? 'DP / CBD' : 'Pembayaran faktur' },
     {
       label: 'No. payment voucher',

@@ -103,7 +103,25 @@ module.exports.voidPurchaseOrder = catchAsync(async (req, res) => {
 
 module.exports.cancelAdvancePlan = catchAsync(async (req, res) => {
   const doc = await advancePlanCancellation.cancelAdvancePlan(id(req), req.body.reason, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'DP PO/SPK dibatalkan', await service.toView(doc, req.site.id, req.user));
+  return ApiResponse.success(res, httpStatus.OK, 'Pembatalan DP diajukan', await service.toView(doc, req.site.id, req.user));
+});
+
+module.exports.approveAdvancePlan = catchAsync(async (req, res) => {
+  const doc = await advancePlanCancellation.cancelAdvancePlan(id(req), null, req.site.id, req.user.id, {
+    actor: req.user,
+    note: req.body.note,
+  });
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Persetujuan pembatalan DP dicatat',
+    await service.toView(doc, req.site.id, req.user)
+  );
+});
+
+module.exports.rejectAdvancePlan = catchAsync(async (req, res) => {
+  const doc = await advancePlanCancellation.rejectAdvancePlan(id(req), req.body.reason, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Pembatalan DP ditolak', await service.toView(doc, req.site.id, req.user));
 });
 
 module.exports.uploadAttachments = catchAsync(async (req, res) => {
