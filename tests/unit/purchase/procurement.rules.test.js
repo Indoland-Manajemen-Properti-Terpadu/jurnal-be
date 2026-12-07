@@ -6,6 +6,7 @@ const items = [
 ];
 const quote = (vendor, prices, extra = {}) => ({
   vendor,
+  scores: { price: 5, spec: 5, delivery: 5, term: 5 },
   lines: Object.entries(prices).map(([requestItem, unitPrice]) => ({ requestItem, unitPrice, tax: 'ppn' })),
   ...extra,
 });
@@ -89,6 +90,36 @@ describe('submitErrors', () => {
   test('a winner must be chosen', () => {
     const proc = { route: 'BIDDING', quotes: [quote('v1', { a1: 1, a2: 1 }), quote('v2', { a1: 2, a2: 2 })] };
     expect(rules.submitErrors(items, proc, rateOf)).toEqual(['Pilih vendor pemenang']);
+  });
+
+  test('bidding requires every active vendor to have all four scores before submission', () => {
+    const proc = {
+      route: 'BIDDING',
+      quotes: [quote('v1', { a1: 1, a2: 1 }, { scores: null }), quote('v2', { a1: 2, a2: 2 }, { scores: { price: 4 } })],
+      winner: 'v1',
+    };
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([
+      'Penilaian vendor pada penawaran 1 belum lengkap: Harga, Spesifikasi, Waktu penyerahan, Termin',
+      'Penilaian vendor pada penawaran 2 belum lengkap: Spesifikasi, Waktu penyerahan, Termin',
+    ]);
+    proc.quotes[0].scores = { price: 3, spec: 3, delivery: 3, term: 3 };
+    proc.quotes[1].scores = { price: 4, spec: 4, delivery: 4, term: 4 };
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([]);
+  });
+
+  test('single vendor needs no scores and rejected bidding vendors are excluded', () => {
+    const proc = {
+      route: 'SINGLE',
+      singleReason: 'Distributor resmi',
+      quotes: [quote('v1', { a1: 1, a2: 1 }, { scores: null })],
+      winner: 'v1',
+    };
+    expect(rules.submitErrors(items, proc, rateOf)).toEqual([]);
+    proc.route = 'BIDDING';
+    proc.quotes.push(quote('v2', { a1: 2, a2: 2 }));
+    proc.rejectedWinners = [{ vendor: 'v1' }];
+    proc.winner = 'v2';
+    expect(rules.biddingScoreErrors(proc)).toEqual([]);
   });
 });
 

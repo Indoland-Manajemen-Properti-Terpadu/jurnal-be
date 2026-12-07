@@ -4,8 +4,20 @@ const {
   ADVANCE_MODE,
   ADVANCE_STEP,
 } = require('../../../src/modules/purchaseOrder/purchaseOrder.advance');
-const { goodsReceiptBlockReason } = require('../../../src/modules/purchaseOrder/purchaseOrder.receipt');
+const {
+  goodsReceiptBlockReason,
+  receiptQuantityError,
+} = require('../../../src/modules/purchaseOrder/purchaseOrder.receipt');
 const { snapshotOf, expandOrderLine } = require('../../../src/modules/paymentTerm/paymentTerm.schedule');
+
+test('FPB quantity includes received and rejected units against the remaining PO quantity', () => {
+  expect(receiptQuantityError(4, 1, 4, 'Toner Printer Laser')).toBe(
+    'Jumlah diterima + ditolak melebihi sisa PO/SPK (sisa 4) untuk item Toner Printer Laser'
+  );
+  expect(receiptQuantityError(3, 1, 4, 'Toner Printer Laser')).toBeNull();
+  expect(receiptQuantityError(0.25, 0.75, 1, 'Barang pecahan')).toBeNull();
+  expect(receiptQuantityError(0.25, 0.7501, 1, 'Barang pecahan')).toContain('melebihi sisa');
+});
 
 const order = {
   _id: 'po1',

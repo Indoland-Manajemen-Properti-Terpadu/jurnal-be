@@ -140,6 +140,24 @@ const scoreOf = (scores) => {
   return round(SCORE_CRITERIA.reduce((sum, c) => sum + Number(scores[c.key]) * c.weight, 0) / weights, 2);
 };
 
+/** Every active bidding vendor needs all four scores before a winner can be chosen or submitted. */
+const biddingScoreErrors = (procurement) => {
+  if (!procurement || procurement.route !== PROCUREMENT_ROUTE.BIDDING) return [];
+  return (procurement.quotes || []).flatMap((quote, index) => {
+    if (isRejectedVendor(procurement, quote.vendor)) return [];
+    const missing = SCORE_CRITERIA.filter(
+      ({ key }) => !(Number(quote.scores && quote.scores[key]) >= 1 && Number(quote.scores && quote.scores[key]) <= 5)
+    );
+    return missing.length
+      ? [
+          `Penilaian vendor pada penawaran ${index + 1} belum lengkap: ${missing
+            .map((criterion) => criterion.label)
+            .join(', ')}`,
+        ]
+      : [];
+  });
+};
+
 /** The quotation of the winning vendor. */
 const winnerQuote = (procurement) => {
   if (!procurement || !procurement.winner) return null;
@@ -261,6 +279,7 @@ const submitErrors = (items, procurement, taxRateOf, precision) => {
   const complete = totals.filter((x) => x.t.complete);
   const rejection = lastRejection(proc);
   const eligible = rejection ? complete.filter((x) => quoteSubmitErrors(items, [x.q]).length === 0) : complete;
+  errors.push(...biddingScoreErrors(proc));
   if (proc.status === PROCUREMENT_STATUS.REJECTED) {
     if (isBlank(proc.revisionNote)) errors.push('Catatan revisi wajib diisi untuk pengajuan ulang');
     if (
@@ -364,6 +383,7 @@ module.exports = {
   estimatedValue,
   minQuotesFor,
   scoreOf,
+  biddingScoreErrors,
   winnerQuote,
   isServiceOrder,
   submitErrors,

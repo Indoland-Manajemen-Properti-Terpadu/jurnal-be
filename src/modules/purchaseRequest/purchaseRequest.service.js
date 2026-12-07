@@ -717,6 +717,13 @@ const updateProcurement = async (requestId, data, site, actor) => {
   // a bidding is won on the quoted prices (the reason and negotiation proof explain the choice); only a single
   // vendor is negotiated to a final price, as in the prototype
   if (proc.route === PROCUREMENT_ROUTE.BIDDING) rules.clearFinalPrices(proc.quotes, proc);
+  const scoreErrors = rules.biddingScoreErrors(proc);
+  if (scoreErrors.length) {
+    if (data.winner) {
+      throw new ApiError(httpStatus.BAD_REQUEST, scoreErrors.join('. '));
+    }
+    proc.winner = null;
+  }
   if (proc.winner && !proc.quotes.some((q) => sameId(q.vendor, proc.winner))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Vendor pemenang harus salah satu vendor yang memberi penawaran');
   }

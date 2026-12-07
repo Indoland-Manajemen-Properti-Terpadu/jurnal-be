@@ -27,7 +27,7 @@ const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchase
 const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
 const { advanceToRecognize } = require('../purchaseOrder/purchaseOrder.advance');
 const { ADVANCE_TYPE } = require('../paymentTerm/paymentTerm.constant');
-const { goodsReceiptBlockReason } = require('../purchaseOrder/purchaseOrder.receipt');
+const { goodsReceiptBlockReason, receiptQuantityError } = require('../purchaseOrder/purchaseOrder.receipt');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { proportionalAmount, allocate } = require('../purchase/purchase.calc');
@@ -119,7 +119,7 @@ const getOrder = async (orderId, site, session) => {
 
 /**
  * Check the lines of a receipt against the order and turn them into receipt lines. The accepted quantity of a
- * line may not exceed what is still open (ordered - received - waiting in other BAPPs).
+ * line plus its rejected quantity may not exceed what is still open (ordered - received - waiting in other BAPPs).
  */
 const buildLines = (po, lines) => {
   const seen = new Set();
@@ -132,12 +132,8 @@ const buildLines = (po, lines) => {
     if (seen.has(String(poItem._id))) throw new ApiError(httpStatus.BAD_REQUEST, 'Item PO/SPK tidak boleh dobel');
     seen.add(String(poItem._id));
     const open = qty(poItem.quantity - poItem.receivedQty - (poItem.pendingQty || 0));
-    if (qty(line.receivedQty) > open) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        `Jumlah diterima melebihi sisa PO/SPK (sisa ${open}) untuk item ${poItem.description || poItem._id}`
-      );
-    }
+    const quantityError = receiptQuantityError(line.receivedQty, line.rejectedQty, open, poItem.description || poItem._id);
+    if (quantityError) throw new ApiError(httpStatus.BAD_REQUEST, quantityError);
     return {
       purchaseOrderItem: poItem._id,
       product: idOf(poItem.product),
