@@ -77,6 +77,7 @@ const expenseLogSchema = mongoose.Schema(
     by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false, required: true },
     at: { type: Date, default: Date.now, required: true },
     note: { type: String, trim: true, default: '' },
+    roleName: { type: String, trim: true, default: '' },
   },
   { _id: false }
 );

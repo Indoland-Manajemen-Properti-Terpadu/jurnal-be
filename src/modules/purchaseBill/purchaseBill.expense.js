@@ -74,6 +74,20 @@ const calculateExpense = ({ lines, pphType = 'none' }, precision = 2) => {
   };
 };
 
+const applyExpensePricing = (items, pricedLines) =>
+  items.map((item, index) => {
+    const line = pricedLines[index];
+    return {
+      ...item,
+      account: line.expenseAccount,
+      expensePpn: line.ppn,
+      expenseTaxAccount: line.expenseTaxAccount,
+      amount: line.amount,
+      unitPrice: line.amount,
+      taxAmount: line.taxAmount,
+    };
+  });
+
 module.exports = {
   EXPENSE_CATEGORIES,
   EXPENSE_PPH,
@@ -81,4 +95,5 @@ module.exports = {
   isExpenseAccountSelectable,
   resolveExpensePayableAccountId,
   calculateExpense,
+  applyExpensePricing,
 };

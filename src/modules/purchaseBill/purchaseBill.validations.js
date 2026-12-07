@@ -196,11 +196,13 @@ const expenseLine = Joi.object().keys({
   category: Joi.string().trim().min(1).max(100).required(),
   description: Joi.string().trim().max(500).required(),
   gross: Joi.number().greater(0).required(),
+  account: id.required(),
+  ppn: Joi.boolean().required(),
 });
 
 const expenseDraftFields = {
   vendor: id.required(),
-  department: id.required(),
+  department: id.allow(null),
   transactionDate: Joi.date().required(),
   vendorInvoiceNumber: Joi.string().trim().max(100).allow('', null),
   payLater: Joi.boolean().required(),
@@ -213,6 +215,10 @@ const expenseDraftFields = {
     })
     .allow(null),
   lines: Joi.array().items(expenseLine).min(1).required(),
+  pphType: Joi.string()
+    .valid(...Object.keys(EXPENSE_PPH))
+    .required(),
+  taxInvoiceNumber: Joi.string().trim().max(100).allow('', null),
   memo: Joi.string().trim().max(2000).allow('', null),
 };
 
@@ -263,6 +269,17 @@ module.exports.updateExpenseDraft = {
   body: Joi.object().keys(expenseDraftFields),
 };
 module.exports.submitExpense = expenseParam;
+module.exports.previewExpenseDraft = {
+  body: Joi.object().keys({
+    lines: Joi.array()
+      .items(Joi.object().keys({ gross: Joi.number().min(0).required(), ppn: Joi.boolean().required() }))
+      .min(1)
+      .required(),
+    pphType: Joi.string()
+      .valid(...Object.keys(EXPENSE_PPH))
+      .required(),
+  }),
+};
 module.exports.verifyExpense = {
   ...expenseParam,
   body: Joi.object().keys({
@@ -274,11 +291,10 @@ module.exports.verifyExpense = {
           ppn: Joi.boolean().required(),
         })
       )
-      .min(1)
-      .required(),
+      .min(1),
     pphType: Joi.string()
       .valid(...Object.keys(EXPENSE_PPH))
-      .required(),
+      .optional(),
     taxInvoiceNumber: Joi.string().trim().max(100).allow('', null),
     note: Joi.string().trim().max(1000).allow('', null),
   }),
