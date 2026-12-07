@@ -1,8 +1,21 @@
 const mongoose = require('mongoose');
 const { Budget } = require('../../../src/modules/budget/budget.model');
-const { toView } = require('../../../src/modules/budget/budget.view');
+const { toView, withCurrentApproverNames } = require('../../../src/modules/budget/budget.view');
 
 describe('budget response', () => {
+  test('lists only active holders of the current open approval roles', () => {
+    const pending = [
+      { level: 0, name: 'Chief Finance', roles: [{ id: 'finance-role', approved: false }] },
+      { level: 1, name: 'Building Manager', roles: [{ id: 'manager-role', approved: false }] },
+    ];
+    const users = [
+      { name: 'Hendra Wijaya', accessRole: ['finance-role'] },
+      { name: 'Hendra Wijaya', accessRole: ['finance-role'] },
+      { name: 'Maya Sari', accessRole: ['manager-role'] },
+    ];
+
+    expect(withCurrentApproverNames(pending, users)).toEqual([{ ...pending[0], assignees: ['Hendra Wijaya'] }, pending[1]]);
+  });
   test('reads a budget created before revision history was stored', () => {
     const view = toView({
       _id: 'budget-id',

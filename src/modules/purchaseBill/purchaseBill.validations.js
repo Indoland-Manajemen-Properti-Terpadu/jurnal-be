@@ -2,7 +2,7 @@ const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { BILL_STATUS, BILL_SOURCE, BILL_DISPLAY_STATUS, CREDIT_SOURCE, ATTACHMENT_KIND } = require('./purchaseBill.constant');
-const { EXPENSE_CATEGORIES, EXPENSE_PPH } = require('./purchaseBill.expense');
+const { EXPENSE_PPH } = require('./purchaseBill.expense');
 
 const idParam = { params: Joi.object().keys({ billId: Joi.string().custom(objectId).required() }) };
 const amountType = Joi.string().valid(...Object.values(AMOUNT_TYPE));
@@ -193,9 +193,7 @@ module.exports.createRetentionRelease = {
 };
 
 const expenseLine = Joi.object().keys({
-  category: Joi.string()
-    .valid(...EXPENSE_CATEGORIES.map((category) => category.id))
-    .required(),
+  category: Joi.string().trim().min(1).max(100).required(),
   description: Joi.string().trim().max(500).required(),
   gross: Joi.number().greater(0).required(),
 });
@@ -249,7 +247,7 @@ module.exports.getExpenses = {
         )
       )
     ),
-    category: Joi.string().valid(...EXPENSE_CATEGORIES.map((category) => category.id)),
+    category: Joi.string().trim().max(100),
     department: id,
     startDate: Joi.date(),
     endDate: Joi.date(),

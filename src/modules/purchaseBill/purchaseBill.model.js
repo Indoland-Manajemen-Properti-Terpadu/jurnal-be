@@ -32,7 +32,7 @@ const billItemSchema = mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
   // posted to this account instead of the product's (a typed line, or the shipping line of an order)
   account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
-  // Biaya: the selected operational category and the amount as written on the supplier's invoice.
+  // Biaya: a user-entered expense name (legacy records use category IDs) and the invoice gross amount.
   expenseCategory: { type: String, trim: true, default: '' },
   expenseGross: { type: Number, default: null, min: 0 },
   expensePpn: { type: Boolean, default: false },

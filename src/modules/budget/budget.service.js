@@ -12,7 +12,7 @@ const settingService = require('../setting/setting.service');
 const { Budget } = require('./budget.model');
 const { isUnrestricted } = require('../../utils/permissionRights');
 const { PL_CATEGORIES, toUnits, buildRows } = require('./budget.calc');
-const { normalizeBudget, normalizeStatus, toView } = require('./budget.view');
+const { normalizeBudget, normalizeStatus, toView, withCurrentApproverNames } = require('./budget.view');
 const approvalService = require('../approval/approval.service');
 const { submitForApproval, recordApproval, recordRejection, approvalView } = require('../approval/approval.engine');
 
@@ -172,9 +172,22 @@ module.exports.get = async (site, year, actor) => {
     roundMoney
   );
   const actorNames = await actorNamesFor(site, doc);
+  const approval = approvalView(doc, actor, approvalOptions(actor));
+  const openRoles = approval.pendingApprovers[0]?.roles.filter((role) => !role.approved).map((role) => role.id) || [];
+  if (openRoles.length) {
+    const holders = await User.find({
+      site: siteObjectId(site),
+      isActive: { $ne: false },
+      accessRole: { $in: openRoles },
+    })
+      .setOptions({ autopopulate: false })
+      .select('name accessRole')
+      .lean();
+    approval.pendingApprovers = withCurrentApproverNames(approval.pendingApprovers, holders);
+  }
   return {
     ...toView(doc, { actorNames }),
-    ...approvalView(doc, actor, approvalOptions(actor)),
+    ...approval,
     canEdit: isUnrestricted(actor) || String(doc.createdBy) === String(actor.id || actor._id),
     precision,
     rows,

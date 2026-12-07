@@ -37,6 +37,21 @@ const dateString = (value) => {
 };
 const nameOf = (actorNames, actor) => actorNames?.get(idOf(actor)) || '';
 
+/** Attach actual role holders only to the level currently awaiting a decision. */
+const withCurrentApproverNames = (pendingApprovers, users) => {
+  if (!pendingApprovers.length) return pendingApprovers;
+  const openRoles = new Set(pendingApprovers[0].roles.filter((role) => !role.approved).map((role) => role.id));
+  const assignees = [
+    ...new Set(
+      users
+        .filter((user) => (user.accessRole || []).some((role) => openRoles.has(idOf(role))))
+        .map((user) => user.name)
+        .filter(Boolean)
+    ),
+  ];
+  return [{ ...pendingApprovers[0], assignees }, ...pendingApprovers.slice(1)];
+};
+
 const eventView = (event, index, actorNames) => ({
   id: `${event.type.toLowerCase()}-${index}-${new Date(event.at).getTime()}`,
   type: event.type,
@@ -146,4 +161,4 @@ const toView = (raw, { actorNames = new Map() } = {}) => {
   };
 };
 
-module.exports = { normalizeBudget, normalizeStatus, approvalEventsFor, toView };
+module.exports = { normalizeBudget, normalizeStatus, approvalEventsFor, toView, withCurrentApproverNames };

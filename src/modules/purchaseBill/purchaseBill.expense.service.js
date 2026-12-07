@@ -66,12 +66,6 @@ const getExpenseById = async (expenseId, site, { session } = {}) => {
   return doc;
 };
 
-const assertCategory = (categoryId) => {
-  const category = CATEGORY_BY_ID.get(categoryId);
-  if (!category) throw new ApiError(httpStatus.BAD_REQUEST, 'Kategori biaya tidak dikenal');
-  return category;
-};
-
 const accountByNumber = async (accountNumber, site, session) => {
   const query = Account.findOne({ site, accountNumber, deleted: false }).setOptions({ autopopulate: false });
   return session ? query.session(session) : query;
@@ -111,25 +105,16 @@ const assertReferenceAccount = async (account, site, session, { bankAndCash = fa
   return account;
 };
 
-const buildExpenseItems = async (items, site, session) => {
-  const categories = items.map((item) => assertCategory(item.category));
-  const accountNumbers = [...new Set(categories.map((category) => category.accountNumber))];
-  const query = Account.find({ site, accountNumber: { $in: accountNumbers }, deleted: false })
-    .setOptions({ autopopulate: false })
-    .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } });
-  const accounts = await (session ? query.session(session) : query);
-  const accountByCode = new Map(accounts.map((account) => [account.accountNumber, account]));
-
+const buildExpenseItems = (items) => {
   return items.map((item, index) => {
+    const name = String(item.category || '').trim();
     const description = String(item.description || '').trim();
     const gross = toNumber(item.gross);
-    if (!description || !(gross > 0)) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Baris ${index + 1}: keterangan dan nilai lebih dari 0 wajib diisi`);
-    }
-    const category = categories[index];
-    const account = accountByCode.get(category.accountNumber);
-    if (!account || account.isArchived || isHeadAccount(account)) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Akun bawaan kategori ${category.name} tidak tersedia`);
+    if (!name || !description || !(gross > 0)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Baris ${index + 1}: nama biaya, keterangan, dan nilai lebih dari 0 wajib diisi`
+      );
     }
     return {
       purchaseOrder: null,
@@ -137,8 +122,8 @@ const buildExpenseItems = async (items, site, session) => {
       goodsReceipt: null,
       goodsReceiptItem: null,
       product: null,
-      account: account._id,
-      expenseCategory: category.id,
+      account: null,
+      expenseCategory: name,
       expenseGross: gross,
       expensePpn: false,
       expenseTaxAccount: null,
@@ -248,7 +233,7 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
   if (!payLater && !data.paidDirect) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Sumber dan rekening pembayaran langsung wajib ditentukan');
   }
-  const items = await buildExpenseItems(data.lines, site, session);
+  const items = buildExpenseItems(data.lines);
   const precision = await settingService.getDecimalPrecision(site);
   const grossTotal = roundMoney(
     items.reduce((sum, item) => sum + item.expenseGross, 0),
@@ -396,7 +381,7 @@ const assertReadyToSubmit = (doc) => {
     !doc.items.length ||
     doc.items.some((item) => !item.expenseCategory || !item.description || !(item.expenseGross > 0))
   ) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Setiap baris harus memiliki kategori, keterangan, dan nilai lebih dari 0');
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Setiap baris harus memiliki nama biaya, keterangan, dan nilai lebih dari 0');
   }
   if (!doc.attachments || doc.attachments.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Lampirkan minimal satu bukti tagihan atau bukti bayar');
@@ -492,9 +477,8 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       doc.items.map(async (item, index) => {
         const update = updates.get(index);
         const account = await assertExpenseAccount(update.account, site, session);
-        const category = assertCategory(item.expenseCategory);
         return {
-          expenseCategory: category.id,
+          expenseCategory: item.expenseCategory,
           description: item.description,
           gross: item.expenseGross,
           ppn: update.ppn,
@@ -963,7 +947,7 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
           return {
             ...item,
             expenseCategory: source && source.expenseCategory,
-            expenseCategoryName: category ? category.name : '',
+            expenseCategoryName: category ? category.name : (source && source.expenseCategory) || '',
             expenseGross: source && source.expenseGross,
             expensePpn: Boolean(source && source.expensePpn),
             account: accountByIdMap.get(String(idOf(source && source.account))) || null,
@@ -1088,7 +1072,11 @@ const getExpenses = async (site, query = {}, actor = null) => {
   if (clauses.length === 1) Object.assign(filter, clauses[0]);
   else if (clauses.length > 1) filter.$or = clauses;
   if (query.department) filter.department = query.department;
-  if (query.category) filter['items.expenseCategory'] = query.category;
+  if (query.category) {
+    // User-entered names are matched literally, including punctuation.
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    filter['items.expenseCategory'] = new RegExp(escapeRegex(query.category.trim()), 'i');
+  }
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
     if (query.startDate) filter.transactionDate.$gte = moment.tz(query.startDate, APP_TIMEZONE).startOf('day').toDate();
