@@ -255,7 +255,7 @@ describe('payment journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
-  test('the bank fee is an expense and the bank pays the amount plus the fee', () => {
+  test('ignores a legacy fee when constructing the voucher journal', () => {
     const lines = buildPaymentJournalLines({
       payables: [{ account: 'AP', amount: 100000 }],
       depositAccount: 'BANK',
@@ -263,9 +263,16 @@ describe('payment journal', () => {
       feeAmount: 2500,
       description: 'Bayar',
     });
-    expect(line(lines, 'FEE')).toMatchObject({ debit: 2500, credit: 0 });
-    expect(line(lines, 'BANK')).toMatchObject({ debit: 0, credit: 102500 });
-    expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
+    expect(lines).toHaveLength(2);
+    expect(line(lines, 'BANK')).toMatchObject({ debit: 0, credit: 100000 });
+  });
+
+  test('accepts but strips the legacy adminFee request field', () => {
+    // eslint-disable-next-line global-require
+    const { payPurchasePayment } = require('../../../src/modules/purchasePayment/purchasePayment.validations');
+    const { error, value } = payPurchasePayment.body.validate({ adminFee: 2500 });
+    expect(error).toBeUndefined();
+    expect(value).not.toHaveProperty('adminFee');
   });
 });
 

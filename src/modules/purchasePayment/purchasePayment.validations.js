@@ -61,8 +61,8 @@ module.exports.payPurchasePayment = {
   ...idParam,
   body: Joi.object().keys({
     paidAt: Joi.date(),
-    // fee the bank charged (default: the payment method's)
-    adminFee: Joi.number().min(0),
+    // Accept and discard the old field while frontend clients remove it.
+    adminFee: Joi.number().min(0).strip(),
     referenceNumber: Joi.string().trim().max(100).allow(''),
     depositAccount: id,
     paymentMethod: id,

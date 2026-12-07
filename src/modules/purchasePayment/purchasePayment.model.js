@@ -36,7 +36,7 @@ const purchasePaymentSchema = mongoose.Schema(
     paymentMethod: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentMethod', autopopulate: true, default: null },
     // cash or bank account the money leaves; the payment method's or the default deposit account when empty
     depositAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
-    // fee charged by the payment method, known when the voucher is paid
+    // Retained for historical paid vouchers; new payments always store zero.
     adminFee: { type: Number, default: 0, min: 0 },
     // transfer reference of the payment
     referenceNumber: { type: String, trim: true, default: '' },

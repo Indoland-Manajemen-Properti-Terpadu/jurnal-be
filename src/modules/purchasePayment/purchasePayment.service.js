@@ -462,11 +462,6 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       idOf(doc.depositAccount) ||
       idOf(method && method.defaultAccount) ||
       (await common.getMappedAccount(site, 'default_deposit_account'));
-    // the fee the bank charged: typed by the cashier, else the payment method's
-    let adminFee = method && method.adminFee > 0 ? method.adminFee : 0;
-    if (data.adminFee !== undefined && data.adminFee !== null) adminFee = round(data.adminFee, 2);
-    const feeAccount =
-      adminFee > 0 ? idOf(method && method.feeAccount) || (await common.getMappedAccount(site, 'admin_fee_expense')) : null;
     const vendor = await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
     const fallbackPayable =
       idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
@@ -486,8 +481,6 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       transactionDetail = buildPaymentJournalLines({
         payables,
         depositAccount,
-        feeAccount,
-        feeAmount: adminFee,
         description,
       });
     } catch (error) {
@@ -521,7 +514,7 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
 
     Object.assign(doc, {
       depositAccount,
-      adminFee,
+      adminFee: 0,
       journalTransaction: journal._id,
       status: PAYMENT_STATUS.PAID,
       paidAt,
