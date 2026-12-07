@@ -4,11 +4,38 @@ const setupTestDB = require('../utils/setupTestDB');
 const { GoodsReceipt } = require('../../src/modules/goodsReceipt/goodsReceipt.model');
 const { PurchaseBill } = require('../../src/modules/purchaseBill/purchaseBill.model');
 const { getGoodsReceipts } = require('../../src/modules/goodsReceipt/goodsReceipt.service');
-const { receiptStatusFieldsOf } = require('../../src/modules/goodsReceipt/goodsReceipt.status');
+const { receiptStatusFieldsOf, getUnbilledReceiptSummary } = require('../../src/modules/goodsReceipt/goodsReceipt.status');
 
 // The MongoDB driver uses performance, which Jest 26's Node environment does not expose.
 beforeAll(() => {
   global.performance = performance;
+});
+
+test('a fully prepaid CBD receipt is billed without a second invoice for its zero-value physical line', async () => {
+  const site = new Types.ObjectId();
+  const receipt = {
+    _id: new Types.ObjectId(),
+    site,
+    deleted: false,
+    kind: 'GOODS',
+    status: 'POSTED',
+    transactionNumber: 'FPB-CBD-01',
+    items: [
+      {
+        _id: new Types.ObjectId(),
+        receivedQty: 1,
+        billedQty: 1,
+        accrualAmount: 0,
+        advanceAmount: 1500000,
+      },
+    ],
+  };
+  await GoodsReceipt.collection.insertOne(receipt);
+
+  expect(await receiptStatusFieldsOf(receipt, site)).toMatchObject({ displayStatus: 'BILLED' });
+  expect((await getGoodsReceipts(String(site), { status: 'BILLED' })).results).toHaveLength(1);
+  expect((await getGoodsReceipts(String(site), { billable: true })).results).toHaveLength(0);
+  expect(await getUnbilledReceiptSummary(site)).toEqual({ count: 0, amount: 0 });
 });
 setupTestDB();
 

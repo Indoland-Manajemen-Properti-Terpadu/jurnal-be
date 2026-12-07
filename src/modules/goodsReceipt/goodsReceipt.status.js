@@ -20,6 +20,16 @@ const verifiedQuantityForItem = {
   },
 };
 
+// A fully prepaid CBD line has already been invoiced on the PO. Its physical receipt line has no
+// second bill: posting the receipt transfers the paid advance to inventory and marks its quantity billed.
+const coveredByAdvance = {
+  $and: [
+    { $gt: [{ $ifNull: ['$$item.advanceAmount', 0] }, 0] },
+    { $eq: [{ $ifNull: ['$$item.accrualAmount', 0] }, 0] },
+    { $gte: [roundQty('$$item.billedQty'), roundQty('$$item.receivedQty')] },
+  ],
+};
+
 const fullyBilled = {
   $let: {
     vars: { items: { $ifNull: ['$items', []] } },
@@ -32,7 +42,9 @@ const fullyBilled = {
               $map: {
                 input: '$$items',
                 as: 'item',
-                in: { $gte: [roundQty(verifiedQuantityForItem), roundQty('$$item.receivedQty')] },
+                in: {
+                  $or: [coveredByAdvance, { $gte: [roundQty(verifiedQuantityForItem), roundQty('$$item.receivedQty')] }],
+                },
               },
             },
           ],
@@ -106,11 +118,12 @@ const getUnbilledReceiptSummary = async (site) => {
                   remaining: { $subtract: [roundQty('$$item.receivedQty'), roundQty(verifiedQuantityForItem)] },
                   received: roundQty('$$item.receivedQty'),
                   amount: { $ifNull: ['$$item.accrualAmount', 0] },
+                  coveredByAdvance,
                 },
               },
             },
             as: 'line',
-            cond: { $gt: ['$$line.remaining', 0] },
+            cond: { $and: [{ $gt: ['$$line.remaining', 0] }, { $not: '$$line.coveredByAdvance' }] },
           },
         },
       },

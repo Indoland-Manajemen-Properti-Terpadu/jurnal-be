@@ -26,7 +26,7 @@ const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
 const { advanceToRecognize } = require('../purchaseOrder/purchaseOrder.advance');
-const { ADVANCE_TYPE } = require('../paymentTerm/paymentTerm.constant');
+const { isPrepaidPhysicalItem } = require('./goodsReceipt.cbd');
 const { goodsReceiptBlockReason, receiptQuantityError } = require('../purchaseOrder/purchaseOrder.receipt');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
@@ -171,7 +171,7 @@ const postReceipt = async (receipt, po, site, userId, session) => {
     const poItem = po.items.id(line.purchaseOrderItem);
     poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
     // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
-    if (po.termSnapshot && po.termSnapshot.advanceType === ADVANCE_TYPE.FULL && poItem.amount === 0) {
+    if (isPrepaidPhysicalItem(po, poItem)) {
       poItem.billedQty = poItem.receivedQty;
       poItem.clearedQty = poItem.receivedQty;
       // eslint-disable-next-line no-param-reassign
@@ -662,17 +662,26 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
         status: { $ne: BILL_STATUS.VOID },
         $or: [{ goodsReceipts: receipt._id }, { 'items.goodsReceipt': receipt._id }],
       }).session(session);
-      if (activeBill || receipt.items.some((line) => line.billedQty > 0)) {
+      const advanceCovered = (line) => {
+        const poItem = po.items.id(line.purchaseOrderItem);
+        return isPrepaidPhysicalItem(po, poItem) && qty(line.billedQty) === qty(line.receivedQty);
+      };
+      if (activeBill || receipt.items.some((line) => line.billedQty > 0 && !advanceCovered(line))) {
         throw new ApiError(httpStatus.BAD_REQUEST, 'Penerimaan sudah difaktur. Batalkan fakturnya terlebih dahulu');
       }
       receipt.items.forEach((line) => {
         const poItem = po.items.id(line.purchaseOrderItem);
         const remaining = qty(poItem.receivedQty - line.receivedQty);
         const accrued = round(poItem.accruedAmount - line.accrualAmount, 2);
-        if (remaining < qty(poItem.billedQty) || accrued < poItem.accrualClearedAmount) {
+        const coveredQty = advanceCovered(line) ? qty(line.billedQty) : 0;
+        if (remaining < qty(poItem.billedQty - coveredQty) || accrued < poItem.accrualClearedAmount) {
           throw new ApiError(httpStatus.BAD_REQUEST, 'Barang/jasa sudah difaktur. Batalkan fakturnya terlebih dahulu');
         }
         poItem.receivedQty = remaining;
+        if (coveredQty > 0) {
+          poItem.billedQty = qty(poItem.billedQty - coveredQty);
+          poItem.clearedQty = qty(poItem.clearedQty - coveredQty);
+        }
         poItem.accruedAmount = Math.max(0, accrued);
       });
       // the DP share goes back to Uang Muka Pembelian with the reversed journal
