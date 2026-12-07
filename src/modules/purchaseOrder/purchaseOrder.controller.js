@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseOrder.service');
+const advancePlanCancellation = require('./purchaseOrder.advancePlanCancellation.service');
 const reorder = require('./purchaseOrder.reorder');
 const priceChange = require('./purchaseOrder.priceChange');
 const { printPurchaseOrder } = require('../purchase/purchase.print');
@@ -98,6 +99,11 @@ module.exports.closePurchaseOrder = catchAsync(async (req, res) => {
 module.exports.voidPurchaseOrder = catchAsync(async (req, res) => {
   const doc = await service.voidPurchaseOrder(id(req), req.body.reason, req.site.id, req.user.id);
   return ApiResponse.success(res, httpStatus.OK, 'PO/SPK dibatalkan', await service.toView(doc, req.site.id));
+});
+
+module.exports.cancelAdvancePlan = catchAsync(async (req, res) => {
+  const doc = await advancePlanCancellation.cancelAdvancePlan(id(req), req.body.reason, req.site.id, req.user.id);
+  return ApiResponse.success(res, httpStatus.OK, 'DP PO/SPK dibatalkan', await service.toView(doc, req.site.id, req.user));
 });
 
 module.exports.uploadAttachments = catchAsync(async (req, res) => {

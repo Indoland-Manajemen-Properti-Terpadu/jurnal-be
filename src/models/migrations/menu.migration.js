@@ -650,10 +650,10 @@ const data = [
     menuId: MENU.PURCHASE_ADVANCE_CANCEL,
     name: 'Pembatalan DP Pembelian',
     parentMenuId: MENU.PURCHASE,
-    description: 'Pembatalan uang muka pembelian yang diajukan berdasarkan PO/SPK sebelum dijadikan faktur atau dibayar.',
+    description: 'Membatalkan kewajiban uang muka pada PO/SPK sebelum dibayar, serta permintaan pembayaran DP lama.',
     actions: {
       delete:
-        'Membatalkan payment request DP dan voucher yang belum dibayar. DP yang sudah dijadikan faktur atau pernah dibayar tidak bisa dibatalkan.',
+        'Membatalkan DP pada PO/SPK setelah faktur terkait dibatalkan, atau membatalkan payment request DP dan voucher lama yang belum dibayar.',
     },
     enabled: ['d'],
   },

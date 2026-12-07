@@ -128,6 +128,10 @@ module.exports = {
     params: Joi.object().keys({ orderId: id.required(), requestId: id.required() }),
     body: Joi.object().keys({ reason: Joi.string().trim().max(500).required() }),
   },
+  cancelAdvancePlan: {
+    ...idParam,
+    body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(500).required() }),
+  },
   uploadAttachments: idParam,
   printPurchaseOrder: idParam,
 };

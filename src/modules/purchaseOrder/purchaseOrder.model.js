@@ -54,6 +54,18 @@ const orderItemSchema = mongoose.Schema({
   clearedQty: { type: Number, default: 0, min: 0 },
 });
 
+const advanceCancellationSchema = mongoose.Schema(
+  {
+    canceledAt: { type: Date, required: true },
+    canceledBy: userRef,
+    reason: { type: String, trim: true },
+    originalPaymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: false },
+    originalTermSnapshot: { type: termSnapshotSchema },
+    originalItems: { type: [orderItemSchema], default: [] },
+  },
+  { _id: false }
+);
+
 /** Purchase order (PO) or work order (SPK) made from an approved procurement. */
 const purchaseOrderSchema = mongoose.Schema(
   {
@@ -111,6 +123,8 @@ const purchaseOrderSchema = mongoose.Schema(
     finalAmount: { type: Number, default: 0 },
     // down payment of the term (percent of the total)
     advanceAmount: { type: Number, default: 0 },
+    // The original contract and lines remain available for audit after cancelling an unbilled DP.
+    advanceCancellation: { type: advanceCancellationSchema, default: null },
     // faktur DP: what verified DP bills debited to Uang Muka Pembelian, and how much of it receipts moved to the cost
     advancePostedAmount: { type: Number, default: 0 },
     advanceRecognizedAmount: { type: Number, default: 0 },

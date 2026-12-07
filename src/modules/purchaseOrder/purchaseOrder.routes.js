@@ -64,6 +64,13 @@ router.post('/:orderId/send', ...update, validate(validation.sendPurchaseOrder),
 router.post('/:orderId/close', ...update, validate(validation.closePurchaseOrder), controller.closePurchaseOrder);
 router.post('/:orderId/void', ...remove, validate(validation.voidPurchaseOrder), controller.voidPurchaseOrder);
 router.post(
+  '/:orderId/advance/cancel',
+  auth(),
+  menuAccess(MENU.PURCHASE_ADVANCE_CANCEL, ACCESS_METHOD.DELETE),
+  validate(validation.cancelAdvancePlan),
+  controller.cancelAdvancePlan
+);
+router.post(
   '/:orderId/advances/:requestId/cancel',
   auth(),
   menuAccess(MENU.PURCHASE_ADVANCE_CANCEL, ACCESS_METHOD.DELETE),
