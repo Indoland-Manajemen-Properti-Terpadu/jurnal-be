@@ -20,6 +20,7 @@ const {
   isExpenseAccountSelectable,
   resolveExpensePayableAccountId,
   calculateExpense,
+  applyExpensePricing,
 } = require('./purchaseBill.expense');
 const { Account } = require('../account/account.model');
 const { Contact } = require('../contact/contact.model');
@@ -153,14 +154,11 @@ const assertDepartment = async (departmentId, site, session) => {
   return department;
 };
 
-const assertVendor = async (vendorId, site, session) => {
-  const query = Contact.findOne({ _id: vendorId, site }).setOptions({ autopopulate: false });
-  const vendor = await (session ? query.session(session) : query);
-  if (!vendor) throw new ApiError(httpStatus.BAD_REQUEST, 'Penerima tidak ditemukan');
-  if (!(vendor.contactType || []).includes('Supplier')) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Penerima yang dipilih bukan vendor');
-  }
-  return vendor;
+const assertRecipient = async (contactId, site, session) => {
+  const query = Contact.findOne({ _id: contactId, site, deleted: false }).setOptions({ autopopulate: false });
+  const recipient = await (session ? query.session(session) : query);
+  if (!recipient) throw new ApiError(httpStatus.BAD_REQUEST, 'Penerima tidak ditemukan');
+  return recipient;
 };
 
 const assertMakerOrAccounting = async (doc, actor) => {
@@ -172,19 +170,57 @@ const assertMakerOrAccounting = async (doc, actor) => {
   if (!accounting) throw new ApiError(httpStatus.FORBIDDEN, 'Hanya pembuat biaya atau Accounting yang bisa melakukan ini');
 };
 
-const assertAccounting = async (doc, actor, site) => {
-  if (isUnrestricted(actor)) return;
-  const roleIds = (actor.accessRole || []).map((role) => idOf(role)).filter(Boolean);
-  const accounting = roleIds.length
-    ? await AccessRole.exists({ _id: { $in: roleIds }, name: ACCESS_ROLE_DEFAULT.ACCOUNTANT })
-    : false;
-  if (!accounting) throw new ApiError(httpStatus.FORBIDDEN, 'Hanya Accounting yang bisa memverifikasi biaya');
-  const segregation = await common.getSegregationOfDuties(site);
-  approvalEngine.assertDifferentUser(doc.createdBy, actor, 'Biaya yang dibuat sendiri tidak bisa diverifikasi', segregation);
+const ensureExpenseVerificationPlan = async (doc, site) => {
+  if (doc.approvalPlan && doc.approvalPlan.length > 0) return doc.approvalPlan;
+  const plan = await approvalService.getPlanFor(site, 'EXPENSE', doc.total);
+  doc.set({ approvalPlan: plan, approvalStage: 0, approvals: [] });
+  return plan;
 };
 
-const addEvent = (doc, action, actor, note = '') => {
-  doc.expenseLog.push({ action, by: actor._id || actor.id, at: new Date(), note: String(note || '').trim() });
+const addEvent = (doc, action, actor, note = '', roleName = '') => {
+  doc.expenseLog.push({
+    action,
+    by: actor._id || actor.id,
+    at: new Date(),
+    note: String(note || '').trim(),
+    roleName: String(roleName || '').trim(),
+  });
+};
+
+const expensePphType = (doc) => {
+  if (doc.withholdingTaxCode === EXPENSE_PPH.pph23.taxCode) return 'pph23';
+  if (doc.withholdingTaxCode === EXPENSE_PPH.pph21.taxCode) return 'pph21';
+  return 'none';
+};
+
+const priceExpenseLines = async (lines, pphType, site, session) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  const hasPpn = lines.some((line) => line.ppn);
+  const ppnAccount = hasPpn ? await accountByNumber(EXPENSE_PPN_ACCOUNT_NUMBER, site, session) : null;
+  if (hasPpn && !ppnAccount) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Akun PPN Masukan ${EXPENSE_PPN_ACCOUNT_NUMBER} tidak tersedia`);
+  }
+  if (ppnAccount) await assertReferenceAccount(ppnAccount, site, session);
+
+  const pricedInput = await Promise.all(
+    lines.map(async (line) => {
+      const account = await assertExpenseAccount(line.account, site, session);
+      return {
+        ...line,
+        expenseAccount: account._id,
+        expenseTaxAccount: line.ppn && ppnAccount ? ppnAccount._id : null,
+      };
+    })
+  );
+  const totals = calculateExpense({ lines: pricedInput, pphType }, precision);
+  const pph = EXPENSE_PPH[pphType];
+  if (!pph) throw new ApiError(httpStatus.BAD_REQUEST, 'Jenis PPh tidak dikenal');
+  const withholdingAccount = pph.accountNumber ? await accountByNumber(pph.accountNumber, site, session) : null;
+  if (pph.accountNumber && !withholdingAccount) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Akun Hutang ${pph.taxCode} ${pph.accountNumber} tidak tersedia`);
+  }
+  if (withholdingAccount) await assertReferenceAccount(withholdingAccount, site, session);
+  return { totals, precision, withholdingAccount };
 };
 
 const assertNoActiveExpenseDuplicate = async ({ doc, vendorId, invoiceNumber, site, session }) => {
@@ -212,7 +248,7 @@ const assertNoActiveExpenseDuplicate = async ({ doc, vendorId, invoiceNumber, si
 };
 
 const saveDraftData = async (doc, data, site, actorId, session) => {
-  const vendor = await assertVendor(data.vendor, site, session);
+  const vendor = await assertRecipient(data.vendor, site, session);
   const vendorInvoiceNumber = String(data.vendorInvoiceNumber || '').trim();
   await assertNoActiveExpenseDuplicate({
     doc,
@@ -221,7 +257,7 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     site,
     session,
   });
-  const department = await assertDepartment(data.department, site, session);
+  const department = data.department ? await assertDepartment(data.department, site, session) : null;
   const transactionDate = new Date(data.transactionDate);
   if (Number.isNaN(transactionDate.getTime())) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal tagihan tidak valid');
@@ -234,11 +270,19 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Sumber dan rekening pembayaran langsung wajib ditentukan');
   }
   const items = buildExpenseItems(data.lines);
-  const precision = await settingService.getDecimalPrecision(site);
-  const grossTotal = roundMoney(
-    items.reduce((sum, item) => sum + item.expenseGross, 0),
-    precision
+  const { totals, withholdingAccount } = await priceExpenseLines(
+    data.lines.map((line, index) => ({
+      expenseCategory: items[index].expenseCategory,
+      description: items[index].description,
+      gross: items[index].expenseGross,
+      ppn: line.ppn,
+      account: line.account,
+    })),
+    data.pphType,
+    site,
+    session
   );
+  const pricedItems = applyExpensePricing(items, totals.lines);
   const dueDate = payLater
     ? new Date(data.dueDate || moment.tz(transactionDate, APP_TIMEZONE).add(14, 'days').toDate())
     : transactionDate;
@@ -264,8 +308,8 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     transactionDate,
     vendor: vendor._id,
     vendorInvoiceNumber,
-    taxInvoiceNumber: '',
-    department: department._id,
+    taxInvoiceNumber: totals.taxAmount > 0 ? String(data.taxInvoiceNumber || '').trim() : '',
+    department: department ? department._id : null,
     source: BILL_SOURCE.MANUAL,
     purchaseOrders: [],
     goodsReceipts: [],
@@ -273,27 +317,27 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     termSnapshot: null,
     dueDate,
     isPriceIncludeTax: true,
-    items,
-    subtotal: grossTotal,
+    items: pricedItems,
+    subtotal: totals.subtotal,
     discountType: null,
     discountValue: 0,
     discountAmount: 0,
     freightAmount: 0,
-    taxAmount: 0,
-    total: grossTotal,
+    taxAmount: totals.taxAmount,
+    total: totals.total,
     retentionAmount: 0,
-    withholdingType: null,
-    withholdingValue: 0,
-    withholdingAmount: 0,
-    withholdingAccount: null,
-    withholdingTaxCode: '',
-    finalAmount: grossTotal,
+    withholdingType: totals.withholdingType,
+    withholdingValue: totals.withholdingValue,
+    withholdingAmount: totals.withholdingAmount,
+    withholdingAccount: withholdingAccount ? withholdingAccount._id : null,
+    withholdingTaxCode: totals.withholdingTaxCode,
+    finalAmount: totals.finalAmount,
     paidAmount: 0,
     returnedAmount: 0,
     returnedNet: 0,
     returnedWithholding: 0,
     creditAppliedAmount: 0,
-    remainingAmount: grossTotal,
+    remainingAmount: totals.finalAmount,
     status: BILL_STATUS.DRAFT,
     payableAccount: null,
     memo: data.memo || '',
@@ -307,7 +351,6 @@ const createExpenseDraft = async (data, site, actor) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
-    const precision = await settingService.getDecimalPrecision(site);
     const doc = new PurchaseBill({
       site,
       type: BILL_TYPE.EXPENSE,
@@ -319,13 +362,6 @@ const createExpenseDraft = async (data, site, actor) => {
       updatedBy: actor.id,
     });
     await saveDraftData(doc, data, site, actor.id, session);
-    doc.total = roundMoney(
-      doc.items.reduce((sum, item) => sum + item.expenseGross, 0),
-      precision
-    );
-    doc.subtotal = doc.total;
-    doc.finalAmount = doc.total;
-    doc.remainingAmount = doc.total;
     addEvent(doc, 'DRAFT_SAVED', actor);
     await doc.save({ session });
     await session.commitTransaction();
@@ -376,19 +412,31 @@ const addExpenseAttachments = async (expenseId, files, site, actor) => {
 };
 
 const assertReadyToSubmit = (doc) => {
-  if (!doc.department) throw new ApiError(httpStatus.BAD_REQUEST, 'Departemen wajib diisi');
   if (
     !doc.items.length ||
-    doc.items.some((item) => !item.expenseCategory || !item.description || !(item.expenseGross > 0))
+    doc.items.some(
+      (item) =>
+        !item.expenseCategory ||
+        !item.description ||
+        !(item.expenseGross > 0) ||
+        !item.account ||
+        (item.expensePpn && !item.expenseTaxAccount)
+    )
   ) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Setiap baris harus memiliki nama biaya, keterangan, dan nilai lebih dari 0');
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Setiap baris harus memiliki nama biaya, keterangan, nilai, akun beban, dan status PPN'
+    );
+  }
+  if (doc.withholdingTaxCode && !doc.withholdingAccount) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun hutang PPh belum tersedia untuk jenis PPh yang dipilih');
   }
   if (!doc.attachments || doc.attachments.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Lampirkan minimal satu bukti tagihan atau bukti bayar');
   }
 };
 
-/** Submit or resubmit a complete expense for Accounting verification. */
+/** Submit or resubmit a complete expense to the configured verifier roles. */
 const submitExpense = async (expenseId, site, actor) => {
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -413,12 +461,10 @@ const submitExpense = async (expenseId, site, actor) => {
       session
     );
     const wasReturned = doc.expenseStage === EXPENSE_STAGE.RETURNED;
+    const plan = await approvalService.getPlanFor(site, 'EXPENSE', doc.total);
     doc.expenseStage = EXPENSE_STAGE.PENDING_VERIFICATION;
     doc.expenseReturnNote = '';
-    doc.submittedAt = new Date();
-    doc.approvalStage = null;
-    doc.approvalPlan = [];
-    doc.approvals = [];
+    approvalEngine.submitForApproval(doc, plan);
     addEvent(doc, wasReturned ? 'RESUBMITTED' : 'SUBMITTED', actor);
     await doc.save({ session });
     await session.commitTransaction();
@@ -451,8 +497,23 @@ const previewExpenseVerification = async (expenseId, data, site) => {
   return { ...calculateExpense({ lines, pphType: data.pphType }, precision), precision };
 };
 
-const verifyExpense = async (expenseId, data, site, actor) => {
+/** Preview an expense draft with the same server-owned VAT and withholding rules used for posting. */
+const previewExpenseDraft = async (data, site) => {
   const precision = await settingService.getDecimalPrecision(site);
+  const lines = data.lines.map((line) => ({ gross: line.gross, ppn: line.ppn }));
+  const totals = calculateExpense({ lines, pphType: data.pphType }, precision);
+  return {
+    lines: totals.lines.map(({ gross, amount, taxAmount }) => ({ gross, amount, taxAmount })),
+    subtotal: totals.subtotal,
+    taxAmount: totals.taxAmount,
+    total: totals.total,
+    withholdingAmount: totals.withholdingAmount,
+    finalAmount: totals.finalAmount,
+    precision,
+  };
+};
+
+const verifyExpense = async (expenseId, data, site, actor) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -460,40 +521,43 @@ const verifyExpense = async (expenseId, data, site, actor) => {
     if (doc.expenseStage !== EXPENSE_STAGE.PENDING_VERIFICATION) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Biaya tidak sedang menunggu verifikasi');
     }
-    await assertAccounting(doc, actor, site);
-    const updates = new Map(data.lines.map((line) => [line.index, line]));
-    if (updates.size !== doc.items.length || doc.items.some((_, index) => !updates.has(index))) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Tetapkan akun dan status PPN untuk semua baris biaya');
+    await ensureExpenseVerificationPlan(doc, site);
+    const segregation = await common.getSegregationOfDuties(site);
+    const decision = approvalEngine.assertCanDecide(doc, actor, { segregation });
+    const legacyConfig = doc.items.some((item) => !item.account);
+    const legacyUpdates = new Map((data.lines || []).map((line) => [line.index, line]));
+    const pricingLines = doc.items.map((item, index) => {
+      const legacyUpdate = legacyUpdates.get(index);
+      return {
+        expenseCategory: item.expenseCategory,
+        description: item.description,
+        gross: item.expenseGross,
+        ppn: legacyConfig && legacyUpdate ? legacyUpdate.ppn : item.expensePpn,
+        account: item.account || (legacyConfig && legacyUpdate ? legacyUpdate.account : null),
+      };
+    });
+    if (pricingLines.some((line) => !line.account)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Akun beban belum ditetapkan. Kembalikan biaya agar pengaju melengkapinya di formulir.'
+      );
     }
-    const ppnAccount = data.lines.some((line) => line.ppn)
-      ? await accountByNumber(EXPENSE_PPN_ACCOUNT_NUMBER, site, session)
-      : null;
-    if (data.lines.some((line) => line.ppn) && !ppnAccount) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Akun PPN Masukan ${EXPENSE_PPN_ACCOUNT_NUMBER} tidak tersedia`);
+    const pphType = legacyConfig ? data.pphType || 'none' : expensePphType(doc);
+    const { totals, withholdingAccount } = await priceExpenseLines(pricingLines, pphType, site, session);
+    const verificationComplete = approvalEngine.recordApproval(doc, actor, data.note, { segregation });
+    addEvent(doc, 'VERIFIED', actor, data.note, decision.role.name);
+    if (!verificationComplete) {
+      doc.updatedBy = actor.id;
+      await doc.save({ session });
+      await session.commitTransaction();
+      logger.info('Keputusan verifikasi biaya dicatat', {
+        id: doc.id,
+        by: actor.id,
+        role: decision.role.name,
+        approvalStage: decision.index,
+      });
+      return doc;
     }
-    if (ppnAccount) await assertReferenceAccount(ppnAccount, site, session);
-
-    const pricedInput = await Promise.all(
-      doc.items.map(async (item, index) => {
-        const update = updates.get(index);
-        const account = await assertExpenseAccount(update.account, site, session);
-        return {
-          expenseCategory: item.expenseCategory,
-          description: item.description,
-          gross: item.expenseGross,
-          ppn: update.ppn,
-          expenseAccount: account._id,
-          expenseTaxAccount: update.ppn && ppnAccount ? ppnAccount._id : null,
-        };
-      })
-    );
-    const totals = calculateExpense({ lines: pricedInput, pphType: data.pphType }, precision);
-    const pph = EXPENSE_PPH[data.pphType];
-    const withholdingAccount = pph.accountNumber ? await accountByNumber(pph.accountNumber, site, session) : null;
-    if (pph.accountNumber && !withholdingAccount) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `Akun Hutang ${pph.taxCode} ${pph.accountNumber} tidak tersedia`);
-    }
-    if (withholdingAccount) await assertReferenceAccount(withholdingAccount, site, session);
     const vendor = doc.paidDirect ? null : await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
     const payableAccountId = await resolveExpensePayableAccountId(
       Boolean(doc.paidDirect),
@@ -530,7 +594,7 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       payableAccount: doc.paidDirect ? doc.paidDirect.account : payableAccount._id,
       finalAmount: totals.finalAmount,
       dueDate: doc.paidDirect ? doc.paidDirect.date : doc.dueDate,
-      taxInvoiceNumber: data.taxInvoiceNumber || '',
+      taxInvoiceNumber: legacyConfig ? String(data.taxInvoiceNumber || '').trim() : doc.taxInvoiceNumber,
       verifiedAt: new Date(),
       verifiedBy: actor.id,
     });
@@ -544,26 +608,15 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       },
       session
     );
-    const plan = await approvalService.getPlanFor(site, 'EXPENSE', totals.total);
-    if (plan.length > 0) {
-      approvalEngine.submitForApproval(doc, plan);
-      doc.expenseStage = EXPENSE_STAGE.PENDING_APPROVAL;
-    } else {
-      doc.approvalStage = null;
-      doc.approvalPlan = [];
-      doc.approvals = [];
-    }
     doc.expenseReturnNote = '';
-    addEvent(doc, 'VERIFIED', actor, data.note);
-    if (plan.length === 0) {
-      await postExpense(doc, site, actor, session);
-      addEvent(doc, 'POSTED', actor);
-    }
+    await postExpense(doc, site, actor, session);
+    addEvent(doc, 'POSTED', actor);
     await doc.save({ session });
     await session.commitTransaction();
-    logger.info(plan.length === 0 ? 'Biaya diverifikasi dan dibukukan' : 'Biaya diverifikasi', {
+    logger.info('Biaya diverifikasi dan dibukukan', {
       id: doc.id,
       by: actor.id,
+      role: decision.role.name,
       total: doc.total,
     });
     return doc;
@@ -576,21 +629,35 @@ const verifyExpense = async (expenseId, data, site, actor) => {
 };
 
 const returnExpense = async (expenseId, reason, site, actor) => {
-  const doc = await getExpenseById(expenseId, site);
-  if (doc.expenseStage !== EXPENSE_STAGE.PENDING_VERIFICATION) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Biaya tidak sedang menunggu verifikasi');
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getExpenseById(expenseId, site, { session });
+    if (doc.expenseStage !== EXPENSE_STAGE.PENDING_VERIFICATION) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Biaya tidak sedang menunggu verifikasi');
+    }
+    await ensureExpenseVerificationPlan(doc, site);
+    const segregation = await common.getSegregationOfDuties(site);
+    const decision = approvalEngine.assertCanDecide(doc, actor, { segregation });
+    doc.set({
+      expenseStage: EXPENSE_STAGE.RETURNED,
+      expenseReturnNote: reason,
+      approvalStage: null,
+      approvalPlan: [],
+      approvals: [],
+      updatedBy: actor.id,
+    });
+    addEvent(doc, 'RETURNED', actor, reason, decision.role.name);
+    await doc.save({ session });
+    await session.commitTransaction();
+    logger.info('Biaya dikembalikan ke pengaju', { id: doc.id, by: actor.id, role: decision.role.name });
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
   }
-  await assertAccounting(doc, actor, site);
-  doc.expenseStage = EXPENSE_STAGE.RETURNED;
-  doc.expenseReturnNote = reason;
-  doc.approvalStage = null;
-  doc.approvalPlan = [];
-  doc.approvals = [];
-  doc.updatedBy = actor.id;
-  addEvent(doc, 'RETURNED', actor, reason);
-  await doc.save();
-  logger.info('Biaya dikembalikan ke pengaju', { id: doc.id, by: actor.id });
-  return doc;
 };
 
 const assertExpenseAccounts = async (doc, site, session) => {
@@ -896,6 +963,20 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
     : [];
   const accountByIdMap = new Map(accounts.map((account) => [String(account._id), account]));
   const segregation = actor ? await common.getSegregationOfDuties(site) : false;
+  const hasLegacyPendingVerification =
+    actor &&
+    docs.some(
+      (doc) =>
+        doc.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION && (!doc.approvalPlan || doc.approvalPlan.length === 0)
+    );
+  let legacyVerificationPlan = [];
+  if (hasLegacyPendingVerification) {
+    try {
+      legacyVerificationPlan = await approvalService.getPlanFor(site, 'EXPENSE');
+    } catch (error) {
+      if (error.statusCode !== httpStatus.BAD_REQUEST) throw error;
+    }
+  }
   const actorRoleIds = actor ? (actor.accessRole || []).map((role) => idOf(role)).filter(Boolean) : [];
   const actorIsAccounting = actorRoleIds.length
     ? !!(await AccessRole.exists({ _id: { $in: actorRoleIds }, name: ACCESS_ROLE_DEFAULT.ACCOUNTANT }))
@@ -905,6 +986,18 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
       const base = detailed
         ? await purchaseBillService.toView(doc, site)
         : { ...doc.toJSON(), paymentRequestRefs: paymentRequestRefs.get(String(doc._id)) || [] };
+      const usesLegacyVerificationPlan =
+        doc.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION &&
+        (!doc.approvalPlan || doc.approvalPlan.length === 0) &&
+        legacyVerificationPlan.length > 0;
+      const approvalDoc = usesLegacyVerificationPlan
+        ? {
+            ...doc.toObject(),
+            approvalPlan: legacyVerificationPlan,
+            approvalStage: 0,
+            approvals: [],
+          }
+        : doc;
       const usedApprovalIndexes = new Set();
       const expenseLog = (doc.expenseLog || []).map((entry) => {
         const approvalIndex =
@@ -922,7 +1015,7 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
           by: users.get(String(idOf(entry.by))) || null,
           at: entry.at,
           note: entry.note,
-          roleName: role ? role.name : '',
+          roleName: entry.roleName || (role ? role.name : ''),
         };
       });
       const json = {
@@ -955,17 +1048,19 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
           };
         }),
         createdByInfo: users.get(String(idOf(doc.createdBy))) || null,
+        ...(usesLegacyVerificationPlan && { approvalPlan: legacyVerificationPlan }),
         expenseLog,
       };
       if (actor) {
-        Object.assign(json, approvalEngine.approvalView(doc, actor, { segregation }), {
+        const approvalView = approvalEngine.approvalView(approvalDoc, actor, { segregation });
+        Object.assign(json, approvalView, {
           isOwner: sameId(doc.createdBy, actor),
           canVoid:
             !TERMINAL_APPROVAL_STAGES.includes(doc.expenseStage) &&
             doc.status !== BILL_STATUS.VOID &&
             (isPosted(doc) ? !doc.paidDirect : sameId(doc.createdBy, actor) || actorIsAccounting || isUnrestricted(actor)),
-          canVerify: (actorIsAccounting || isUnrestricted(actor)) && doc.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION,
-          canReturn: (actorIsAccounting || isUnrestricted(actor)) && doc.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION,
+          canVerify: doc.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION && approvalView.canDecide,
+          canReturn: doc.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION && approvalView.canDecide,
           canEdit:
             [EXPENSE_STAGE.DRAFT, EXPENSE_STAGE.RETURNED].includes(doc.expenseStage) &&
             (sameId(doc.createdBy, actor) || actorIsAccounting || isUnrestricted(actor)),
@@ -1146,6 +1241,7 @@ module.exports = {
   updateExpenseDraft,
   addExpenseAttachments,
   submitExpense,
+  previewExpenseDraft,
   previewExpenseVerification,
   verifyExpense,
   returnExpense,

@@ -1,4 +1,15 @@
-const { assertCreateUpload } = require('../../../src/modules/purchasePayment/paymentRequest.create');
+const { assertCreateUpload, isExpenseOnlyRecipient } = require('../../../src/modules/purchasePayment/paymentRequest.create');
+
+test('only expense bills allow a recipient without Supplier type', () => {
+  expect(isExpenseOnlyRecipient('contact-a', [{ vendor: 'contact-a', type: 'biaya' }])).toBe(true);
+  expect(
+    isExpenseOnlyRecipient('contact-a', [
+      { vendor: 'contact-a', type: 'biaya' },
+      { vendor: 'contact-a', type: 'faktur' },
+    ])
+  ).toBe(false);
+  expect(isExpenseOnlyRecipient('contact-a', [{ vendor: 'contact-b', type: 'biaya' }])).toBe(false);
+});
 const { createPaymentRequest } = require('../../../src/modules/purchasePayment/paymentRequest.validations');
 
 describe('one-request DP creation with proforma', () => {

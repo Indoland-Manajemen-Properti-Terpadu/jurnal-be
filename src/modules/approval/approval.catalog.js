@@ -137,7 +137,7 @@ const APPROVAL_STEPS = {
     menuId: MENU.EXPENSE_APPROVAL,
     parentMenuId: MENU.EXPENSE,
     supportsAmount: false,
-    enabled: false,
+    enabled: true,
     defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
   },
   PETTY_CASH_COUNT: {

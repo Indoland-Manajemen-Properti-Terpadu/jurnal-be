@@ -19,6 +19,7 @@ const {
 } = require('./paymentRequest.constant');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { BILL_PAYABLE_STATUSES, BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
+const { isExpenseOnlyRecipient } = require('./paymentRequest.create');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { advanceLinesOf } = require('../purchaseOrder/purchaseOrder.advance');
 const { cancellationBlockReason } = require('../purchaseOrder/purchaseOrder.advanceCancellation.rules');
@@ -240,7 +241,7 @@ const prepareSettlement = async ({ items, vendors, site, excludeId, session }) =
         `Jumlah untuk faktur ${bill.transactionNumber} harus lebih dari 0 dan tidak melebihi sisa yang belum diajukan (${free})`
       );
     }
-    return { bill: bill._id, amount, vendor: idOf(bill.vendor), dueDate: bill.dueDate };
+    return { bill: bill._id, amount, vendor: idOf(bill.vendor), dueDate: bill.dueDate, type: bill.type };
   });
   const usedVendors = [...new Set(prepared.map((p) => String(p.vendor)))];
   const missing = chosen.filter((v) => !usedVendors.includes(v));
@@ -258,6 +259,7 @@ const prepareSettlement = async ({ items, vendors, site, excludeId, session }) =
   return {
     vendor: prepared.length ? prepared[0].vendor : null,
     vendors: usedVendors,
+    expenseOnlyRecipients: usedVendors.filter((vendorId) => isExpenseOnlyRecipient(vendorId, prepared)),
     items: prepared.map(({ bill, amount, vendor }) => ({ bill, amount, vendor })),
     amount: round(
       prepared.reduce((sum, p) => sum + p.amount, 0),
@@ -365,7 +367,14 @@ const createPaymentRequest = async (data, site, userId, files = []) => {
     // eslint-disable-next-line no-restricted-syntax
     for (const vendorId of prepared.vendors) {
       // eslint-disable-next-line no-await-in-loop
-      await common.getSupplier(vendorId, site);
+      if (prepared.expenseOnlyRecipients?.includes(String(vendorId))) {
+        // eslint-disable-next-line no-await-in-loop
+        const exists = await Contact.exists({ _id: vendorId, site, deleted: false });
+        if (!exists) throw new ApiError(httpStatus.NOT_FOUND, 'Penerima tidak ditemukan');
+      } else {
+        // eslint-disable-next-line no-await-in-loop
+        await common.getSupplier(vendorId, site);
+      }
     }
     const advanceAccount =
       data.kind === PAYMENT_REQUEST_KIND.DP ? await resolveAdvanceAccount(data.advanceAccount, site) : null;

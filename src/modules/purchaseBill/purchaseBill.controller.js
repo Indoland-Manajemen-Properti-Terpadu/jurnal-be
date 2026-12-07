@@ -184,6 +184,11 @@ module.exports.submitExpense = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Biaya berhasil diajukan untuk verifikasi', await expenseView(doc, req));
 });
 
+module.exports.previewExpenseDraft = catchAsync(async (req, res) => {
+  const result = await expenseService.previewExpenseDraft(req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau perhitungan biaya', result);
+});
+
 module.exports.previewExpenseVerification = catchAsync(async (req, res) => {
   const result = await expenseService.previewExpenseVerification(req.params.expenseId, req.body, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Pratinjau perhitungan biaya', result);

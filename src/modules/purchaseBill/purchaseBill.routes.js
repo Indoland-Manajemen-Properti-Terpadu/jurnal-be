@@ -52,6 +52,7 @@ router
   .route('/expenses')
   .post(...expenseCreate, validate(validation.createExpenseDraft), controller.createExpenseDraft)
   .get(...expenseRead, validate(validation.getExpenses), controller.getExpenses);
+router.post('/expenses/preview', ...expenseCreate, validate(validation.previewExpenseDraft), controller.previewExpenseDraft);
 router.get('/expenses/:expenseId', ...expenseRead, validate(validation.getExpense), controller.getExpense);
 router.put('/expenses/:expenseId', ...expenseUpdate, validate(validation.updateExpenseDraft), controller.updateExpenseDraft);
 router.post('/expenses/:expenseId/submit', ...expenseUpdate, validate(validation.submitExpense), controller.submitExpense);
@@ -61,8 +62,8 @@ router.post(
   validate(validation.previewExpenseVerification),
   controller.previewExpenseVerification
 );
-router.post('/expenses/:expenseId/verify', ...expenseUpdate, validate(validation.verifyExpense), controller.verifyExpense);
-router.post('/expenses/:expenseId/return', ...expenseUpdate, validate(validation.returnExpense), controller.returnExpense);
+router.post('/expenses/:expenseId/verify', ...expenseDecide, validate(validation.verifyExpense), controller.verifyExpense);
+router.post('/expenses/:expenseId/return', ...expenseDecide, validate(validation.returnExpense), controller.returnExpense);
 router.post(
   '/expenses/:expenseId/approve',
   ...expenseDecide,
