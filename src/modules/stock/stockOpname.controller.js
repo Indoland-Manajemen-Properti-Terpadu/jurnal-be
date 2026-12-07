@@ -20,7 +20,15 @@ module.exports.createOpname = catchAsync(async (req, res) => {
 });
 
 module.exports.getOpnames = catchAsync(async (req, res) =>
-  ok(res, 'Daftar stok opname', await service.getOpnames(req.site.id, req.query, { canSeeValues: canSeeValues(req.user) }))
+  ok(
+    res,
+    'Daftar stok opname',
+    await service.getOpnames(req.site.id, req.query, {
+      canSeeValues: canSeeValues(req.user),
+      canApprove: menuAccess.can(req.user, MENU.STOCK_OPNAME_APPROVAL, ACCESS_METHOD.UPDATE),
+      userId: req.user.id,
+    })
+  )
 );
 
 module.exports.getRunning = catchAsync(async (req, res) =>

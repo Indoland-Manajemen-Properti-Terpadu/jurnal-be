@@ -265,7 +265,7 @@ const getTransferDetail = async (transferId, site, actor = null) => {
 };
 
 /** Transfers of a site, newest first. Filters: status, warehouse (from or to), q (number), startDate, endDate. */
-const getTransfers = async (site, query = {}) => {
+const getTransfers = async (site, query = {}, actor = null) => {
   const filter = { site };
   if (query.status) filter.status = query.status;
   if (query.warehouse) filter.$or = [{ fromWarehouse: query.warehouse }, { toWarehouse: query.warehouse }];
@@ -280,7 +280,7 @@ const getTransfers = async (site, query = {}) => {
     page: query.page,
     limit: query.limit,
   });
-  return { ...result, results: await describeTransfers(site, result.results) };
+  return { ...result, results: await describeTransfers(site, result.results, actor) };
 };
 
 module.exports = {

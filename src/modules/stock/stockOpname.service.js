@@ -206,6 +206,12 @@ const startOpname = async (id, site, userId) => {
   return doc;
 };
 
+/** The creator or submitter cannot approve the count. */
+const involvedIn = (doc) => {
+  const submitter = [...doc.history].reverse().find((entry) => entry.action === 'Dikirim untuk persetujuan');
+  return [doc.createdBy, submitter && submitter.user].filter(Boolean).map(String);
+};
+
 const lineOf = (doc, productId) => {
   const line = doc.lines.find((l) => String(l.product) === String(productId));
   if (!line) throw new ApiError(httpStatus.BAD_REQUEST, 'Produk tidak ada di opname ini');
@@ -564,7 +570,7 @@ const describe = async (site, doc, { canSeeValues }) => {
 };
 
 /** Opnames of a site, newest first, with the summary cards. */
-const getOpnames = async (site, query = {}, { canSeeValues }) => {
+const getOpnames = async (site, query = {}, { canSeeValues, canApprove = false, userId = null }) => {
   const filter = { site };
   if (query.warehouse) filter.warehouse = query.warehouse;
   if (query.status) filter.status = query.status;
@@ -602,6 +608,9 @@ const getOpnames = async (site, query = {}, { canSeeValues }) => {
         id: String(doc._id),
         number: doc.number,
         status: doc.status,
+        canDecide: Boolean(
+          canApprove && doc.status === OPNAME_STATUS.PENDING_APPROVAL && !involvedIn(doc).includes(String(userId))
+        ),
         date: doc.date,
         warehouse: warehouseOf.get(String(doc.warehouse)) || null,
         progress: progressOf(doc.lines),

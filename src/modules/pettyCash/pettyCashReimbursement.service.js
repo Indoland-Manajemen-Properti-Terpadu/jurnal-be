@@ -271,16 +271,18 @@ const getReimbursement = async (reimbursementId, site, actor) => {
 /**
  * @param {Object} query - { fundId, status, from, to, page, limit, sortBy }
  */
-const getReimbursements = async (site, query) => {
+const getReimbursements = async (site, query, actor) => {
   const filter = { site, deleted: false };
   if (query.fundId) filter.fund = query.fundId;
   if (query.status) filter.status = { $in: query.status.split(',') };
   const range = common.dateRange(query.from, query.to);
   if (range) filter.requestDate = range;
-  return PettyCashReimbursement.paginate(filter, {
+  const result = await PettyCashReimbursement.paginate(filter, {
     ...common.pageOptions(query, 'requestDate:desc,createdAt:desc'),
     populate: [common.populateFund, common.populateAccount('bankAccount'), common.populateUser('submittedBy')],
   });
+  result.results = result.results.map((reimbursement) => common.withApprovalView(reimbursement, actor));
+  return result;
 };
 
 /**

@@ -93,7 +93,7 @@ module.exports.getCashBook = catchAsync(async (req, res) => {
 // ----------------------------------------------------------------- vouchers
 
 module.exports.getVouchers = catchAsync(async (req, res) => {
-  const data = await voucherService.getVouchers(req.site.id, req.query);
+  const data = await voucherService.getVouchers(req.site.id, req.query, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get petty cash vouchers success', data);
 });
 
@@ -179,7 +179,7 @@ module.exports.getAttachmentFile = catchAsync(async (req, res) => {
 // ----------------------------------------------------------------- counts
 
 module.exports.getCounts = catchAsync(async (req, res) => {
-  const data = await countService.getCounts(req.site.id, req.query);
+  const data = await countService.getCounts(req.site.id, req.query, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get petty cash counts success', data);
 });
 
@@ -226,7 +226,7 @@ module.exports.createReimbursement = catchAsync(async (req, res) => {
 });
 
 module.exports.getReimbursements = catchAsync(async (req, res) => {
-  const data = await reimbursementService.getReimbursements(req.site.id, req.query);
+  const data = await reimbursementService.getReimbursements(req.site.id, req.query, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Get reimbursements success', data);
 });
 

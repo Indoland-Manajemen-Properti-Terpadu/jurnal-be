@@ -61,7 +61,7 @@ const getVoucher = async (voucherId, site, actor) => {
 /**
  * @param {Object} query - { fundId, status, from, to, search, page, limit, sortBy }
  */
-const getVouchers = async (site, query) => {
+const getVouchers = async (site, query, actor) => {
   const filter = { site, deleted: false };
   if (query.fundId) filter.fund = query.fundId;
   if (query.status) filter.status = { $in: query.status.split(',') };
@@ -76,10 +76,12 @@ const getVouchers = async (site, query) => {
       { receiptNumber: pattern },
     ];
   }
-  return PettyCashVoucher.paginate(filter, {
+  const result = await PettyCashVoucher.paginate(filter, {
     ...common.pageOptions(query, 'transactionDate:desc,createdAt:desc'),
     populate: [common.populateFund, common.populateUser('requestedBy')],
   });
+  result.results = result.results.map((voucher) => common.withApprovalView(voucher, actor));
+  return result;
 };
 
 /**

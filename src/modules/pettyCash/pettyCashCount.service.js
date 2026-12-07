@@ -1,4 +1,5 @@
 /* eslint-disable no-param-reassign */
+const mongoose = require('mongoose');
 const httpStatus = require('http-status');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
@@ -40,22 +41,64 @@ const isStale = async (count, session) =>
 const getCount = async (countId, site, actor) => {
   const count = await PettyCashCount.findOne({ _id: countId, site }).populate(COUNT_POPULATE);
   if (!count) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Opname tidak ditemukan');
-  return common.withApprovalView(count, actor, { isStale: await isStale(count) });
+  const stale = await isStale(count);
+  return common.withApprovalView(count, actor, { isStale: stale, ...(stale && { canDecide: false }) });
 };
 
 /**
  * @param {Object} query - { fundId, status, from, to, page, limit, sortBy }
  */
-const getCounts = async (site, query) => {
+const staleIdsOf = async (site, counts) => {
+  const pending = counts.filter((count) => count.approvalStage !== null && count.approvalStage !== undefined);
+  if (pending.length === 0) return new Set();
+  const stale = await PettyCashCount.aggregate([
+    { $match: { _id: { $in: pending.map((count) => count._id) }, site: new mongoose.Types.ObjectId(site) } },
+    {
+      $lookup: {
+        from: PettyCashCashBook.collection.name,
+        let: { fund: '$fund', countedAt: '$countedAt' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$fund', '$$fund'] },
+                  { $ne: ['$type', CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT] },
+                  { $gt: ['$createdAt', '$$countedAt'] },
+                ],
+              },
+            },
+          },
+          { $limit: 1 },
+        ],
+        as: 'cashAfterCount',
+      },
+    },
+    { $match: { 'cashAfterCount.0': { $exists: true } } },
+    { $project: { _id: 1 } },
+  ]);
+  return new Set(stale.map((count) => String(count._id)));
+};
+
+const getCounts = async (site, query, actor) => {
   const filter = { site, deleted: false };
   if (query.fundId) filter.fund = query.fundId;
   if (query.status) filter.status = { $in: query.status.split(',') };
   const range = common.dateRange(query.from, query.to);
   if (range) filter.countedAt = range;
-  return PettyCashCount.paginate(filter, {
+  const result = await PettyCashCount.paginate(filter, {
     ...common.pageOptions(query, 'countedAt:desc'),
     populate: [common.populateFund, common.populateUser('countedBy'), common.populateUser('witnessedBy')],
   });
+  const staleIds = await staleIdsOf(site, result.results);
+  result.results = result.results.map((count) => {
+    const isStaleCount = staleIds.has(String(count._id));
+    return common.withApprovalView(count, actor, {
+      isStale: isStaleCount,
+      ...(isStaleCount && { canDecide: false }),
+    });
+  });
+  return result;
 };
 
 /**

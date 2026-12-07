@@ -137,6 +137,7 @@ describe('levels in order', () => {
 describe('Super Admin', () => {
   test('may fill an open role of the waiting level', () => {
     const d = doc([{ name: 'L', mode: 'ALL', roles: [role('a'), role('b')] }]);
+    expect(canDecide(d, superAdmin)).toBe(true);
     expect(recordApproval(d, superAdmin)).toBe(false);
     expect(d.approvals[0].role).toBe('a');
   });
