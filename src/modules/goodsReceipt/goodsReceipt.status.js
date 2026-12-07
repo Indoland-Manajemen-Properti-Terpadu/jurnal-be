@@ -1,7 +1,9 @@
 const mongoose = require('mongoose');
 const { GoodsReceipt } = require('./goodsReceipt.model');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { BILL_STATUS, BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
+const { ADVANCE_TYPE } = require('../paymentTerm/paymentTerm.constant');
 const { GR_STATUS, GR_DISPLAY_STATUS, GR_DISPLAY_STATUS_LABEL, GR_STATUS_LABEL } = require('./goodsReceipt.constant');
 
 // Compare quantities in units of 0.0001, using the same half-up rounding as purchase quantities.
@@ -20,14 +22,48 @@ const verifiedQuantityForItem = {
   },
 };
 
-// A fully prepaid CBD line has already been invoiced on the PO. Its physical receipt line has no
-// second bill: posting the receipt transfers the paid advance to inventory and marks its quantity billed.
+// The PO identifies a zero-value physical CBD line even on an older partial receipt where advanceAmount is still 0.
+const billingOrder = (site) => ({
+  $lookup: {
+    from: PurchaseOrder.collection.name,
+    localField: 'purchaseOrder',
+    foreignField: '_id',
+    pipeline: [
+      { $match: { site, deleted: false } },
+      { $project: { 'termSnapshot.advanceType': 1, 'items._id': 1, 'items.amount': 1, 'items.billOnly': 1 } },
+    ],
+    as: 'billingOrder',
+  },
+});
+
 const coveredByAdvance = {
-  $and: [
-    { $gt: [{ $ifNull: ['$$item.advanceAmount', 0] }, 0] },
-    { $eq: [{ $ifNull: ['$$item.accrualAmount', 0] }, 0] },
-    { $gte: [roundQty('$$item.billedQty'), roundQty('$$item.receivedQty')] },
-  ],
+  $let: {
+    vars: {
+      order: { $arrayElemAt: ['$billingOrder', 0] },
+      orderItem: {
+        $arrayElemAt: [
+          {
+            $filter: {
+              input: { $ifNull: [{ $arrayElemAt: ['$billingOrder.items', 0] }, []] },
+              as: 'orderItem',
+              cond: { $eq: ['$$orderItem._id', '$$item.purchaseOrderItem'] },
+            },
+          },
+          0,
+        ],
+      },
+    },
+    in: {
+      $and: [
+        { $eq: ['$$order.termSnapshot.advanceType', ADVANCE_TYPE.FULL] },
+        { $eq: ['$$orderItem.amount', 0] },
+        { $ne: ['$$orderItem.billOnly', true] },
+        { $gt: [roundQty('$$item.receivedQty'), 0] },
+        { $eq: [{ $ifNull: ['$$item.accrualAmount', 0] }, 0] },
+        { $gte: [roundQty('$$item.billedQty'), roundQty('$$item.receivedQty')] },
+      ],
+    },
+  },
 };
 
 const fullyBilled = {
@@ -72,6 +108,7 @@ const verifiedReceiptBills = (site) => ({
 
 const receiptDisplayStatusStages = (site, additionalFields = {}) => [
   verifiedReceiptBills(site),
+  billingOrder(site),
   {
     $project: {
       ...additionalFields,
@@ -106,6 +143,7 @@ const getUnbilledReceiptSummary = async (site) => {
   const [result] = await GoodsReceipt.aggregate([
     { $match: { site: siteId, deleted: false, status: GR_STATUS.POSTED } },
     verifiedReceiptBills(siteId),
+    billingOrder(siteId),
     {
       $project: {
         openLines: {

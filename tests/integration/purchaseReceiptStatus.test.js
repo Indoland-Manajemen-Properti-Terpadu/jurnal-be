@@ -3,6 +3,7 @@ const { Types } = require('mongoose');
 const setupTestDB = require('../utils/setupTestDB');
 const { GoodsReceipt } = require('../../src/modules/goodsReceipt/goodsReceipt.model');
 const { PurchaseBill } = require('../../src/modules/purchaseBill/purchaseBill.model');
+const { PurchaseOrder } = require('../../src/modules/purchaseOrder/purchaseOrder.model');
 const { getGoodsReceipts } = require('../../src/modules/goodsReceipt/goodsReceipt.service');
 const { receiptStatusFieldsOf, getUnbilledReceiptSummary } = require('../../src/modules/goodsReceipt/goodsReceipt.status');
 
@@ -13,6 +14,15 @@ beforeAll(() => {
 
 test('a fully prepaid CBD receipt is billed without a second invoice for its zero-value physical line', async () => {
   const site = new Types.ObjectId();
+  const orderId = new Types.ObjectId();
+  const orderItemId = new Types.ObjectId();
+  await PurchaseOrder.collection.insertOne({
+    _id: orderId,
+    site,
+    deleted: false,
+    termSnapshot: { advanceType: 'full' },
+    items: [{ _id: orderItemId, amount: 0, billOnly: false }],
+  });
   const receipt = {
     _id: new Types.ObjectId(),
     site,
@@ -20,13 +30,16 @@ test('a fully prepaid CBD receipt is billed without a second invoice for its zer
     kind: 'GOODS',
     status: 'POSTED',
     transactionNumber: 'FPB-CBD-01',
+    purchaseOrder: orderId,
     items: [
       {
         _id: new Types.ObjectId(),
+        purchaseOrderItem: orderItemId,
         receivedQty: 1,
         billedQty: 1,
         accrualAmount: 0,
-        advanceAmount: 1500000,
+        // A partial receipt can still have 0 allocated advance; old data must be classified without a backfill.
+        advanceAmount: 0,
       },
     ],
   };
