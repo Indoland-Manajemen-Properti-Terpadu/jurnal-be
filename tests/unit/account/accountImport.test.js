@@ -27,6 +27,8 @@ jest.mock('../../../src/config/logger', () => ({ info: jest.fn(), error: jest.fn
 
 const mongoose = require('mongoose').default;
 const XLSX = require('xlsx');
+const ExcelJS = require('exceljs');
+const { createTemplateWorkbook } = require('../../../src/modules/account/account.importTemplate');
 const { Account } = require('../../../src/modules/account/account.model');
 const { Tax } = require('../../../src/modules/tax/tax.model');
 const categories = require('../../../src/modules/categoryAccount/categoryAccount.service');
@@ -97,6 +99,72 @@ test('previews accounts without saving, returning counts and signed approval', a
   expect(receipts.claim).not.toHaveBeenCalled();
   expect(mongoose.startSession).not.toHaveBeenCalled();
   expect(removeFile).toHaveBeenCalledWith(file.path);
+});
+
+test('styled template stays blank and round-trips entered rows with actual Excel line numbers', async () => {
+  const workbook = createTemplateWorkbook([{ categoryID: 'KB', name: 'Kas dan Bank', isDebit: true }]);
+  const bytes = await workbook.xlsx.writeBuffer();
+  const saved = new ExcelJS.Workbook();
+  await saved.xlsx.load(bytes);
+  const sheet = saved.getWorksheet('Account Template');
+  expect(sheet.getCell('A1').font).toMatchObject({ name: 'Calibri', size: 14, bold: true, color: { argb: 'FF1E3A8A' } });
+  expect(sheet.getCell('A4').fill.fgColor.argb).toBe('FF002B7F');
+  expect(sheet.getCell('C4').fill.fgColor.argb).toBe('FF0284C7');
+  expect(sheet.getCell('A5').value).toBe('Account Number *');
+  expect(sheet.getCell('A6').value).toBeNull();
+  expect(sheet.getCell('A6').numFmt).toBe('@');
+  expect(sheet.getCell('A7').fill.fgColor.argb).toBe('FFF8FAFC');
+  expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 5 });
+  expect(sheet.getCell('C6').dataValidation.formulae[0]).toContain("'Category Reference'!");
+  expect(sheet.getCell('D6').dataValidation.formulae).toEqual(['"Ya,Tidak"']);
+  expect(saved.getWorksheet('Reference & Options Guide')).toBeDefined();
+  expect(saved.getWorksheet('Category Reference').getCell('D2').value).toBe('1');
+  readFile.mockReturnValue(bytes);
+  await expect(service.importAccount(file, 'site-a', 'actor')).rejects.toThrow('File belum berisi');
+  input[0].forEach((value, index) => {
+    sheet.getCell(7, index + 1).value = value;
+  });
+  readFile.mockReturnValue(await saved.xlsx.writeBuffer());
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'correctData')[0]).toMatchObject({ accountNumber: '1-19001', rowNumber: 7 });
+  expect(part(preview, 'summary')).toMatchObject({ totalRows: 1, canImport: true });
+});
+
+test('styled template errors and formulas point to the entered row and cannot be approved', async () => {
+  const workbook = createTemplateWorkbook();
+  const sheet = workbook.getWorksheet('Account Template');
+  input[0].forEach((value, index) => {
+    sheet.getCell(6, index + 1).value = value;
+  });
+  sheet.getCell('F6').value = { formula: '1+1', result: 2 };
+  readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'wrongData')[0]).toMatchObject({ item: { rowNumber: 6 }, errorItem: ['desc'] });
+  expect(part(preview, 'wrongMessages').flat()[0]).toContain('Row 6,');
+  expect(part(preview, 'summary')).toMatchObject({ canImport: false, previewToken: null });
+});
+
+test('styled template rejects duplicate headers instead of silently reading the wrong column', async () => {
+  const workbook = createTemplateWorkbook();
+  const sheet = workbook.getWorksheet('Account Template');
+  sheet.getCell('H5').value = 'Account Number';
+  input[0].forEach((value, index) => {
+    sheet.getCell(6, index + 1).value = value;
+  });
+  readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
+  await expect(service.importAccount(file, 'site-a', 'actor')).rejects.toThrow('Kolom ganda');
+});
+
+test('data row limit excludes the styled title and headers', async () => {
+  const rows = Array.from({ length: 5001 }, (_, index) => [`1-${20000 + index}`, `Kas ${index}`, 'KB']);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.aoa_to_sheet([['Title'], [], [], ['Step'], headers, ...rows]),
+    'Account Template'
+  );
+  readFile.mockReturnValue(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }));
+  await expect(service.importAccount(file, 'site-a', 'actor')).rejects.toThrow('Maksimal 5000 baris data');
 });
 
 test.each([

@@ -54,6 +54,7 @@ const {
 const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
+const { createTemplateWorkbook, SHEET_NAME, MAX_IMPORT_ROWS } = require('./account.importTemplate');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 const { JournalTransaction } = journal.model;
@@ -793,21 +794,25 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
     const fileFingerprint = fingerprint(bytes);
     await importBatchService.assertAvailable('ACCOUNT', site, fileFingerprint);
     const workbook = XLSX.read(bytes, { type: 'buffer' });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    if (!sheet || !sheet['!ref'] || XLSX.utils.decode_range(sheet['!ref']).e.r > 5000) {
+    const sheet = workbook.Sheets[SHEET_NAME] || workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet || !sheet['!ref'] || XLSX.utils.decode_range(sheet['!ref']).e.r > MAX_IMPORT_ROWS + 10) {
       throw new ApiError(400, 'File harus berisi data akun, maksimal 5000 baris.');
     }
-    const allRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true });
+    const allRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true, range: 0 });
     // columns are found by header name, so a file with other or reordered columns is not read into the wrong field
-    const { columns, error: headerError } = resolveImportColumns(allRows[0]);
+    const headerIndex = allRows.slice(0, 10).findIndex((row) => {
+      const { columns: found } = resolveImportColumns(row);
+      return ['accountNumber', 'name', 'categoryID'].every((key) => found[key] !== undefined);
+    });
+    const { columns, error: headerError } = resolveImportColumns(allRows[Math.max(0, headerIndex)]);
     if (headerError) throw new ApiError(httpStatus.BAD_REQUEST, headerError);
-    const sheetRows = allRows.slice(1);
+    const sheetRows = allRows.slice(headerIndex + 1);
 
-    // sheet row number is kept (header = row 1) so messages point to the right line; blank lines are skipped
+    // Keep the actual Excel row for both styled and legacy templates; blank lines are skipped.
     const items = sheetRows
       .map((row, i) => ({
         id: i,
-        rowNumber: i + 2,
+        rowNumber: headerIndex + i + 2,
         accountNumber: cellText(cellOf(row, columns, 'accountNumber')),
         name: cellText(cellOf(row, columns, 'name')),
         categoryID: cellText(cellOf(row, columns, 'categoryID')),
@@ -827,6 +832,7 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
           item.desc
       );
     if (!items.length) throw new ApiError(400, 'File belum berisi data akun.');
+    if (items.length > MAX_IMPORT_ROWS) throw new ApiError(400, `Maksimal ${MAX_IMPORT_ROWS} baris data per import.`);
 
     const [siteAccounts, taxes] = await Promise.all([
       Account.find({ site }, 'accountNumber name level category isArchived subAccount')
@@ -1867,73 +1873,12 @@ module.exports.exportAccounts = async (siteId) => {
 };
 
 /**
- * Generate and return a download template for account import as an XLSX buffer,
- * with examples (head, sub, contra) and a sheet that explains every column.
+ * Generate the styled COA workbook with blank input rows, a guide and current category references.
  * @returns {Promise<Buffer>}
  */
 module.exports.downloadImportTemplate = async () => {
   const categories = await CategoryAccount.find({}).setOptions({ autopopulate: false }).sort({ categoryID: 1 }).lean();
-
-  const template = sheetFrom(
-    IMPORT_HEADERS,
-    [
-      ['1-19000', 'Kas dan Bank Proyek', 'KB', 'Tidak', '', 'Akun induk, hanya mengelompokkan sub akun', ''],
-      ['1-19001', 'Kas Besar Proyek', 'KB', 'Tidak', '', '', '1-19000'],
-      ['1-19002', 'Bank BCA Proyek', 'KB', 'Tidak', '', '', '1-19000'],
-      [
-        '1-59001',
-        'Akumulasi Penyusutan Kendaraan Proyek',
-        'AT',
-        'Ya',
-        '',
-        'Akun kontra: saldo normal berlawanan dengan kategori',
-        '',
-      ],
-    ],
-    [20, 40, 14, 20, 28, 40, 20]
-  );
-
-  const guide = sheetFrom(
-    ['Kolom', 'Wajib', 'Keterangan'],
-    [
-      [
-        'Account Number',
-        'Ya',
-        'Nomor akun, unik di seluruh akun, format seperti 1-10000. Angka pertama harus sesuai kategori: 1 aset (KB, AR, PSD, ALL, AT, DA, ALN), 2 kewajiban (AP, KLL, KJP), 3 ekuitas (EKU), 4 pendapatan (PDP), 5 HPP, 6 beban (BOP), 7 pendapatan lainnya (PLN), 8 beban lainnya (BLN).',
-      ],
-      ['Account Name', 'Ya', 'Nama akun, unik.'],
-      ['Category ID', 'Ya', 'Kode kategori (lihat daftar di bawah). Menentukan saldo normal akun.'],
-      ['Is Contra', 'Tidak', 'Ya/Tidak (default Tidak). Akun kontra memiliki saldo normal berlawanan dengan kategorinya.'],
-      ['Default Tax', 'Tidak', 'Nama atau kode pajak dari pengaturan Pajak. Tidak boleh diisi untuk akun induk.'],
-      ['Description', 'Tidak', 'Keterangan akun.'],
-      [
-        'Head Account Number',
-        'Tidak',
-        `Nomor akun induk bila akun ini sub akun. Induk boleh akun yang sudah ada atau baris lain di file (termasuk sub akun, sehingga hierarki bisa bertingkat sampai ${MAX_ACCOUNT_DEPTH} level), harus satu kategori dan belum punya riwayat jurnal. Akun induk tidak dapat diposting transaksi, saldonya adalah total sub akunnya.`,
-      ],
-      ['', '', 'Saldo awal tidak diisi di sini, gunakan menu Saldo Awal.'],
-      [
-        '',
-        '',
-        'Setelah unggah, periksa pratinjau dan perbaiki semua baris tidak valid sebelum menyimpan. File yang sudah berhasil diimport tidak dibuat ulang.',
-      ],
-      [
-        '',
-        '',
-        'Kolom dibaca berdasarkan nama header di baris pertama, bukan urutannya. Kolom lain di luar daftar ini diabaikan.',
-      ],
-      ['', '', ''],
-      ['Category ID', 'Nama Kategori', 'Saldo Normal'],
-      ...categories.map((c) => [c.categoryID, c.name, c.isDebit ? 'Debit' : 'Kredit']),
-    ],
-    [24, 40, 90]
-  );
-
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, template, 'Template');
-  XLSX.utils.book_append_sheet(workbook, guide, 'Petunjuk');
-
-  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+  return createTemplateWorkbook(categories).xlsx.writeBuffer();
 };
 
 /**

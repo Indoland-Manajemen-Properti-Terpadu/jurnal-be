@@ -16,7 +16,10 @@ paths:
   /v1/accounts/import/template:
     get:
       summary: Download the COA Excel template and its guide
-      description: Requires read MENU.GENLEDGER.
+      description: |
+        Requires read MENU.GENLEDGER. Styled Excel workbook with a blank Account Template
+        (headers on row 5, data from row 6), Reference & Options Guide and Category Reference.
+        Examples are on the guide only and are never imported automatically.
       responses:
         '200':
           description: account-import-template.xlsx
@@ -25,7 +28,9 @@ paths:
       summary: Preview COA rows without creating accounts
       description: |
         Requires create MENU.GENLEDGER. Multipart field attachments accepts .xlsx/.xls,
-        maximum 5 MB and 5000 rows. Columns are matched by name; blank rows are ignored.
+        maximum 5 MB and 5000 data rows. Columns are matched by name; blank rows are ignored.
+        Accepts the styled Account Template (headers on row 5) and legacy templates/exports
+        (headers on row 1). rowNumber always refers to the actual Excel row.
         Validates required fields, numeric account code format, category prefix,
         duplicate codes/names, taxes, formulas and parent placement (cycles, depth,
         category, archive, journal history and account references). An invalid parent
