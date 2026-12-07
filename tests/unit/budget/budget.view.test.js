@@ -31,6 +31,91 @@ describe('budget response', () => {
     expect(legacy.lines[0]).not.toHaveProperty('month');
   });
 
+  test('treats a legacy active budget as approved', () => {
+    const view = toView({
+      _id: 'budget-id',
+      year: 2026,
+      name: 'Operasional',
+      status: 'active',
+      lines: [{ account: 'account-id', amounts: [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }],
+    });
+
+    expect(view.status).toBe('APPROVED');
+    expect(view.lines[0]).toEqual({ account: 'account-id', month: 1, amount: 100 });
+  });
+
+  test('returns named submit and approval events for the budget timeline', () => {
+    const view = toView(
+      {
+        _id: 'budget-id',
+        year: 2026,
+        name: 'Operasional',
+        status: 'APPROVED',
+        createdAt: new Date('2026-11-11T00:00:00.000Z'),
+        submittedAt: new Date('2026-11-11T00:10:00.000Z'),
+        submittedBy: 'maker-id',
+        approvalPlan: [{ name: 'Finance', mode: 'ANY', roles: [{ role: 'finance-role', name: 'Finance' }] }],
+        activity: [
+          {
+            type: 'SUBMITTED',
+            at: new Date('2026-11-11T00:10:00.000Z'),
+            actor: 'maker-id',
+            note: 'Catatan penyusunan',
+          },
+          {
+            type: 'APPROVED',
+            at: new Date('2026-11-11T00:20:00.000Z'),
+            actor: 'approver-id',
+            levelName: 'Finance',
+          },
+        ],
+        lines: [],
+      },
+      {
+        actorNames: new Map([
+          ['maker-id', 'Admin Sistem'],
+          ['approver-id', 'Chief Finance'],
+        ]),
+      }
+    );
+
+    expect(view.approvalEvents).toEqual([
+      expect.objectContaining({
+        type: 'SUBMITTED',
+        actorName: 'Admin Sistem',
+        note: 'Catatan penyusunan',
+      }),
+      expect.objectContaining({ type: 'APPROVED', actorName: 'Chief Finance', levelName: 'Finance' }),
+    ]);
+  });
+
+  test('shows factual created and approved events for older active budgets without an approval log', () => {
+    const view = toView(
+      {
+        _id: 'budget-id',
+        year: 2026,
+        name: 'Operasional',
+        status: 'active',
+        createdAt: new Date('2026-11-10T00:00:00.000Z'),
+        updatedAt: new Date('2026-11-11T00:00:00.000Z'),
+        createdBy: 'maker-id',
+        updatedBy: 'approver-id',
+        lines: [],
+      },
+      {
+        actorNames: new Map([
+          ['maker-id', 'Admin Sistem'],
+          ['approver-id', 'Superadmin'],
+        ]),
+      }
+    );
+
+    expect(view.approvalEvents).toEqual([
+      expect.objectContaining({ type: 'CREATED', actorName: 'Admin Sistem' }),
+      expect.objectContaining({ type: 'APPROVED', actorName: 'Superadmin' }),
+    ]);
+  });
+
   test('serializes a newly created Mongoose document', () => {
     const id = new mongoose.Types.ObjectId();
     const doc = new Budget({

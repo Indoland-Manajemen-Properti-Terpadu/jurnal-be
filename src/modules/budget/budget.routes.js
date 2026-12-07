@@ -18,5 +18,33 @@ router.get(
   controller.evidence
 );
 router.get('/:year', auth(), menuAccess(MENU.BUDGET, ACCESS_METHOD.READ), validate(validations.get), controller.get);
+router.get(
+  '/:year/export/:format',
+  auth(),
+  menuAccess(MENU.BUDGET, ACCESS_METHOD.READ),
+  validate(validations.export),
+  controller.export
+);
 router.put('/:year', auth(), menuAccess(MENU.BUDGET, ACCESS_METHOD.UPDATE), validate(validations.update), controller.update);
+router.post(
+  '/:year/submit',
+  auth(),
+  menuAccess(MENU.BUDGET, ACCESS_METHOD.UPDATE),
+  validate(validations.get),
+  controller.submit
+);
+router.post(
+  '/:year/approve',
+  auth(),
+  menuAccess(MENU.BUDGET_APPROVAL, ACCESS_METHOD.UPDATE),
+  validate(validations.approve),
+  controller.approve
+);
+router.post(
+  '/:year/reject',
+  auth(),
+  menuAccess(MENU.BUDGET_APPROVAL, ACCESS_METHOD.UPDATE),
+  validate(validations.reject),
+  controller.reject
+);
 module.exports = router;

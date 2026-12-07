@@ -22,6 +22,19 @@ const APPROVAL_MODE = {
  * - `includeCustomHolders`: false for a new approval step with no previous menu-based approvers.
  */
 const APPROVAL_STEPS = {
+  BUDGET: {
+    key: 'BUDGET',
+    feature: 'BUDGET',
+    label: 'Persetujuan anggaran tahunan dan revisi',
+    menuId: MENU.BUDGET_APPROVAL,
+    parentMenuId: MENU.BUDGET,
+    supportsAmount: false,
+    includeCustomHolders: false,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
   PURCHASE_REQUEST_VERIFY: {
     key: 'PURCHASE_REQUEST_VERIFY',
     feature: 'PURCHASE',

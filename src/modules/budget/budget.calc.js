@@ -30,6 +30,11 @@ const buildRows = (lines, accounts, totals, precision, roundMoney) =>
     const actual = roundMoney(computeBalance(posting.debit, posting.credit, account), precision);
     const planned = fromUnits(line.amountUnits);
     const variance = roundMoney(isRevenue ? actual - planned : planned - actual, precision);
+    let condition = 'ON_TRACK';
+    if (line.unplanned && actual !== 0) condition = 'OUTSIDE_BUDGET';
+    else if (isRevenue && actual < planned) condition = 'BELOW_TARGET';
+    else if (!isRevenue && planned > 0 && actual > planned) condition = 'OVER_BUDGET';
+    else if (!isRevenue && planned > 0 && actual >= planned * 0.9) condition = 'NEAR_LIMIT';
     return {
       account: String(line.account),
       accountNumber: account.accountNumber,
@@ -40,7 +45,9 @@ const buildRows = (lines, accounts, totals, precision, roundMoney) =>
       actual,
       variance,
       utilizationPercent: planned > 0 ? Math.round((actual / planned) * 100) : null,
-      warning: !isRevenue && planned > 0 && actual >= planned * 0.8,
+      warning: !isRevenue && planned > 0 && actual >= planned * 0.9,
+      unplanned: Boolean(line.unplanned),
+      condition,
     };
   });
 
