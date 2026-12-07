@@ -29,6 +29,17 @@ const data = [
     enabled: ['c', 'r', 'u'],
   },
   {
+    menuId: MENU.BUDGET_APPROVAL,
+    parentMenuId: MENU.BUDGET,
+    name: 'Persetujuan Anggaran',
+    description: 'Memutuskan pengajuan anggaran tahunan dan revisinya sesuai tingkat pada Alur Persetujuan.',
+    actions: {
+      read: 'Melihat anggaran yang menunggu keputusan.',
+      update: 'Menyetujui atau menolak anggaran pada tingkat yang sedang menunggu.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.GENLEDGER,
     name: 'General Ledger',
     description:

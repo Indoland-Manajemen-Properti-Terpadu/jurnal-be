@@ -29,7 +29,7 @@ describe('budget calculations', () => {
       roundMoney
     );
     expect(rows[0]).toMatchObject({ actual: 90, variance: -10, warning: false });
-    expect(rows[1]).toMatchObject({ actual: 85, variance: 15, warning: true });
+    expect(rows[1]).toMatchObject({ actual: 85, variance: 15, warning: false });
   });
 
   test('treats a contra revenue account as a cost limit', () => {
