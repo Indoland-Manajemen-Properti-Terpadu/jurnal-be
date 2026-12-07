@@ -2,8 +2,12 @@ jest.mock('../../../src/modules/budget/budget.model', () => ({
   Budget: { findOne: jest.fn() },
 }));
 jest.mock('../../../src/modules/approval/approval.service', () => ({ getPlanFor: jest.fn() }));
+jest.mock('../../../src/models/user.model', () => ({ User: { find: jest.fn() } }));
+jest.mock('../../../src/modules/setting/setting.service', () => ({ getDecimalPrecision: jest.fn() }));
 
 const { Budget } = require('../../../src/modules/budget/budget.model');
+const { User } = require('../../../src/models/user.model');
+const settingService = require('../../../src/modules/setting/setting.service');
 const approvalService = require('../../../src/modules/approval/approval.service');
 const service = require('../../../src/modules/budget/budget.service');
 
@@ -30,6 +34,37 @@ const returnBudget = (doc) => {
 
 describe('budget approval permissions', () => {
   afterEach(() => jest.clearAllMocks());
+
+  test('detail names active approvers from the same site without changing decision rights', async () => {
+    const site = '507f1f77bcf86cd799439011';
+    const doc = waitingBudget();
+    Budget.findOne.mockReturnValue({ setOptions: () => ({ lean: () => Promise.resolve(doc) }) });
+    settingService.getDecimalPrecision.mockResolvedValue(2);
+    User.find.mockImplementation((filter) => ({
+      setOptions: () => ({
+        select: () => ({
+          lean: () =>
+            Promise.resolve(
+              filter.accessRole
+                ? [{ name: 'Hendra Wijaya', accessRole: ['finance-role'] }]
+                : [{ _id: 'maker', name: 'Pengaju' }]
+            ),
+        }),
+      }),
+    }));
+
+    const result = await service.get(site, 2026, { id: 'reader', accessRole: [] });
+
+    expect(result.pendingApprovers[0].assignees).toEqual(['Hendra Wijaya']);
+    expect(result.canDecide).toBe(false);
+    expect(User.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        site: expect.anything(),
+        isActive: { $ne: false },
+        accessRole: { $in: ['finance-role'] },
+      })
+    );
+  });
 
   test('Super Admin can approve their own budget without being selected for the role', async () => {
     const doc = waitingBudget('root');
