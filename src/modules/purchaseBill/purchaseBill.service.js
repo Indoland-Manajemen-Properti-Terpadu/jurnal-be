@@ -64,6 +64,7 @@ const { Tax } = require('../tax/tax.model');
 const { PurchaseOrderPriceChange } = require('../purchaseOrder/purchaseOrderPriceChange.model');
 const { postPriceAdjustmentEntries } = require('../purchaseOrder/purchaseOrder.priceChange');
 const { advanceOnlyPriceChangeEligible } = require('../purchaseOrder/purchaseOrder.priceChangeEligibility');
+const { cbdBillDisplayOf } = require('../purchaseOrder/purchaseOrder.cbdPresentation');
 const { accrualToClear } = require('./purchaseBill.accrual');
 const { planAdvanceApplications } = require('./purchaseBill.advanceApplication');
 const { paymentStagesForLines } = require('../purchase/paymentStage');
@@ -1138,15 +1139,19 @@ const priceOf = (poItem, rateOf) =>
     : {};
 
 /** Open lines of an order that match `which`, with their prices. */
-const openOrderLines = (order, rateOf, which) =>
+const openOrderLines = (order, rateOf, which, precision) =>
   order.items
     .filter(which)
-    .map((i) => ({
-      ...(i.toJSON ? i.toJSON() : i),
-      ...priceOf(i, rateOf),
-      purchaseOrder: order._id,
-      open: qty(i.quantity - i.billedQty),
-    }))
+    .map((i) => {
+      const displayItem = cbdBillDisplayOf(order, i, precision);
+      return {
+        ...(i.toJSON ? i.toJSON() : i),
+        ...priceOf(i, rateOf),
+        purchaseOrder: order._id,
+        open: qty(i.quantity - i.billedQty),
+        ...(displayItem ? { displayItem } : {}),
+      };
+    })
     .filter((i) => i.open > 0);
 
 /**
@@ -1156,6 +1161,7 @@ const openOrderLines = (order, rateOf, which) =>
  * other orders of its vendor and term that may be billed with it.
  */
 const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
+  const precision = await getDecimalPrecision(site);
   const filter = { site };
   if (vendor) filter.vendor = vendor;
   let picked = null;
@@ -1200,7 +1206,7 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
           isPriceIncludeTax: !!(order && order.isPriceIncludeTax),
           lines,
           // bill-only lines of the order (shipping, down payment line) that can be added to this bill
-          orderLines: order ? openOrderLines(order, rateOf, (i) => isBillOnly(i)) : [],
+          orderLines: order ? openOrderLines(order, rateOf, (i) => isBillOnly(i), precision) : [],
         };
       })
       .filter((r) => r.lines.length > 0);
@@ -1225,7 +1231,7 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
       termName: (o.termSnapshot && o.termSnapshot.name) || '',
       ...sourceTermOf(o.termSnapshot, { description: descriptionOf(o.termSnapshot) }),
       isPriceIncludeTax: !!o.isPriceIncludeTax,
-      lines: openOrderLines(o, rateOf, (i) => o.withReceipt === false || isBillOnly(i)),
+      lines: openOrderLines(o, rateOf, (i) => o.withReceipt === false || isBillOnly(i), precision),
       selected: !!picked && String(o._id) === String(picked._id),
       advanceOnlyPriceChangeEligible: advanceOnlyPriceChangeEligible(o),
     }))

@@ -42,6 +42,42 @@ describe('initialsOf', () => {
 });
 
 describe('buildPurchaseOrderHtml', () => {
+  test('a CBD PO prints the physical item once at its contracted unit price', () => {
+    const html = buildPurchaseOrderHtml({
+      order: {
+        ...order,
+        termSnapshot: { name: 'CBD', advanceType: 'full' },
+        items: [
+          {
+            id: 'advance-1',
+            requestItem: 'request-1',
+            description: 'Kertas — Uang muka 100%',
+            quantity: 1,
+            unitPrice: 805000,
+            amount: 805000,
+            billOnly: true,
+            schedule: { kind: 'ADVANCE' },
+          },
+          {
+            id: 'physical-1',
+            requestItem: 'request-1',
+            description: 'Kertas',
+            quantity: 35,
+            unit: { name: 'pack' },
+            unitPrice: 0,
+            amount: 0,
+            schedule: { kind: 'FULL' },
+          },
+        ],
+      },
+      precision: 0,
+    });
+    expect(html).not.toContain('Uang muka 100%');
+    expect(html).toContain('>35<');
+    expect(html).toContain('Rp 23.000');
+    expect(html).toContain('Rp 805.000');
+  });
+
   test('a PO shows the company, the vendor, the warehouse it goes to, the lines, the total in words and escapes data', () => {
     const html = buildPurchaseOrderHtml({
       order,

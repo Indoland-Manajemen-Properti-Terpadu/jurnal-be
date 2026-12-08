@@ -8,6 +8,7 @@
  */
 const L = require('../purchase/purchase.pdfLayout');
 const { terbilang } = require('../../utils/terbilang');
+const { commercialItemsOf } = require('./purchaseOrder.cbdPresentation');
 
 const { escapeHtml, longDate, qty, initialsOf } = L;
 
@@ -94,7 +95,7 @@ const buildPurchaseOrderHtml = ({
   const money = L.moneyOf(precision);
   const isService = !!order.isService;
   const docLabel = isService ? 'SPK' : 'PO';
-  const items = order.items || [];
+  const items = commercialItemsOf(order, precision);
   const dpp = (order.subtotal || 0) - (order.discountAmount || 0);
   const companyName = company.name || 'Perusahaan';
   const snapshot = order.termSnapshot;

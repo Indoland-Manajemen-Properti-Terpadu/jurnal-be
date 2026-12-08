@@ -42,6 +42,7 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const { paymentStagesForOrder } = require('../purchase/paymentStage');
+const { commercialItemsOf } = require('./purchaseOrder.cbdPresentation');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount', 'expectedDate'];
 
@@ -275,6 +276,8 @@ const toView = async (doc, site, actor) => {
     advanceOnlyPriceChangeEligible: advanceOnlyPriceChangeEligible(doc),
     ...approvalView(doc, canApprove ? actor : null, { segregation }),
     items,
+    // CBD's accounting advance and physical lines are one contracted item on screen.
+    commercialItems: commercialItemsOf(doc, summary.precision),
     activityLog,
     priceChangeHistory,
     pendingPriceChange:
