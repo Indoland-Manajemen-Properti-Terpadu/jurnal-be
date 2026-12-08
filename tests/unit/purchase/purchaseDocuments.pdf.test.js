@@ -283,6 +283,7 @@ describe('payment voucher PDF', () => {
         paidAt: '2026-12-03',
         status: 'PAID',
         totalAmount: 100000,
+        adminFee: 2500,
         paymentMethod: { name: 'Transfer bank' },
         referenceNumber: 'TRX-1',
       },
@@ -300,6 +301,9 @@ describe('payment voucher PDF', () => {
     expect(html).toContain('Transfer bank');
     expect(html).toContain('1-10600 · Bank Operasional');
     expect(html).toContain('BCA · 123 · a.n. PT Alfa');
+    expect(html).toContain('Biaya admin');
+    expect(html).toContain('Total keluar rekening');
+    expect(html).toContain('Rp 102.500');
     expect(html).toContain('Disetujui oleh');
     expect(html).toContain('Dibayar oleh');
   });

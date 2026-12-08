@@ -178,7 +178,7 @@ Kelima daftar mengembalikan `data.summary` untuk kartu. `data.totalResults` teta
 - PO: `payableAmount` (hutang ke vendor), `billedAmount`, `advance { amount, requested, paid, used, available }`.
 - Faktur: `heldAmount` (sudah diajukan di payment request berjalan) dan `requestableAmount`. Sumber faktur (`/purchase-bills/sources`) menyertakan harga, pajak (`taxRate`), diskon per unit, dan untuk sumber penerimaan juga `orderLines` (baris tambahan PO seperti ongkir).
 - Filter faktur `displayStatus` berlaku untuk semua nilai (DRAFT/UNPAID/OVERDUE/PAID/VOID); retur menerima `startDate`/`endDate`.
-- PV: `adminFee` bisa diisi saat bayar (default dari metode pembayaran).
+- PV: `adminFee` bisa diisi saat bayar (default dari metode pembayaran). Biaya ini tidak dimasukkan ke PR; jurnal saat bayar mendebit akun `admin_fee_expense` dari Pemetaan Akun dan mengkredit rekening sumber sebesar pembayaran vendor ditambah biaya admin.
 - Penerimaan dan retur menerima `warehouse` (penerimaan default ke gudang PO). FPB menambah stok produk berstok di gudang itu, dan void FPB membaliknya (modul stok, PRO-102).
 
 ## 8. Endpoint

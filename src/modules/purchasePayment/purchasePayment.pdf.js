@@ -72,6 +72,7 @@ const buildPaymentVoucherHtml = ({
     <div>${L.sumRows([
       ['Total dibayar', money(payment.totalAmount)],
       ...(payment.adminFee > 0 ? [['Biaya admin', money(payment.adminFee)]] : []),
+      ...(payment.adminFee > 0 ? [['Total keluar rekening', money(payment.totalAmount + payment.adminFee)]] : []),
     ])}</div>
   </div>
   ${L.signatures(signatures, { compact: true })}

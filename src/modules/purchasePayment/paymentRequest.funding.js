@@ -42,12 +42,12 @@ const fundingSummary = (account, amount, precision) => {
   };
 };
 
-const assertFundingAvailable = (account, amount, precision) => {
+const assertFundingAvailable = (account, amount, precision, documentName = 'payment request') => {
   const summary = fundingSummary(account, amount, precision);
   if (!summary.sufficient) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      `Saldo ${account.accountNumber} - ${account.name} kurang ${summary.shortage} untuk payment request ini. Catat transfer dana terlebih dahulu`
+      `Saldo ${account.accountNumber} - ${account.name} kurang ${summary.shortage} untuk ${documentName} ini. Catat transfer dana terlebih dahulu`
     );
   }
   return summary;

@@ -255,7 +255,7 @@ describe('payment journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
-  test('ignores a legacy fee when constructing the voucher journal', () => {
+  test('debits mapped bank fee expense and credits bank for vendor amount plus fee', () => {
     const lines = buildPaymentJournalLines({
       payables: [{ account: 'AP', amount: 100000 }],
       depositAccount: 'BANK',
@@ -263,16 +263,20 @@ describe('payment journal', () => {
       feeAmount: 2500,
       description: 'Bayar',
     });
-    expect(lines).toHaveLength(2);
-    expect(line(lines, 'BANK')).toMatchObject({ debit: 0, credit: 100000 });
+    expect(line(lines, 'FEE')).toMatchObject({ debit: 2500, credit: 0 });
+    expect(line(lines, 'BANK')).toMatchObject({ debit: 0, credit: 102500 });
+    expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
-  test('accepts but strips the legacy adminFee request field', () => {
+  test('keeps the fee entered on Pay PV and does not accept it on a PR', () => {
     // eslint-disable-next-line global-require
     const { payPurchasePayment } = require('../../../src/modules/purchasePayment/purchasePayment.validations');
     const { error, value } = payPurchasePayment.body.validate({ adminFee: 2500 });
     expect(error).toBeUndefined();
-    expect(value).not.toHaveProperty('adminFee');
+    expect(value.adminFee).toBe(2500);
+    // eslint-disable-next-line global-require
+    const { createPaymentRequest } = require('../../../src/modules/purchasePayment/paymentRequest.validations');
+    expect(createPaymentRequest.body.describe().keys).not.toHaveProperty('adminFee');
   });
 });
 

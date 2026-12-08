@@ -29,7 +29,8 @@ const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { journalsOf } = require('../purchase/purchase.journals');
 const { paymentStagesForLines, paymentStagesForOrder } = require('../purchase/paymentStage');
-const { getFundingAccount } = require('./paymentRequest.funding');
+const { getFundingAccount, assertFundingAvailable } = require('./paymentRequest.funding');
+const { getDecimalPrecision } = require('../setting/setting.service');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'];
 
@@ -462,6 +463,20 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       idOf(doc.depositAccount) ||
       idOf(method && method.defaultAccount) ||
       (await common.getMappedAccount(site, 'default_deposit_account'));
+    // The cashier enters this on Pay PV; a payment method may provide the initial fee.
+    const adminFee = data.adminFee === undefined ? round((method && method.adminFee) || 0, 2) : round(data.adminFee, 2);
+    const feeAccount = adminFee > 0 ? await common.getMappedAccount(site, 'admin_fee_expense') : null;
+    if (feeAccount) {
+      await common.assertAccountInSite(feeAccount, site);
+      await assertPostableAccounts([feeAccount]);
+    }
+    const bankAccount = await getFundingAccount(depositAccount, site, session);
+    assertFundingAvailable(
+      bankAccount,
+      round(doc.totalAmount + adminFee, 2),
+      await getDecimalPrecision(site),
+      'payment voucher'
+    );
     const vendor = await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
     const fallbackPayable =
       idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
@@ -481,6 +496,8 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       transactionDetail = buildPaymentJournalLines({
         payables,
         depositAccount,
+        feeAccount,
+        feeAmount: adminFee,
         description,
       });
     } catch (error) {
@@ -514,7 +531,7 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
 
     Object.assign(doc, {
       depositAccount,
-      adminFee: 0,
+      adminFee,
       journalTransaction: journal._id,
       status: PAYMENT_STATUS.PAID,
       paidAt,
