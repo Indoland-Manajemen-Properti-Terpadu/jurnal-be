@@ -49,6 +49,7 @@ const ExpenseModule = require('../../modules/expense');
 const BudgetModule = require('../../modules/budget');
 const PurchaseReturnModule = require('../../modules/purchaseReturn');
 const PurchaseDashboardModule = require('../../modules/purchaseDashboard');
+const purchaseSignatureRoutes = require('../../modules/purchase/purchaseSignature.routes');
 const ApprovalModule = require('../../modules/approval');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 const BackupModule = require('../../modules/backup');
@@ -263,6 +264,10 @@ const defaultRoutes = [
   {
     path: '/purchase-dashboard',
     route: PurchaseDashboardModule.routes,
+  },
+  {
+    path: '/purchase-signatures',
+    route: purchaseSignatureRoutes,
   },
   {
     path: '/approval-rules',

@@ -206,18 +206,18 @@ const grand = (label, value) =>
 
 /**
  * The signatures, in as many columns as given.
- * @param {Array<{caption: string, name?: string, title?: string, at?: Date, action?: string, qr?: string}>} people
+ * @param {Array<{caption: string, name?: string, title?: string, at?: Date, action?: string, qr?: string, verificationUrl?: string}>} people
  */
 const signatures = (people, { compact = false } = {}) =>
   `<div class="signs${compact ? ' compact' : ''}" style="grid-template-columns: repeat(${people.length}, 1fr)">${people
     .map(
-      ({ caption, name, title, at, action, qr }) => `<div>
+      ({ caption, name, title, at, action, qr, verificationUrl }) => `<div>
       <div class="cap">${escapeHtml(caption)}</div>
       ${
         qr
-          ? `<div class="sign-proof"><img class="sign-qr" src="${escapeHtml(
+          ? `<div class="sign-proof"><a href="${escapeHtml(verificationUrl || '')}"><img class="sign-qr" src="${escapeHtml(
               qr
-            )}" alt="QR tanda tangan elektronik"><div class="sign-action">${escapeHtml(
+            )}" alt="QR verifikasi tanda tangan elektronik"></a><div class="sign-action">${escapeHtml(
               action || ''
             )}<br>secara elektronik<br>${escapeHtml(
               moment.tz(at, APP_TIMEZONE).locale('id').format('D MMM YYYY, HH:mm [WIB]')

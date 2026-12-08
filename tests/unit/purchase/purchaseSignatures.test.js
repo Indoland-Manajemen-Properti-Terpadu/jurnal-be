@@ -1,5 +1,7 @@
 const { approvalSlots, withSignatureQrs } = require('../../../src/modules/purchase/purchase.signatures');
 const L = require('../../../src/modules/purchase/purchase.pdfLayout');
+const { readProof } = require('../../../src/modules/purchase/purchase.signatureProof');
+const config = require('../../../src/config/config');
 
 describe('purchase PDF electronic signatures', () => {
   test('uses the saved approval levels and only signs recorded actions', async () => {
@@ -8,14 +10,26 @@ describe('purchase PDF electronic signatures', () => {
       approvalPlan: [{ name: 'Chief Finance' }, { name: 'Building Manager' }],
       approvals: [{ level: 0, by: 'u1', at: '2026-12-08T10:00:00.000Z' }],
     };
-    const people = await withSignatureQrs('FPPBJ/2026/12/0001', approvalSlots(doc, users));
+    const people = await withSignatureQrs('FPPBJ/2026/12/0001', approvalSlots(doc, users), 'https://acc.proapps.id');
     expect(people).toHaveLength(2);
     expect(people[0]).toMatchObject({ name: 'Raga', title: 'Chief Finance', action: 'Disetujui' });
     expect(people[0].qr).toMatch(/^data:image\/png;base64,/);
+    expect(people[0].verificationUrl).toMatch(/^https:\/\/acc\.proapps\.id\/verify\/purchase-signature\/v1\./);
+    expect(people[0].verificationUrl).not.toContain('Raga');
+    const token = people[0].verificationUrl.split('/').pop();
+    expect(readProof(token, config.jwt.secret)).toMatchObject({
+      number: 'FPPBJ/2026/12/0001',
+      action: 'Disetujui',
+      name: 'Raga',
+      title: 'Chief Finance',
+      at: '8 Des 2026, 17:00 WIB',
+    });
+    expect(readProof(`${token.slice(0, -1)}x`, config.jwt.secret)).toBeNull();
     expect(people[1]).toMatchObject({ title: 'Building Manager' });
     expect(people[1].qr).toBeUndefined();
     const html = L.signatures(people);
     expect(html).toContain('secara elektronik');
+    expect(html).toContain('href="https://acc.proapps.id/verify/purchase-signature/');
     expect(html).toContain('8 Des 2026, 17:00 WIB');
     expect(html).toContain('Building Manager');
   });

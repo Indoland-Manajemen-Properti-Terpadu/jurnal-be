@@ -22,6 +22,7 @@ const PUBLIC_ROUTES = {
   'POST /v1/auth/send-verification-email': 'logged-in user, own account',
   'POST /v1/auth/verify-email': 'public: needs a verification token',
   'GET /v1/sales/public/:linkToken': 'public: invoice link shared with customers',
+  'GET /v1/purchase-signatures/:token': 'public: encrypted, authenticated QR proof for one purchase document signature',
   'GET /v1/petty-cash/attachments/:attachmentId/file': 'public: short-lived HMAC-signed URL issued to an authorised user',
   'GET /v1/users/me': 'logged-in user, own profile',
   'GET /v1/users/me/permissions': 'logged-in user, own permissions',

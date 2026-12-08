@@ -1,5 +1,7 @@
 const moment = require('moment-timezone');
 const QRCode = require('qrcode');
+const config = require('../../config/config');
+const { createProof } = require('./purchase.signatureProof');
 
 const idOf = (value) => String((value && value._id) || value || '');
 const pick = (users, id) => users.get(idOf(id));
@@ -30,15 +32,21 @@ const approvalSlots = (doc, users, caption = 'Disetujui oleh', action = 'Disetuj
   });
 };
 
-/** A QR carries the recorded document, action, actor, title and local timestamp. Pending slots remain blank. */
-const withSignatureQrs = async (number, people) =>
+/** A QR opens the public verification page; pending slots remain blank. */
+const withSignatureQrs = async (number, people, baseUrl = config.appBaseUrl) =>
   Promise.all(
     people.map(async (person) => {
       if (!person.at || !person.name) return person;
       const at = moment.tz(person.at, 'Asia/Jakarta').locale('id').format('D MMM YYYY, HH:mm [WIB]');
-      const content = [number, person.action || person.caption, person.name, person.title || '-', at].join('\n');
-      const qr = await QRCode.toDataURL(content, { errorCorrectionLevel: 'M', margin: 1, width: 256 });
-      return { ...person, qr };
+      const origin = baseUrl || (config.env === 'production' ? '' : 'http://localhost:5173');
+      if (!origin) throw new Error('APP_BASE_URL wajib diatur untuk QR verifikasi dokumen pembelian');
+      const proof = createProof(
+        { number, action: person.action || person.caption, name: person.name, title: person.title || '', at },
+        config.jwt.secret
+      );
+      const verificationUrl = `${origin.replace(/\/+$/, '')}/verify/purchase-signature/${proof}`;
+      const qr = await QRCode.toDataURL(verificationUrl, { errorCorrectionLevel: 'M', margin: 1, width: 256 });
+      return { ...person, qr, verificationUrl };
     })
   );
 
