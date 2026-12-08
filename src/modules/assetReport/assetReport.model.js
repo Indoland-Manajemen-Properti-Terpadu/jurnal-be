@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { toJSON } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { REPORT_STATUS, REPORT_TYPE, REPORT_DOCUMENT_SOURCE } = require('./assetReport.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 // the asset as it was when the report was made, so the document does not change after the asset does
 const snapshotSchema = mongoose.Schema(
@@ -88,6 +89,11 @@ const assetReportCounterSchema = mongoose.Schema({
   seq: { type: Number, default: 0 },
 });
 
+assetReportSchema.plugin(approvalNotifyPlugin, {
+  label: 'Laporan aset',
+  numberField: 'number',
+  link: (d) => `/asset-reports/${d.id}`,
+});
 const AssetReport = mongoose.model('AssetReport', assetReportSchema);
 const AssetReportCounter = mongoose.model('AssetReportCounter', assetReportCounterSchema);
 

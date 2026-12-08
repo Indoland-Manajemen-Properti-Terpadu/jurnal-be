@@ -26,6 +26,11 @@ const PUBLIC_ROUTES = {
   'GET /v1/users/me': 'logged-in user, own profile',
   'GET /v1/users/me/permissions': 'logged-in user, own permissions',
   'POST /v1/users/me/password': 'logged-in user, own password',
+  'GET /v1/notifications': 'logged-in user, own notifications',
+  'GET /v1/notifications/unread-count': 'logged-in user, own notifications',
+  'POST /v1/notifications/test': 'logged-in user, sample notification to self (not mounted in production)',
+  'PATCH /v1/notifications/read-all': 'logged-in user, own notifications',
+  'PATCH /v1/notifications/:notificationId/read': 'logged-in user, own notifications',
 };
 
 const methodsOf = (route) =>

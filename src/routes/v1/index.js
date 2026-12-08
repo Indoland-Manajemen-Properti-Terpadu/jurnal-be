@@ -53,6 +53,7 @@ const ApprovalModule = require('../../modules/approval');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 const BackupModule = require('../../modules/backup');
 const PettyCashModule = require('../../modules/pettyCash');
+const NotificationModule = require('../../modules/notification');
 
 const router = express.Router();
 
@@ -160,6 +161,10 @@ const defaultRoutes = [
   {
     path: '/reports',
     route: CashFlowModule.routes,
+  },
+  {
+    path: '/notifications',
+    route: NotificationModule.routes,
   },
   {
     path: '/tags',

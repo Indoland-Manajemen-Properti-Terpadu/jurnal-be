@@ -9,6 +9,7 @@ const {
   PROCUREMENT_STATUS,
   PROCUREMENT_REJECT_KIND,
 } = require('./purchaseRequest.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
@@ -188,6 +189,11 @@ purchaseRequestSchema.pre('countDocuments', function () {
   this.where({ deleted: false });
 });
 
+purchaseRequestSchema.plugin(approvalNotifyPlugin, {
+  label: 'Permintaan pembelian',
+  numberField: 'transactionNumber',
+  link: (d) => `/purchase/requests/${d.id}`,
+});
 const PurchaseRequest = mongoose.model('PurchaseRequest', purchaseRequestSchema);
 
 module.exports = { PurchaseRequest, purchaseRequestSchema };

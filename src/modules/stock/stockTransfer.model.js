@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
 const { TRANSFER_STATUS } = require('./stock.constant');
 const { approvalFields } = require('../approval/approval.fields');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const transferItemSchema = mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true, autopopulate: false },
@@ -46,6 +47,11 @@ stockTransferSchema.plugin(toJSON);
 stockTransferSchema.plugin(paginate);
 stockTransferSchema.plugin(mongooseDelete, { deletedAt: true });
 
+stockTransferSchema.plugin(approvalNotifyPlugin, {
+  label: 'Pindah barang',
+  numberField: 'transactionNumber',
+  link: (d) => `/stock/transfers/${d.id}`,
+});
 const StockTransfer = mongoose.model('StockTransfer', stockTransferSchema);
 
 module.exports = { StockTransfer, stockTransferSchema };

@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { GR_STATUS, GR_KIND } = require('./goodsReceipt.constant');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const receiptItemSchema = mongoose.Schema({
   // the PO item that was received
@@ -77,6 +78,11 @@ goodsReceiptSchema.pre('countDocuments', function () {
   this.where({ deleted: false });
 });
 
+goodsReceiptSchema.plugin(approvalNotifyPlugin, {
+  label: 'Penerimaan barang',
+  numberField: 'transactionNumber',
+  link: (d) => `/purchase/receipts/${d.id}`,
+});
 const GoodsReceipt = mongoose.model('GoodsReceipt', goodsReceiptSchema);
 
 module.exports = { GoodsReceipt, goodsReceiptSchema };
