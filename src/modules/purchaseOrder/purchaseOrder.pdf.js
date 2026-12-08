@@ -142,7 +142,7 @@ const buildPurchaseOrderHtml = ({
         <td class="r">${escapeHtml(qty(item.quantity))}</td>
         <td class="nowrap">${escapeHtml(unitOf(item))}</td>
         <td class="r">${escapeHtml(money(item.unitPrice))}</td>
-        <td class="r strong">${escapeHtml(money(item.quantity * item.unitPrice))}</td>
+        <td class="r strong">${escapeHtml(money(item.amount == null ? item.quantity * item.unitPrice : item.amount))}</td>
       </tr>`
     )
     .join('');

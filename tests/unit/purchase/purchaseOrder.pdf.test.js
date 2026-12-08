@@ -78,6 +78,22 @@ describe('buildPurchaseOrderHtml', () => {
     expect(html).toContain('Rp 805.000');
   });
 
+  test('CBD line total uses the stored amount when the displayed unit price is rounded', () => {
+    const html = buildPurchaseOrderHtml({
+      order: {
+        ...order,
+        termSnapshot: { name: 'CBD', advanceType: 'full' },
+        items: [
+          { id: 'a', requestItem: 'r', quantity: 1, unitPrice: 100, amount: 100, schedule: { kind: 'ADVANCE' } },
+          { id: 'p', requestItem: 'r', description: 'Barang', quantity: 3, unitPrice: 0, amount: 0 },
+        ],
+      },
+      precision: 2,
+    });
+    expect(html).toContain('Rp 33,33');
+    expect(html).toContain('<td class="r strong">Rp 100,00</td>');
+  });
+
   test('a PO shows the company, the vendor, the warehouse it goes to, the lines, the total in words and escapes data', () => {
     const html = buildPurchaseOrderHtml({
       order,
