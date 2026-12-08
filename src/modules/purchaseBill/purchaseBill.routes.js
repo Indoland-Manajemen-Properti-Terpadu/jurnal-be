@@ -22,10 +22,20 @@ const create = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
 const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
 const report = [auth(), menuAccess(MENU.PURCHASE_REPORT, ACCESS_METHOD.READ)];
+// releasing the retention pays out held money, so it has its own permission
+const releaseCreate = [auth(), menuAccess(MENU.PURCHASE_RETENTION_RELEASE, ACCESS_METHOD.CREATE)];
+// the reminders are for whoever works the bills or reads the payables report
+const retentionTasks = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_REPORT], ACCESS_METHOD.READ)];
 // credit moves money between accounts, so it follows the payment permission
 const creditRead = [auth(), menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_PAYMENT], ACCESS_METHOD.READ)];
 const creditApply = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.CREATE)];
 const creditUndo = [auth(), menuAccess(MENU.PURCHASE_PAYMENT, ACCESS_METHOD.DELETE)];
+const expenseRead = [auth(), menuAccess.any([MENU.EXPENSE, MENU.EXPENSE_APPROVAL], ACCESS_METHOD.READ)];
+const expenseCreate = [auth(), menuAccess(MENU.EXPENSE, ACCESS_METHOD.CREATE)];
+const expenseUpdate = [auth(), menuAccess(MENU.EXPENSE, ACCESS_METHOD.UPDATE)];
+// Create rights are the expense authoring right; the service limits pre-posting cancellation to maker/Accounting.
+const expenseCancel = [auth(), menuAccess(MENU.EXPENSE, ACCESS_METHOD.CREATE)];
+const expenseDecide = [auth(), menuAccess(MENU.EXPENSE_APPROVAL, ACCESS_METHOD.UPDATE)];
 
 router
   .route('/')
@@ -37,6 +47,56 @@ router.post('/preview', ...create, validate(validation.previewPurchaseBill), con
 router.get('/sources', ...read, validate(validation.getBillableSources), controller.getBillableSources);
 router.get('/vendor-credits', ...creditRead, validate(validation.getVendorCredits), controller.getVendorCredits);
 
+// Operational costs use the same PurchaseBill, Payment Request and voucher pipeline as vendor invoices.
+router
+  .route('/expenses')
+  .post(...expenseCreate, validate(validation.createExpenseDraft), controller.createExpenseDraft)
+  .get(...expenseRead, validate(validation.getExpenses), controller.getExpenses);
+router.post('/expenses/preview', ...expenseCreate, validate(validation.previewExpenseDraft), controller.previewExpenseDraft);
+router.get('/expenses/:expenseId', ...expenseRead, validate(validation.getExpense), controller.getExpense);
+router.put('/expenses/:expenseId', ...expenseUpdate, validate(validation.updateExpenseDraft), controller.updateExpenseDraft);
+router.post('/expenses/:expenseId/submit', ...expenseUpdate, validate(validation.submitExpense), controller.submitExpense);
+router.post(
+  '/expenses/:expenseId/preview',
+  ...expenseUpdate,
+  validate(validation.previewExpenseVerification),
+  controller.previewExpenseVerification
+);
+router.post('/expenses/:expenseId/verify', ...expenseDecide, validate(validation.verifyExpense), controller.verifyExpense);
+router.post('/expenses/:expenseId/return', ...expenseDecide, validate(validation.returnExpense), controller.returnExpense);
+router.post(
+  '/expenses/:expenseId/approve',
+  ...expenseDecide,
+  validate(validation.approveExpense),
+  controller.approveExpense
+);
+router.post('/expenses/:expenseId/reject', ...expenseDecide, validate(validation.rejectExpense), controller.rejectExpense);
+router.post('/expenses/:expenseId/cancel', ...expenseCancel, validate(validation.cancelExpense), controller.cancelExpense);
+router.post(
+  '/expenses/:expenseId/attachments',
+  ...expenseUpdate,
+  uploadAttachments,
+  validate(validation.uploadExpenseAttachments),
+  controller.uploadExpenseAttachments
+);
+
+// retention (retensi): held payable, reminders and the release document; declared before `/:billId`
+router.get('/retention', ...report, validate(validation.getRetention), controller.getRetentionPayables);
+router.get('/retention/tasks', ...retentionTasks, controller.getRetentionTasks);
+router.post(
+  '/retention-releases/preview',
+  ...releaseCreate,
+  validate(validation.previewRetentionRelease),
+  controller.previewRetentionRelease
+);
+router.post(
+  '/retention-releases',
+  ...releaseCreate,
+  validate(validation.createRetentionRelease),
+  checkPeriodLock,
+  controller.createRetentionRelease
+);
+
 // reports: declared before `/:billId` so the path is not taken as a bill id
 router.get('/payables/by-supplier', ...report, validate(validation.getPayablesBySupplier), controller.getPayablesBySupplier);
 router.get(
@@ -46,6 +106,7 @@ router.get(
   controller.exportPayablesBySupplier
 );
 
+router.get('/:billId/print', ...read, validate(validation.getPurchaseBill), controller.printPurchaseBill);
 router
   .route('/:billId')
   .get(...read, validate(validation.getPurchaseBill), controller.getPurchaseBill)
@@ -61,6 +122,12 @@ router.post(
 
 // verifying posts the journal: it also checks the accounting period in the service
 router.post('/:billId/verify', ...update, validate(validation.verifyPurchaseBill), controller.verifyPurchaseBill);
+router.post(
+  '/:billId/reclassify-inventory-price-variance',
+  ...update,
+  validate(validation.getPurchaseBill),
+  controller.reclassifyInventoryPriceVariance
+);
 router.post('/:billId/void', ...remove, validate(validation.voidPurchaseBill), controller.voidPurchaseBill);
 // auth and permission first, so nobody without access can write files to disk
 router.post(

@@ -22,6 +22,9 @@ router
   .post(accessMiddleware(validate(settingValidation.createNumberFormat), settingController.createNumberFormat).create)
   .get(accessMiddleware(validate(settingValidation.getNumberFormats), settingController.getNumberFormats).read);
 
+// every type a format can be made for, with its default number and the site's format; before `/:numberFormatId`
+router.route('/number-formats/types').get(accessMiddleware(settingController.getNumberTypes).read);
+
 router
   .route('/number-formats/:numberFormatId')
   .get(accessMiddleware(validate(settingValidation.getNumberFormatDetail), settingController.getNumberFormatDetail).read)

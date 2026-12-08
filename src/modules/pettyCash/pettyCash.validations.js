@@ -18,6 +18,7 @@ const expenseLine = Joi.object().keys({
   description: Joi.string().trim().max(255).allow(''),
   amount: Joi.number().precision(2).min(0).required(),
   taxId: id().allow(null),
+  taxInclusive: Joi.boolean(),
   tagIds: Joi.array().items(id()),
 });
 
@@ -27,6 +28,7 @@ const settlementLine = expenseLine.keys({ expenseAccountId: id().allow(null, '')
 const fundSettings = {
   warningThresholdPct: Joi.number().integer().min(1).max(100),
   voucherApprovalThreshold: Joi.number().min(0).allow(null),
+  voucherDailyRecipientLimit: money().allow(null),
   attachmentRequiredThreshold: Joi.number().min(0).allow(null),
   requireCountBeforeReimbursement: Joi.boolean(),
   requireWitness: Joi.boolean(),
@@ -154,6 +156,19 @@ module.exports.transferPocket = {
   }),
 };
 
+module.exports.recordPocketEvent = {
+  params: Joi.object().keys({ fundId: id().required() }),
+  body: Joi.object().keys({
+    pocket: pocketCode().invalid(CASH_POCKET).required(),
+    type: Joi.string().valid('ADMIN_FEE', 'INTEREST', 'INTEREST_SWEEP').required(),
+    accountId: id().required(),
+    amount: money().required(),
+    date: date().required(),
+    reference: Joi.string().trim().max(100).required(),
+    memo: Joi.string().trim().max(255).allow(''),
+  }),
+};
+
 // ----------------------------------------------------------------- vouchers
 
 const voucherBody = {
@@ -165,6 +180,7 @@ const voucherBody = {
   receiptNumber: Joi.string().trim().max(100).allow('', null),
   taxInvoiceNumber: Joi.string().trim().max(50).allow('', null),
   vendorTaxId: Joi.string().trim().max(30).allow('', null),
+  pphDeclaration: Joi.string().valid('NOT_REQUIRED', 'REQUIRED').required(),
   lines: Joi.array().items(expenseLine).min(1).required(),
   submit: Joi.boolean().default(false),
 };
@@ -196,6 +212,21 @@ module.exports.updateVoucher = {
 module.exports.voucherReason = {
   params: Joi.object().keys({ voucherId: id().required() }),
   body: reasonBody,
+};
+
+module.exports.voucherPphReview = {
+  params: Joi.object().keys({ voucherId: id().required() }),
+  body: Joi.object().keys({ pphReviewed: Joi.boolean().valid(true).required() }),
+};
+
+module.exports.correctVoucher = {
+  params: Joi.object().keys({ voucherId: id().required() }),
+  body: Joi.object().keys({
+    date: date().required(),
+    reason: Joi.string().trim().max(255).required(),
+    taxInvoiceNumber: Joi.string().trim().max(50).allow('', null),
+    lines: Joi.array().items(expenseLine).min(1).required(),
+  }),
 };
 
 module.exports.voucherAttachment = {
@@ -258,7 +289,7 @@ module.exports.countReason = {
 
 const reimbursementBody = {
   fundId: id().required(),
-  voucherIds: Joi.array().items(id()).min(1).required(),
+  voucherIds: Joi.array().items(id()).required(),
   bankAccountId: id().required(),
   countId: id().allow(null),
 };
@@ -364,6 +395,7 @@ module.exports.submitSettlement = {
     receiptNumber: Joi.string().trim().max(100).allow('', null),
     taxInvoiceNumber: Joi.string().trim().max(50).allow('', null),
     vendorTaxId: Joi.string().trim().max(30).allow('', null),
+    pphDeclaration: Joi.string().valid('NOT_REQUIRED', 'REQUIRED').required(),
     lines: Joi.array().items(settlementLine).default([]),
   }),
 };

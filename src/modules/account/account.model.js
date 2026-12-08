@@ -105,6 +105,11 @@ const accountSchema = mongoose.Schema(
         trim: true,
       },
     ],
+    importInfo: {
+      performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      performedByName: String,
+      importedAt: Date,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',

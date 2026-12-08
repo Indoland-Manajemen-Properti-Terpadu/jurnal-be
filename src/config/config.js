@@ -36,11 +36,19 @@ const envVarsSchema = Joi.object()
       .allow('')
       .description('comma separated IPs/CIDRs allowed to use the API token (required in production)'),
     PROAPPS_API_URL: Joi.string().uri().allow('').description('proapps api base, e.g. https://proapps.id/api/v1'),
-    PROAPPS_API_TOKEN: Joi.string().allow('').description('shared secret proapps expects in x-api-token (ACCOUNTING_INBOUND_TOKEN there)'),
+    PROAPPS_API_TOKEN: Joi.string()
+      .allow('')
+      .description('shared secret proapps expects in x-api-token (ACCOUNTING_INBOUND_TOKEN there)'),
     SITE_MANAGER_EMAILS: Joi.string()
       .allow('')
       .description('comma separated emails allowed to manage sites (default: the platform owner)'),
+    EXPOSE_ERROR_STACK: Joi.boolean()
+      .default(false)
+      .description('send the stack trace in error answers (local development only)'),
     TRUST_PROXY: Joi.number().integer().min(0).description('number of reverse proxy hops in front of the app'),
+    INCOME_TAX_ACCOUNT_NUMBERS: Joi.string()
+      .allow('')
+      .description('comma separated account numbers of the income tax expense section of the profit & loss'),
   })
   .unknown();
 
@@ -52,6 +60,8 @@ if (error) {
 
 module.exports = {
   env: envVars.NODE_ENV,
+  // the stack shows server paths: only when asked for AND in development, so a copied .env cannot leak it
+  exposeErrorStack: envVars.NODE_ENV === 'development' && envVars.EXPOSE_ERROR_STACK,
   port: envVars.PORT,
   mongoose: {
     debug: envVars.MONGODB_DEBUG,
@@ -104,4 +114,10 @@ module.exports = {
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean),
   trustProxy: envVars.TRUST_PROXY,
+  // PSAK 46: current and deferred income tax are shown after the profit before income tax; final income tax (8-20004)
+  // is not one of them. Empty = the default of the chart of accounts (8-20002, 8-20003).
+  incomeTaxAccountNumbers: (envVars.INCOME_TAX_ACCOUNT_NUMBERS || '')
+    .split(',')
+    .map((number) => number.trim())
+    .filter(Boolean),
 };

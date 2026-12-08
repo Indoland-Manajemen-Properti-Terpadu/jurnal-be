@@ -18,7 +18,17 @@ module.exports.createPurchasePayment = {
   body: Joi.object().keys({
     ...paymentFields,
     transactionDate: Joi.date().required(),
-    // approved payment requests of one vendor
+    // approved payment requests; a request of several vendors needs `vendor` (the voucher pays that vendor's bills only)
+    paymentRequests: Joi.array().items(id.required()).min(1).required(),
+    vendor: id,
+  }),
+};
+
+/** One voucher per vendor of the payment requests, issued together. */
+module.exports.createPurchasePaymentsByVendor = {
+  body: Joi.object().keys({
+    ...paymentFields,
+    transactionDate: Joi.date().required(),
     paymentRequests: Joi.array().items(id.required()).min(1).required(),
   }),
 };
@@ -51,8 +61,8 @@ module.exports.payPurchasePayment = {
   ...idParam,
   body: Joi.object().keys({
     paidAt: Joi.date(),
-    // fee the bank charged (default: the payment method's)
-    adminFee: Joi.number().min(0),
+    // Accept and discard the old field while frontend clients remove it.
+    adminFee: Joi.number().min(0).strip(),
     referenceNumber: Joi.string().trim().max(100).allow(''),
     depositAccount: id,
     paymentMethod: id,

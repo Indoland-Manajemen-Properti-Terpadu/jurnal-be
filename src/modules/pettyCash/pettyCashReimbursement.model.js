@@ -47,9 +47,10 @@ const pettyCashReimbursementSchema = mongoose.Schema(
     cancelledAt: { type: Date, default: null },
     disbursedBy: { type: ObjectId, ref: 'User', default: null },
     disbursedAt: { type: Date, default: null },
-    // accounting date of the journal
+    // date of the bank replenishment journal; expense journals use their voucher dates
     disbursementDate: { type: Date, default: null },
     journal: { type: ObjectId, ref: 'JournalTransaction', default: null },
+    journals: [{ type: ObjectId, ref: 'JournalTransaction', autopopulate: false }],
   },
   { timestamps: true }
 );

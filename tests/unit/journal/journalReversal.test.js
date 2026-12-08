@@ -13,14 +13,14 @@ describe('journal.reversal', () => {
       {
         account: REVENUE,
         transactionType: 'CLOSING',
-        description: 'Reversal of Journal #14587 - Jurnal Penutup',
+        description: 'Pembalik jurnal #14587 - Jurnal Penutup',
         debit: 0,
         credit: 1000,
       },
       {
         account: RETAINED,
         transactionType: 'CLOSING',
-        description: 'Reversal of Journal #14587 - Laba Ditahan',
+        description: 'Pembalik jurnal #14587 - Laba Ditahan',
         debit: 1000,
         credit: 0,
       },

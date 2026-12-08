@@ -54,6 +54,7 @@ const stockOpnameSchema = mongoose.Schema(
     history: { type: [historySchema], default: [] },
     startedAt: { type: Date },
     postedAt: { type: Date },
+    approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
     cancelledAt: { type: Date },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
   },

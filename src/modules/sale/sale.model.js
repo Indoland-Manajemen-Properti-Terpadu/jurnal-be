@@ -124,6 +124,11 @@ const saleSchema = mongoose.Schema(
         trim: true,
       },
     ],
+    // Set only after the invoice email provider confirms a successful send.
+    emailSentAt: {
+      type: Date,
+      default: null,
+    },
     billingAddress: {
       type: String,
       trim: true,
@@ -274,6 +279,8 @@ const saleSchema = mongoose.Schema(
       enum: Object.values(SALE_STATUS),
       default: SALE_STATUS.SENT,
     },
+    // Accounting timeline marker used to reconstruct voids after a past check date.
+    voidedAt: { type: Date, default: null },
     invoiceLink: {
       type: String,
       trim: true,
@@ -364,6 +371,11 @@ saleSchema.index(
   { site: 1, customer: 1, recurringKey: 1 },
   { partialFilterExpression: { recurringKey: { $type: 'string' } } }
 );
+
+// Open receivables by site/customer, ordered by their due date.
+saleSchema.index({ site: 1, status: 1, dueDate: 1, remainingAmount: 1 });
+saleSchema.index({ site: 1, customer: 1, status: 1, dueDate: 1, remainingAmount: 1 });
+saleSchema.index({ site: 1, transactionDate: 1, status: 1 });
 
 const Sale = mongoose.model('Sale', saleSchema);
 

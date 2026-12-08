@@ -19,8 +19,31 @@ const APPROVAL_MODE = {
  * - `defaultLevels`: instead of `defaultRoles`, several default levels `{ name, roles, legacyMenuIds }`; custom roles
  *   that hold `update` on a `legacyMenuIds` menu join that level (the menu was the approval right before the rule).
  * - `legacyMenuIds`: with `defaultRoles`, menus whose custom role holders join the first level.
+ * - `includeCustomHolders`: false for a new approval step with no previous menu-based approvers.
  */
 const APPROVAL_STEPS = {
+  BUDGET: {
+    key: 'BUDGET',
+    feature: 'BUDGET',
+    label: 'Persetujuan anggaran tahunan dan revisi',
+    menuId: MENU.BUDGET_APPROVAL,
+    parentMenuId: MENU.BUDGET,
+    supportsAmount: false,
+    includeCustomHolders: false,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
+  PURCHASE_REQUEST_VERIFY: {
+    key: 'PURCHASE_REQUEST_VERIFY',
+    feature: 'PURCHASE',
+    label: 'Verifikasi Permintaan Pembelian (FPPBJ)',
+    menuId: MENU.PURCHASE_FPPBJ_VERIFY,
+    parentMenuId: MENU.PURCHASE_FPPBJ,
+    supportsAmount: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT, ACCESS_ROLE_DEFAULT.PAY_CLERK],
+  },
   PURCHASE_PROCUREMENT: {
     key: 'PURCHASE_PROCUREMENT',
     feature: 'PURCHASE',
@@ -33,6 +56,42 @@ const APPROVAL_STEPS = {
       { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
       { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
     ],
+  },
+  PURCHASE_REORDER: {
+    key: 'PURCHASE_REORDER',
+    feature: 'PURCHASE',
+    label: 'Pesan Ulang PO/SPK',
+    menuId: MENU.PURCHASE_APPROVAL_REORDER,
+    includeCustomHolders: false,
+    parentMenuId: MENU.PURCHASE,
+    supportsAmount: true,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
+  PURCHASE_PRICE_CHANGE: {
+    key: 'PURCHASE_PRICE_CHANGE',
+    feature: 'PURCHASE',
+    label: 'Perubahan Harga PO/SPK',
+    menuId: MENU.PURCHASE_APPROVAL_PRICE,
+    includeCustomHolders: false,
+    parentMenuId: MENU.PURCHASE,
+    supportsAmount: true,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
+  PURCHASE_DP_WAIVER: {
+    key: 'PURCHASE_DP_WAIVER',
+    feature: 'PURCHASE',
+    label: 'Pembatalan Uang Muka PO/SPK',
+    menuId: MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL,
+    parentMenuId: MENU.PURCHASE,
+    includeCustomHolders: false,
+    supportsAmount: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
   },
   PURCHASE_RECEIPT_SERVICE: {
     key: 'PURCHASE_RECEIPT_SERVICE',
@@ -67,7 +126,10 @@ const APPROVAL_STEPS = {
     parentMenuId: MENU.ASSET,
     // the amount is the book value that is written off
     supportsAmount: true,
-    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
   },
   STOCK_TRANSFER: {
     key: 'STOCK_TRANSFER',
@@ -77,6 +139,16 @@ const APPROVAL_STEPS = {
     parentMenuId: MENU.STOCK_TRANSFER,
     supportsAmount: false,
     defaultRoles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER],
+  },
+  EXPENSE: {
+    key: 'EXPENSE',
+    feature: 'EXPENSE',
+    label: 'Biaya (sebelum dibukukan)',
+    menuId: MENU.EXPENSE_APPROVAL,
+    parentMenuId: MENU.EXPENSE,
+    supportsAmount: false,
+    enabled: true,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE],
   },
   PETTY_CASH_COUNT: {
     key: 'PETTY_CASH_COUNT',
@@ -139,6 +211,15 @@ const APPROVAL_STEPS = {
     supportsAmount: true,
     defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT],
     legacyMenuIds: [MENU.PETTY_CASH_APPROVAL],
+  },
+  PETTY_CASH_VOUCHER_VERIFY: {
+    key: 'PETTY_CASH_VOUCHER_VERIFY',
+    feature: 'PETTY_CASH',
+    label: 'Verifikasi Voucher Kas Kecil (Finance)',
+    menuId: MENU.PETTY_CASH_VOUCHER_VERIFY,
+    parentMenuId: MENU.PETTY_CASH,
+    supportsAmount: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT],
   },
 };
 

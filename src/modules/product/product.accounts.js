@@ -2,7 +2,7 @@
  * Account category rules for the account fields on a product. Pure (no mongoose) so it can be unit tested.
  * Category ids are `CategoryAccount.categoryID` (see category_account.migration.js).
  */
-const PRODUCT_ACCOUNT_TYPES = { SALES: 'sales', PURCHASE: 'purchase', INVENTORY: 'inventory' };
+const PRODUCT_ACCOUNT_TYPES = { SALES: 'sales', PURCHASE: 'purchase', INVENTORY: 'inventory', RECEIVABLE: 'receivable' };
 
 const PRODUCT_ACCOUNT_RULES = {
   [PRODUCT_ACCOUNT_TYPES.SALES]: {
@@ -22,6 +22,11 @@ const PRODUCT_ACCOUNT_RULES = {
     field: 'inventoryInfo.inventoryAccount',
     label: 'Akun persediaan',
     categories: ['PSD'], // Persediaan
+  },
+  [PRODUCT_ACCOUNT_TYPES.RECEIVABLE]: {
+    field: 'sellingInfo.accountReceivable',
+    label: 'Akun piutang',
+    categories: ['AR'], // Akun Piutang
   },
 };
 

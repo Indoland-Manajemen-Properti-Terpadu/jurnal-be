@@ -25,6 +25,7 @@ const settlementSchema = mongoose.Schema(
     description: { type: String, trim: true, default: '' },
     receiptNumber: { type: String, trim: true, default: null, maxlength: 100 },
     taxInvoiceNumber: { type: String, trim: true, default: null, maxlength: 50 },
+    pphDeclaration: { type: String, enum: ['NOT_REQUIRED', 'REQUIRED'], default: null },
     vendorTaxId: { type: String, trim: true, default: null, maxlength: 30 },
     transactionDate: { type: Date, default: null },
     lines: { type: [expenseLineSchema], default: [] },

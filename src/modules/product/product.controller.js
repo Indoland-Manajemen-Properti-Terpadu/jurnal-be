@@ -51,7 +51,9 @@ module.exports.getProductAccounts = catchAsync(async (req, res) => {
 
 module.exports.getProductDetail = catchAsync(async (req, res) => {
   const product = await productService.getProductById(req.params.productId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Get product detail success', product);
+  // locks Lacak stok and Satuan dasar on the screen while a stock opname counts the product
+  const countingOpname = await productService.getCountingOpname(req.site.id, product._id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get product detail success', { ...product.toJSON(), countingOpname });
 });
 
 module.exports.updateProduct = catchAsync(async (req, res) => {

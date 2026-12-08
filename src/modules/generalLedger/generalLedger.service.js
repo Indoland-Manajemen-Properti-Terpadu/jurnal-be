@@ -38,19 +38,19 @@ module.exports.getGeneralLedger = async (filter) => {
     accountMatch._id = { $in: accountIds.map((id) => new mongoose.Types.ObjectId(id)) };
   }
 
-  const [accounts, precision] = await Promise.all([
+  const [accounts, { precision, negativeFormat }] = await Promise.all([
     Account.find(accountMatch)
       .setOptions({ autopopulate: false })
       .populate({ path: 'category', select: 'name isDebit', options: { autopopulate: false } })
       .sort({ accountNumber: 1 })
       .lean(),
-    settingService.getDecimalPrecision(site),
+    settingService.getReportNumberFormat(site),
   ]);
   // amounts and running balances are computed raw and rounded to the precision of the site only in the response
   const round = (value) => roundMoney(value, precision);
 
   if (accounts.length === 0) {
-    return { accounts: [], periodLockInfo: null, startDate, endDate, precision, ...paginate([], page, limit) };
+    return { accounts: [], periodLockInfo: null, startDate, endDate, precision, negativeFormat, ...paginate([], page, limit) };
   }
 
   // Head accounts are not listed: they have no postings of their own, their sub accounts are listed instead. Every
@@ -171,6 +171,7 @@ module.exports.getGeneralLedger = async (filter) => {
     startDate,
     endDate,
     precision,
+    negativeFormat,
     periodLockInfo: lockPeriod
       ? { name: lockPeriod.name, type: lockPeriod.type, startDate: lockPeriod.startDate, endDate: lockPeriod.endDate }
       : null,

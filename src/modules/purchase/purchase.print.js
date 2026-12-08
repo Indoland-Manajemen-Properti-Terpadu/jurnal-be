@@ -1,15 +1,30 @@
 const httpStatus = require('http-status');
-const moment = require('moment-timezone');
 const mongoose = require('mongoose');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
 const ApiError = require('../../utils/ApiError');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
-const { PO_STATUS_LABEL } = require('../purchaseOrder/purchaseOrder.constant');
+const { REORDER_INVALID_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
 const { buildPurchaseOrderHtml } = require('../purchaseOrder/purchaseOrder.pdf');
-const { refsOf, usersOf, pick } = require('./purchase.refs');
+const { buildPurchaseRequestHtml } = require('../purchaseRequest/purchaseRequest.pdf');
+const { buildProcurementHtml } = require('../purchaseRequest/purchaseRequest.procurement.pdf');
+const { buildReceiptHtml } = require('../goodsReceipt/goodsReceipt.pdf');
+const { buildBillHtml } = require('../purchaseBill/purchaseBill.pdf');
+const { buildPaymentRequestHtml } = require('../purchasePayment/paymentRequest.pdf');
+const { buildPaymentVoucherHtml } = require('../purchasePayment/purchasePayment.pdf');
+const { PAGE_MARGIN, pageFooter } = require('./purchase.pdfLayout');
+const { usersOf, refsOf, pick } = require('./purchase.refs');
+const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
+const { receiptStatusFieldsOf } = require('../goodsReceipt/goodsReceipt.status');
+const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_STATUS_LABEL } = require('../purchasePayment/paymentRequest.constant');
+const { PR_STATUS_LABEL } = require('../purchaseRequest/purchaseRequest.constant');
+const { BILL_DISPLAY_STATUS_LABEL } = require('../purchaseBill/purchaseBill.constant');
+const { billRemaining, displayStatusOf } = require('../purchaseBill/purchaseBill.calc');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { Account } = require('../account/account.model');
+const { sourceStageOfBill } = require('../purchasePayment/paymentRequest.vouchers');
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -19,18 +34,11 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const { formatMoney } = require('../../utils/money');
 const settingService = require('../setting/setting.service');
+const companyProfileService = require('../companyProfile/companyProfile.service');
 
-/** Money formatter of the site's decimal precision (Settings > General). */
-const moneyOf = async (site) => {
-  const precision = await settingService.getDecimalPrecision(site);
-  return (value) => formatMoney(value, precision);
-};
-const day = (value) => (value ? moment(value).format('DD/MM/YYYY') : '-');
 /** A document number usable in a file name (numbers such as `PO/2026/11/0001` hold slashes). */
 const fileSafe = (value) => String(value || '').replace(/[^A-Za-z0-9._-]+/g, '-');
-const nameOf = (contact) => (contact ? contact.companyName || contact.displayName || '' : '');
 
 /**
  * HTML of a purchase document. Everything that comes from data is escaped.
@@ -80,21 +88,55 @@ const toPdfBuffer = async (html) => {
   }
 };
 
-/** The vendor block of an order PDF: name, NPWP, contact person, phone, address and first bank account. */
+const idStr = (value) => String((value && value._id) || value || '');
+
+/** The company as the head of a document prints it (Settings > Profil Perusahaan), with its logo. */
+const companyOf = (site) => companyProfileService.getCompanyForDocuments(site);
+
+/** Names of the attached files (populated medias). */
+const fileNames = (attachments) =>
+  (attachments || []).map((a) => (a && typeof a === 'object' ? a.fileName : '')).filter(Boolean);
+
+/** Render a document built with `purchase.pdfLayout`: A4, its margins, and the page footer. */
+const renderLayoutPdf = async (html, number) => {
+  try {
+    return await htmlToPdf(html, { margin: PAGE_MARGIN, footerTemplate: pageFooter(number) });
+  } catch (error) {
+    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
+  }
+};
+
+/** Levels of an approval plan with whether each is given, e.g. "Chief Finance (sudah)". */
+const approvalLevels = (doc) =>
+  (doc.approvalPlan || []).map((level, index) => ({
+    name: level.name || (level.roles || []).map((r) => r.name).join(' / '),
+    approved: (doc.approvals || []).some((a) => a.level === index),
+  }));
+
+/** The approval of the last level of a document (`{ by, role name }`), or null. */
+const lastApproval = (doc) => {
+  const approvals = (doc && doc.approvals) || [];
+  if (!approvals.length) return null;
+  const last = approvals.reduce((a, b) => (b.level > a.level ? b : a));
+  const level = (doc.approvalPlan || [])[last.level];
+  const role = level && (level.roles || []).find((r) => String(r.role) === String(last.role));
+  return { by: last.by, title: (role && role.name) || (level && level.name) || '' };
+};
+
+/** The vendor block of an order PDF: name, contact person, email, phone, NPWP and first bank account. */
 const vendorBlock = (contact) => {
   if (!contact) return {};
   const person = contact.fullName
     ? [contact.fullName.firstName, contact.fullName.middleName, contact.fullName.lastName].filter(Boolean).join(' ')
     : '';
   const bank = (contact.bankAccounts || [])[0];
-  const billing = contact.addresses && contact.addresses.billing;
   return {
     name: contact.companyName || contact.displayName,
     npwp: contact.npwp,
     // the contact person when the vendor is a company
     pic: contact.companyName && person && person !== contact.companyName ? person : '',
-    phone: contact.phones && (contact.phones.mobile || contact.phones.telephone),
-    address: billing && billing.general,
+    email: (contact.emails || []).find(Boolean) || '',
+    phone: contact.phones && (contact.phones.telephone || contact.phones.mobile),
     bank: bank
       ? [bank.bankName, bank.accountNumber, bank.accountHolder && `a.n. ${bank.accountHolder}`].filter(Boolean).join(' ')
       : '',
@@ -102,36 +144,228 @@ const vendorBlock = (contact) => {
 };
 
 /**
- * PDF of a purchase order (PO) or work order (SPK).
+ * PDF of a purchase order (PO) or work order (SPK), laid out like the prototype's print.
  * @returns {Promise<{buffer: Buffer, filename: string}>}
  */
 const printPurchaseOrder = async (orderId, site) => {
   const po = await PurchaseOrder.findOne({ _id: orderId, site });
   if (!po) throw new ApiError(httpStatus.NOT_FOUND, 'Purchase order tidak ditemukan');
-  const [precision, requests, users, siteDoc] = await Promise.all([
+  if (REORDER_INVALID_STATUSES.includes(po.status)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK pesan ulang belum berlaku');
+  }
+  const warehouse = po.warehouse && typeof po.warehouse === 'object' ? po.warehouse : null;
+  const [precision, company, request] = await Promise.all([
     settingService.getDecimalPrecision(site),
-    refsOf('PurchaseRequest', [po.purchaseRequest], site),
-    usersOf([po.createdBy]),
-    mongoose.models.Site ? mongoose.models.Site.findById(site).select('name').lean() : null,
+    companyOf(site),
+    po.purchaseRequest
+      ? mongoose.models.PurchaseRequest.findOne({ _id: po.purchaseRequest, site })
+          .setOptions({ autopopulate: false })
+          .select('transactionNumber approvals approvalPlan')
+          .lean()
+      : null,
   ]);
+  const approval = lastApproval(po.reorder ? po : request);
+  const users = await usersOf([po.createdBy, warehouse && warehouse.picUserId, approval && approval.by]);
+  const shipTo = warehouse
+    ? {
+        name: warehouse.name,
+        code: warehouse.code,
+        address: warehouse.address,
+        city: [warehouse.city, warehouse.postalCode].filter(Boolean).join(' '),
+        pic: (pick(users, warehouse.picUserId) || {}).name,
+        phone: warehouse.phone,
+      }
+    : null;
+  const order = po.toObject();
   const html = buildPurchaseOrderHtml({
-    order: po.toObject(),
-    statusLabel: PO_STATUS_LABEL[po.status],
+    order,
+    company,
     vendor: vendorBlock(po.vendor),
-    warehouse: (po.warehouse && po.warehouse.name) || po.deliveryAddress,
-    requestNumber: (pick(requests, po.purchaseRequest) || {}).transactionNumber,
+    shipTo,
+    requestNumber: request && request.transactionNumber,
     taxRates: po.items.map((i) => i.tax && i.tax.rate),
     createdBy: pick(users, po.createdBy),
-    siteName: siteDoc && siteDoc.name,
+    approvedBy: approval && pick(users, approval.by) ? { ...pick(users, approval.by), title: approval.title } : null,
     precision,
   });
-  let buffer;
-  try {
-    buffer = await htmlToPdf(html, { margin: '0' });
-  } catch (error) {
-    throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
-  }
+  const buffer = await renderLayoutPdf(html, order.transactionNumber);
   return { buffer, filename: `${po.isService ? 'spk' : 'po'}-${fileSafe(po.transactionNumber)}.pdf` };
+};
+
+/**
+ * PDF of the vendor quotations and comparison in a procurement (BID) attached to an FPPBJ.
+ * @returns {Promise<{buffer: Buffer, filename: string}>}
+ */
+const printPurchaseProcurement = async (requestId, site, actor) => {
+  // required here: the request service calls the order service, which imports this module's neighbours
+  // eslint-disable-next-line global-require
+  const requestService = require('../purchaseRequest/purchaseRequest.service');
+  const doc = await requestService.getVisibleRequest(requestId, site, actor);
+  const [view, company] = await Promise.all([requestService.toView(doc, actor, site), companyOf(site)]);
+  const biddingNumber = view.procurementView.biddingNumber || doc.transactionNumber.replace(/^[^/-]+/, 'BID');
+  const html = buildProcurementHtml({
+    request: doc.toObject(),
+    procurementView: view.procurementView,
+    company,
+    departmentName: doc.department && doc.department.name,
+    precision: view.procurementView.precision,
+  });
+  const buffer = await renderLayoutPdf(html, biddingNumber);
+  return { buffer, filename: `pengadaan-${fileSafe(biddingNumber)}.pdf` };
+};
+
+/**
+ * PDF of a purchase request (FPPBJ). A requester without the verify right only prints their own request.
+ * @returns {Promise<{buffer: Buffer, filename: string}>}
+ */
+const printPurchaseRequest = async (requestId, site, actor) => {
+  // required here: the request service loads the order service, which loads this module's neighbours
+  // eslint-disable-next-line global-require
+  const requestService = require('../purchaseRequest/purchaseRequest.service');
+  const doc = await requestService.getVisibleRequest(requestId, site, actor);
+  const [company, users, orders, warehouses] = await Promise.all([
+    companyOf(site),
+    usersOf([doc.requester || doc.createdBy, doc.verifiedBy]),
+    refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
+    refsOf('Warehouse', [doc.deliveryWarehouse], site),
+  ]);
+  const request = doc.toObject();
+  const html = buildPurchaseRequestHtml({
+    request,
+    statusLabel: PR_STATUS_LABEL[doc.status],
+    company,
+    requester: pick(users, doc.requester || doc.createdBy),
+    verifiedBy: pick(users, doc.verifiedBy),
+    departmentName: doc.department && doc.department.name,
+    orderNumbers: [...orders.values()].map((o) => o.transactionNumber),
+    deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
+  });
+  return {
+    buffer: await renderLayoutPdf(html, doc.transactionNumber),
+    filename: `fppbj-${fileSafe(doc.transactionNumber)}.pdf`,
+  };
+};
+
+/**
+ * PDF of a payment request (DP or settlement).
+ * @returns {Promise<{buffer: Buffer, filename: string}>}
+ */
+const printPaymentRequest = async (requestId, site, actor) => {
+  // required here: the payment request service imports this module's neighbours
+  // eslint-disable-next-line global-require
+  const paymentRequestService = require('../purchasePayment/paymentRequest.service');
+  const doc = await paymentRequestService.getPaymentRequestById(requestId, site);
+  const [view, company] = await Promise.all([paymentRequestService.toView(doc, actor, site), companyOf(site)]);
+  const approval = lastApproval(doc);
+  const users = await usersOf([doc.createdBy, approval && approval.by]);
+  const vendor = doc.vendor && typeof doc.vendor === 'object' ? doc.vendor : {};
+  const html = buildPaymentRequestHtml({
+    request: { ...doc.toObject(), ...view },
+    company,
+    vendor,
+    purchaseOrderRef: view.purchaseOrderRef,
+    itemRefs: view.itemRefs,
+    vendorBankAccounts: view.vendorBankAccounts,
+    createdBy: pick(users, doc.createdBy),
+    approvedBy: approval && pick(users, approval.by) ? { ...pick(users, approval.by), title: approval.title } : null,
+    files: fileNames(doc.attachments),
+    precision: await settingService.getDecimalPrecision(site),
+  });
+  const buffer = await renderLayoutPdf(html, doc.transactionNumber);
+  return { buffer, filename: `payment-request-${fileSafe(doc.transactionNumber)}.pdf` };
+};
+
+/**
+ * PDF of a goods receipt (FPB) or service acceptance (BAPP).
+ * @returns {Promise<{buffer: Buffer, filename: string}>}
+ */
+const printGoodsReceipt = async (receiptId, site) => {
+  const receipt = await GoodsReceipt.findOne({ _id: receiptId, site });
+  if (!receipt) throw new ApiError(httpStatus.NOT_FOUND, 'Penerimaan tidak ditemukan');
+  const approval = lastApproval(receipt);
+  const [precision, company, order, users, status] = await Promise.all([
+    settingService.getDecimalPrecision(site),
+    companyOf(site),
+    PurchaseOrder.findOne({ _id: receipt.purchaseOrder, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber items._id items.quantity items.unitPrice')
+      .lean(),
+    usersOf([receipt.createdBy, approval && approval.by]),
+    receiptStatusFieldsOf(receipt, site),
+  ]);
+  const orderLines = Object.fromEntries(
+    ((order && order.items) || []).map((i) => [String(i._id), { quantity: i.quantity, unitPrice: i.unitPrice }])
+  );
+  const approver = approval && pick(users, approval.by);
+  const receiptObj = { ...receipt.toObject(), displayStatus: status.displayStatus };
+  const html = buildReceiptHtml({
+    receipt: receiptObj,
+    statusLabel: status.statusLabel,
+    company,
+    vendor: vendorBlock(receipt.vendor),
+    orderNumber: order && order.transactionNumber,
+    orderLines,
+    createdBy: pick(users, receipt.createdBy),
+    approvals: approvalLevels(receipt),
+    approvedBy: approver ? { name: approver.name, title: approval.title } : null,
+    files: fileNames(receipt.attachments),
+    precision,
+  });
+  return {
+    buffer: await renderLayoutPdf(html, receipt.transactionNumber),
+    filename: `${receipt.kind === 'SERVICE' ? 'bapp' : 'fpb'}-${fileSafe(receipt.transactionNumber)}.pdf`,
+  };
+};
+
+/**
+ * PDF of a purchase bill (faktur pembelian).
+ * @returns {Promise<{buffer: Buffer, filename: string}>}
+ */
+const printPurchaseBill = async (billId, site) => {
+  const bill = await PurchaseBill.findOne({ _id: billId, site });
+  if (!bill) throw new ApiError(httpStatus.NOT_FOUND, 'Faktur tidak ditemukan');
+  const receiptIds = [...new Set(bill.items.map((i) => idStr(i.goodsReceipt)).filter(Boolean))];
+  const orderIds = [
+    ...new Set([...(bill.purchaseOrders || []), ...bill.items.map((i) => i.purchaseOrder)].map(idStr).filter(Boolean)),
+  ];
+  const [precision, company, receipts, orders, users, requests] = await Promise.all([
+    settingService.getDecimalPrecision(site),
+    companyOf(site),
+    refsOf('GoodsReceipt', receiptIds, site),
+    refsOf('PurchaseOrder', orderIds, site),
+    usersOf([bill.createdBy, bill.verifiedBy]),
+    PurchasePaymentRequest.find({ site, 'items.bill': bill._id, status: { $ne: PAYMENT_REQUEST_STATUS.CANCELLED } })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber status items')
+      .sort({ transactionDate: 1 })
+      .lean(),
+  ]);
+  const docNumbers = Object.fromEntries([...receipts.values(), ...orders.values()].map((d) => [d.id, d.transactionNumber]));
+  const display = displayStatusOf(bill);
+  const html = buildBillHtml({
+    bill: bill.toObject(),
+    display: { status: display, label: BILL_DISPLAY_STATUS_LABEL[display] },
+    company,
+    vendor: vendorBlock(bill.vendor),
+    docNumbers,
+    orderNumbers: [...orders.values()].map((o) => o.transactionNumber),
+    receiptNumbers: [...receipts.values()].map((r) => r.transactionNumber),
+    taxRates: bill.items.map((i) => i.tax && i.tax.rate),
+    files: fileNames(bill.attachments),
+    paymentRequests: requests.map((r) => ({
+      transactionNumber: r.transactionNumber,
+      statusLabel: PAYMENT_REQUEST_STATUS_LABEL[r.status],
+      amount: (r.items || []).filter((i) => idStr(i.bill) === idStr(bill._id)).reduce((sum, i) => sum + (i.amount || 0), 0),
+    })),
+    createdBy: pick(users, bill.createdBy),
+    verifiedBy: pick(users, bill.verifiedBy),
+    remaining: billRemaining(bill),
+    precision,
+  });
+  return {
+    buffer: await renderLayoutPdf(html, bill.transactionNumber),
+    filename: `faktur-${fileSafe(bill.transactionNumber)}.pdf`,
+  };
 };
 
 /**
@@ -141,50 +375,91 @@ const printPurchaseOrder = async (orderId, site) => {
 const printPurchasePayment = async (paymentId, site) => {
   const payment = await PurchasePayment.findOne({ _id: paymentId, site });
   if (!payment) throw new ApiError(httpStatus.NOT_FOUND, 'Payment voucher tidak ditemukan');
-  const money = await moneyOf(site);
-  const bills = await PurchaseBill.find({ _id: { $in: payment.items.filter((i) => i.bill).map((i) => i.bill) }, site });
+  const billIds = payment.items.filter((i) => i.bill).map((i) => i.bill);
+  const bills = await PurchaseBill.find({ _id: { $in: billIds }, site })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber vendorInvoiceNumber dueDate items.purchaseOrder items.purchaseOrderItem')
+    .lean();
   const billOf = new Map(bills.map((b) => [String(b._id), b]));
-  const orders = await PurchaseOrder.find({
-    _id: { $in: payment.items.filter((i) => i.purchaseOrder).map((i) => i.purchaseOrder) },
-    site,
-  });
+  const orderIds = [
+    ...new Set(
+      [
+        ...payment.items.filter((i) => i.purchaseOrder).map((i) => i.purchaseOrder),
+        ...bills.flatMap((bill) => (bill.items || []).map((item) => item.purchaseOrder)),
+      ]
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const orders = await PurchaseOrder.find({ _id: { $in: orderIds }, site })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber items._id items.schedule')
+    .lean();
   const orderOf = new Map(orders.map((o) => [String(o._id), o]));
 
-  const rows = payment.items.map((item, index) => {
+  const rows = payment.items.map((item) => {
     const bill = item.bill && billOf.get(String(item.bill));
     const order = item.purchaseOrder && orderOf.get(String(item.purchaseOrder));
-    return [
-      String(index + 1),
-      bill ? `Pelunasan ${bill.transactionNumber}` : `Uang muka ${order ? order.transactionNumber : ''}`,
-      bill ? bill.vendorInvoiceNumber || '-' : '-',
-      bill ? day(bill.dueDate) : '-',
-      money(item.amount),
-    ];
+    const stage = bill ? sourceStageOfBill(bill, orderOf) : null;
+    return {
+      description: bill
+        ? `${stage === 'ADVANCE' ? 'Pembayaran faktur DP' : 'Pembayaran faktur'} ${bill.transactionNumber}`
+        : `Uang muka ${order ? order.transactionNumber : ''}`,
+      vendorInvoiceNumber: bill ? bill.vendorInvoiceNumber || '-' : '-',
+      dueDate: bill && bill.dueDate,
+      amount: item.amount,
+    };
   });
-  const html = renderDocument({
-    title: 'Payment Voucher',
-    number: payment.transactionNumber,
-    party: ['Dibayarkan kepada', nameOf(payment.vendor)],
-    meta: [
-      ['Tanggal', day(payment.transactionDate)],
-      ['Metode pembayaran', (payment.paymentMethod && payment.paymentMethod.name) || '-'],
-      ['No. referensi', payment.referenceNumber || '-'],
-    ],
-    columns: [
-      { label: 'No', align: 'center' },
-      { label: 'Keterangan' },
-      { label: 'No. faktur vendor' },
-      { label: 'Jatuh tempo' },
-      { label: 'Dibayar', align: 'right' },
-    ],
+  const [company, destinationAccount, approvalRequests] = await Promise.all([
+    companyOf(site),
+    payment.depositAccount
+      ? Account.findOne({ _id: payment.depositAccount, site })
+          .setOptions({ autopopulate: false })
+          .select('accountNumber name')
+          .lean()
+      : null,
+    PurchasePaymentRequest.find({ _id: { $in: payment.paymentRequests }, site })
+      .setOptions({ autopopulate: false })
+      .select('approvals approvalPlan')
+      .lean(),
+  ]);
+  const approverIds = approvalRequests.flatMap((request) => (request.approvals || []).map((entry) => entry.by));
+  const users = await usersOf([payment.createdBy, payment.paidBy, ...approverIds]);
+  const approvers = approvalRequests
+    .map((request) => {
+      const approval = lastApproval(request);
+      const approver = approval && pick(users, approval.by);
+      return approver ? { ...approver, title: approval.title } : null;
+    })
+    .filter(Boolean);
+  const vendor = payment.vendor && typeof payment.vendor === 'object' ? payment.vendor : {};
+  const html = buildPaymentVoucherHtml({
+    payment: payment.toObject(),
+    company,
+    vendor,
     rows,
-    totals: [
-      ['Total dibayar', money(payment.totalAmount)],
-      ['Biaya admin', money(payment.adminFee)],
-    ],
-    memo: payment.memo,
+    destinationAccount,
+    vendorBankAccounts: vendor.bankAccounts || [],
+    createdBy: pick(users, payment.createdBy),
+    approvedBy: approvers,
+    paidBy: pick(users, payment.paidBy),
+    precision: await settingService.getDecimalPrecision(site),
   });
-  return { buffer: await toPdfBuffer(html), filename: `payment-voucher-${fileSafe(payment.transactionNumber)}.pdf` };
+  return {
+    buffer: await renderLayoutPdf(html, payment.transactionNumber),
+    filename: `payment-voucher-${fileSafe(payment.transactionNumber)}.pdf`,
+  };
 };
 
-module.exports = { escapeHtml, renderDocument, toPdfBuffer, printPurchaseOrder, printPurchasePayment };
+module.exports = {
+  escapeHtml,
+  renderDocument,
+  toPdfBuffer,
+  printPurchaseOrder,
+  printPurchaseProcurement,
+  printPurchaseRequest,
+  printPaymentRequest,
+  printGoodsReceipt,
+  printPurchaseBill,
+  printPurchasePayment,
+};

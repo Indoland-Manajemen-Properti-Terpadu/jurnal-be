@@ -26,6 +26,8 @@ const {
   PETTY_CASH_APPROVAL_VCH: APPROVAL_VCH,
   PETTY_CASH_APPROVAL_ADV: APPROVAL_ADV,
   PETTY_CASH_APPROVAL_ADV_VERIFY: APPROVAL_ADV_VERIFY,
+  PETTY_CASH_VOUCHER_VERIFY: VOUCHER_VERIFY,
+  PETTY_CASH_VOUCHER_CORRECT: VOUCHER_CORRECT,
 } = MENU;
 const ALL_PETTY_CASH = [
   FUND,
@@ -41,6 +43,8 @@ const ALL_PETTY_CASH = [
   APPROVAL_VCH,
   APPROVAL_ADV,
   APPROVAL_ADV_VERIFY,
+  VOUCHER_VERIFY,
+  VOUCHER_CORRECT,
 ];
 
 const guard = (menuId, method) => [auth(), menuAccess(menuId, method)];
@@ -60,7 +64,7 @@ const parseMultipart = (req, _, next) => {
 
 const withReceipts = (...middlewares) => [uploadReceipts, parseMultipart, ...middlewares, cleanupOnError];
 
-const APPROVERS = [APPROVAL_COUNT, APPROVAL_RMB, APPROVAL_VCH, APPROVAL_ADV, APPROVAL_ADV_VERIFY];
+const APPROVERS = [APPROVAL_COUNT, APPROVAL_RMB, APPROVAL_VCH, APPROVAL_ADV, APPROVAL_ADV_VERIFY, VOUCHER_VERIFY];
 
 // ----------------------------------------------------------------- funds
 
@@ -93,6 +97,10 @@ router
   .post(...guard(CUSTODIAN, UPDATE), validate(validation.transferPocket), idempotency(), controller.transferPocket);
 
 router
+  .route('/funds/:fundId/pocket-events')
+  .post(...guard(CUSTODIAN, UPDATE), validate(validation.recordPocketEvent), idempotency(), controller.recordPocketEvent);
+
+router
   .route('/funds/:fundId/cash-book')
   .get(
     ...guardAny([FUND, VOUCHER, COUNT, CUSTODIAN, DISBURSE, ...APPROVERS], READ),
@@ -102,7 +110,7 @@ router
 
 // ----------------------------------------------------------------- vouchers
 
-const VOUCHER_READERS = [FUND, VOUCHER, APPROVAL_VCH, REIMBURSEMENT, DISBURSE];
+const VOUCHER_READERS = [FUND, VOUCHER, APPROVAL_VCH, VOUCHER_VERIFY, VOUCHER_CORRECT, REIMBURSEMENT, DISBURSE];
 
 router
   .route('/vouchers')
@@ -123,15 +131,37 @@ router
 
 router
   .route('/vouchers/:voucherId/approve')
-  .post(...guard(APPROVAL_VCH, UPDATE), validate(validation.voucherParam), idempotency(), controller.approveVoucher);
+  .post(...guard(APPROVAL_VCH, UPDATE), validate(validation.voucherPphReview), idempotency(), controller.approveVoucher);
 
 router
   .route('/vouchers/:voucherId/reject')
   .post(...guard(APPROVAL_VCH, UPDATE), validate(validation.voucherReason), idempotency(), controller.rejectVoucher);
 
 router
+  .route('/vouchers/:voucherId/finance-verify')
+  .post(
+    ...guard(VOUCHER_VERIFY, UPDATE),
+    validate(validation.voucherPphReview),
+    idempotency(),
+    controller.financeVerifyVoucher
+  );
+
+router
+  .route('/vouchers/:voucherId/finance-return')
+  .post(
+    ...guard(VOUCHER_VERIFY, UPDATE),
+    validate(validation.voucherReason),
+    idempotency(),
+    controller.financeReturnVoucher
+  );
+
+router
   .route('/vouchers/:voucherId/void')
   .post(...guard(VOUCHER, DELETE), validate(validation.voucherReason), idempotency(), controller.voidVoucher);
+
+router
+  .route('/vouchers/:voucherId/correct')
+  .post(...guard(VOUCHER_CORRECT, CREATE), validate(validation.correctVoucher), idempotency(), controller.correctVoucher);
 
 router
   .route('/vouchers/:voucherId/attachments')
@@ -172,6 +202,10 @@ router
 router
   .route('/counts/:countId/reject')
   .post(...guard(APPROVAL_COUNT, UPDATE), validate(validation.countReason), idempotency(), controller.rejectCount);
+
+router
+  .route('/counts/:countId/cancel')
+  .post(...guard(COUNT, DELETE), validate(validation.countReason), idempotency(), controller.cancelCount);
 
 // ----------------------------------------------------------------- reimbursements
 

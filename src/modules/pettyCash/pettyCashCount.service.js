@@ -40,7 +40,8 @@ const isStale = async (count, session) =>
 const getCount = async (countId, site, actor) => {
   const count = await PettyCashCount.findOne({ _id: countId, site }).populate(COUNT_POPULATE);
   if (!count) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Opname tidak ditemukan');
-  return common.withApprovalView(count, actor, { isStale: await isStale(count) });
+  const stale = await isStale(count);
+  return common.withApprovalView(count, actor, { isStale: stale, ...(stale && { canDecide: false }) });
 };
 
 /**
@@ -329,6 +330,32 @@ const rejectCount = async (countId, reason, ctx) => {
   return getCount(countId, ctx.site, ctx.actor);
 };
 
+/** Cancel a draft or submitted count before it changes the cash book. */
+const cancelCount = async (countId, reason, ctx) => {
+  await withLockedCount(countId, ctx, async (count, fund, txCtx) => {
+    common.assertStatus(count, [COUNT_STATUS.DRAFT, COUNT_STATUS.SUBMITTED], 'Opname');
+    count.status = COUNT_STATUS.CANCELLED;
+    count.approvalStage = null;
+    count.cancelledBy = ctx.actor.id;
+    count.cancelledAt = new Date();
+    count.cancelledReason = reason;
+    await count.save({ session: txCtx.session });
+    await common.audit(
+      {
+        site: fund.site,
+        entityType: 'COUNT',
+        entityId: count._id,
+        action: 'CANCEL',
+        after: { status: count.status },
+        reason,
+      },
+      txCtx
+    );
+  });
+  logger.info('Petty cash count cancelled', { countId: String(countId) });
+  return getCount(countId, ctx.site, ctx.actor);
+};
+
 module.exports = {
   isStale,
   getCount,
@@ -337,4 +364,5 @@ module.exports = {
   submitCount,
   approveCount,
   rejectCount,
+  cancelCount,
 };

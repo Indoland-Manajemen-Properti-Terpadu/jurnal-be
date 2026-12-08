@@ -3,13 +3,17 @@
  * amounts and are rounded at the end, so they do not drift by the rounding of every row.
  */
 const XLSX = require('xlsx');
+const { formatSheetMoney } = require('../../../src/utils/money');
 
 // Jest 26 cannot load puppeteer-core; the PDF is the HTML tested here
 jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn() }));
 
-const { buildProfitLoss, buildRows, ROW } = require('../../../src/modules/profitLoss/profitLoss.calc');
+const { buildProfitLoss, buildRows, buildStatement, ROW } = require('../../../src/modules/profitLoss/profitLoss.calc');
 const profitLossExport = require('../../../src/modules/profitLoss/profitLoss.export');
-const { buildTrialBalance } = require('../../../src/modules/trialBalance/trialBalance.calc');
+const {
+  buildTrialBalance,
+  buildStatement: buildTbStatement,
+} = require('../../../src/modules/trialBalance/trialBalance.calc');
 const trialBalanceExport = require('../../../src/modules/trialBalance/trialBalance.export');
 const { buildEquityChange } = require('../../../src/modules/equityChange/equityChange.calc');
 const equityChangeExport = require('../../../src/modules/equityChange/equityChange.export');
@@ -63,22 +67,31 @@ describe('profit & loss', () => {
   });
 
   test('exports format with the precision of the report', async () => {
-    const exported = {
-      startDate: '2026-01-01',
-      endDate: '2026-01-31',
-      precision: 4,
-      rows: buildRows({ ...report, precision: 4 }),
-    };
-    expect(profitLossExport.toHtml(exported, 'PT X')).toContain('1.459.200,5678');
-    expect(profitLossExport.toHtml({ ...exported, precision: 0 }, 'PT X')).toContain('1.459.201');
+    const exported = (precision) => ({
+      precision,
+      companyName: 'PT X',
+      statement: {
+        current: {
+          from: '2026-01-01',
+          to: '2026-01-31',
+          label: 'Jan 2026',
+          ...buildStatement({ ...report, precision }),
+          journal_count: 4,
+          modules: { Manual: 4 },
+        },
+        compare: null,
+      },
+    });
+    expect(profitLossExport.toHtml(exported(4))).toContain('1.459.200,5678');
+    expect(profitLossExport.toHtml(exported(0))).toContain('1.459.201');
 
-    const ws = readSheet(profitLossExport.toXlsx(exported, 'PT X'));
+    const ws = readSheet(profitLossExport.toXlsx(exported(4)));
     const cells = numberCells(ws);
     expect(cells.length).toBeGreaterThan(0);
-    cells.forEach((cell) => expect(cell.z).toBe('#,##0.0000'));
+    cells.forEach((cell) => expect(cell.z).toBe('#,##0.0000;[Red](#,##0.0000);"-"'));
     expect(cells.map((cell) => cell.v)).toContain(1459200.5678);
 
-    expect(await profitLossExport.toCsv(exported)).toContain('1459200.5678');
+    expect(await profitLossExport.toCsv(exported(4))).toContain('1459200.5678');
   });
 });
 
@@ -105,9 +118,15 @@ describe('trial balance', () => {
 
   test('export formats with the precision of the report', () => {
     const result = buildTrialBalance({ accounts, openingById: new Map(), periodById, precision: 3 });
-    const exported = { startDate: '2026-01-01', endDate: '2026-01-31', precision: 3, accounts: result.entries, ...result };
-    expect(trialBalanceExport.toHtml(exported, 'PT X')).toContain('1,200');
-    numberCells(readSheet(trialBalanceExport.toXlsx(exported, 'PT X'))).forEach((cell) => expect(cell.z).toBe('#,##0.000'));
+    const statement = buildTbStatement({ accounts, openingById: new Map(), periodById, precision: 3 });
+    const exported = {
+      precision: 3,
+      companyName: 'PT X',
+      statement: { from: '2026-01-01', to: '2026-01-31', journal_count: 1, modules: {}, ...statement },
+    };
+    expect(result.entries.length).toBeGreaterThan(0);
+    expect(trialBalanceExport.toHtml(exported)).toContain('1,200');
+    numberCells(readSheet(trialBalanceExport.toXlsx(exported))).forEach((cell) => expect(cell.z).toContain('#,##0.000'));
   });
 });
 
@@ -158,5 +177,36 @@ describe('journal export', () => {
     expect(journalExport.buildCsvRows(journals, 4)[1].slice(9, 11)).toEqual([1459200.5678, 0]);
     expect(journalExport.buildPdfHtml(journals, '2026-11-01', '2026-11-30', 4)).toContain('1.459.200,5678');
     expect(journalExport.buildPdfHtml(journals, '2026-11-01', '2026-11-30')).toContain('1.459.200,57');
+  });
+});
+
+describe('negative number format of the reports', () => {
+  const accounts = [acc('cash', '1-10001', cat('KB', true)), acc('eq', '3-10001', cat('EKU', false))];
+  // the cash account ends with a credit balance: a negative amount in the equity change and the cash flow
+  const periodById = map({ cash: { debit: 0, credit: 1500 }, eq: { debit: 1500, credit: 0 } });
+
+  test('equity change: parentheses by default, a minus sign when the site wants it', () => {
+    const result = buildEquityChange({ accounts, openingById: new Map(), periodById, precision: 2 });
+    const exported = (negativeFormat) => ({
+      startDate: '2026-01-01',
+      endDate: '2026-01-31',
+      precision: 2,
+      negativeFormat,
+      ...result,
+    });
+    expect(equityChangeExport.toHtml(exported('minus'), 'PT X')).toContain('-1.500,00');
+    expect(equityChangeExport.toHtml(exported('minus'), 'PT X')).not.toContain('(1.500,00)');
+    expect(equityChangeExport.toHtml(exported('parentheses'), 'PT X')).toContain('(1.500,00)');
+    // a report from before the setting existed (no format) keeps parentheses
+    expect(equityChangeExport.toHtml(exported(undefined), 'PT X')).toContain('(1.500,00)');
+    const z = (negativeFormat) =>
+      numberCells(readSheet(equityChangeExport.toXlsx(exported(negativeFormat), 'PT X'))).map((c) => c.z);
+    expect(z('minus')).toContain('#,##0.00;-#,##0.00');
+    expect(z('parentheses')).toContain('#,##0.00;(#,##0.00)');
+  });
+
+  test('a sheet without a format keeps the plain number format', () => {
+    const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet([[1, -2]]), 2);
+    expect(numberCells(ws).map((c) => c.z)).toEqual(['#,##0.00', '#,##0.00']);
   });
 });

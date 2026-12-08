@@ -1,0 +1,269 @@
+openapi: 3.0.3
+info:
+  title: PRO-151 Account and Journal Excel Import
+  version: 2.0.0
+  description: |
+    Import jurnal manual per site. Excel (.xlsx/.xls) dan CSV didukung.
+    Unggahan maksimal 5 MB dan 5000 baris data. Seluruh batch divalidasi
+    lalu disimpan dalam satu transaksi MongoDB melalui createJournalTransaction.
+    Site mengikuti konteks site login yang berlaku pada aplikasi.
+    Respons import kini menggunakan envelope ApiResponse untuk Excel dan CSV;
+    klien CSV lama yang membaca array mentah perlu memakai data.imported dan data.importedLines.
+    Kontrak dan pengujian ini bersifat lokal; dependensi eksternal belum diverifikasi.
+    Kode kelompok journalCode hanya berlaku dalam file; nomor jurnal sistem dibuat otomatis saat commit.
+    Header transactionNumber lama tetap dibaca sebagai alias kode kelompok, bukan nomor yang akan disimpan.
+security:
+  - bearerAuth: []
+paths:
+  /v1/accounts/import/template:
+    get:
+      summary: Download the COA Excel template and its guide
+      description: |
+        Requires read MENU.GENLEDGER. Styled Excel workbook with a blank Account Template
+        (headers on row 5, data from row 6), Reference & Options Guide and Category Reference.
+        Examples are on the guide only and are never imported automatically.
+      responses:
+        '200':
+          description: account-import-template.xlsx
+  /v1/accounts/import:
+    post:
+      summary: Preview COA rows without creating accounts
+      description: |
+        Requires create MENU.GENLEDGER. Multipart field attachments accepts .xlsx/.xls,
+        maximum 5 MB and 5000 data rows. Columns are matched by name; blank rows are ignored.
+        Accepts the styled Account Template (headers on row 5) and legacy templates/exports
+        (headers on row 1). rowNumber always refers to the actual Excel row.
+        Validates required fields, numeric account code format, category prefix,
+        duplicate codes/names, taxes, formulas and parent placement (cycles, depth,
+        category, archive, journal history and account references). An invalid parent
+        also invalidates its descendant rows. No accounts are written during preview.
+        Existing preview arrays are retained, with an additional summary entry.
+        A signed 30-minute previewToken is issued only when every row is valid.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [attachments]
+              properties:
+                attachments: { type: string, format: binary }
+      responses:
+        '200':
+          description: |
+            ApiResponse.data is an array containing totalData, correctData, wrongData,
+            wrongMessages and summary. summary contains totalRows, validRows,
+            invalidRows, canImport and previewToken. Each row has rowNumber.
+        '400':
+          description: Unreadable or empty workbook; no accounts created
+        '409':
+          description: This file already completed on the site
+  /v1/accounts/commit/import:
+    post:
+      summary: Commit a successfully previewed COA file
+      description: |
+        Requires create MENU.GENLEDGER. Send the same file plus previewToken as multipart.
+        The server verifies file/site/actor, repeats preview validation against current data,
+        creates parents before children via createAccount in one transaction, and stores
+        creator/time in importInfo. All rows must be valid; partial commits are disabled.
+        The signed JSON correctData path is retained for existing clients (also needs previewToken).
+        A unique ImportBatch receipt (site, kind, fingerprint) is written in the same transaction
+        as the accounts. Duplicate-key conflicts prevent concurrent file replay; rollback removes
+        both receipt and documents. Client changes to signed correctData are rejected.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [attachments, previewToken]
+              properties:
+                attachments: { type: string, format: binary }
+                previewToken: { type: string }
+      responses:
+        '200':
+          description: All accounts created
+          content:
+            application/json:
+              example:
+                code: 200
+                message: Import account confirmed
+                data: { imported: 2, importedLines: 2, failed: 0 }
+        '400':
+          description: Invalid, expired or changed preview, or current data invalid; entire batch rejected
+        '409':
+          description: File already committed; no duplicates created
+  /v1/journal/import/preview:
+    post:
+      summary: Preview journal groups without posting
+      description: |
+        Requires create MENU.GENLEDGER. Multipart field attachments, same formats and limits
+        as /v1/journal/import. Uses the same row and database checks as commit (including
+        active petty-cash accounts). If any line is invalid, every line of that journal is
+        marked invalid; other valid journals are still shown separately. No postings,
+        receipts or account balance changes are written during preview.
+        Money in preview rows uses the site's precision; validation and storage retain raw values.
+        rows[].journalCode is the file-local group code (string). rows[].transactionNumber
+        is null: preview never reserves a system number. System numbers are assigned on commit.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [attachments]
+              properties:
+                attachments: { type: string, format: binary }
+      responses:
+        '200':
+          description: |
+            ApiResponse.data contains totalRows, validRows, invalidRows, totalTransactions,
+            validTransactions, invalidTransactions, canImport, precision, previewToken and rows.
+            Each row has its sheet row number, normalized fields and errors [{row, field, message}].
+            previewToken is null unless all rows are valid, otherwise signed for 30 minutes
+            and scoped to the file fingerprint, actor and site.
+        '400':
+          description: Unreadable or empty file
+        '409':
+          description: File already committed
+  /v1/journal/template/download:
+    get:
+      operationId: downloadJournalImportTemplate
+      summary: Download styled Excel template
+      description: |
+        Memerlukan hak read MENU.GENLEDGER.
+        Workbook mengikuti gaya template kontak (judul Calibri biru, kelompok kolom,
+        header baris 5, 100 baris kosong dengan warna bergantian, filter dan freeze panes).
+        Lembar Journal Template, Reference & Options Guide, dan Account Reference.
+        Referensi hanya berisi akun aktif site yang dapat diposting.
+        Format tampilan debit/kredit mengikuti GeneralSetting.decimalPrecision.
+        Kolom Journal Code berisi kode kelompok dalam file (contoh J1), bukan nomor jurnal sistem.
+      responses:
+        '200':
+          description: journals-template.xlsx
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Login diperlukan
+        '403':
+          description: Hak read Buku Besar diperlukan
+  /v1/journal/import:
+    post:
+      operationId: importJournals
+      summary: Import a complete Excel or CSV batch
+      description: |
+        Memerlukan hak create MENU.GENLEDGER. Token integrasi API tidak diizinkan.
+        Gunakan worksheet Journal Template atau worksheet pertama (file lama).
+        Header boleh berada di baris 1-10; template memakai baris 5.
+        Urutan kolom boleh berubah; nama kolom template atau camelCase diterima:
+        journalCode, transactionDate, accountNumber, description, debit, credit, notes.
+        Ketujuh kolom wajib ada; description dan notes boleh kosong.
+        journalCode adalah kode kelompok wajib (teks/angka, maksimal 50 karakter setelah trim,
+        peka huruf besar/kecil); semua baris berkode sama membentuk satu jurnal dengan tanggal sama.
+        Kode hanya berlaku dalam file dan boleh dipakai lagi pada file lain atau bulan berikutnya.
+        Header lama Transaction Number/transactionNumber/Nomor Transaksi tetap diterima sebagai
+        alias journalCode; nilainya juga hanya kode kelompok dan tidak menentukan nomor jurnal sistem.
+        Nomor jurnal sistem dialokasikan otomatis oleh createJournalTransaction saat commit,
+        memakai sequence atomik yang sama dengan jurnal lain. Preview tidak memesan nomor.
+        Alokasi nomor yang sudah dilakukan dapat meninggalkan celah bila batch dibatalkan.
+        Minimal 2 baris dan 2 akun berbeda per jurnal, tepat satu sisi positif per baris,
+        jumlah debit dan kredit sama termasuk pecahannya. Nominal maksimal mengikuti
+        journal.rules.MAX_AMOUNT. Angka Excel atau teks desimal tanpa pemisah ribuan
+        diterima, dengan titik atau koma desimal. Digit pecahan tidak dibulatkan untuk penyimpanan.
+        CSV menerima delimiter koma atau titik koma dan BOM UTF-8.
+        Tanggal menerima DD/MM/YYYY, YYYY-MM-DD, tanggal Excel dan serial tanggal Excel.
+        Akun induk, arsip, akun di site lain, kode kelompok kosong/terlalu panjang, rumus Excel,
+        tanggal tidak valid, label deskripsi Opening Balance yang khusus menu Saldo Awal,
+        periode dikunci/ditutup dan tanggal lebih dari setahun ke depan ditolak.
+        Frontend harus menjalankan /import/preview, menampilkan seluruh hitungan dan kesalahan,
+        lalu mengirim ulang file yang sama dan previewToken ketika pengguna menekan Simpan Jurnal.
+        Commit memverifikasi pratinjau dan memeriksa kembali kondisi database.
+        previewToken opsional hanya untuk kompatibilitas endpoint import langsung yang sudah ada.
+        ImportBatch dengan indeks unik (site, kind, fingerprint) mencegah file yang sama
+        tersimpan ulang, termasuk unggahan bersamaan. Receipt ikut dibatalkan jika posting gagal.
+        Record jurnal memuat importInfo (performedBy, performedByName, importedAt) untuk detail.
+        Jika validasi atau posting gagal, semua perubahan batch dibatalkan dan upload dibersihkan.
+        Audit IMPORT mencatat pelaku hanya sesudah commit.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [attachments]
+              properties:
+                attachments:
+                  type: string
+                  format: binary
+                  description: Excel .xlsx/.xls or CSV .csv, maximum 5 MB
+                previewToken:
+                  type: string
+                  description: Approval returned by /import/preview (same file, site and actor)
+      responses:
+        '200':
+          description: Entire batch committed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, data]
+                properties:
+                  code:
+                    type: integer
+                    enum: [200]
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    required: [imported, importedLines, journals]
+                    properties:
+                      imported:
+                        type: integer
+                        description: Number of journals saved
+                      importedLines:
+                        type: integer
+                        description: Number of journal detail lines saved
+                      journals:
+                        type: array
+                        description: Mapping from file-local codes to system-assigned journal numbers, returned only after commit
+                        items:
+                          type: object
+                          required: [journalCode, id, transactionNumber]
+                          properties:
+                            journalCode: { type: string, example: J1 }
+                            id: { type: string }
+                            transactionNumber: { type: integer }
+              example:
+                code: 200
+                message: Jurnal berhasil diimport
+                data:
+                  imported: 1
+                  importedLines: 2
+                  journals: [{ journalCode: J1, id: '507f1f77bcf86cd799439011', transactionNumber: 17001 }]
+        '400':
+          description: Invalid file or batch; no journals from the batch are committed
+          content:
+            application/json:
+              example:
+                code: 400
+                message: Import dibatalkan. Perbaiki kesalahan pada file lalu unggah kembali.
+                data:
+                  errorCode: JOURNAL_IMPORT_INVALID
+                  details:
+                    - row: 6
+                      field: debit/credit
+                      message: Satu baris hanya boleh berisi debit atau kredit, tidak keduanya
+        '409':
+          description: File sudah berhasil diimport; tidak ada data yang dibuat ulang
+        '401':
+          description: Login diperlukan
+        '403':
+          description: Hak create Buku Besar diperlukan
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

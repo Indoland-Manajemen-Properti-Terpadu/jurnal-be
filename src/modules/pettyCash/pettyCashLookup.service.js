@@ -32,11 +32,17 @@ const getLookups = async (site) => {
       autopopulate: false,
     }
   );
+  const incomeCategories = await CategoryAccount.find({ categoryID: { $in: ['PDP', 'PLN'] } }, { _id: 1 }).setOptions({
+    autopopulate: false,
+  });
   // a head account only groups its sub accounts, so it is not postable
   const postable = { site, isArchived: { $ne: true }, level: { $ne: 'header' }, 'subAccount.0': { $exists: false } };
   const select = { accountNumber: 1, name: 1 };
-  const [expenseAccounts, cashAccounts, openFundAccounts, taxes, tags, users] = await Promise.all([
+  const [expenseAccounts, incomeAccounts, cashAccounts, openFundAccounts, taxes, tags, users] = await Promise.all([
     Account.find({ ...postable, category: { $in: expenseCategories.map((c) => c._id) } }, select)
+      .setOptions({ autopopulate: false })
+      .sort({ accountNumber: 1 }),
+    Account.find({ ...postable, category: { $in: incomeCategories.map((c) => c._id) } }, select)
       .setOptions({ autopopulate: false })
       .sort({ accountNumber: 1 }),
     Account.find({ ...postable, isBankAndCash: true }, select)
@@ -54,6 +60,7 @@ const getLookups = async (site) => {
   const openFund = new Set(openFundAccounts);
   return {
     expenseAccounts: expenseAccounts.map(toOption),
+    incomeAccounts: incomeAccounts.map(toOption),
     bankAccounts: cashAccounts.filter((a) => !openFund.has(String(a._id))).map(toOption),
     taxes: taxes.map((t) => ({ id: t.id, name: t.name, rate: t.rate })),
     tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color })),

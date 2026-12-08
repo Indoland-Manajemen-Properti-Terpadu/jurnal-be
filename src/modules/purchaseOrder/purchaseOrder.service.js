@@ -5,18 +5,22 @@ const logger = require('../../config/logger');
 const { PurchaseOrder } = require('./purchaseOrder.model');
 const {
   PO_STATUS,
-  PO_STATUS_LABEL,
+  orderStatusLabelOf,
   PO_EDITABLE_STATUSES,
   PO_CLOSABLE_STATUSES,
   PO_VOIDABLE_STATUSES,
+  PO_SENDABLE_STATUSES,
   PO_OPEN_STATUSES,
+  REORDER_INVALID_STATUSES,
 } = require('./purchaseOrder.constant');
-const { deriveOrderStatus, isBillOnly } = require('./purchaseOrder.status');
+const { deriveOrderStatus, initialOrderStatus, isBillOnly, spkItemStatusOf } = require('./purchaseOrder.status');
+const { advanceStateOf } = require('./purchaseOrder.advance');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
-const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const common = require('../purchase/purchase.common');
+const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const rules = require('../purchaseRequest/procurement.rules');
-const { SCHEDULE_KIND, expandOrderLine, advanceAmountFor } = require('../paymentTerm/paymentTerm.schedule');
+const { SCHEDULE_KIND, expandOrderLine, advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
+const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const config = require('../../config/config');
 const settingService = require('../setting/setting.service');
@@ -26,6 +30,18 @@ const { emailFailureStatus } = require('../saleQuote/saleQuote.email');
 const { resolveOrderRecipients, invalidEmails, buildOrderEmail } = require('./purchaseOrder.email');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { round } = require('../../utils/math');
+const { balanceOf } = require('../purchase/purchase.retention');
+const { GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
+
+const reorder = require('./purchaseOrder.reorder');
+const priceChange = require('./purchaseOrder.priceChange');
+const { advanceOnlyPriceChangeEligible } = require('./purchaseOrder.priceChangeEligibility');
+const { approvalView } = require('../approval/approval.engine');
+const menuAccess = require('../../middlewares/menuAccess');
+const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
+const { paymentStagesForOrder } = require('../purchase/paymentStage');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount', 'expectedDate'];
 
@@ -39,39 +55,144 @@ const getPurchaseOrderById = async (orderId, site, { session } = {}) => {
 };
 
 /**
- * What the order lists and screens show besides the order itself, for several orders at once:
- *   - `purchaseRequestRef`: its request (number, purpose);
- *   - `billedAmount` / `payableAmount`: what its bills hold (with tax) and what is still owed to the vendor for it
- *     ("Hutang ke vendor"; a bill of several orders is shared by what each order holds of it);
- *   - `advance`: the down payment of its term and how much is requested, paid, used by bills and still to request.
+ * The bills, payment requests and vouchers that decide the down payment of orders (see `purchaseOrder.advance.js`).
+ * @returns {Promise<{bills: Array, requests: Array, vouchers: Array}>}
  */
-const summariesOf = async (orders, site) => {
+const advanceDocsOf = async (orderIds, site, session) => {
   // eslint-disable-next-line global-require
   const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
   // eslint-disable-next-line global-require
   const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+  // eslint-disable-next-line global-require
+  const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
+  const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': { $in: orderIds }, status: { $ne: 'VOID' } })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber status items total remainingAmount')
+    .session(session || null)
+    .lean();
+  const requests = await PurchasePaymentRequest.find({
+    site,
+    $or: [{ purchaseOrder: { $in: orderIds } }, { 'items.bill': { $in: bills.map((b) => b._id) } }],
+  })
+    .setOptions({ autopopulate: false })
+    .select('transactionNumber kind status amount purchaseOrder items paymentVoucher advanceAppliedAmount')
+    .session(session || null)
+    .lean();
+  const voucherIds = requests.map((r) => r.paymentVoucher).filter(Boolean);
+  const vouchers = voucherIds.length
+    ? await PurchasePayment.find({ site, _id: { $in: voucherIds } })
+        .setOptions({ autopopulate: false })
+        .select('transactionNumber status paidAt')
+        .session(session || null)
+        .lean()
+    : [];
+  return { bills, requests, vouchers };
+};
+
+/**
+ * The down payment state of one order: whether a FPB/BAPP may be recorded, and its faktur DP, payment requests and
+ * vouchers. `null` when the order has no DP.
+ */
+const advanceStateFor = async (order, site, session) => {
+  const precision = await common.getPrecision(site);
+  return advanceStateOf(order, await advanceDocsOf([order._id], site, session), precision);
+};
+
+/**
+ * Nothing is received on an order with a down payment before the DP is paid.
+ * @throws {ApiError} 400 with what is still to do for the DP
+ */
+const assertAdvancePaid = async (order, site, session) => {
+  const state = await advanceStateFor(order, site, session);
+  if (state && !state.receiptAllowed) throw new ApiError(httpStatus.BAD_REQUEST, state.receiptBlockReason);
+};
+
+/**
+ * What the order lists and screens show besides the order itself, for several orders at once:
+ *   - `purchaseRequestRef`: its request (number, purpose);
+ *   - `billedAmount` / `payableAmount`: what its bills hold (with tax) and what is still owed to the vendor for it
+ *     ("Hutang ke vendor"; a bill of several orders is shared by what each order holds of it);
+ *   - `advance`: the down payment of its term and how much is requested, paid, used by bills and still to request;
+ *   - `retention`: what is held back from the termin, the maintenance period and the release day (`null` without retention);
+ *   - `advanceState`: the faktur DP, payment requests and vouchers of the DP and whether a FPB/BAPP may be recorded
+ *     (`null` without DP, see `purchaseOrder.advance.js`).
+ */
+/**
+ * The retention of an order for its detail screen (information only, nothing to press): what is held, the maintenance
+ * period and the day it may be released. `null` for an order without retention.
+ */
+const retentionViewOf = (order, state) => {
+  if (!order.retention || !(order.retention.totalAmount > 0) || !state) return null;
+  const release = state.releaseBill;
+  return {
+    percent: order.retention.percent || 0,
+    maintenanceMonths: order.retention.maintenanceMonths || 0,
+    maintenanceDuration:
+      order.retention.maintenanceDuration == null
+        ? order.retention.maintenanceMonths || 0
+        : order.retention.maintenanceDuration,
+    maintenanceUnit: order.retention.maintenanceUnit || 'month',
+    totalAmount: order.retention.totalAmount,
+    heldAmount: order.retention.heldAmount || 0,
+    releasedAmount: order.retention.releasedAmount || 0,
+    balance: state.balance,
+    state: state.state,
+    stateLabel: state.label,
+    maintenanceFrom: order.retention.maintenanceFrom || null,
+    releasableFrom: state.releasableFrom,
+    reminderDate: state.reminderDate,
+    daysLeft: state.daysLeft,
+    releaseBill: release
+      ? { id: release.id, transactionNumber: release.transactionNumber, status: release.status, total: release.total }
+      : null,
+  };
+};
+
+const serviceItemReceiptsOf = async (orders, site) => {
+  const spkIds = orders.filter((o) => o.isService).map((o) => o._id);
+  if (spkIds.length === 0) return new Map();
+  // eslint-disable-next-line global-require
+  const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
+  const receipts = await GoodsReceipt.find({
+    site,
+    purchaseOrder: { $in: spkIds },
+    kind: GR_KIND.SERVICE,
+  })
+    .setOptions({ autopopulate: false })
+    .select('status items.purchaseOrderItem submittedAt createdAt')
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+  const byItem = new Map();
+  receipts.forEach((receipt) => {
+    // A resubmission can be newer than another BAPP even when its document was created first.
+    const submittedAt = receipt.submittedAt || receipt.createdAt || 0;
+    (receipt.items || []).forEach((line) => {
+      const key = String(line.purchaseOrderItem);
+      const latest = byItem.get(key);
+      if (!latest || submittedAt > latest.submittedAt) {
+        byItem.set(key, { submittedAt, status: receipt.status });
+      }
+    });
+  });
+  return byItem;
+};
+
+const summariesOf = async (orders, site) => {
   const ids = orders.map((o) => o._id);
   const precision = await common.getPrecision(site);
-  const [requests, bills, advances] = await Promise.all([
+  const [requests, related, itemReceipts] = await Promise.all([
     refsOf(
       'PurchaseRequest',
       orders.map((o) => o.purchaseRequest),
       site
     ),
-    PurchaseBill.find({ site, 'items.purchaseOrder': { $in: ids }, status: { $ne: 'VOID' } })
-      .setOptions({ autopopulate: false })
-      .select('status items total remainingAmount')
-      .lean(),
-    PurchasePaymentRequest.find({
-      site,
-      purchaseOrder: { $in: ids },
-      kind: 'DP',
-      status: { $nin: ['CANCELLED', 'REJECTED'] },
-    })
-      .setOptions({ autopopulate: false })
-      .select('status amount advanceAppliedAmount')
-      .lean(),
+    advanceDocsOf(ids, site),
+    serviceItemReceiptsOf(orders, site),
   ]);
+  const { bills } = related;
+  // eslint-disable-next-line global-require
+  const retentionStates = await require('../purchaseBill/purchaseBill.release').retentionStatesOf(orders, site);
+  const advances = related.requests.filter((r) => r.kind === 'DP' && !['CANCELLED', 'REJECTED'].includes(r.status));
   const result = new Map();
   orders.forEach((order) => {
     const key = String(order._id);
@@ -88,7 +209,15 @@ const summariesOf = async (orders, site) => {
     const requested = own.reduce((sum, a) => sum + a.amount, 0);
     const paid = own.filter((a) => a.status === 'PAID').reduce((sum, a) => sum + a.amount, 0);
     const used = own.reduce((sum, a) => sum + (a.advanceAppliedAmount || 0), 0);
+    const plainItems = order.isService
+      ? (order.items || []).map((item) => {
+          const obj = item.toJSON ? item.toJSON() : { ...item };
+          if (REORDER_INVALID_STATUSES.includes(order.status)) return obj;
+          return { ...obj, ...spkItemStatusOf(obj, order, itemReceipts.get(String(obj._id || obj.id))?.status) };
+        })
+      : undefined;
     result.set(key, {
+      ...(plainItems ? { items: plainItems } : {}),
       purchaseRequestRef: pick(requests, order.purchaseRequest),
       billedAmount: round(billed, precision),
       payableAmount: round(payable, precision),
@@ -99,24 +228,69 @@ const summariesOf = async (orders, site) => {
         used: round(used, precision),
         available: round(Math.max((order.advanceAmount || 0) - requested, 0), precision),
       },
+      advanceState: REORDER_INVALID_STATUSES.includes(order.status) ? null : advanceStateOf(order, related, precision),
+      retention: retentionViewOf(order, retentionStates.get(key)),
       precision,
     });
   });
   return result;
 };
 
-const baseView = (doc) => ({
-  ...doc.toJSON(),
-  statusLabel: PO_STATUS_LABEL[doc.status],
-  documentLabel: doc.isService ? 'SPK' : 'PO',
-});
+const publicReorder = ({ idempotencyKey, submissionHash, ...details }) => details;
 
-/** One order as the screens need it (see `summariesOf`). */
-const toView = async (doc, site) => ({ ...baseView(doc), ...(await summariesOf([doc], site)).get(String(doc._id)) });
+const baseView = (doc, refs) => {
+  const view = doc.toJSON();
+  return {
+    ...view,
+    ...(view.reorder ? { reorder: publicReorder(view.reorder), reorderSourceRef: reorder.sourceRefOf(doc, refs) } : {}),
+    ...reorder.sourceView(doc),
+    statusLabel: orderStatusLabelOf(doc.status, doc.isService),
+    documentLabel: doc.isService ? 'SPK' : 'PO',
+  };
+};
+
+/** One order with its source, reorder history and approval controls. */
+const toView = async (doc, site, actor) => {
+  const canApprove = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_REORDER, ACCESS_METHOD.UPDATE);
+  const canApprovePrice = actor && menuAccess.can(actor, MENU.PURCHASE_APPROVAL_PRICE, ACCESS_METHOD.UPDATE);
+  const canApproveWaiver = actor && menuAccess.can(actor, MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL, ACCESS_METHOD.UPDATE);
+  const [summaries, refs, related, segregation, activityLog, priceChangeHistory] = await Promise.all([
+    summariesOf([doc], site),
+    reorder.sourceRefs([doc], site),
+    reorder.relatedReorders(doc._id, site),
+    doc.reorder && canApprove ? common.getSegregationOfDuties(site) : false,
+    activity.listFor(site, ACTIVITY_DOC_TYPE.PURCHASE_ORDER, doc._id),
+    priceChange.getPriceChangeHistory(doc._id, site, canApprovePrice ? actor : null),
+  ]);
+  const summary = summaries.get(String(doc._id));
+  const items = (summary.items || doc.toJSON().items).map((item, index) => ({
+    ...item,
+    reorderSelectable: !reorder.isShipping(doc.items[index]),
+  }));
+  return {
+    ...baseView(doc, refs),
+    ...summary,
+    ...related,
+    paymentStages: paymentStagesForOrder(doc),
+    advanceOnlyPriceChangeEligible: advanceOnlyPriceChangeEligible(doc),
+    ...approvalView(doc, canApprove ? actor : null, { segregation }),
+    items,
+    activityLog,
+    priceChangeHistory,
+    pendingPriceChange:
+      priceChangeHistory.find((change) => change.status === priceChange.PRICE_CHANGE_STATUS.PENDING) || null,
+    effectivePaymentTermLabel: doc.termSnapshot?.name || doc.paymentTerm?.name || null,
+    advanceCancellationApproval: doc.advanceCancellation
+      ? approvalView(doc.advanceCancellation, canApproveWaiver ? actor : null, {
+          segregation: await common.getSegregationOfDuties(site),
+        })
+      : null,
+  };
+};
 
 /**
  * Make the order of an approved procurement: the winning quotation's prices (the final prices where negotiated),
- * taxes, discount and shipping, with each item split by the payment term (termin, periode, retensi). A request
+ * taxes, discount and shipping, with each item split by the payment term (DP, termin with their share of the retention, periode). A request
  * of services only becomes a work order (SPK). Runs inside the approval's transaction.
  * @param {PurchaseRequest} request - with the procurement just approved
  * @returns {Promise<PurchaseOrder[]>}
@@ -128,6 +302,9 @@ const createFromProcurement = async (request, site, userId, session) => {
   const precision = await common.getPrecision(site);
   const isService = rules.isServiceOrder(request.items);
   const snapshot = quote.termSnapshot || null;
+  if (!isService && !isGoodsCompatibleTerm(snapshot)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'PO yang memuat barang hanya mendukung sekali tagih atau DP + pelunasan');
+  }
   const today = new Date();
 
   const items = request.items.flatMap((item) => {
@@ -164,17 +341,20 @@ const createFromProcurement = async (request, site, userId, session) => {
     if (item.schedule.kind === SCHEDULE_KIND.ADVANCE) item.billOnly = true;
   });
 
+  const discount = rules.quoteDiscountOf(quote);
   const priced = await common.priceDocument(
     {
       items,
       isPriceIncludeTax: quote.isPriceIncludeTax,
-      discountType: quote.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null,
-      discountValue: quote.discountAmount || 0,
+      discountType: discount ? discount.type : null,
+      discountValue: discount ? discount.value : 0,
       freightAmount,
     },
     site
   );
 
+  const withReceipt = quote.withReceipt !== false;
+  const advanceAmount = advanceAmountOfPriced(priced, snapshot, precision);
   const transactionNumber = await generatePurchaseNumber(site, isService ? 'workOrder' : 'purchaseOrder', { session });
   const [order] = await PurchaseOrder.create(
     [
@@ -190,15 +370,25 @@ const createFromProcurement = async (request, site, userId, session) => {
         isService,
         // goods go where the request says; a work order has no stock, so no warehouse
         warehouse: isService ? null : idOf(request.deliveryWarehouse),
-        withReceipt: quote.withReceipt !== false,
+        withReceipt,
         paymentTerm: quote.paymentTerm || null,
         termSnapshot: snapshot,
         warranty: quote.warranty || '',
         isPriceIncludeTax: !!quote.isPriceIncludeTax,
-        discountType: quote.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null,
-        discountValue: quote.discountAmount || 0,
-        advanceAmount: advanceAmountFor(priced.total, snapshot, precision),
-        status: PO_STATUS.DRAFT,
+        discountType: discount ? discount.type : null,
+        discountValue: discount ? discount.value : 0,
+        advanceAmount,
+        retention: {
+          percent: snapshot && snapshot.hasRetention ? snapshot.retentionPercent || 0 : 0,
+          maintenanceMonths: snapshot && snapshot.hasRetention ? snapshot.maintenanceMonths || 0 : 0,
+          maintenanceDuration: snapshot && snapshot.hasRetention ? snapshot.maintenanceDuration : null,
+          maintenanceUnit: snapshot && snapshot.hasRetention ? snapshot.maintenanceUnit : null,
+          totalAmount: round(
+            items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),
+            precision
+          ),
+        },
+        status: initialOrderStatus({ withReceipt, advanceAmount, items }),
         memo: request.purpose || '',
         createdBy: userId,
         updatedBy: userId,
@@ -216,39 +406,60 @@ const createFromProcurement = async (request, site, userId, session) => {
 
 /** List orders with filters and pagination. */
 const getPurchaseOrders = async (site, query = {}) => {
-  const filter = { site };
-  if (query.status) filter.status = { $in: [].concat(query.status) };
-  if (query.vendor) filter.vendor = query.vendor;
-  if (query.purchaseRequest) filter.purchaseRequest = query.purchaseRequest;
-  if (query.isService !== undefined) filter.isService = query.isService;
-  if (query.withReceipt !== undefined) filter.withReceipt = query.withReceipt;
-  if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  const scope = { site };
+  if (query.vendor) scope.vendor = query.vendor;
+  if (query.purchaseRequest) scope.purchaseRequest = query.purchaseRequest;
+  if (query.isService !== undefined) scope.isService = query.isService;
+  if (query.withReceipt !== undefined) scope.withReceipt = query.withReceipt;
   if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
+    scope.transactionDate = {};
+    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
+    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
   }
+  const filter = { ...scope };
+  if (query.search) Object.assign(filter, common.numberSearch(query.search));
+  if (query.status) filter.status = { $in: [].concat(query.status) };
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await PurchaseOrder.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
-  });
-  const summaries = await summariesOf(result.results, site);
-  result.results = result.results.map((doc) => ({ ...baseView(doc), ...summaries.get(String(doc._id)) }));
-  return result;
+  const metrics = {
+    waitingReceipt: countStatus(PO_STATUS.WAITING_RECEIPT),
+    partiallyReceived: countStatus(PO_STATUS.PARTIAL_RECEIVED),
+    completed: countStatus(PO_STATUS.COMPLETED),
+  };
+  const [result, summary] = await Promise.all([
+    PurchaseOrder.paginate(filter, {
+      sortBy,
+      page: query.page,
+      limit: query.limit,
+      // vendor, department, products and units as objects, like the detail
+      autopopulate: true,
+    }),
+    summarizePurchaseList(PurchaseOrder, scope, metrics),
+  ]);
+  const [summaries, sourceRefs] = await Promise.all([
+    summariesOf(result.results, site),
+    reorder.sourceRefs(result.results, site),
+  ]);
+  result.results = result.results.map((doc) => ({ ...baseView(doc, sourceRefs), ...summaries.get(String(doc._id)) }));
+  return { ...result, summary };
 };
 
 /**
- * Change a draft order: dates, warehouse, delivery address and memo. Prices and lines come from the approved
+ * Change an order that is only waiting (no goods, bill or payment yet): dates, warehouse, delivery address and memo. Prices and lines come from the approved
  * procurement and cannot change; the withholding (PPh) is set on the bill.
  */
 const updatePurchaseOrder = async (orderId, data, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, PO_EDITABLE_STATUSES, 'Hanya PO/SPK draf (belum dikirim) yang bisa diubah');
+  common.assertStatus(
+    doc,
+    PO_EDITABLE_STATUSES,
+    'Hanya PO/SPK yang masih menunggu (belum diterima atau ditagih) yang bisa diubah'
+  );
+  const changesWarehouse = data.warehouse !== undefined && String(data.warehouse) !== String(idOf(doc.warehouse));
+  const changesAddress = data.deliveryAddress !== undefined && data.deliveryAddress !== doc.deliveryAddress;
+  if (doc.reorder && (changesWarehouse || changesAddress)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang dan alamat pengiriman pesan ulang mengikuti PO/SPK sumber');
+  }
   if (data.warehouse && !(await Warehouse.exists({ _id: data.warehouse, site }))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Gudang tidak ditemukan');
   }
@@ -266,10 +477,9 @@ const assertEmailConfigured = () => {
   }
 };
 
-/** Mark the order SENT: from now on it can be received and billed. */
+/** Note that the order was sent to the vendor (optional, the status does not change). */
 const markSent = (doc, { userId, to = [], cc = [], note, byEmail }) => {
   /* eslint-disable no-param-reassign */
-  doc.status = PO_STATUS.SENT;
   doc.sentAt = new Date();
   doc.sentBy = userId;
   doc.sentByEmail = byEmail;
@@ -281,16 +491,17 @@ const markSent = (doc, { userId, to = [], cc = [], note, byEmail }) => {
 };
 
 /**
- * Send a draft order to the vendor. Two ways:
+ * Send an order to the vendor (optional, any time until everything is received or billed; the status does not
+ * change). Two ways:
  *   - `sendEmail: false`: only mark it sent (the PDF went to the vendor another way, e.g. printed or by chat);
  *   - `sendEmail: true` (default): email it with its PDF attached to the addresses given, else the vendor's emails,
- *     with an optional CC and note, and mark it sent only after the email went out (when the email fails the order
- *     stays a draft and the reason is returned).
+ *     with an optional CC and note, and mark it sent only after the email went out (when the email fails nothing
+ *     is recorded and the reason is returned).
  * @param {Object} data - `{ sendEmail?, to?, cc?, note? }` (addresses as a list or comma separated)
  */
 const sendPurchaseOrder = async (orderId, data, site, userId) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  common.assertStatus(doc, [PO_STATUS.DRAFT], 'PO/SPK sudah dikirim ke vendor');
+  common.assertStatus(doc, PO_SENDABLE_STATUSES, 'PO/SPK pada status ini tidak bisa dikirim ke vendor');
   if (data.sendEmail === false) {
     markSent(doc, { userId, note: data.note, byEmail: false });
     await doc.save();
@@ -382,7 +593,7 @@ const voidPurchaseOrder = async (orderId, reason, site, userId) => {
     doc.voidReason = reason;
     doc.updatedBy = userId;
     await doc.save({ session });
-    await requestService.reopenProcurement(doc.purchaseRequest, doc._id, site, userId, session);
+    if (!doc.reorder) await requestService.reopenProcurement(doc.purchaseRequest, doc._id, site, userId, session);
     await session.commitTransaction();
     logger.info('Purchase order dibatalkan', { id: doc.id, by: userId });
     return doc;
@@ -394,16 +605,41 @@ const voidPurchaseOrder = async (orderId, reason, site, userId) => {
   }
 };
 
-/**
- * Set the status of open orders again from their receipts, bills and payments (after a receipt, bill, payment or
- * return changed). Draft, closed and void orders keep their status.
- * @param {Array<string>} orderIds
- */
-const refreshOrderStatus = async (orderIds, site, session) => {
+/** Resolve the order's workflow status from the current bills, DP and retention. */
+const orderStatusContextOf = async (order, site, session) => {
   // eslint-disable-next-line global-require
   const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
   // eslint-disable-next-line global-require
-  const { BILL_STATUS } = require('../purchaseBill/purchaseBill.constant');
+  const { BILL_STATUS, BILL_KIND } = require('../purchaseBill/purchaseBill.constant');
+  const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': order._id, status: { $ne: BILL_STATUS.VOID } })
+    .setOptions({ autopopulate: false })
+    .select('status remainingAmount')
+    .session(session || null);
+  const billsSettled =
+    bills.length > 0 && bills.every((bill) => bill.status !== BILL_STATUS.DRAFT && (bill.remainingAmount || 0) <= 0);
+  const releases = await PurchaseBill.find({
+    site,
+    kind: BILL_KIND.RETENTION_RELEASE,
+    'retentionRelease.purchaseOrder': order._id,
+    status: { $ne: BILL_STATUS.VOID },
+  })
+    .setOptions({ autopopulate: false })
+    .select('status remainingAmount')
+    .session(session || null);
+  const retentionOpen =
+    balanceOf(order.retention || {}) > 0 ||
+    releases.some((bill) => bill.status === BILL_STATUS.DRAFT || (bill.remainingAmount || 0) > 0);
+  const advance = await advanceStateFor(order, site, session);
+  const status = deriveOrderStatus(order, { billsSettled, retentionOpen, advancePending: !!advance && !advance.paid });
+  return { status, billsSettled, releases };
+};
+
+/**
+ * Set the status of open orders again from their receipts, bills and payments (after a receipt, bill, payment or
+ * return changed). Closed and void orders keep their status.
+ * @param {Array<string>} orderIds
+ */
+const refreshOrderStatus = async (orderIds, site, session) => {
   const ids = [...new Set(orderIds.filter(Boolean).map(String))];
   // eslint-disable-next-line no-restricted-syntax
   for (const orderId of ids) {
@@ -411,13 +647,22 @@ const refreshOrderStatus = async (orderIds, site, session) => {
     const order = await PurchaseOrder.findOne({ _id: orderId, site }).session(session || null);
     if (order && PO_OPEN_STATUSES.includes(order.status)) {
       // eslint-disable-next-line no-await-in-loop
-      const bills = await PurchaseBill.find({ site, 'items.purchaseOrder': order._id, status: { $ne: BILL_STATUS.VOID } })
-        .setOptions({ autopopulate: false })
-        .select('status remainingAmount')
-        .session(session || null);
-      const billsSettled =
-        bills.length > 0 && bills.every((b) => b.status !== BILL_STATUS.DRAFT && (b.remainingAmount || 0) <= 0);
-      const status = deriveOrderStatus(order, { billsSettled });
+      const { status, billsSettled, releases } = await orderStatusContextOf(order, site, session);
+      // the maintenance period counts from the day the last termin was paid
+      const terminPaid = billsSettled && (order.retention || {}).heldAmount > 0 && status === PO_STATUS.MAINTENANCE;
+      let changed = false;
+      if (terminPaid && !order.retention.maintenanceFrom) {
+        order.retention.maintenanceFrom = new Date();
+        changed = true;
+      }
+      if (!billsSettled && order.retention && order.retention.maintenanceFrom && releases.length === 0) {
+        order.retention.maintenanceFrom = null;
+        changed = true;
+      }
+      if (changed && status === order.status) {
+        // eslint-disable-next-line no-await-in-loop
+        await order.save({ session });
+      }
       if (status !== order.status) {
         order.status = status;
         // eslint-disable-next-line no-await-in-loop
@@ -430,14 +675,19 @@ const refreshOrderStatus = async (orderIds, site, session) => {
 /** Add uploaded files to an order that is not void. */
 const addPurchaseOrderAttachments = async (orderId, files, site) => {
   const doc = await getPurchaseOrderById(orderId, site);
-  if (doc.status === PO_STATUS.VOID) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Lampiran tidak bisa ditambahkan pada PO/SPK yang dibatalkan');
+  if ([PO_STATUS.VOID, ...REORDER_INVALID_STATUSES].includes(doc.status)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Lampiran tidak bisa ditambahkan pada PO/SPK yang belum berlaku atau dibatalkan'
+    );
   }
   return common.addAttachments(doc, files, site);
 };
 
 module.exports = {
   toView,
+  advanceStateFor,
+  assertAdvancePaid,
   isBillOnly,
   getPurchaseOrderById,
   createFromProcurement,
@@ -447,5 +697,6 @@ module.exports = {
   closePurchaseOrder,
   voidPurchaseOrder,
   refreshOrderStatus,
+  orderStatusContextOf,
   addPurchaseOrderAttachments,
 };

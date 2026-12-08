@@ -446,7 +446,7 @@ const applySalePayment = async (data, performedBy, session) => {
   }
 
   // Generate journal transaction number
-  const journalTrxNumber = await journalService.generateTransactionNumber(data.site, session);
+  const journalTrxNumber = await journalService.generateTransactionNumber(data.site);
 
   const effectivePerformedBy = performedBy || (data.isApiToken ? API_ACTOR : null);
 

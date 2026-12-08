@@ -32,6 +32,7 @@ const WarehouseModule = require('../../modules/warehouse');
 const StockModule = require('../../modules/stock');
 const PaymentTermModule = require('../../modules/paymentTerm');
 const DepartmentModule = require('../../modules/department');
+const CompanyProfileModule = require('../../modules/companyProfile');
 const PaymentMethodModule = require('../../modules/paymentMethod');
 const SettingModule = require('../../modules/setting');
 const SaleModule = require('../../modules/sale');
@@ -44,6 +45,8 @@ const PurchaseOrderModule = require('../../modules/purchaseOrder');
 const GoodsReceiptModule = require('../../modules/goodsReceipt');
 const PurchaseBillModule = require('../../modules/purchaseBill');
 const PurchasePaymentModule = require('../../modules/purchasePayment');
+const ExpenseModule = require('../../modules/expense');
+const BudgetModule = require('../../modules/budget');
 const PurchaseReturnModule = require('../../modules/purchaseReturn');
 const PurchaseDashboardModule = require('../../modules/purchaseDashboard');
 const ApprovalModule = require('../../modules/approval');
@@ -78,6 +81,10 @@ const defaultRoutes = [
   {
     path: '/accounts',
     route: AccountModule.routes,
+  },
+  {
+    path: '/budgets',
+    route: BudgetModule.routes,
   },
   {
     path: '/category-accounts',
@@ -186,6 +193,10 @@ const defaultRoutes = [
   },
   // before '/settings', which would take the path first
   {
+    path: '/settings/company-profile',
+    route: CompanyProfileModule.routes,
+  },
+  {
     path: '/settings/opname-accounts',
     route: StockModule.opnameAccountsRouter,
   },
@@ -240,6 +251,10 @@ const defaultRoutes = [
   {
     path: '/purchase-payments',
     route: PurchasePaymentModule.routes,
+  },
+  {
+    path: '/expenses',
+    route: ExpenseModule.routes,
   },
   {
     path: '/purchase-returns',

@@ -30,6 +30,7 @@ const FUND_SETTING_FIELDS = [
   'name',
   'warningThresholdPct',
   'voucherApprovalThreshold',
+  'voucherDailyRecipientLimit',
   'attachmentRequiredThreshold',
   'requireCountBeforeReimbursement',
   'requireWitness',
@@ -40,6 +41,8 @@ const FUND_SETTING_FIELDS = [
   'advanceExcludeSaturday',
   'advanceExcludeSunday',
 ];
+const FUND_THRESHOLD_FIELDS = ['voucherApprovalThreshold', 'attachmentRequiredThreshold'];
+const normalizeFundSetting = (field, value) => (FUND_THRESHOLD_FIELDS.includes(field) && value === null ? 0 : value);
 
 const assertSiteUser = async (userId, site, label) => {
   const user = await User.findOne({ _id: userId, site }, { name: 1, isActive: 1 }).setOptions({ autopopulate: false });
@@ -109,6 +112,10 @@ const toView = async (funds) => {
   const lastCountByFund = new Map(lastCounts.map((c) => [String(c._id), c.lastCountAt]));
   const views = list.map((fund) => ({
     ...fund.toJSON(),
+    // Legacy funds with empty limits now use the safe default: every voucher needs review and proof.
+    voucherApprovalThreshold: fund.voucherApprovalThreshold ?? 0,
+    voucherDailyRecipientLimit: fund.voucherDailyRecipientLimit ?? fund.pagu,
+    attachmentRequiredThreshold: fund.attachmentRequiredThreshold ?? 0,
     pockets: common.pocketsOf(fund),
     ...calc.fundBalances({
       pagu: fund.pagu,
@@ -187,7 +194,9 @@ const createFund = async (body, ctx) => {
           custodian: body.custodianId,
           custodianHistory: [{ custodian: body.custodianId, from: new Date(), changedBy: ctx.actor.id }],
           pockets,
-          ...Object.fromEntries(FUND_SETTING_FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, body[f]])),
+          ...Object.fromEntries(
+            FUND_SETTING_FIELDS.filter((f) => body[f] !== undefined).map((f) => [f, normalizeFundSetting(f, body[f])])
+          ),
           createdBy: ctx.actor.id,
         },
       ],
@@ -281,10 +290,11 @@ const updateFund = async (fundId, body, ctx) => {
     const after = {};
     const set = {};
     FUND_SETTING_FIELDS.concat('status').forEach((field) => {
-      if (body[field] !== undefined && body[field] !== fund[field]) {
+      const value = normalizeFundSetting(field, body[field]);
+      if (body[field] !== undefined && value !== fund[field]) {
         before[field] = fund[field];
-        after[field] = body[field];
-        set[field] = body[field];
+        after[field] = value;
+        set[field] = value;
       }
     });
     const update = { $set: { ...set, updatedBy: ctx.actor.id } };
@@ -409,7 +419,13 @@ const openItems = async (fund, session) => {
       fund: fund._id,
       deleted: false,
       status: {
-        $in: [VOUCHER_STATUS.PENDING_APPROVAL, VOUCHER_STATUS.PENDING_REIMBURSE, VOUCHER_STATUS.IN_REIMBURSEMENT],
+        $in: [
+          VOUCHER_STATUS.PENDING_APPROVAL,
+          VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION,
+          VOUCHER_STATUS.FINANCE_RETURNED,
+          VOUCHER_STATUS.PENDING_REIMBURSE,
+          VOUCHER_STATUS.IN_REIMBURSEMENT,
+        ],
       },
     }).session(session),
     PettyCashAdvance.countDocuments({
@@ -436,7 +452,14 @@ const openItems = async (fund, session) => {
     }).session(session),
     common.fundBalances(fund, session),
   ]);
-  return { vouchers, advances, reimbursements, counts, unsettledVariance: balances.unsettledVariance };
+  return {
+    vouchers,
+    advances,
+    reimbursements,
+    counts,
+    unsettledVariance: balances.unsettledVariance,
+    pendingPocketAdjustment: balances.pendingPocketAdjustment,
+  };
 };
 
 /**
@@ -456,7 +479,11 @@ const closeFund = async (fundId, body, ctx) => {
       throw fail(httpStatus.CONFLICT, ERROR_CODE.INVALID_STATE_TRANSITION, 'Kas kecil sudah ditutup');
     }
     const items = await openItems(fund, session);
-    if (items.vouchers + items.advances + items.reimbursements + items.counts > 0 || items.unsettledVariance !== 0) {
+    if (
+      items.vouchers + items.advances + items.reimbursements + items.counts > 0 ||
+      items.unsettledVariance !== 0 ||
+      items.pendingPocketAdjustment !== 0
+    ) {
       throw fail(
         httpStatus.CONFLICT,
         ERROR_CODE.FUND_HAS_OPEN_ITEMS,
@@ -696,10 +723,123 @@ const transferPocket = async (fundId, body, ctx) => {
   return getFund(fundId, ctx.site);
 };
 
+/** Book an actual fee or interest seen on a bank/e-wallet statement. The pocket stays under the fund's single COA. */
+const recordPocketEvent = async (fundId, body, ctx) => {
+  await common.assertDateAllowed(body.date, ctx.site);
+  await common.runInTransaction(async (session) => {
+    const txCtx = { ...ctx, session };
+    const fund = await common.lockFund(fundId, ctx.site, session);
+    common.assertFundActive(fund);
+    common.assertCustodian(fund, ctx.actor);
+    const pocket = common.findPocket(fund, body.pocket);
+    if (pocket.type === POCKET_TYPE.CASH)
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Biaya admin dan bunga hanya untuk kantong rekening atau e-wallet');
+    const fee = body.type === 'ADMIN_FEE';
+    const sweep = body.type === 'INTEREST_SWEEP';
+    const outflow = fee || sweep;
+    const eventCashBookType = {
+      ADMIN_FEE: CASH_BOOK_TYPE.POCKET_ADMIN_FEE,
+      INTEREST: CASH_BOOK_TYPE.POCKET_INTEREST,
+      INTEREST_SWEEP: CASH_BOOK_TYPE.POCKET_INTEREST_SWEEP,
+    }[body.type];
+    const reference = body.reference.trim().toUpperCase();
+    const duplicate = await PettyCashCashBook.exists({
+      fund: fund._id,
+      pocket: pocket.code,
+      type: { $in: [CASH_BOOK_TYPE.POCKET_ADMIN_FEE, CASH_BOOK_TYPE.POCKET_INTEREST, CASH_BOOK_TYPE.POCKET_INTEREST_SWEEP] },
+      txnDate: common.toDate(body.date),
+      externalReference: reference,
+    }).session(session);
+    if (duplicate)
+      throw new ApiError(httpStatus.CONFLICT, 'Referensi mutasi ini sudah dicatat pada kantong dan tanggal yang sama');
+    if (fee) await common.assertExpenseAccounts([body.accountId], ctx.site, session);
+    else if (sweep) {
+      await common.assertBankAccount(body.accountId, ctx.site, session);
+      if (String(body.accountId) === String(fund.account))
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Bank tujuan pemindahan bunga harus berbeda dari akun dana kas kecil');
+    } else await common.assertIncomeAccount(body.accountId, ctx.site, session);
+    const amount = calc.round2(body.amount);
+    if (sweep) {
+      const [pending] = await PettyCashCashBook.aggregate([
+        {
+          $match: {
+            fund: fund._id,
+            pocket: pocket.code,
+            settledByReimbursement: null,
+            type: {
+              $in: [CASH_BOOK_TYPE.POCKET_ADMIN_FEE, CASH_BOOK_TYPE.POCKET_INTEREST, CASH_BOOK_TYPE.POCKET_INTEREST_SWEEP],
+            },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            net: { $sum: { $cond: [{ $eq: ['$direction', DIRECTION.OUT] }, '$amount', { $multiply: ['$amount', -1] }] } },
+          },
+        },
+      ]).session(session);
+      if (amount > -(pending?.net || 0)) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Nominal pemindahan bunga melebihi bunga bersih yang belum diselesaikan');
+      }
+    }
+    const label = { ADMIN_FEE: 'Biaya admin', INTEREST: 'Bunga', INTEREST_SWEEP: 'Pemindahan bunga ke bank' }[body.type];
+    const description = `${label} ${pocket.name} (${reference})`;
+    const journal = await common.postJournal(
+      {
+        site: fund.site,
+        date: body.date,
+        notes: body.memo ? `${description}: ${body.memo}` : description,
+        sourceType: JOURNAL_SOURCE.POCKET_EVENT,
+        sourceId: fund._id,
+        lines: outflow
+          ? [
+              { account: body.accountId, description, debit: amount },
+              { account: fund.account, description, credit: amount },
+            ]
+          : [
+              { account: fund.account, description, debit: amount },
+              { account: body.accountId, description, credit: amount },
+            ],
+      },
+      txCtx
+    );
+    await common.appendCashBook(
+      fund,
+      [
+        {
+          type: eventCashBookType,
+          direction: outflow ? DIRECTION.OUT : DIRECTION.IN,
+          amount,
+          pocket: pocket.code,
+          txnDate: common.toDate(body.date),
+          refType: 'FUND',
+          refId: fund._id,
+          journal: journal._id,
+          externalReference: reference,
+          memo: body.memo || description,
+        },
+      ],
+      txCtx
+    );
+    await common.audit(
+      {
+        site: fund.site,
+        entityType: 'FUND',
+        entityId: fund._id,
+        action: eventCashBookType,
+        after: { pocket: pocket.code, amount, account: body.accountId, journal: journal._id, reference },
+      },
+      txCtx
+    );
+  });
+  return getFund(fundId, ctx.site);
+};
+
 module.exports = {
   addPocket,
   updatePocket,
   transferPocket,
+  recordPocketEvent,
   createFund,
   getFunds,
   getFund,

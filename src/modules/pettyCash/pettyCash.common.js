@@ -185,6 +185,7 @@ const appendCashBook = async (fund, entries, { session, actor }) => {
         refType: e.refType || null,
         refId: e.refId || null,
         journal: e.journal || null,
+        externalReference: e.externalReference || null,
         memo: e.memo || null,
         createdBy: actor ? actor.id : null,
       };
@@ -309,10 +310,13 @@ const assertBankAccount = async (accountId, site, session) => {
  * Account set in Settings > Pemetaan Akun for `key`.
  * @returns {Promise<ObjectId>}
  */
-const mappedAccount = async (site, key, label, session) => {
+const mappedAccount = async (site, key, label, session, fallbackKey = null) => {
   const mapping = await AccountMapping.findOne({ site, key })
     .setOptions({ autopopulate: false })
     .session(session || null);
+  if ((!mapping || !mapping.account) && fallbackKey) {
+    return mappedAccount(site, fallbackKey, label, session);
+  }
   if (!mapping || !mapping.account) {
     throw fail(
       httpStatus.BAD_REQUEST,
@@ -345,6 +349,15 @@ const assertExpenseAccounts = async (accountIds, site, session) => {
   }
 };
 
+/** Only a postable revenue account may receive bank or e-wallet interest. */
+const assertIncomeAccount = async (accountId, site, session) => {
+  const [account] = await findAccounts([accountId], site, session);
+  if (!isPostable(account) || !account.category || !['PDP', 'PLN'].includes(account.category.categoryID)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun bunga harus akun pendapatan yang aktif');
+  }
+  return account;
+};
+
 /**
  * Validate expense lines and compute their tax. A tax code is only allowed when the document has a
  * tax invoice number (faktur pajak); without it VAT is part of the expense amount.
@@ -372,6 +385,12 @@ const buildExpenseLines = async (lines, { site, session, taxInvoiceNumber, allow
       'Kode pajak hanya boleh dipakai jika ada nomor faktur pajak. Tanpa faktur, PPN masuk ke nominal beban.'
     );
   }
+  if (taxInvoiceNumber && !taxIds.length) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Pilih kode pajak pembelian untuk faktur pajak agar PPN masukan tidak hilang'
+    );
+  }
   const taxes = await Tax.find({ _id: { $in: taxIds.map(oid) }, site })
     .setOptions({ autopopulate: false })
     .session(session || null);
@@ -383,14 +402,22 @@ const buildExpenseLines = async (lines, { site, session, taxInvoiceNumber, allow
 
   const built = lines.map((l, i) => {
     const tax = l.taxId ? taxById.get(String(l.taxId)) : null;
-    const amount = calc.round2(l.amount);
+    const inclusive = !!tax && !!l.taxInclusive;
+    const split = inclusive ? calc.splitInclusiveTax(l.amount, tax.rate) : null;
+    let amount = calc.round2(l.amount);
+    let taxAmount = tax ? calc.lineTax(amount, tax.rate) : 0;
+    if (split) {
+      amount = split.amount;
+      taxAmount = split.taxAmount;
+    }
     return {
       lineNo: i + 1,
       expenseAccount: l.expenseAccountId ? oid(l.expenseAccountId) : null,
       description: l.description || '',
       amount,
       tax: tax ? tax._id : null,
-      taxAmount: tax ? calc.lineTax(amount, tax.rate) : 0,
+      taxAmount,
+      taxInclusive: inclusive,
       tags: (l.tagIds || []).map(oid),
     };
   });
@@ -443,42 +470,62 @@ const sumBy = async (Model, match, field, session) => {
  */
 const fundAmounts = async (fundIds, session) => {
   const ids = fundIds.map(oid);
-  const [reservedVoucher, pendingVoucher, reservedAdvance, outstandingAdvance, variance] = await Promise.all([
-    sumBy(
-      PettyCashVoucher,
-      { fund: { $in: ids }, deleted: false, status: VOUCHER_STATUS.PENDING_APPROVAL },
-      '$totalAmount',
-      session
-    ),
-    sumBy(
-      PettyCashVoucher,
-      {
-        fund: { $in: ids },
-        deleted: false,
-        status: { $in: [VOUCHER_STATUS.PENDING_REIMBURSE, VOUCHER_STATUS.IN_REIMBURSEMENT] },
-      },
-      '$totalAmount',
-      session
-    ),
-    sumBy(
-      PettyCashAdvance,
-      { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_RESERVED_STATUSES } },
-      '$amount',
-      session
-    ),
-    sumBy(
-      PettyCashAdvance,
-      { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_OUTSTANDING_STATUSES } },
-      { $subtract: ['$amount', '$cashSettledNet'] },
-      session
-    ),
-    sumBy(
-      PettyCashCashBook,
-      { fund: { $in: ids }, type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null },
-      { $cond: [{ $eq: ['$direction', DIRECTION.IN] }, '$amount', { $multiply: ['$amount', -1] }] },
-      session
-    ),
-  ]);
+  const [reservedVoucher, pendingVoucher, reservedAdvance, outstandingAdvance, variance, pocketAdjustments] =
+    await Promise.all([
+      sumBy(
+        PettyCashVoucher,
+        { fund: { $in: ids }, deleted: false, status: VOUCHER_STATUS.PENDING_APPROVAL },
+        '$totalAmount',
+        session
+      ),
+      sumBy(
+        PettyCashVoucher,
+        {
+          fund: { $in: ids },
+          deleted: false,
+          status: {
+            $in: [
+              VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION,
+              VOUCHER_STATUS.FINANCE_RETURNED,
+              VOUCHER_STATUS.PENDING_REIMBURSE,
+              VOUCHER_STATUS.IN_REIMBURSEMENT,
+            ],
+          },
+        },
+        '$totalAmount',
+        session
+      ),
+      sumBy(
+        PettyCashAdvance,
+        { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_RESERVED_STATUSES } },
+        '$amount',
+        session
+      ),
+      sumBy(
+        PettyCashAdvance,
+        { fund: { $in: ids }, deleted: false, status: { $in: ADVANCE_OUTSTANDING_STATUSES } },
+        { $subtract: ['$amount', '$cashSettledNet'] },
+        session
+      ),
+      sumBy(
+        PettyCashCashBook,
+        { fund: { $in: ids }, type: CASH_BOOK_TYPE.VARIANCE_ADJUSTMENT, settledByReimbursement: null },
+        { $cond: [{ $eq: ['$direction', DIRECTION.IN] }, '$amount', { $multiply: ['$amount', -1] }] },
+        session
+      ),
+      sumBy(
+        PettyCashCashBook,
+        {
+          fund: { $in: ids },
+          type: {
+            $in: [CASH_BOOK_TYPE.POCKET_ADMIN_FEE, CASH_BOOK_TYPE.POCKET_INTEREST, CASH_BOOK_TYPE.POCKET_INTEREST_SWEEP],
+          },
+          settledByReimbursement: null,
+        },
+        { $cond: [{ $eq: ['$direction', DIRECTION.OUT] }, '$amount', { $multiply: ['$amount', -1] }] },
+        session
+      ),
+    ]);
   return new Map(
     ids.map((id) => {
       const key = String(id);
@@ -487,6 +534,7 @@ const fundAmounts = async (fundIds, session) => {
         {
           reservedAmount: calc.round2((reservedVoucher.get(key) || 0) + (reservedAdvance.get(key) || 0)),
           pendingVoucherAmount: pendingVoucher.get(key) || 0,
+          pendingPocketAdjustment: pocketAdjustments.get(key) || 0,
           outstandingAdvanceAmount: outstandingAdvance.get(key) || 0,
           unsettledVariance: variance.get(key) || 0,
         },
@@ -794,6 +842,7 @@ module.exports = {
   assertBankAccount,
   mappedAccount,
   assertExpenseAccounts,
+  assertIncomeAccount,
   buildExpenseLines,
   assertDifferentUsers,
   assertStatus,

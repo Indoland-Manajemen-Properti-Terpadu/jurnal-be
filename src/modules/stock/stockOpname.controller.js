@@ -4,6 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const service = require('./stockOpname.service');
+const { printOpnameReport } = require('./stockOpname.print');
 
 const ok = (res, message, data) => ApiResponse.success(res, httpStatus.OK, message, data);
 
@@ -12,7 +13,8 @@ const canSeeValues = (user) =>
   menuAccess.can(user, [MENU.STOCK_OPNAME_REVIEW, MENU.STOCK_OPNAME_APPROVAL], ACCESS_METHOD.READ);
 const canReview = (user) => menuAccess.can(user, MENU.STOCK_OPNAME_REVIEW, ACCESS_METHOD.UPDATE);
 
-const view = async (req, doc) => service.describe(req.site.id, doc, { canSeeValues: canSeeValues(req.user) });
+const view = async (req, doc) =>
+  service.describe(req.site.id, doc, { canSeeValues: canSeeValues(req.user), userId: req.user.id });
 
 module.exports.createOpname = catchAsync(async (req, res) => {
   const doc = await service.createOpname(req.body, req.site.id, req.user.id);
@@ -90,3 +92,18 @@ module.exports.getReasonAccounts = catchAsync(async (req, res) =>
 module.exports.setReasonAccounts = catchAsync(async (req, res) =>
   ok(res, 'Akun selisih opname disimpan', await service.setReasonAccounts(req.site.id, req.body.accounts))
 );
+
+module.exports.deleteOpname = catchAsync(async (req, res) => {
+  await service.deleteOpname(req.params.opnameId, req.site.id, req.user.id);
+  return ok(res, 'Draf opname dihapus', null);
+});
+
+module.exports.printOpnameReport = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printOpnameReport(req.params.opnameId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});

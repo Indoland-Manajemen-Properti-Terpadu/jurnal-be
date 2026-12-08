@@ -9,12 +9,12 @@ const ApiError = require('../../utils/ApiError');
 const catchAsync = require('../../utils/catchAsync');
 const journalTransactionService = require('./journal.service');
 const auditLogService = require('./journalAuditLog.service');
-const { csvHasError } = require('../../utils/csvHasError');
+const generalExport = require('./journal.generalExport');
+const generalJournalService = require('./journal.general.service');
 const pick = require('../../utils/pick');
 const { ld } = require('../../utils/lodash');
 const ApiResponse = require('../../utils/ApiResponse');
 const { API_ACTOR } = require('../../constant/actor');
-// const { csvHasError } = require('../../utils/csvHasError');
 
 module.exports.createJournalTransaction = catchAsync(async (req, res) => {
   const body = { ...req.body, site: req.site.id, attachments: req.files };
@@ -49,20 +49,35 @@ module.exports.voidJournalTransaction = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Journal transaction voided and reversed successfully');
 });
 
+module.exports.downloadImportTemplate = catchAsync(async (req, res) => {
+  const precision = await settingService.getDecimalPrecision(req.site.id);
+  const buffer = await journalTransactionService.getImportTemplateBuffer(req.site.id, precision);
+  res.setHeader('Content-Disposition', 'attachment; filename="journals-template.xlsx"');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return res.send(buffer);
+});
+
+module.exports.previewJournalImport = catchAsync(async (req, res) => {
+  const precision = await settingService.getDecimalPrecision(req.site.id);
+  const data = await journalTransactionService.previewJournalImport(req.file, req.site.id, req.user.id, precision);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau import jurnal', data);
+});
+
 module.exports.importJournalTransaction = catchAsync(async (req, res) => {
-  const data = await journalTransactionService.importJournalTransaction(req.file, req.site.id);
-  if (csvHasError(data)) {
-    return res.status(httpStatus.BAD_REQUEST).send(data);
-  }
-  res.status(httpStatus.OK).send(data);
+  const data = await journalTransactionService.importJournalTransaction(req.file, req.site.id, req.user.id, {
+    previewToken: req.body.previewToken,
+    performedByName: req.user.name,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Jurnal berhasil diimport', data);
 });
 
 module.exports.getJournalTransactions = catchAsync(async (req, res) => {
   const asArray = (value) => (value === undefined ? undefined : [].concat(value));
-  const { account, tags, status, ...query } = req.query;
+  const { account, tags, status, module: moduleKey, ...query } = req.query;
   const filters = {
     ...pick(query, ['startDate', 'endDate', 'transactionType', 'source', 'search']),
     status: asArray(status),
+    modules: asArray(moduleKey),
     tags: asArray(tags),
     accounts: asArray(account),
   };
@@ -79,10 +94,11 @@ const UTF8_BOM = String.fromCharCode(0xfeff);
 // Same filters as getJournalTransactions, so an export always matches what the list shows
 const loadJournalsForExport = async (req, limits = {}) => {
   const asArray = (value) => (value === undefined ? undefined : [].concat(value));
-  const { account, tags, status, sortBy, ...query } = req.query;
+  const { account, tags, status, sortBy, module: moduleKey, ...query } = req.query;
   const filters = {
     ...pick(query, ['startDate', 'endDate', 'transactionType', 'source', 'search']),
     status: asArray(status),
+    modules: asArray(moduleKey),
     tags: asArray(tags),
     accounts: asArray(account),
   };
@@ -209,4 +225,82 @@ module.exports.getJournalAuditLogs = catchAsync(async (req, res) => {
 module.exports.getJournalAuditLogDetail = catchAsync(async (req, res) => {
   const data = await auditLogService.getAuditLogDetail(req.params.id, req.site.id);
   return ApiResponse.success(res, httpStatus.OK, 'Get journal audit log detail success', data);
+});
+
+// General journal report (Laporan > Jurnal Umum)
+const generalJournalFilters = (query) => {
+  const asArray = (value) => (value === undefined ? undefined : [].concat(value));
+  const { account, status, module: moduleKey, ...rest } = query;
+  return {
+    ...pick(rest, ['period', 'startDate', 'endDate', 'search']),
+    status: asArray(status),
+    modules: asArray(moduleKey),
+    accounts: asArray(account),
+  };
+};
+
+module.exports.getGeneralJournal = catchAsync(async (req, res) => {
+  const { order, page, limit } = req.query;
+  const data = await generalJournalService.getGeneralJournal({
+    site: req.site.id,
+    filters: generalJournalFilters(req.query),
+    order,
+    page,
+    limit,
+  });
+  return ApiResponse.success(res, httpStatus.OK, 'Get general journal success', data);
+});
+
+const sendFile = (res, contentType, disposition, body) => {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Disposition', disposition);
+  return res.send(body);
+};
+
+const loadGeneralJournalExport = (req, limits = {}) =>
+  generalJournalService.getGeneralJournalForExport({
+    site: req.site.id,
+    filters: generalJournalFilters(req.query),
+    order: req.query.order,
+    ...limits,
+  });
+
+const generalJournalPdf = async (req, res, disposition) => {
+  const report = await loadGeneralJournalExport(req, {
+    maxJournals: journalTransactionService.EXPORT_MAX_JOURNALS_PDF,
+    format: 'PDF',
+  });
+  const buffer = await generalExport.toPdf(report, req.site.name);
+  return sendFile(res, 'application/pdf', `${disposition}; filename="${generalExport.fileName(report, 'pdf')}"`, buffer);
+};
+
+module.exports.exportGeneralJournalPdf = catchAsync((req, res) => generalJournalPdf(req, res, 'attachment'));
+
+// same PDF, opened inline so the browser can print it
+module.exports.printGeneralJournal = catchAsync((req, res) => generalJournalPdf(req, res, 'inline'));
+
+module.exports.exportGeneralJournalXlsx = catchAsync(async (req, res) => {
+  const report = await loadGeneralJournalExport(req);
+  const buffer = await generalExport.toXlsx(report, req.site.name);
+  return sendFile(
+    res,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    `attachment; filename="${generalExport.fileName(report, 'xlsx')}"`,
+    buffer
+  );
+});
+
+module.exports.exportGeneralJournalCsv = catchAsync(async (req, res) => {
+  const report = await loadGeneralJournalExport(req);
+  const output = await new Promise((resolve, reject) => {
+    stringify(generalExport.buildCsvRows(report, req.site.name), { delimiter: ',' }, (err, out) =>
+      err ? reject(err) : resolve(out)
+    );
+  });
+  return sendFile(
+    res,
+    'text/csv; charset=utf-8',
+    `attachment; filename="${generalExport.fileName(report, 'csv')}"`,
+    UTF8_BOM + output
+  );
 });

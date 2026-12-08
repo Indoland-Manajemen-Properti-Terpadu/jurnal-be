@@ -9,6 +9,18 @@ const validation = require('./goodsReceipt.validations');
 
 const router = express.Router();
 
+/** A BAPP is recorded with its signed file as multipart: `items` then arrives as a JSON string. */
+const parseMultipart = (req, _, next) => {
+  if (typeof req.body.items === 'string') {
+    try {
+      req.body.items = JSON.parse(req.body.items);
+    } catch (e) {
+      // let Joi validation report the format error
+    }
+  }
+  next();
+};
+
 // accounting opens receipts to bill them, BAPP approvers to decide
 const read = [
   auth(),
@@ -21,10 +33,14 @@ const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_BAPP, ACCESS_METHOD.UP
 
 router
   .route('/')
-  .post(...create, validate(validation.createGoodsReceipt), controller.createGoodsReceipt)
+  // auth and permission first, so nobody without access can write files to disk
+  .post(...create, uploadAttachments, parseMultipart, validate(validation.createGoodsReceipt), controller.createGoodsReceipt)
   .get(...read, validate(validation.getGoodsReceipts), controller.getGoodsReceipts);
 
 router.get('/:receiptId', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceipt);
+router.get('/:receiptId/print', ...read, validate(validation.getGoodsReceipt), controller.printGoodsReceipt);
+// log of the actions (catat, ajukan, setuju, tolak, batal) with role, step, time and note
+router.get('/:receiptId/activity', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceiptActivity);
 router.post('/:receiptId/approve', ...decide, validate(validation.approveGoodsReceipt), controller.approveGoodsReceipt);
 router.post('/:receiptId/reject', ...decide, validate(validation.rejectGoodsReceipt), controller.rejectGoodsReceipt);
 router.post('/:receiptId/resubmit', ...update, validate(validation.resubmitGoodsReceipt), controller.resubmitGoodsReceipt);

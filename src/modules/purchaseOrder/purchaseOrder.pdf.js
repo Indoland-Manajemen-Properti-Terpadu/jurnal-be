@@ -1,103 +1,147 @@
 /**
- * HTML of the purchase order (PO) or work order (SPK) PDF. Pure (no mongoose, unit tested): the print module loads
- * the data and renders this with Chromium (A4, no page margin: the header band runs to the edges).
+ * HTML of the purchase order (PO) or work order (SPK) PDF, laid out like the prototype's print (pure, no mongoose,
+ * unit tested). The shared parts (head, boxes, cards, signatures, footer) are in `purchase.pdfLayout.js`.
  *
- * Layout: a brand colored header (title, number, status), the vendor on the left and the order details on the right
- * (label and value in two columns, so a long value wraps instead of running over its label), the lines, the totals,
- * the signatures and a footer.
+ * Layout: company head with the title and number; dates, payment term and request; the vendor card and the
+ * "Kirim ke" card (warehouse) or "Pekerjaan" card (SPK); the lines; the amount in words and the terms of the order
+ * beside the totals; three signatures.
  */
-const moment = require('moment-timezone');
-const { PDF_COLOR } = require('../../constant/pdf');
-const { formatMoney } = require('../../utils/money');
+const L = require('../purchase/purchase.pdfLayout');
+const { terbilang } = require('../../utils/terbilang');
 
-const APP_TIMEZONE = 'Asia/Jakarta';
+const { escapeHtml, longDate, qty, initialsOf } = L;
 
-const escapeHtml = (value) =>
-  String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+/**
+ * What the payment term means, under its name: "bayar setelah diterima - jatuh tempo saat penerimaan",
+ * "3 termin - tempo 30 hari sejak penerimaan", "DP 30% - tempo 14 hari sejak faktur", "dibayar di muka".
+ * @param {Object} snapshot - `termSnapshot` of the order
+ * @returns {string}
+ */
+const termDetail = (snapshot) => {
+  if (!snapshot) return '';
+  if (snapshot.advanceType === 'full') return 'dibayar di muka';
+  const basis = snapshot.dueBasis === 'receipt_date' ? 'penerimaan' : 'faktur';
+  const parts = [];
+  if (snapshot.advanceType === 'partial' && snapshot.advancePercent > 0) parts.push(`DP ${snapshot.advancePercent}%`);
+  if (snapshot.billingSplit === 'milestone' && snapshot.installments) parts.push(`${snapshot.installments} termin`);
+  if (snapshot.billingSplit === 'recurring' && snapshot.periods) parts.push(`${snapshot.periods} periode`);
+  if (snapshot.hasRetention && snapshot.retentionPercent > 0) parts.push(`retensi ${snapshot.retentionPercent}%`);
+  if (!parts.length && snapshot.dueBasis === 'receipt_date') parts.push('bayar setelah diterima');
+  parts.push(
+    snapshot.hasDueTerm !== false && snapshot.dueDays > 0
+      ? `tempo ${snapshot.dueDays} hari sejak ${basis}`
+      : `jatuh tempo saat ${basis}`
+  );
+  return parts.join(' - ');
+};
 
-const longDate = (value) => (value ? moment.tz(value, APP_TIMEZONE).locale('id').format('D MMM YYYY') : '-');
-const qty = (value) => Number(value || 0).toLocaleString('id-ID', { maximumFractionDigits: 4 });
-
-/** "CAD — bayar setelah diterima · jatuh tempo 30 hari sejak penerimaan". */
+/** "CAD · bayar setelah diterima - jatuh tempo saat penerimaan". */
 const termText = (snapshot) => {
   if (!snapshot || !snapshot.name) return '-';
-  const basis = snapshot.dueBasis === 'receipt_date' ? 'penerimaan' : 'faktur';
-  if (snapshot.advanceType === 'full') return `${snapshot.name} · dibayar di muka`;
-  const due =
-    snapshot.hasDueTerm !== false && snapshot.dueDays > 0
-      ? `jatuh tempo ${snapshot.dueDays} hari sejak ${basis}`
-      : `jatuh tempo saat ${basis}`;
-  return `${snapshot.name} · ${due}`;
+  return `${snapshot.name} · ${termDetail(snapshot)}`;
+};
+
+/** Unit of a line: its unit, else what an expanded payment term line is counted in. */
+const SCHEDULE_UNIT = { TERM: 'termin', PERIOD: 'periode', RETENTION: 'retensi', ADVANCE: 'DP' };
+const unitOf = (item) => (item.unit && item.unit.name) || (item.schedule && SCHEDULE_UNIT[item.schedule.kind]) || '-';
+
+const TERMS = {
+  goods: [
+    'Cantumkan nomor PO pada surat jalan dan faktur.',
+    'Barang dikirim ke gudang tujuan di atas, paling lambat tanggal perkiraan tiba.',
+    'Barang yang tidak sesuai spesifikasi akan dikembalikan.',
+  ],
+  service: [
+    'Cantumkan nomor SPK pada surat jalan dan faktur.',
+    'Pekerjaan diselesaikan paling lambat pada tanggal target selesai di atas.',
+    'Pekerjaan yang tidak sesuai lingkup akan diperbaiki tanpa biaya tambahan.',
+  ],
+};
+
+/** PPN label from the rates of the lines: "PPN 11%" when they share one rate. */
+const taxLabelOf = (taxRates = []) => {
+  const rates = [...new Set(taxRates.filter((r) => r > 0))];
+  return rates.length === 1 ? `PPN ${rates[0]}%` : 'PPN';
 };
 
 /**
  * @param {Object} data
  * @param {Object} data.order - the order (plain object): number, dates, items, totals, termSnapshot, isService, memo
- * @param {string} data.statusLabel
- * @param {Object} data.vendor - `{ name, npwp, pic, phone, address, bank }`
- * @param {string} [data.warehouse] - warehouse name or delivery address
+ * @param {{name: string, address?: string, npwp?: string, phone?: string}} [data.company] - the site
+ * @param {{name?: string, pic?: string, email?: string, phone?: string, npwp?: string, bank?: string}} [data.vendor]
+ * @param {{name: string, code?: string, address?: string, city?: string, pic?: string, phone?: string}} [data.shipTo]
+ *   the warehouse the goods go to (PO)
  * @param {string} [data.requestNumber] - the purchase request (FPPBJ) it came from
- * @param {Array<{rate: number}>} [data.taxRates] - rate of the taxes of the lines, for the tax label
+ * @param {Array<number>} [data.taxRates] - rate of the taxes of the lines, for the tax label
  * @param {{name: string, title?: string}} [data.createdBy]
- * @param {string} [data.siteName]
+ * @param {{name?: string, title?: string}} [data.approvedBy] - last approver of the procurement
+ * @param {string} [data.approverTitle] - legacy title of the last approver
  * @param {number} data.precision
- * @param {Date} [data.printedAt]
  * @returns {string}
  */
 const buildPurchaseOrderHtml = ({
   order,
-  statusLabel,
+  company = {},
   vendor = {},
-  warehouse,
+  shipTo,
   requestNumber,
   taxRates = [],
   createdBy,
-  siteName,
+  approvedBy,
+  approverTitle,
   precision,
-  printedAt = new Date(),
 }) => {
-  const money = (value) => `Rp ${formatMoney(value, precision)}`;
+  const money = L.moneyOf(precision);
   const isService = !!order.isService;
-  const title = isService ? 'SURAT PERINTAH KERJA' : 'PURCHASE ORDER';
   const docLabel = isService ? 'SPK' : 'PO';
+  const items = order.items || [];
   const dpp = (order.subtotal || 0) - (order.discountAmount || 0);
-  const rates = [...new Set(taxRates.filter((r) => r > 0))];
-  const taxLabel = rates.length === 1 ? `PPN ${rates[0]}%` : 'Pajak';
+  const companyName = company.name || 'Perusahaan';
+  const snapshot = order.termSnapshot;
+  const retentionAmount =
+    Number(order.retention && order.retention.totalAmount) ||
+    items.reduce((sum, item) => sum + Number((item.schedule && item.schedule.retentionAmount) || 0), 0);
+  let retentionDuration = order.retention && order.retention.maintenanceDuration;
+  if (retentionDuration == null) retentionDuration = order.retention && order.retention.maintenanceMonths;
+  if (retentionDuration == null) retentionDuration = snapshot && snapshot.maintenanceDuration;
+  if (retentionDuration == null) retentionDuration = snapshot && snapshot.maintenanceMonths;
+  const retentionUnit =
+    (order.retention && order.retention.maintenanceUnit) || (snapshot && snapshot.maintenanceUnit) || 'month';
+  const retentionUnitLabel = { day: 'hari', month: 'bulan', year: 'tahun' }[retentionUnit] || 'bulan';
 
-  const vendorLines = [
-    vendor.npwp && `NPWP ${vendor.npwp}`,
-    vendor.pic && `PIC ${vendor.pic}`,
-    vendor.phone,
-    vendor.address,
-    vendor.bank,
-  ].filter(Boolean);
+  const otherCard = isService
+    ? L.card({
+        caption: 'Pekerjaan',
+        title: `${items.length} lingkup pekerjaan`,
+        rows: [
+          ['Target selesai', longDate(order.expectedDate)],
+          ['Termin', snapshot && snapshot.name],
+        ],
+      })
+    : L.card({
+        caption: 'Kirim ke',
+        title: (shipTo && shipTo.name) || order.deliveryAddress,
+        rows: [
+          ['Kode gudang', shipTo && shipTo.code],
+          ['Alamat', shipTo ? shipTo.address : order.deliveryAddress],
+          ['Kota', shipTo && shipTo.city],
+          ['PIC gudang', shipTo && shipTo.pic],
+          ['Telepon', shipTo && shipTo.phone],
+          ['Tanggal', longDate(order.expectedDate)],
+        ],
+      });
 
-  const meta = [
-    [`Tanggal ${docLabel}`, longDate(order.transactionDate)],
-    [isService ? 'Target selesai' : 'Perkiraan tiba', longDate(order.expectedDate)],
-    [isService ? 'Lokasi pekerjaan' : 'Gudang tujuan', warehouse || '-'],
-    ['Termin bayar', termText(order.termSnapshot)],
-    ['Dari permintaan', requestNumber || '-'],
-    ...(order.warranty ? [['Garansi', order.warranty]] : []),
-  ];
-
-  const rows = (order.items || [])
+  const lines = items
     .map(
       (item, index) => `<tr>
         <td class="no">${index + 1}</td>
-        <td class="desc">${escapeHtml(item.description || (item.product && item.product.name) || '-')}${
+        <td><div class="name">${escapeHtml(item.description || (item.product && item.product.name) || '-')}</div>${
         item.specification ? `<div class="spec">${escapeHtml(item.specification)}</div>` : ''
       }</td>
-        <td class="num">${escapeHtml(qty(item.quantity))}${
-        item.unit && item.unit.name ? ` ${escapeHtml(item.unit.name)}` : ''
-      }</td>
-        <td class="num">${escapeHtml(money(item.unitPrice))}</td>
-        <td class="num strong">${escapeHtml(money(item.quantity * item.unitPrice))}</td>
+        <td class="r">${escapeHtml(qty(item.quantity))}</td>
+        <td class="nowrap">${escapeHtml(unitOf(item))}</td>
+        <td class="r">${escapeHtml(money(item.unitPrice))}</td>
+        <td class="r strong">${escapeHtml(money(item.quantity * item.unitPrice))}</td>
       </tr>`
     )
     .join('');
@@ -110,96 +154,59 @@ const buildPurchaseOrderHtml = ({
         ]
       : []),
     ['DPP', money(dpp)],
-    ...(order.taxAmount > 0 ? [[taxLabel, money(order.taxAmount)]] : []),
+    ...(order.taxAmount > 0 ? [[taxLabelOf(taxRates), money(order.taxAmount)]] : []),
+    ...(order.freightAmount > 0 ? [['Ongkos kirim', money(order.freightAmount)]] : []),
   ];
+  const terms = [...TERMS[isService ? 'service' : 'goods'], `Faktur pajak atas nama dan NPWP ${companyName}.`];
 
-  return `<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><style>
-  * { box-sizing: border-box; }
-  :root { color-scheme: light; }
-  body { margin: 0; background: #fff; font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; color: #1f2933; }
-  .page { min-height: 297mm; display: flex; flex-direction: column; }
-  .header { background: ${PDF_COLOR}; color: #fff; padding: 12mm 14mm 9mm; display: flex; justify-content: space-between; gap: 10mm; }
-  .header h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
-  .header .number { font-size: 18px; font-weight: 700; text-align: right; white-space: nowrap; }
-  .header .sub { margin-top: 5px; font-size: 10px; opacity: .85; }
-  .header .right { text-align: right; }
-  .content { padding: 9mm 14mm 0; flex: 1; display: flex; flex-direction: column; }
-  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; padding-bottom: 7mm; border-bottom: 1px solid #d5dbe3; }
-  .caption { color: ${PDF_COLOR}; font-weight: 700; font-size: 9.5px; margin-bottom: 4px; }
-  .vendor-name { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
-  .muted { color: #52606d; line-height: 1.55; }
-  .meta { display: grid; grid-template-columns: max-content 1fr; column-gap: 6mm; row-gap: 3px; align-items: start; }
-  .meta .label { color: #52606d; white-space: nowrap; }
-  .meta .value { font-weight: 700; text-align: right; overflow-wrap: anywhere; }
-  table.lines { width: 100%; border-collapse: collapse; margin-top: 6mm; }
-  table.lines th { background: #eaf1fb; color: ${PDF_COLOR}; font-size: 9.5px; font-weight: 700; text-align: left; padding: 6px 8px; }
-  table.lines td { padding: 8px; border-bottom: 1px solid #e4e7eb; vertical-align: top; }
-  table.lines th.num, table.lines td.num { text-align: right; white-space: nowrap; }
-  table.lines .no { width: 26px; }
-  table.lines .strong { font-weight: 700; }
-  .spec { color: #7b8794; font-size: 9.5px; margin-top: 2px; }
-  .totals { margin: 5mm 0 0 auto; width: 46%; }
-  .totals .row { display: flex; justify-content: space-between; gap: 6mm; padding: 2px 8px; color: #52606d; }
-  .totals .row span:last-child { color: #1f2933; }
-  .totals .grand { display: flex; justify-content: space-between; gap: 6mm; margin-top: 4px; padding: 8px; background: #eaf1fb; color: ${PDF_COLOR}; font-weight: 700; font-size: 12px; }
-  .memo { margin-top: 6mm; color: #52606d; }
-  .spacer { flex: 1; min-height: 12mm; }
-  .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; break-inside: avoid; }
-  .signatures .line { margin-top: 16mm; width: 62mm; border-top: 1px solid #9aa5b1; padding-top: 4px; }
-  .footer { display: flex; justify-content: space-between; gap: 6mm; margin: 8mm 0 9mm; padding-top: 4mm; border-top: 1px solid #e4e7eb; color: #7b8794; font-size: 9px; }
-  tr { break-inside: avoid; }
-</style></head><body><div class="page">
-  <div class="header">
-    <div><h1>${title}</h1><div class="sub">${escapeHtml(siteName || 'Jurnal Accounting')}</div></div>
-    <div class="right"><div class="number">${escapeHtml(order.transactionNumber)}</div><div class="sub">${escapeHtml(
-    statusLabel || ''
-  )}</div></div>
-  </div>
-  <div class="content">
-    <div class="parties">
-      <div>
-        <div class="caption">Kepada vendor</div>
-        <div class="vendor-name">${escapeHtml(vendor.name || '-')}</div>
-        <div class="muted">${vendorLines.map(escapeHtml).join('<br>')}</div>
-      </div>
-      <div class="meta">${meta
-        .map(
-          ([label, value]) => `<div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(value)}</div>`
-        )
-        .join('')}</div>
+  return L.page(`
+  ${L.head({ company, title: isService ? 'SURAT PERINTAH KERJA' : 'PURCHASE ORDER', number: order.transactionNumber })}
+  ${L.metaBox([
+    { label: `Tanggal ${docLabel}`, value: longDate(order.transactionDate) },
+    { label: isService ? 'Target selesai' : 'Perkiraan tiba', value: longDate(order.expectedDate) },
+    { label: 'Termin bayar', value: snapshot && snapshot.name, sub: termDetail(snapshot) },
+    { label: 'No. permintaan', value: requestNumber },
+  ])}
+  ${L.cards(L.vendorCard(vendor), otherCard)}
+  <table>
+    <thead><tr><th class="no">No</th><th>Barang atau jasa</th><th class="r">Qty</th><th>Satuan</th><th class="r">Harga satuan</th><th class="r">Jumlah</th></tr></thead>
+    <tbody>${lines}</tbody>
+  </table>
+  <div class="bottom">
+    <div>
+      <div class="cap">Terbilang</div>
+      <div class="words">${escapeHtml(terbilang(Math.round(order.total || 0)))}</div>
+      <div class="cap">Ketentuan</div>
+      <ol>${terms.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ol>
+      ${order.memo ? `<div class="spec"><b>Catatan:</b> ${escapeHtml(order.memo)}</div>` : ''}
     </div>
-    <table class="lines">
-      <thead><tr><th class="no">No</th><th>Barang atau jasa</th><th class="num">Jumlah</th><th class="num">Harga satuan</th><th class="num">Jumlah harga</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    <div class="totals">
-      ${totals
-        .map(([label, value]) => `<div class="row"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`)
-        .join('')}
-      <div class="grand"><span>Total ${docLabel}</span><span>${escapeHtml(money(order.total))}</span></div>
+    <div>
+      ${L.sumRows(totals)}
+      ${L.grand(`Total ${docLabel}`, money(order.total))}
+      ${order.advanceAmount > 0 ? L.sumRows([['Uang muka (DP)', money(order.advanceAmount)]]) : ''}
+      ${snapshot && snapshot.hasRetention ? L.sumRows([['Total retensi', money(retentionAmount)]]) : ''}
       ${
-        order.advanceAmount > 0
-          ? `<div class="row"><span>Uang muka (DP)</span><span>${escapeHtml(money(order.advanceAmount))}</span></div>`
+        snapshot && snapshot.hasRetention && retentionDuration != null
+          ? L.sumRows([['Masa pemeliharaan', `${retentionDuration} ${retentionUnitLabel}`]])
           : ''
       }
     </div>
-    ${order.memo ? `<div class="memo"><b>Catatan:</b> ${escapeHtml(order.memo)}</div>` : ''}
-    <div class="spacer"></div>
-    <div class="signatures">
-      <div><div class="caption">Dibuat oleh</div><div class="line">${escapeHtml(
-        (createdBy && (createdBy.title || createdBy.name)) || ''
-      )}</div></div>
-      <div><div class="caption">Disetujui vendor</div><div class="line">${escapeHtml(
-        vendor.pic || vendor.name || ''
-      )}</div></div>
-    </div>
-    <div class="footer">
-      <span>Dicetak ${escapeHtml(longDate(printedAt))}${siteName ? ` dari ${escapeHtml(siteName)}` : ''}</span>
-      <span>${escapeHtml(order.transactionNumber)}</span>
-    </div>
   </div>
-</div></body></html>`;
+  ${L.signatures(
+    [
+      { caption: 'Dibuat oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
+      {
+        caption: 'Disetujui oleh',
+        name: approvedBy && approvedBy.name,
+        title: (approvedBy && approvedBy.title) || approverTitle,
+      },
+      { caption: 'Diterima vendor', name: vendor.pic, title: vendor.name },
+    ],
+    { compact: true }
+  )}`);
 };
 
-module.exports = { buildPurchaseOrderHtml, termText };
+/** Footer of every page of the order. */
+const buildPurchaseOrderFooter = (order, printedAt) => L.pageFooter(order.transactionNumber, printedAt);
+
+module.exports = { buildPurchaseOrderHtml, buildPurchaseOrderFooter, termText, termDetail, taxLabelOf, initialsOf };

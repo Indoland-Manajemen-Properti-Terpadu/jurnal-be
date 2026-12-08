@@ -13,6 +13,7 @@ const MENU = {
   // lock period and book closing (tutup buku); separate from the journal rights because closing is high risk
   PERIOD_CLOSING: 'JP-GL-PC',
   SALES: 'JP-SALES',
+  SALES_OVERVIEW: 'JP-SALES-OVERVIEW',
   SALES_QUOTE: 'JP-SALES-QUOTE',
   SALES_ORDER: 'JP-SALES-ORDER',
   SALES_RETURN: 'JP-SALES-RETURN',
@@ -30,6 +31,8 @@ const MENU = {
   SETTING_SITE: 'JP-SETT-SITE',
   // departments (master data) chosen on purchase requests
   SETTING_DEPARTMENT: 'JP-SETT-DEPT',
+  // company identity (name, address, NPWP, logo) printed on documents
+  SETTING_COMPANY: 'JP-SETT-COMPANY',
   PETTY_CASH: 'JP-PC',
   PETTY_CASH_VOUCHER: 'JP-PC-VCH',
   PETTY_CASH_COUNT: 'JP-PC-CNT',
@@ -47,23 +50,31 @@ const MENU = {
   PETTY_CASH_APPROVAL_VCH: 'JP-PC-APR-VCH',
   PETTY_CASH_APPROVAL_ADV: 'JP-PC-APR-ADV',
   PETTY_CASH_APPROVAL_ADV_VERIFY: 'JP-PC-APR-AVF',
+  PETTY_CASH_VOUCHER_VERIFY: 'JP-PC-VFV',
+  PETTY_CASH_VOUCHER_CORRECT: 'JP-PC-COR',
   // procurement (quotations, winner), purchase / work orders (PO/SPK) and vendor bills
   PURCHASE: 'JP-PURCH',
   // purchase request (FPPBJ): any staff member can request; they see only their own requests
   PURCHASE_FPPBJ: 'JP-PURCH-FPPBJ',
-  // verifying or returning requests (accounting) and seeing every request
+  // verification approval rights come from Settings > Alur Persetujuan; delete may be granted separately
   PURCHASE_FPPBJ_VERIFY: 'JP-PURCH-FPPBJ-VER',
   // goods receipt (FPB) and service acceptance (BAPP): warehouse / service PIC
   PURCHASE_RECEIPT: 'JP-PURCH-RCV',
   PURCHASE_RETURN: 'JP-PURCH-RET',
   // payment request (down payment or bill settlement), approved before a voucher can pay it
   PURCHASE_PAYMENT_REQUEST: 'JP-PURCH-PAYREQ',
+  PURCHASE_ADVANCE_CANCEL: 'JP-PURCH-DP-CAN',
+  PURCHASE_ADVANCE_CANCEL_APPROVAL: 'JP-PURCH-APR-DP-CAN',
   // payment voucher (cashier): pays approved payment requests
   PURCHASE_PAYMENT: 'JP-PURCH-PAY',
   // per document approval menus: the roles come from Settings > Alur Persetujuan, not from the role matrix
+  PURCHASE_APPROVAL_REORDER: 'JP-PURCH-APR-REORDER',
   PURCHASE_APPROVAL_PROC: 'JP-PURCH-APR-PROC',
   PURCHASE_APPROVAL_BAPP: 'JP-PURCH-APR-BAPP',
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
+  PURCHASE_APPROVAL_PRICE: 'JP-PURCH-APR-PRICE',
+  // releasing the retention of an order after its maintenance period (pays out money held back from the vendor)
+  PURCHASE_RETENTION_RELEASE: 'JP-PURCH-RETREL',
   PURCHASE_REPORT: 'JP-PURCH-RPT',
   ASSET: 'JP-ASSET',
   // submitting an asset release report (berita acara: sold, scrapped, fully depreciated, damaged, lost); the Asset right to
@@ -87,6 +98,15 @@ const MENU = {
   // seeing the value of stock (average cost, stock value, movement value, prices) in Gudang, Mutasi Stok and Produk;
   // a role without it counts and moves stock but does not see money
   STOCK_VALUE: 'JP-STOCK-VAL',
+  EXPENSE: 'JP-EXP',
+  // paying an expense that was recorded as "pay later": the money leaves cash/bank
+  EXPENSE_PAYMENT: 'JP-EXP-PAY',
+  // approving or rejecting an expense before it is booked; who approves is set in Settings > Alur Persetujuan
+  EXPENSE_APPROVAL: 'JP-EXP-APR',
+  // expense report per category and period
+  EXPENSE_REPORT: 'JP-EXP-RPT',
+  BUDGET: 'JP-BUDGET',
+  BUDGET_APPROVAL: 'JP-BUDGET-APR',
 };
 
 const ACCESS_METHOD = {

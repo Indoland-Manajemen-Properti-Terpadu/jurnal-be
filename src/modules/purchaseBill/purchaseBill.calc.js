@@ -1,4 +1,5 @@
 const { round } = require('../../utils/math');
+const { jakartaDay } = require('./purchaseBill.aging');
 const { BILL_STATUS, TOTAL_TOLERANCE_AMOUNT, VARIANCE_TYPE, BILL_DISPLAY_STATUS } = require('./purchaseBill.constant');
 
 /**
@@ -40,8 +41,7 @@ const displayStatusOf = (bill, now = new Date()) => {
   if (bill.status === BILL_STATUS.DRAFT) return BILL_DISPLAY_STATUS.DRAFT;
   if (bill.status === BILL_STATUS.PAID || (bill.remainingAmount || 0) <= 0) return BILL_DISPLAY_STATUS.PAID;
   const due = bill.dueDate ? new Date(bill.dueDate) : null;
-  const today = new Date(now);
-  today.setHours(0, 0, 0, 0);
+  const today = jakartaDay(now).toDate();
   return due && due < today ? BILL_DISPLAY_STATUS.OVERDUE : BILL_DISPLAY_STATUS.UNPAID;
 };
 

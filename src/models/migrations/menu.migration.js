@@ -17,6 +17,29 @@ const allEnabled = ['c', 'r', 'u', 'd'];
  */
 const data = [
   {
+    menuId: MENU.BUDGET,
+    name: 'Anggaran',
+    description:
+      'Rencana pendapatan dan biaya per akun laba rugi dan bulan, dibandingkan dengan jurnal yang sudah dibukukan.',
+    actions: {
+      create: 'Membuat anggaran tahunan.',
+      read: 'Melihat anggaran, riwayat revisi, dan perbandingan dengan realisasi jurnal.',
+      update: 'Merevisi nilai anggaran dan menyimpan riwayat sebelumnya.',
+    },
+    enabled: ['c', 'r', 'u'],
+  },
+  {
+    menuId: MENU.BUDGET_APPROVAL,
+    parentMenuId: MENU.BUDGET,
+    name: 'Persetujuan Anggaran',
+    description: 'Memutuskan pengajuan anggaran tahunan dan revisinya sesuai tingkat pada Alur Persetujuan.',
+    actions: {
+      read: 'Melihat anggaran yang menunggu keputusan.',
+      update: 'Menyetujui atau menolak anggaran pada tingkat yang sedang menunggu.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.GENLEDGER,
     name: 'General Ledger',
     description:
@@ -24,7 +47,7 @@ const data = [
     actions: {
       create:
         'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi saldo awal, dan reset akun; import bank statement dan menyimpan pemetaan kas.',
-      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, bank statement, dan laporan Buku Besar; juga mengekspor daftar jurnal dan Buku Besar ke PDF/Excel/CSV.',
+      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, bank statement, laporan Buku Besar, dan laporan Jurnal Umum; juga mengekspor daftar jurnal, Buku Besar, dan Jurnal Umum ke PDF/Excel/CSV.',
       update: 'Mengubah atau mengarsipkan akun dan mencocokkan rekonsiliasi bank.',
       delete: 'Membatalkan (void) jurnal dan menghapus akun.',
     },
@@ -35,7 +58,9 @@ const data = [
     name: 'Balance Sheet',
     parentMenuId: MENU.GENLEDGER,
     description: 'Laporan Neraca (Balance Sheet). Hanya untuk dilihat, tidak ada aksi ubah data.',
-    actions: { read: 'Melihat laporan Balance Sheet.' },
+    actions: {
+      read: 'Melihat laporan Balance Sheet, membandingkannya dengan periode lain, dan mengekspornya ke PDF/Excel/CSV.',
+    },
     enabled: ['r'],
   },
   {
@@ -100,6 +125,14 @@ const data = [
       delete: 'Menghapus invoice dan membatalkan pembayaran.',
     },
     enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SALES_OVERVIEW,
+    name: 'Ringkasan Penjualan',
+    parentMenuId: MENU.SALES,
+    description: 'Gambaran piutang, alur dokumen penjualan, tindakan tertunda, pembayaran, retur kredit, dan penawaran.',
+    actions: { read: 'Melihat ringkasan penjualan dan daftar tindakan yang perlu dikerjakan.' },
+    enabled: ['r'],
   },
   {
     menuId: MENU.SALES_QUOTE,
@@ -245,6 +278,18 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.SETTING_COMPANY,
+    name: 'Profil Perusahaan',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Identitas perusahaan yang dicetak di kepala dokumen (PDF PO/SPK, FPPBJ, FPB/BAPP, faktur pembelian): nama, alamat, NPWP, telepon, email, dan logo.',
+    actions: {
+      read: 'Melihat profil perusahaan.',
+      update: 'Mengubah nama, alamat, NPWP, dan kontak perusahaan, serta mengunggah atau menghapus logo.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.SETTING_DEPARTMENT,
     name: 'Departemen',
     parentMenuId: MENU.SETTING,
@@ -309,8 +354,9 @@ const data = [
     actions: {
       create: 'Mencatat dan mengajukan hasil opname kas.',
       read: 'Melihat riwayat opname dan selisih kas.',
+      delete: 'Membatalkan opname yang masih draft atau menunggu persetujuan, termasuk opname usang.',
     },
-    enabled: ['c', 'r'],
+    enabled: ['c', 'r', 'd'],
   },
   {
     menuId: MENU.PETTY_CASH_REIMBURSEMENT,
@@ -459,6 +505,30 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.PETTY_CASH_VOUCHER_VERIFY,
+    name: 'Verifikasi Finance Voucher Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Pemeriksaan Finance atas akun beban, pajak, dan bukti voucher yang uangnya sudah keluar tanpa persetujuan awal. Voucher belum dapat diganti sebelum verifikasi selesai.',
+    actions: {
+      read: 'Melihat voucher yang menunggu verifikasi Finance.',
+      update: 'Memverifikasi voucher agar bisa masuk penggantian dana, atau mengembalikannya ke pembuat untuk koreksi.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PETTY_CASH_VOUCHER_CORRECT,
+    name: 'Koreksi Voucher Kas Kecil',
+    parentMenuId: MENU.PETTY_CASH,
+    description:
+      'Koreksi akun dan pajak voucher yang sudah diganti, menggunakan jurnal penyesuaian seimbang tanpa mengubah uang kas yang telah keluar.',
+    actions: {
+      create: 'Membuat jurnal pembalik dan jurnal pengganti untuk akun atau pajak voucher yang sudah diganti.',
+      read: 'Melihat voucher dan riwayat koreksinya.',
+    },
+    enabled: ['c', 'r'],
+  },
+  {
     menuId: MENU.PETTY_CASH_ADVANCE_CONTROL,
     name: 'Kontrol Kasbon',
     parentMenuId: MENU.PETTY_CASH,
@@ -478,7 +548,7 @@ const data = [
       'Pengadaan dan pembelian setelah permintaan (FPPBJ) diverifikasi: mengisi penawaran vendor (bidding atau vendor tunggal), menilai dan memilih pemenang, purchase order / SPK yang dibuat otomatis setelah pengadaan disetujui, dan faktur (tagihan) vendor. Permintaan, penerimaan, retur, payment request, pembayaran, persetujuan, dan laporan diatur di sub menu masing-masing.',
     actions: {
       create:
-        'Mencatat faktur vendor dari penerimaan (FPB/BAPP), dari PO/SPK tanpa penerimaan, atau tanpa PO (tagihan rutin seperti listrik atau sewa).',
+        'Mengajukan pesan ulang dari PO/SPK selesai dan mencatat faktur vendor dari penerimaan (FPB/BAPP), dari PO/SPK tanpa penerimaan, atau tanpa PO (tagihan rutin seperti listrik atau sewa).',
       read: 'Melihat pengadaan, daftar dan detail PO/SPK beserta cetaknya, dan faktur vendor.',
       update:
         'Mengisi jalur pengadaan, penawaran, nilai, pemenang, dan harga final lalu mengajukannya untuk disetujui; mengubah PO/SPK draf, mengirimnya ke vendor, dan menutup PO (sisa barang tidak ditunggu lagi); memverifikasi faktur (dijurnal ke hutang usaha, PPN masukan, dan PPh; uang muka yang sudah dibayar dipotong otomatis).',
@@ -492,11 +562,11 @@ const data = [
     name: 'Permintaan Pembelian (FPPBJ)',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan diverifikasi Accounting sebelum masuk pengadaan.',
+      'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan mengikuti verifikasi di Pengaturan > Alur Persetujuan sebelum masuk pengadaan.',
     actions: {
       create: 'Membuat permintaan pembelian (draf) beserta IOM dan lampirannya.',
       read: 'Melihat permintaan milik sendiri beserta status pengadaannya.',
-      update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke Accounting.',
+      update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke alur verifikasi.',
       delete: 'Membatalkan permintaan milik sendiri yang belum menjadi PO.',
     },
     enabled: allEnabled,
@@ -506,10 +576,11 @@ const data = [
     name: 'Verifikasi Permintaan',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Pemeriksaan permintaan pembelian oleh Accounting sebelum masuk pengadaan. Pemegang hak ini melihat semua permintaan, bukan hanya miliknya.',
+      'Persetujuan verifikasi permintaan pembelian sebelum masuk pengadaan. Role dan tingkatnya diatur di Pengaturan > Alur Persetujuan. Pemegang hak ini melihat semua permintaan, bukan hanya miliknya.',
     actions: {
       read: 'Melihat semua permintaan pembelian dari semua pemohon.',
-      update: 'Memverifikasi permintaan (masuk pengadaan) atau mengembalikannya ke pemohon dengan catatan untuk diperbaiki.',
+      update:
+        'Menyetujui tingkat verifikasi yang menunggu; persetujuan terakhir memasukkan permintaan ke pengadaan. Bisa mengembalikan permintaan ke pemohon dengan catatan.',
       delete: 'Membatalkan permintaan siapa pun yang belum menjadi PO.',
     },
     enabled: ['r', 'u', 'd'],
@@ -571,9 +642,31 @@ const data = [
       update:
         'Mencatat pembayaran voucher (kas/bank keluar, hutang usaha atau uang muka didebit, dijurnal otomatis) dan mengunggah bukti bayar. Bila pemisahan tugas aktif, pembayar harus orang lain dari penerbit voucher.',
       delete:
-        'Membatalkan (void) payment voucher (jurnalnya dibalik, payment request kembali siap dibayar) dan membatalkan alokasi kredit ke faktur.',
+        'Membatalkan (void) payment voucher (jurnalnya dibalik, payment request kembali siap dibayar), kecuali voucher DP yang sudah dibayar; serta membatalkan alokasi kredit ke faktur.',
     },
     enabled: allEnabled,
+  },
+  {
+    menuId: MENU.PURCHASE_ADVANCE_CANCEL,
+    name: 'Pembatalan DP Pembelian',
+    parentMenuId: MENU.PURCHASE,
+    description: 'Membatalkan kewajiban uang muka pada PO/SPK sebelum dibayar, serta permintaan pembayaran DP lama.',
+    actions: {
+      delete:
+        'Mengajukan pembatalan DP pada PO/SPK setelah faktur terkait dibatalkan, atau membatalkan payment request DP dan voucher lama yang belum dibayar.',
+    },
+    enabled: ['d'],
+  },
+  {
+    menuId: MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL,
+    name: 'Persetujuan Pembatalan DP',
+    parentMenuId: MENU.PURCHASE,
+    description: 'Persetujuan pembatalan DP PO/SPK sebelum perubahan jadwal pembayaran berlaku. Default oleh Chief Finance.',
+    actions: {
+      read: 'Melihat pengajuan pembatalan DP dan alasan pada PO/SPK.',
+      update: 'Menyetujui atau menolak pembatalan DP. DP baru dilepas setelah persetujuan akhir.',
+    },
+    enabled: ['r', 'u'],
   },
   {
     menuId: MENU.PURCHASE_APPROVAL_PROC,
@@ -585,6 +678,17 @@ const data = [
       read: 'Melihat pengadaan yang menunggu persetujuan beserta perbandingan penawarannya.',
       update:
         'Menyetujui atau menolak pengadaan. Setelah persetujuan terakhir PO/SPK dibuat otomatis; yang ditolak kembali ke Accounting untuk direvisi.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PURCHASE_APPROVAL_REORDER,
+    name: 'Persetujuan Pesan Ulang',
+    parentMenuId: MENU.PURCHASE,
+    description: 'Persetujuan pesan ulang PO/SPK. Tingkat dan peran diatur di Pengaturan > Alur Persetujuan.',
+    actions: {
+      read: 'Melihat pengajuan pesan ulang dan status persetujuannya.',
+      update: 'Menyetujui atau menolak pesan ulang. PO/SPK berlaku setelah tingkat terakhir selesai.',
     },
     enabled: ['r', 'u'],
   },
@@ -602,6 +706,18 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.PURCHASE_APPROVAL_PRICE,
+    name: 'Persetujuan Perubahan Harga PO/SPK',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Persetujuan perubahan harga PO/SPK yang diminta saat pencatatan faktur vendor. Harga baru berlaku setelah disetujui; jurnal penyesuaian penerimaan yang belum ditagih dibuat otomatis.',
+    actions: {
+      read: 'Melihat permintaan perubahan harga PO/SPK yang menunggu persetujuan.',
+      update: 'Menyetujui atau menolak perubahan harga PO/SPK.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.PURCHASE_APPROVAL_PAY,
     name: 'Persetujuan Payment Request',
     parentMenuId: MENU.PURCHASE,
@@ -612,6 +728,18 @@ const data = [
       update: 'Menyetujui atau menolak payment request. Yang ditolak kembali ke Accounting untuk direvisi.',
     },
     enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PURCHASE_RETENTION_RELEASE,
+    name: 'Pelepasan Retensi',
+    parentMenuId: MENU.PURCHASE,
+    description:
+      'Pelepasan retensi: uang vendor yang ditahan di tiap termin sampai masa pemeliharaan selesai. Melepasnya membuat dokumen pelepasan di Tagihan Vendor (hutang retensi menjadi hutang usaha, dipotong PPh) yang lalu dibayar lewat payment request biasa.',
+    actions: {
+      create:
+        'Melepas retensi sebuah PO/SPK yang masa pemeliharaannya sudah selesai: mengisi No. BAST akhir, tanggal, dan berkas, lalu membuat dokumen pelepasan beserta jurnalnya.',
+    },
+    enabled: ['c'],
   },
   {
     menuId: MENU.PURCHASE_REPORT,
@@ -744,26 +872,79 @@ const data = [
     name: 'Pengajuan Berita Acara Aset',
     parentMenuId: MENU.ASSET,
     description:
-      'Siapa yang boleh mengajukan pelepasan aset: dijual, dibuang, habis disusutkan, rusak berat, atau hilang. Aset tidak bisa dilepas tanpa berita acara yang disetujui (lihat menu Persetujuan Berita Acara Aset). Pengaju mengunggah tanda tangan dan bukti pendukung.',
+      'Siapa yang boleh mengajukan pelepasan aset: dijual, dimusnahkan, rusak berat, atau hilang. Pengaju dapat membuat BA di ProApps atau mengunggah BA perusahaan yang sudah ditandatangani. Aset tidak bisa dilepas tanpa berita acara yang disetujui.',
     actions: {
       read: 'Melihat daftar dan detail berita acara aset dan mengunduh PDF-nya.',
       create:
-        'Mengajukan berita acara pelepasan aset beserta tanda tangan dan bukti pendukung, dan menambah bukti selama berita acara menunggu persetujuan. Aset tetap aktif sampai berita acara disetujui.',
+        'Mengajukan berita acara pelepasan aset dengan tanda tangan di ProApps atau dokumen perusahaan, dan menambah bukti selama berita acara menunggu persetujuan. Aset tetap aktif sampai persetujuan terakhir.',
+      delete: 'Membatalkan berita acara milik sendiri selama masih menunggu persetujuan.',
     },
-    enabled: ['c', 'r'],
+    enabled: ['c', 'r', 'd'],
   },
   {
     menuId: MENU.ASSET_WRITE_OFF_APPROVAL,
     name: 'Persetujuan Berita Acara Aset',
     parentMenuId: MENU.ASSET,
     description:
-      'Persetujuan berita acara pelepasan aset (dijual, dibuang, habis disusutkan, rusak berat, atau hilang). Saat disetujui, aset dilepas dan jurnalnya dibukukan. Role penyetuju diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui berita acara yang diajukan sendiri.',
+      'Persetujuan berita acara pelepasan aset oleh Chief Finance lalu Building Manager. Untuk BA ProApps, penyetuju menandatangani di aplikasi; untuk BA perusahaan, penyetuju memverifikasi berkas. Aset dilepas dan jurnal dibuat sesudah persetujuan terakhir. Pengaju biasa tidak bisa menyetujui BA sendiri; Super Admin bisa menyetujui kedua tingkat.',
     actions: {
       read: 'Melihat berita acara aset yang menunggu persetujuan.',
-      update:
-        'Menyetujui berita acara (aset dilepas dan jurnal pelepasan atau penjualan dibukukan) atau menolaknya dengan alasan.',
+      update: 'Menandatangani atau memverifikasi dan menyetujui berita acara sesuai giliran, atau menolaknya dengan alasan.',
     },
     enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.EXPENSE,
+    name: 'Biaya',
+    description:
+      'Pencatatan biaya operasional di luar pembelian barang dagangan, misalnya listrik, internet, atau gaji: dibayar langsung dari kas/bank, atau dicatat dulu sebagai hutang lalu dibayar belakangan. Biaya menunggu persetujuan lebih dulu (Pengaturan > Alur Persetujuan); setelah disetujui otomatis dijurnal ke akun biaya. Sub menu Pembayaran Biaya mengatur siapa yang boleh mengeluarkan uang untuk biaya yang dibayar nanti.',
+    actions: {
+      create:
+        'Mengajukan biaya baru. Setelah disetujui: jika dibayar langsung, uang keluar dari kas/bank saat itu juga; jika dibayar nanti, dicatat sebagai hutang usaha. Dijurnal otomatis saat disetujui (debit akun biaya dan pajak, kredit kas/bank atau hutang).',
+      read: 'Melihat daftar dan detail biaya beserta status bayar, jatuh tempo, dan pembayarannya.',
+      update:
+        'Mengubah keterangan, nomor referensi, tag, dan lampiran biaya. Nominal dan akun tidak bisa diubah setelah diajukan; batalkan lalu catat ulang.',
+      delete:
+        'Membatalkan (void) biaya: biaya yang masih menunggu persetujuan ditarik kembali, biaya yang sudah dijurnal jurnalnya dibalik. Biaya yang sudah ada pembayarannya harus dibatalkan pembayarannya lebih dulu.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.EXPENSE_PAYMENT,
+    name: 'Pembayaran Biaya',
+    parentMenuId: MENU.EXPENSE,
+    description:
+      'Pembayaran biaya yang dicatat sebagai bayar nanti: uang keluar dari kas/bank untuk melunasi seluruh atau sebagian biaya. Dipisah dari menu Biaya karena menggerakkan uang.',
+    actions: {
+      create:
+        'Mencatat pembayaran biaya yang belum lunas, penuh atau sebagian (kas/bank berkurang, hutang usaha berkurang, dijurnal otomatis).',
+      read: 'Melihat daftar pembayaran biaya.',
+      delete: 'Membatalkan (void) pembayaran biaya: jurnalnya dibalik dan biayanya kembali belum lunas.',
+    },
+    enabled: ['c', 'r', 'd'],
+  },
+  {
+    menuId: MENU.EXPENSE_APPROVAL,
+    name: 'Persetujuan Biaya',
+    parentMenuId: MENU.EXPENSE,
+    description:
+      'Persetujuan biaya sebelum dibukukan. Biaya yang baru dicatat menunggu persetujuan dan belum dijurnal. Role penyetuju dan batas nominalnya diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui biaya yang dicatat sendiri.',
+    actions: {
+      read: 'Melihat biaya yang menunggu persetujuan.',
+      update: 'Menyetujui biaya (biaya dijurnal dan dibukukan) atau menolaknya dengan alasan.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.EXPENSE_REPORT,
+    name: 'Laporan Biaya',
+    parentMenuId: MENU.EXPENSE,
+    description:
+      'Laporan biaya per kategori akun dan periode (bulan, kuartal, atau tahun). Hanya menghitung biaya yang sudah disetujui dan dibukukan, tanpa biaya yang dibatalkan.',
+    actions: {
+      read: 'Melihat laporan biaya per kategori dan periode.',
+    },
+    enabled: ['r'],
   },
 ];
 

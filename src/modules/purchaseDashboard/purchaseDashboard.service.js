@@ -1,28 +1,62 @@
 const mongoose = require('mongoose');
 const menuAccess = require('../../middlewares/menuAccess');
-const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { MENU, ACCESS_METHOD, ACCESS_ROLE_DEFAULT } = require('../../constant/roles');
+const { AccessRole } = require('../../models/roleMenus/accessRole.model');
+const { isUnrestricted } = require('../../utils/permissionRights');
 const { round } = require('../../utils/math');
-const { SLA_DAYS, buildActionList, payablesSummary } = require('./purchaseDashboard.logic');
+const {
+  SLA_DAYS,
+  buildActionList,
+  payablesSummary,
+  daysBetween,
+  purchaseMonthPeriods,
+  purchaseMonthSummary,
+} = require('./purchaseDashboard.logic');
 const { PurchaseRequest } = require('../purchaseRequest/purchaseRequest.model');
-const { PR_STATUS, PROCUREMENT_STATUS, PROCUREMENT_ROUTE } = require('../purchaseRequest/purchaseRequest.constant');
+const {
+  PR_STATUS,
+  PROCUREMENT_STATUS,
+  PROCUREMENT_ROUTE,
+  PROCUREMENT_STATUS_LABEL,
+  PROCUREMENT_ROUTE_LABEL,
+} = require('../purchaseRequest/purchaseRequest.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
-const { PO_STATUS, PO_RECEIVABLE_STATUSES, PO_BILLABLE_STATUSES } = require('../purchaseOrder/purchaseOrder.constant');
+const { getRetentionPayables } = require('../purchaseBill/purchaseBill.release');
+const {
+  PO_STATUS,
+  PO_RECEIVABLE_STATUSES,
+  PO_BILLABLE_STATUSES,
+  REORDER_INACTIVE_STATUSES,
+} = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly } = require('../purchaseOrder/purchaseOrder.status');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { GR_STATUS, GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
+const { getUnbilledReceiptSummary } = require('../goodsReceipt/goodsReceipt.status');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
-const { BILL_STATUS, BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
+const {
+  BILL_STATUS,
+  BILL_KIND,
+  BILL_PAYABLE_STATUSES,
+  BILL_TYPE,
+  EXPENSE_STAGE,
+} = require('../purchaseBill/purchaseBill.constant');
 const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
 const {
   PAYMENT_REQUEST_STATUS,
   PAYMENT_REQUEST_KIND,
   PAYMENT_REQUEST_OPEN_STATUSES,
+  PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES,
 } = require('../purchasePayment/paymentRequest.constant');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PAYMENT_STATUS } = require('../purchasePayment/purchasePayment.constant');
+const { getOpenPayableBills, getOutstandingVendorCredits } = require('../purchaseBill/purchaseBill.report');
+const { RETURN_SETTLEMENT } = require('../purchaseReturn/purchaseReturn.constant');
 const { canDecide } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
 const settingService = require('../setting/setting.service');
+const { buildPurchaseChainFlow } = require('./purchaseDashboard.chain');
+const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
+const { paymentStagesForLines, paymentStagesForOrder, mergePaymentStages } = require('../purchase/paymentStage');
 
 const { CREATE, READ, UPDATE } = ACCESS_METHOD;
 const lean = (query) => query.setOptions({ autopopulate: false }).lean();
@@ -56,7 +90,7 @@ const progressOf = (doc) => {
  */
 const getActions = async (site, actor, now = new Date()) => {
   const can = (menu, method) => menuAccess.can(actor, menu, method);
-  const segregation = await common.getSegregationOfDuties(site);
+  const segregation = await common.getSegregationOfDuties(site, { createIfMissing: false });
   const decides = (doc) => canDecide(doc, actor, { segregation });
   const me = String(actor.id || actor._id);
   const items = [];
@@ -99,7 +133,7 @@ const getActions = async (site, actor, now = new Date()) => {
         });
       }
     }
-    if (r.status === PR_STATUS.SUBMITTED && can(MENU.PURCHASE_FPPBJ_VERIFY, UPDATE)) {
+    if (r.status === PR_STATUS.SUBMITTED && can(MENU.PURCHASE_FPPBJ_VERIFY, UPDATE) && decides(r.requestApproval || {})) {
       add({
         key: `v-${r._id}`,
         title: 'Verifikasi permintaan',
@@ -160,7 +194,16 @@ const getActions = async (site, actor, now = new Date()) => {
   });
 
   // orders
-  const orders = await lean(PurchaseOrder.find({ site, status: { $in: [PO_STATUS.DRAFT, ...PO_BILLABLE_STATUSES] } }));
+  const orders = await lean(
+    PurchaseOrder.find({
+      site,
+      status: {
+        $in: can(MENU.PURCHASE_APPROVAL_REORDER, UPDATE)
+          ? [...PO_BILLABLE_STATUSES, PO_STATUS.PENDING_APPROVAL]
+          : PO_BILLABLE_STATUSES,
+      },
+    })
+  );
   const advanceRequests = await lean(
     PurchasePaymentRequest.find({
       site,
@@ -172,7 +215,31 @@ const getActions = async (site, actor, now = new Date()) => {
   const receipts = await lean(
     GoodsReceipt.find({ site, status: { $in: [GR_STATUS.POSTED, GR_STATUS.PENDING_APPROVAL, GR_STATUS.REJECTED] } })
   );
-  const bills = await lean(PurchaseBill.find({ site, status: { $in: [BILL_STATUS.DRAFT, ...BILL_PAYABLE_STATUSES] } }));
+  const bills = await lean(
+    PurchaseBill.find({
+      site,
+      status: { $in: [BILL_STATUS.DRAFT, ...BILL_PAYABLE_STATUSES] },
+      $or: [{ type: BILL_TYPE.INVOICE }, { type: { $exists: false } }],
+    })
+  );
+  const expenses = await lean(
+    PurchaseBill.find({
+      site,
+      type: BILL_TYPE.EXPENSE,
+      $or: [
+        {
+          expenseStage: {
+            $in: [EXPENSE_STAGE.RETURNED, EXPENSE_STAGE.PENDING_VERIFICATION, EXPENSE_STAGE.PENDING_APPROVAL],
+          },
+        },
+        {
+          expenseStage: EXPENSE_STAGE.POSTED,
+          status: { $in: BILL_PAYABLE_STATUSES },
+          remainingAmount: { $gt: 0 },
+        },
+      ],
+    })
+  );
   const payRequests = await lean(
     PurchasePaymentRequest.find({
       site,
@@ -182,28 +249,35 @@ const getActions = async (site, actor, now = new Date()) => {
     })
   );
   const vouchers = await lean(PurchasePayment.find({ site, status: PAYMENT_STATUS.DRAFT }));
-  const names = await vendorNames(site, [...orders, ...receipts, ...bills, ...payRequests, ...vouchers]);
+  const names = await vendorNames(site, [...orders, ...receipts, ...bills, ...expenses, ...payRequests, ...vouchers]);
   const vendor = (doc) => names.get(String(doc.vendor)) || '';
+  const actorRoleIds = (actor.accessRole || []).map((role) => (role && role._id ? role._id : role)).filter(Boolean);
+  const actorIsAccountant =
+    isUnrestricted(actor) ||
+    (actorRoleIds.length > 0 &&
+      !!(await AccessRole.exists({
+        _id: { $in: actorRoleIds },
+        name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
+      })));
 
   orders.forEach((o) => {
-    const label = o.isService ? 'SPK' : 'PO';
-    if (o.status === PO_STATUS.DRAFT && can(MENU.PURCHASE, UPDATE)) {
-      add({
-        key: `s-${o._id}`,
-        title: 'Kirim ke vendor',
-        subtitle: `${o.transactionNumber} · ${vendor(o)}`,
-        cta: 'Buka',
-        target: open('purchaseOrder', o),
-        since: o.transactionDate,
-        limit: SLA_DAYS.send,
-      });
+    if (o.status === PO_STATUS.PENDING_APPROVAL) {
+      if (decides(o)) {
+        const increased = o.reorder && (o.reorder.priceIncreased || o.reorder.totalIncreased);
+        add({
+          key: `ou-${o._id}`,
+          title: increased ? 'Setujui pesan ulang, harga naik' : 'Setujui pesan ulang',
+          subtitle: `${o.transactionNumber} · ${vendor(o)}${progressOf(o)}`,
+          cta: 'Buka',
+          target: open('purchaseOrder', o),
+          since: o.submittedAt,
+          limit: SLA_DAYS.approve,
+        });
+      }
+      return;
     }
-    if (
-      o.advanceAmount > 0 &&
-      o.status !== PO_STATUS.DRAFT &&
-      !withAdvance.has(String(o._id)) &&
-      can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)
-    ) {
+    const label = o.isService ? 'SPK' : 'PO';
+    if (o.advanceAmount > 0 && !withAdvance.has(String(o._id)) && can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)) {
       add({
         key: `d-${o._id}`,
         title: 'Ajukan DP / CBD',
@@ -227,7 +301,7 @@ const getActions = async (site, actor, now = new Date()) => {
       });
     }
     const toBill = (o.items || []).some((i) => (o.withReceipt === false || isBillOnly(i)) && i.quantity - i.billedQty > 0);
-    if (o.status !== PO_STATUS.DRAFT && toBill && can(MENU.PURCHASE, CREATE)) {
+    if (toBill && can(MENU.PURCHASE, CREATE)) {
       add({
         key: `fo-${o._id}`,
         title: `Catat faktur dari ${label}`,
@@ -280,7 +354,7 @@ const getActions = async (site, actor, now = new Date()) => {
 
   const held = new Map();
   payRequests
-    .filter((r) => r.kind === PAYMENT_REQUEST_KIND.SETTLEMENT && PAYMENT_REQUEST_OPEN_STATUSES.includes(r.status))
+    .filter((r) => r.kind === PAYMENT_REQUEST_KIND.SETTLEMENT && PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES.includes(r.status))
     .forEach((r) => (r.items || []).forEach((i) => held.set(String(i.bill), (held.get(String(i.bill)) || 0) + i.amount)));
   bills.forEach((b) => {
     if (b.status === BILL_STATUS.DRAFT && can(MENU.PURCHASE, UPDATE)) {
@@ -304,6 +378,56 @@ const getActions = async (site, actor, now = new Date()) => {
         target: open('purchaseBill', b),
         due: b.dueDate,
       });
+    }
+  });
+
+  expenses.forEach((expense) => {
+    const subtitle = `${expense.transactionNumber} · ${vendor(expense)}`;
+    if (expense.expenseStage === EXPENSE_STAGE.RETURNED && String(expense.createdBy) === me && can(MENU.EXPENSE, UPDATE)) {
+      add({
+        key: `er-${expense._id}`,
+        title: 'Perbaiki biaya yang dikembalikan',
+        subtitle: `${subtitle} · ${expense.expenseReturnNote || ''}`,
+        cta: 'Buka',
+        target: open('expense', expense),
+        since: expense.updatedAt || expense.transactionDate,
+        limit: SLA_DAYS.returned,
+      });
+    }
+    if (expense.expenseStage === EXPENSE_STAGE.PENDING_VERIFICATION && actorIsAccountant && can(MENU.EXPENSE, UPDATE)) {
+      add({
+        key: `ev-${expense._id}`,
+        title: 'Verifikasi biaya',
+        subtitle,
+        cta: 'Verifikasi',
+        target: open('expense', expense),
+        since: expense.submittedAt || expense.transactionDate,
+        limit: SLA_DAYS.verify,
+      });
+    }
+    if (expense.expenseStage === EXPENSE_STAGE.PENDING_APPROVAL && can(MENU.EXPENSE_APPROVAL, UPDATE) && decides(expense)) {
+      add({
+        key: `ea-${expense._id}`,
+        title: `Persetujuan biaya${progressOf(expense)}`,
+        subtitle,
+        cta: 'Tinjau',
+        target: open('expense', expense),
+        since: expense.verifiedAt || expense.submittedAt || expense.transactionDate,
+        limit: SLA_DAYS.approve,
+      });
+    }
+    if (expense.expenseStage === EXPENSE_STAGE.POSTED && can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)) {
+      const free = round((expense.remainingAmount || 0) - (held.get(String(expense._id)) || 0), 2);
+      if (BILL_PAYABLE_STATUSES.includes(expense.status) && free > 0) {
+        add({
+          key: `ep-${expense._id}`,
+          title: 'Ajukan pembayaran biaya',
+          subtitle,
+          cta: 'Buka',
+          target: open('expense', expense),
+          due: expense.dueDate,
+        });
+      }
     }
   });
 
@@ -347,7 +471,12 @@ const getActions = async (site, actor, now = new Date()) => {
   });
 
   const list = buildActionList(items, now);
-  return { total: list.length, late: list.filter((i) => i.late > 0).length, items: list };
+  const bySeverity = { stale: 0, warn: 0, ok: 0 };
+  list.forEach(({ severity }) => {
+    bySeverity[severity] += 1;
+  });
+  const late = bySeverity.stale + bySeverity.warn;
+  return { total: list.length, late, bySeverity, oldest: late ? list[0] : null, items: list };
 };
 
 /**
@@ -355,45 +484,76 @@ const getActions = async (site, actor, now = new Date()) => {
  * for users who may read the purchase report, the payables with aging.
  */
 const getSummary = async (site, actor, now = new Date()) => {
-  const precision = await settingService.getDecimalPrecision(site);
-  const [requests, orders, receipts, bills, payRequests] = await Promise.all([
+  const canReadReport = menuAccess.can(actor, MENU.PURCHASE_REPORT, READ);
+  const [precision, requests, orders, unbilled, bills, payRequests, actions] = await Promise.all([
+    settingService.getDecimalPrecision(site),
     lean(
-      PurchaseRequest.find({ site, status: { $ne: PR_STATUS.CANCELLED } }).select('status procurement.route requiredDate')
+      PurchaseRequest.find({
+        site,
+        status: {
+          $in: [PR_STATUS.DRAFT, PR_STATUS.SUBMITTED, PR_STATUS.VERIFIED, PR_STATUS.RETURNED, PR_STATUS.IN_PROCUREMENT],
+        },
+        'purchaseOrders.0': { $exists: false },
+      }).select('procurement.route requiredDate')
     ),
     lean(
-      PurchaseOrder.find({ site, status: { $nin: [PO_STATUS.VOID, PO_STATUS.COMPLETED, PO_STATUS.CLOSED] } }).select(
-        'status'
+      PurchaseOrder.find({
+        site,
+        status: {
+          $in: [
+            PO_STATUS.WAITING_ADVANCE,
+            PO_STATUS.WAITING_RECEIPT,
+            PO_STATUS.WAITING_BILL,
+            PO_STATUS.PARTIAL_RECEIVED,
+            PO_STATUS.RECEIVED,
+          ],
+        },
+      }).select('status withReceipt items')
+    ),
+    getUnbilledReceiptSummary(site),
+    getOpenPayableBills(site),
+    lean(
+      PurchasePaymentRequest.find({ site, status: { $in: PAYMENT_REQUEST_OPEN_STATUSES } }).select(
+        'status kind amount items.bill'
       )
     ),
-    lean(
-      GoodsReceipt.find({ site, status: { $in: [GR_STATUS.POSTED, GR_STATUS.PENDING_APPROVAL] } }).select('status items')
-    ),
-    lean(PurchaseBill.find({ site, status: { $in: BILL_PAYABLE_STATUSES } }).select('remainingAmount dueDate')),
-    lean(PurchasePaymentRequest.find({ site, status: { $in: PAYMENT_REQUEST_OPEN_STATUSES } }).select('status amount')),
+    getActions(site, actor, now),
   ]);
 
-  const openRequests = requests.filter((r) =>
-    [PR_STATUS.DRAFT, PR_STATUS.SUBMITTED, PR_STATUS.VERIFIED, PR_STATUS.RETURNED, PR_STATUS.IN_PROCUREMENT].includes(
-      r.status
-    )
+  const awaitingReceipt = (order) =>
+    order.withReceipt !== false &&
+    [PO_STATUS.WAITING_ADVANCE, ...PO_RECEIVABLE_STATUSES].includes(order.status) &&
+    (order.items || []).some((line) => !isBillOnly(line) && round(line.quantity - (line.receivedQty || 0), 4) > 0);
+  const ordersToReceive = orders.filter(awaitingReceipt);
+  const ordersToBill = orders.filter(
+    (order) =>
+      !awaitingReceipt(order) &&
+      (order.items || []).some(
+        (line) => (order.withReceipt === false || isBillOnly(line)) && round(line.quantity - (line.clearedQty || 0), 4) > 0
+      )
+  );
+  const requestedBills = new Set(
+    payRequests
+      .filter((request) => request.kind === PAYMENT_REQUEST_KIND.SETTLEMENT)
+      .flatMap((request) => (request.items || []).map((item) => String(item.bill)))
   );
   const ready = payRequests.filter((r) => r.status === PAYMENT_REQUEST_STATUS.APPROVED);
+  const bidding = requests.filter((r) => r.procurement?.route === PROCUREMENT_ROUTE.BIDDING).length;
+  const single = requests.filter((r) => r.procurement?.route === PROCUREMENT_ROUTE.SINGLE).length;
   const summary = {
     precision,
     flow: [
-      { key: 'request', label: 'Permintaan Pembelian', count: openRequests.length },
-      { key: 'order', label: 'PO/SPK', count: orders.length },
+      { key: 'request', label: 'Permintaan', count: requests.length },
+      { key: 'order', label: 'Menunggu barang/jasa', count: ordersToReceive.length },
+      { key: 'receipt', label: 'Menunggu faktur', count: unbilled.count + ordersToBill.length },
       {
-        key: 'receipt',
-        label: 'Penerimaan',
-        count: receipts.filter(
-          (g) => g.status === GR_STATUS.PENDING_APPROVAL || (g.items || []).some((i) => i.receivedQty - i.billedQty > 0)
-        ).length,
+        key: 'bill',
+        label: 'Faktur belum diajukan',
+        count: bills.filter((bill) => !requestedBills.has(String(bill._id))).length,
       },
-      { key: 'bill', label: 'Faktur', count: bills.filter((b) => b.remainingAmount > 0).length },
       {
         key: 'payment',
-        label: 'Pembayaran',
+        label: 'Pembayaran diproses',
         count: payRequests.filter((r) =>
           [
             PAYMENT_REQUEST_STATUS.PENDING_APPROVAL,
@@ -404,9 +564,11 @@ const getSummary = async (site, actor, now = new Date()) => {
       },
     ],
     procurement: {
-      bidding: requests.filter((r) => r.procurement && r.procurement.route === PROCUREMENT_ROUTE.BIDDING).length,
-      single: requests.filter((r) => r.procurement && r.procurement.route === PROCUREMENT_ROUTE.SINGLE).length,
-      pastRequiredDate: openRequests.filter((r) => r.requiredDate && new Date(r.requiredDate) < now).length,
+      count: requests.length,
+      bidding,
+      single,
+      unassigned: requests.length - bidding - single,
+      pastRequiredDate: requests.filter((r) => r.requiredDate && daysBetween(r.requiredDate, now) > 0).length,
     },
     readyToPay: {
       count: ready.length,
@@ -415,9 +577,55 @@ const getSummary = async (site, actor, now = new Date()) => {
         precision
       ),
     },
+    unbilledReceipts: { count: unbilled.count, ...(canReadReport ? { amount: round(unbilled.amount, precision) } : {}) },
+    actions: { total: actions.total, late: actions.late, bySeverity: actions.bySeverity, oldest: actions.oldest },
   };
-  if (menuAccess.can(actor, MENU.PURCHASE_REPORT, READ)) {
-    summary.payables = payablesSummary(bills, now, precision);
+
+  if (canReadReport) {
+    const periods = purchaseMonthPeriods(now);
+    const [names, held, { advances, returns }, monthlyBills] = await Promise.all([
+      vendorNames(site, bills),
+      getRetentionPayables(site, { today: now }),
+      getOutstandingVendorCredits(site),
+      lean(
+        PurchaseBill.find({
+          site,
+          kind: { $ne: BILL_KIND.RETENTION_RELEASE },
+          status: { $in: [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID] },
+          transactionDate: { $gte: periods.previousMonth.startDate, $lte: periods.current.endDate },
+        }).select('transactionDate items.amount items.discountAmount items.freightAmount items.advanceCost')
+      ),
+    ]);
+    summary.payables = payablesSummary(bills, now, precision, names);
+    summary.purchaseMonth = purchaseMonthSummary(monthlyBills, periods, precision);
+    const creditOf = (rows) => ({
+      count: sum(rows, (r) => r.count),
+      amount: round(
+        sum(rows, (r) => r.amount),
+        precision
+      ),
+    });
+    summary.vendorCredits = {
+      advances: creditOf(advances),
+      returnCredits: creditOf(returns.filter((r) => r._id.settlement !== RETURN_SETTLEMENT.REFUND)),
+      pendingRefunds: creditOf(returns.filter((r) => r._id.settlement === RETURN_SETTLEMENT.REFUND)),
+    };
+    // retention held back from the vendors until the maintenance period ends: not part of the payables above
+    summary.retention = {
+      total: held.total,
+      count: held.count,
+      releasableCount: held.releasableCount,
+      orders: held.rows.map((r) => ({
+        purchaseOrder: r.purchaseOrder,
+        transactionNumber: r.transactionNumber,
+        vendorName: r.vendorName,
+        balance: r.balance,
+        state: r.state,
+        stateLabel: r.stateLabel,
+        releasableFrom: r.releasableFrom,
+        daysLeft: r.daysLeft,
+      })),
+    };
   }
   return summary;
 };
@@ -469,28 +677,60 @@ const getChain = async (site, { type, id }) => {
     billIds = [...billIds, ...requests.flatMap((r) => (r.items || []).map((i) => i.bill))];
   }
   if (billIds.length) {
-    const startBills = await find(PurchaseBill, { _id: { $in: billIds } }, 'purchaseOrders');
-    orderIds = [...orderIds, ...startBills.flatMap((b) => b.purchaseOrders || [])];
+    const startBills = await find(
+      PurchaseBill,
+      { _id: { $in: billIds } },
+      'purchaseOrders retentionRelease items.purchaseOrder'
+    );
+    orderIds = [
+      ...orderIds,
+      ...startBills.flatMap((b) => [
+        ...(b.purchaseOrders || []),
+        b.retentionRelease && b.retentionRelease.purchaseOrder,
+        ...(b.items || []).map((item) => item.purchaseOrder),
+      ]),
+    ];
   }
   if (orderIds.length) {
     const startOrders = await find(PurchaseOrder, { _id: { $in: idsOf(orderIds) } }, 'purchaseRequest');
     requestIds = [...requestIds, ...startOrders.map((o) => o.purchaseRequest)];
   }
 
-  // and down to everything they lead to
-  const requests = await find(PurchaseRequest, { _id: { $in: idsOf(requestIds) } }, 'transactionNumber status purpose');
+  // A request shows all of its orders. Any other document follows only its own order(s),
+  // so a reorder sharing the original FPPBJ never inherits the source PO's receipts or payments.
+  const requests = await find(
+    PurchaseRequest,
+    { _id: { $in: idsOf(requestIds) } },
+    'transactionNumber status purpose procurement.route procurement.status'
+  );
+  const orderFilter =
+    type === 'purchaseRequest'
+      ? { purchaseRequest: { $in: requests.map((request) => request._id) } }
+      : { _id: { $in: idsOf(orderIds) } };
   const orders = await find(
     PurchaseOrder,
-    { $or: [{ _id: { $in: idsOf(orderIds) } }, { purchaseRequest: { $in: requests.map((r) => r._id) } }] },
-    'transactionNumber status isService total'
+    orderFilter,
+    // The ADVANCE schedule must retain its item id to match bill.items.purchaseOrderItem.
+    'transactionNumber status isService total purchaseRequest reorder.sourceOrder approvalStage approvalPlan rejectionReason advanceAmount termSnapshot.periodUnit items._id items.schedule retention.heldAmount'
   );
   const orderObjectIds = orders.map((o) => o._id);
   const [receipts, bills] = await Promise.all([
-    find(GoodsReceipt, { purchaseOrder: { $in: orderObjectIds } }, 'transactionNumber status kind'),
+    find(
+      GoodsReceipt,
+      { purchaseOrder: { $in: orderObjectIds } },
+      'transactionNumber status kind purchaseOrder transactionDate items.purchaseOrderItem'
+    ),
     find(
       PurchaseBill,
-      { $or: [{ _id: { $in: idsOf(billIds) } }, { 'items.purchaseOrder': { $in: orderObjectIds } }] },
-      'transactionNumber status finalAmount remainingAmount source'
+      {
+        $or: [
+          { _id: { $in: idsOf(billIds) } },
+          { purchaseOrders: { $in: orderObjectIds } },
+          { 'items.purchaseOrder': { $in: orderObjectIds } },
+          { 'retentionRelease.purchaseOrder': { $in: orderObjectIds } },
+        ],
+      },
+      'transactionNumber transactionDate status finalAmount remainingAmount source kind purchaseOrders goodsReceipts retentionRelease.purchaseOrder items.purchaseOrder items.purchaseOrderItem items.goodsReceipt'
     ),
   ]);
   const billObjectIds = bills.map((b) => b._id);
@@ -498,7 +738,7 @@ const getChain = async (site, { type, id }) => {
     find(
       PurchasePaymentRequest,
       { $or: [{ purchaseOrder: { $in: orderObjectIds } }, { 'items.bill': { $in: billObjectIds } }] },
-      'transactionNumber status kind amount'
+      'transactionNumber status kind amount purchaseOrder items.bill'
     ),
     find(
       mongoose.models.PurchaseReturn,
@@ -509,22 +749,113 @@ const getChain = async (site, { type, id }) => {
   const vouchers = await find(
     PurchasePayment,
     { paymentRequests: { $in: payRequests.map((r) => r._id) } },
-    'transactionNumber status totalAmount paidAt'
+    'transactionNumber status totalAmount paidAt paymentRequests items.kind items.bill items.purchaseOrder'
   );
 
-  return {
-    start: { type, id: String(id) },
-    purchaseRequests: refList(requests, (d) => ({ purpose: d.purpose })),
-    purchaseOrders: refList(orders, (d) => ({ isService: d.isService, total: d.total })),
-    goodsReceipts: refList(receipts, (d) => ({ kind: d.kind })),
+  const ordersById = new Map(orders.map((order) => [String(order._id), order]));
+  const billsById = new Map(bills.map((bill) => [String(bill._id), bill]));
+  const paymentStagesForRequest = (request) =>
+    request.kind === PAYMENT_REQUEST_KIND.DP
+      ? paymentStagesForOrder(ordersById.get(String(request.purchaseOrder)), [SCHEDULE_KIND.ADVANCE])
+      : mergePaymentStages(
+          (request.items || []).flatMap((item) => {
+            const bill = billsById.get(String(item.bill));
+            return bill ? paymentStagesForLines(bill.items, ordersById) : [];
+          })
+        );
+  const paymentStagesForVoucher = (voucher) =>
+    mergePaymentStages(
+      (voucher.items || []).flatMap((item) => {
+        if (item.bill) {
+          const bill = billsById.get(String(item.bill));
+          return bill ? paymentStagesForLines(bill.items, ordersById) : [];
+        }
+        if (item.purchaseOrder) {
+          return paymentStagesForOrder(ordersById.get(String(item.purchaseOrder)), [SCHEDULE_KIND.ADVANCE]);
+        }
+        return [];
+      })
+    );
+
+  const refs = {
+    purchaseRequests: refList(
+      requests.map((request) => {
+        const active = orders.some(
+          (order) =>
+            order.reorder?.sourceOrder &&
+            String(order.purchaseRequest) === String(request._id) &&
+            !REORDER_INACTIVE_STATUSES.includes(order.status)
+        );
+        return active && request.status === PR_STATUS.COMPLETED ? { ...request, status: PR_STATUS.IN_PROCUREMENT } : request;
+      }),
+      (d) => {
+        const proc = d.procurement || {};
+        const requestStages = mergePaymentStages(
+          orders
+            .filter((order) => String(order.purchaseRequest) === String(d._id))
+            .flatMap((order) => paymentStagesForOrder(order))
+        );
+        return {
+          purpose: d.purpose,
+          paymentStages: requestStages,
+          procurement: proc.route
+            ? {
+                route: proc.route,
+                routeLabel: PROCUREMENT_ROUTE_LABEL[proc.route],
+                status: proc.status,
+                statusLabel: PROCUREMENT_STATUS_LABEL[proc.status],
+              }
+            : null,
+        };
+      }
+    ),
+    purchaseOrders: refList(orders, (d) => ({
+      isService: d.isService,
+      total: d.total,
+      paymentStages: paymentStagesForOrder(d),
+      ...(d.reorder?.sourceOrder
+        ? {
+            reorderSource: String(d.reorder.sourceOrder),
+            reorderApproval: {
+              label: 'Approval pesan ulang',
+              status: d.status === PO_STATUS.PENDING_APPROVAL || d.status === PO_STATUS.REJECTED ? d.status : 'APPROVED',
+              approvalStage: d.approvalStage,
+              totalLevels: d.approvalPlan.length,
+              rejectionReason: d.rejectionReason,
+            },
+          }
+        : {}),
+    })),
+    goodsReceipts: refList(receipts, (d) => ({
+      kind: d.kind,
+      paymentStages: paymentStagesForLines(
+        (d.items || []).map((item) => ({ ...item, purchaseOrder: d.purchaseOrder })),
+        ordersById
+      ),
+    })),
     purchaseBills: refList(bills, (d) => ({
       source: d.source,
       finalAmount: d.finalAmount,
       remainingAmount: d.remainingAmount,
+      paymentStages: paymentStagesForLines(d.items, ordersById),
     })),
-    paymentRequests: refList(payRequests, (d) => ({ kind: d.kind, amount: d.amount })),
-    purchasePayments: refList(vouchers, (d) => ({ totalAmount: d.totalAmount, paidAt: d.paidAt })),
+    paymentRequests: refList(payRequests, (d) => ({
+      kind: d.kind,
+      amount: d.amount,
+      paymentStages: paymentStagesForRequest(d),
+    })),
+    purchasePayments: refList(vouchers, (d) => ({
+      totalAmount: d.totalAmount,
+      paidAt: d.paidAt,
+      paymentStages: paymentStagesForVoucher(d),
+    })),
     purchaseReturns: refList(returns, (d) => ({ settlement: d.settlement, finalAmount: d.finalAmount })),
+  };
+
+  return {
+    start: { type, id: String(id) },
+    ...refs,
+    flow: buildPurchaseChainFlow({ requests, orders, receipts, bills, payRequests, vouchers, refs }),
   };
 };
 

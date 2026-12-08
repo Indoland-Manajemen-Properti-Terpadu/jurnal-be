@@ -42,6 +42,8 @@ const combinedAverageCosts = (balances) => {
  * @param {Object} facts
  * @param {boolean} facts.isDefault
  * @param {number} facts.stockedProducts products whose stock here is not zero
+ * @param {number} [facts.stockedValue] what that stock is worth; sent as `inventoryValue`, a money field that the stock
+ *   routes leave out for a role without Nilai Persediaan (so it is never written into `message`)
  * @param {number} [facts.openPurchaseOrders] purchase orders not yet received into this warehouse
  * @param {Array<{id: string, number: string}>} [facts.openTransfers] transfers that wait for approval
  * @param {{id: string, number: string}|null} [facts.runningOpname] the stock opname that is counting the warehouse
@@ -50,6 +52,7 @@ const combinedAverageCosts = (balances) => {
 const deactivationReasons = ({
   isDefault,
   stockedProducts,
+  stockedValue = null,
   openPurchaseOrders = 0,
   openTransfers = [],
   runningOpname = null,
@@ -57,7 +60,7 @@ const deactivationReasons = ({
   const reasons = [];
   if (isDefault) {
     reasons.push({
-      code: 'DEFAULT',
+      code: 'IS_DEFAULT',
       message: 'Gudang utama tidak bisa dinonaktifkan. Jadikan gudang lain sebagai utama dulu',
     });
   }
@@ -65,12 +68,13 @@ const deactivationReasons = ({
     reasons.push({
       code: 'HAS_STOCK',
       count: stockedProducts,
+      ...(stockedValue !== null && { inventoryValue: stockedValue }),
       message: `Masih ada stok pada ${stockedProducts} produk. Pindahkan atau sesuaikan stoknya sampai nol`,
     });
   }
   if (openPurchaseOrders > 0) {
     reasons.push({
-      code: 'OPEN_PURCHASE_ORDER',
+      code: 'OPEN_PO',
       count: openPurchaseOrders,
       message: `Ada ${openPurchaseOrders} PO yang belum diterima ke gudang ini`,
     });

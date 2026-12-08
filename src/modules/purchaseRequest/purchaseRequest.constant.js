@@ -1,6 +1,6 @@
 /**
  * Purchase request (FPPBJ: Formulir Permintaan Pembelian Barang/Jasa).
- * DRAFT -> SUBMITTED -> (accounting) VERIFIED | RETURNED -> IN_PROCUREMENT -> COMPLETED (accounting made the order
+ * DRAFT -> SUBMITTED -> (approval verification) VERIFIED | RETURNED -> IN_PROCUREMENT -> COMPLETED (accounting made the order
  * of the approved procurement).
  * RETURNED goes back to the requester to fix and submit again. CANCELLED until the orders are made.
  */
@@ -16,8 +16,8 @@ const PR_STATUS = {
 
 const PR_STATUS_LABEL = {
   [PR_STATUS.DRAFT]: 'Draf',
-  [PR_STATUS.SUBMITTED]: 'Diajukan',
-  [PR_STATUS.VERIFIED]: 'Diverifikasi',
+  [PR_STATUS.SUBMITTED]: 'Menunggu verifikasi',
+  [PR_STATUS.VERIFIED]: 'Menunggu pengadaan',
   [PR_STATUS.RETURNED]: 'Dikembalikan',
   [PR_STATUS.IN_PROCUREMENT]: 'Dalam pengadaan',
   [PR_STATUS.COMPLETED]: 'Selesai',
@@ -70,6 +70,7 @@ const PROCUREMENT_STATUS_LABEL = {
 
 /** The procurement can be changed in these statuses. */
 const PROCUREMENT_EDITABLE_STATUSES = [PROCUREMENT_STATUS.DRAFT, PROCUREMENT_STATUS.REJECTED];
+const PROCUREMENT_REJECT_KIND = { REVISION: 'REVISION', VENDOR: 'VENDOR' };
 
 module.exports = {
   PR_STATUS,
@@ -82,4 +83,5 @@ module.exports = {
   PROCUREMENT_STATUS,
   PROCUREMENT_STATUS_LABEL,
   PROCUREMENT_EDITABLE_STATUSES,
+  PROCUREMENT_REJECT_KIND,
 };

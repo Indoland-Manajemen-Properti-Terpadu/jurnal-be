@@ -2,11 +2,15 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { NumberFormat, AccountMapping, GeneralSetting } = require('./setting.model');
 const { Account } = require('../account/account.model');
+const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { getNormalBalance, assertPostableAccounts, isHeadAccount, NORMAL_BALANCE } = require('../account/account.hierarchy');
+const { numberTypesOf } = require('./setting.numberTypes');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
-const { normalizePrecision } = require('../../utils/money');
+const { normalizePrecision, normalizeNegativeFormat } = require('../../utils/money');
+const { UNBILLED_PAYABLE_KEY, isUnbilledPayableAccountChange } = require('./setting.accountMappingGuard');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -44,6 +48,15 @@ const getNumberFormats = async (siteId, type) => {
     createdAt: -1,
   });
   return data;
+};
+
+/**
+ * Every document type that has a number format, with the default number and the format the site set for it.
+ * @param {string} siteId
+ */
+const getNumberTypes = async (siteId) => {
+  const formats = await NumberFormat.find({ site: toObjectId(siteId, 'siteId') }).lean();
+  return numberTypesOf(formats);
 };
 
 /**
@@ -143,6 +156,51 @@ const generateNextNumber = async (siteId, type) => {
 // ACCOUNT MAPPING
 // ===========================
 
+const assertUnbilledPayableMappingChangeAllowed = async (mapping, nextAccountId, siteId, session = null) => {
+  if (!isUnbilledPayableAccountChange(mapping, nextAccountId)) return;
+
+  const query = PurchaseOrder.aggregate([
+    { $match: { site: toObjectId(siteId, 'siteId'), deleted: { $ne: true } } },
+    { $unwind: '$items' },
+    {
+      $match: {
+        $expr: {
+          $gt: [{ $ifNull: ['$items.accruedAmount', 0] }, { $ifNull: ['$items.accrualClearedAmount', 0] }],
+        },
+      },
+    },
+    { $project: { transactionNumber: 1 } },
+    { $limit: 1 },
+  ]);
+  if (session) query.session(session);
+  const [openAccrual] = await query;
+  if (openAccrual) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Mapping ${UNBILLED_PAYABLE_KEY} tidak dapat diubah: masih ada akrual pembelian terbuka (${openAccrual.transactionNumber}). Selesaikan tagihan atau gunakan migrasi terkontrol setelah rekonsiliasi.`
+    );
+  }
+
+  const balanceQuery = JournalTransactionDetail.aggregate([
+    {
+      $match: {
+        site: toObjectId(siteId, 'siteId'),
+        account: toObjectId(mapping.account._id || mapping.account, 'accountId'),
+        deleted: { $ne: true },
+      },
+    },
+    { $group: { _id: null, debit: { $sum: '$debit' }, credit: { $sum: '$credit' } } },
+  ]);
+  if (session) balanceQuery.session(session);
+  const [balance] = await balanceQuery;
+  if (balance && Math.abs(balance.debit - balance.credit) > 0.000001) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Mapping ${UNBILLED_PAYABLE_KEY} tidak dapat diubah: saldo akun lama belum nol. Rekonsiliasi dan reklasifikasi saldo terlebih dahulu.`
+    );
+  }
+};
+
 /**
  * Get all account mappings by site
  * @param {string} siteId
@@ -202,6 +260,8 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
     throw new ApiError(httpStatus.NOT_FOUND, 'Account mapping not found');
   }
 
+  await assertUnbilledPayableMappingChangeAllowed(mapping, accountId, siteId);
+
   // Validate account belongs to site and matches isDebit requirement
   if (accountId) {
     const account = await Account.findOne({
@@ -250,6 +310,19 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
  * @returns {Promise<Array<AccountMapping>>}
  */
 const batchUpdateAccountMappings = async (mappings, siteId) => {
+  const protectedMapping = await AccountMapping.findOne({
+    site: toObjectId(siteId, 'siteId'),
+    key: UNBILLED_PAYABLE_KEY,
+    _id: { $in: mappings.map((mapping) => toObjectId(mapping.id, 'mappingId')) },
+  });
+  if (protectedMapping) {
+    // Reject before saving any other mapping in this batch.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const mapping of mappings.filter((item) => String(item.id) === String(protectedMapping._id))) {
+      // eslint-disable-next-line no-await-in-loop
+      await assertUnbilledPayableMappingChangeAllowed(protectedMapping, mapping.account, siteId);
+    }
+  }
   const results = [];
   // eslint-disable-next-line no-restricted-syntax
   for (const m of mappings) {
@@ -412,6 +485,13 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     accountNumber: '5-10001',
   },
   {
+    key: 'purchase_inventory_adjustment',
+    label: 'Penyesuaian Harga Persediaan Pembelian',
+    group: 'purchase',
+    isDebit: true,
+    accountNumber: '8-10001',
+  },
+  {
     key: 'purchase_shipping',
     label: 'Pengiriman Pembelian',
     group: 'purchase',
@@ -431,6 +511,13 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     group: 'purchase',
     isDebit: false,
     accountNumber: '2-10150',
+  },
+  {
+    key: 'purchase_retention_payable',
+    label: 'Hutang Retensi Pembelian',
+    group: 'purchase',
+    isDebit: false,
+    accountNumber: '2-10151',
   },
   {
     key: 'purchase_tax',
@@ -559,9 +646,23 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
   {
     // one account both ways: debit = cash short, credit = cash over. No default: the COA has no such account yet
     key: 'petty_cash_variance',
-    label: 'Selisih Kas (Kas Kecil)',
+    label: 'Selisih Kas (Kas Kecil, pengaturan lama)',
     group: 'other',
     isDebit: true,
+    accountNumber: null,
+  },
+  {
+    key: 'petty_cash_variance_short',
+    label: 'Beban Selisih Kas Kurang (Kas Kecil)',
+    group: 'other',
+    isDebit: true,
+    accountNumber: null,
+  },
+  {
+    key: 'petty_cash_variance_over',
+    label: 'Pendapatan Selisih Kas Lebih (Kas Kecil)',
+    group: 'other',
+    isDebit: false,
     accountNumber: null,
   },
   {
@@ -609,6 +710,21 @@ const seedAccountMappings = async (siteId, options = {}) => {
     }
     accountMap.set(acc.accountNumber, acc._id);
   });
+
+  if (forceReset) {
+    let protectedQuery = AccountMapping.findOne({ site: siteId, key: UNBILLED_PAYABLE_KEY });
+    if (session) protectedQuery = protectedQuery.session(session);
+    const protectedMapping = await protectedQuery;
+    const defaultMapping = DEFAULT_ACCOUNT_MAPPINGS.find((mapping) => mapping.key === UNBILLED_PAYABLE_KEY);
+    if (protectedMapping && defaultMapping) {
+      await assertUnbilledPayableMappingChangeAllowed(
+        protectedMapping,
+        accountMap.get(defaultMapping.accountNumber) || null,
+        siteId,
+        session
+      );
+    }
+  }
 
   // eslint-disable-next-line no-restricted-syntax
   for (const mapping of DEFAULT_ACCOUNT_MAPPINGS) {
@@ -676,13 +792,13 @@ const resetAccountMappings = async (siteId, session = null) => {
 // ===========================
 
 /**
- * Get general setting for a site
+ * Get general setting for a site, optionally without creating defaults.
  * @param {string} siteId
  * @returns {Promise<GeneralSetting>}
  */
-const getGeneralSetting = async (siteId) => {
+const getGeneralSetting = async (siteId, { createIfMissing = true } = {}) => {
   let setting = await GeneralSetting.findOne({ site: toObjectId(siteId, 'siteId') });
-  if (!setting) {
+  if (!setting && createIfMissing) {
     setting = await GeneralSetting.create({ site: siteId });
   }
   return setting;
@@ -699,6 +815,25 @@ const getDecimalPrecision = async (siteId) => {
     .setOptions({ autopopulate: false })
     .lean();
   return normalizePrecision(setting && setting.decimalPrecision);
+};
+
+/**
+ * How a report shows its numbers (Settings > General): decimal places and the sign of a negative amount. One read,
+ * and like `getDecimalPrecision` it does not create the setting.
+ * @param {string} siteId
+ * @returns {Promise<{precision: number, negativeFormat: string}>}
+ */
+const getReportNumberFormat = async (siteId) => {
+  const setting = await GeneralSetting.findOne(
+    { site: toObjectId(siteId, 'siteId') },
+    'decimalPrecision negativeNumberFormat'
+  )
+    .setOptions({ autopopulate: false })
+    .lean();
+  return {
+    precision: normalizePrecision(setting && setting.decimalPrecision),
+    negativeFormat: normalizeNegativeFormat(setting && setting.negativeNumberFormat),
+  };
 };
 
 /**
@@ -749,6 +884,7 @@ module.exports = {
   // Number Format
   createNumberFormat,
   getNumberFormats,
+  getNumberTypes,
   getActiveNumberFormat,
   getNumberFormatById,
   updateNumberFormatById,
@@ -765,6 +901,7 @@ module.exports = {
   // General Setting
   getGeneralSetting,
   getDecimalPrecision,
+  getReportNumberFormat,
   updateGeneralSetting,
   // Pending Change Setting
   getPendingChangeSetting,

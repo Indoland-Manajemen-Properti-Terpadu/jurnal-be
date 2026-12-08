@@ -2,18 +2,16 @@
 const mongoose = require('mongoose');
 const httpStatus = require('http-status');
 const _ = require('lodash');
-const csv = require('csv');
 const moment = require('moment');
-const { JournalTransaction } = require('./journal.model');
+const { JournalTransaction, JournalTransactionSequence } = require('./journal.model');
+const { allocateNextJournalNumber } = require('./journal.numbering');
 const ApiError = require('../../utils/ApiError');
 const { createJournalTransactionDetail } = require('./journalDetail.service');
 const { buildJournalListFilter, escapeRegex } = require('./journal.filter');
+const { stableJournalSort } = require('./journal.general');
 
 const MediasModule = require('../medias');
-const { removeFile, readFile } = require('../../utils/multer');
-const validateCsv = require('../../middlewares/validateCsv');
-const { importJournal } = require('./journal.validations');
-const { csvHasError } = require('../../utils/csvHasError');
+const journalImportService = require('./journal.import.service');
 const { JournalTransactionDetail } = require('./journalDetail.model');
 const { ld } = require('../../utils/lodash');
 const AccountModule = require('../account');
@@ -32,9 +30,6 @@ const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constan
 const { buildAssetInfo } = require('../asset/asset.info');
 const { withLiveVendor } = require('../asset/asset.vendor');
 const {
-  getLineError,
-  hasDistinctAccounts,
-  isTransactionDateAllowed,
   normalizeReferenceNumber,
   MESSAGES: JOURNAL_RULE_MESSAGES,
 } = require('./journal.rules');
@@ -42,8 +37,6 @@ const { buildReversalDetails } = require('./journal.reversal');
 const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
 const {
   assertPostableAccounts,
-  isHeadAccount,
-  isPostableEnforced,
   buildAccountTree,
   getDescendantIds,
 } = require('../account/account.hierarchy');
@@ -58,12 +51,17 @@ const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWi
 
 const isStockOpnameJournal = (journal) => journal.sourceType === 'STOCK_OPNAME';
 
+const EXPENSE_SOURCE_PREFIX = 'EXPENSE';
+const isExpenseJournal = (journal) => String(journal.sourceType || '').startsWith(EXPENSE_SOURCE_PREFIX);
+
 const VOID_BLOCK_REASON = {
   STOCK_OPNAME:
     'Jurnal ini dibuat oleh stok opname dan tidak bisa dibatalkan dari menu jurnal. Batalkan opnamenya di menu Stok Opname.',
   ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
   PETTY_CASH:
     'Jurnal ini dibuat oleh modul Kas Kecil dan tidak bisa dibatalkan dari menu jurnal. Koreksi lewat menu Kas Kecil atau dengan jurnal koreksi pada akun selain kas kecil.',
+  EXPENSE:
+    'Jurnal ini dibuat oleh modul Biaya dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) biaya atau pembayaran biayanya di menu Biaya.',
   PURCHASE:
     'Jurnal ini dibuat oleh modul Pembelian dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) tagihan atau payment voucher yang bersangkutan di menu Pembelian.',
   SALE_RETURN:
@@ -128,6 +126,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
       else if (isStockOpnameJournal(journal)) reason = VOID_BLOCK_REASON.STOCK_OPNAME;
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
+      else if (isExpenseJournal(journal)) reason = VOID_BLOCK_REASON.EXPENSE;
       else if (isSaleReturnSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_RETURN;
       else if (isSaleInvoiceSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE;
       else if (isSalePaymentSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_PAYMENT;
@@ -198,10 +197,11 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
  * Turn list filters into a mongo filter, resolving the account and search lookups against the detail lines.
  * Shared by the paginated list and the export so both always match the same journals.
  * @param {String} site
- * @param {Object} filters - startDate, endDate, status, transactionType, source, tags, search, accounts
+ * @param {Object} filters - startDate, endDate, status, transactionType, source, modules, tags, search, accounts;
+ *   `searchAccounts: true` also matches `search` against the number and name of the accounts of the lines
  */
 const resolveJournalFilter = async (site, filters = {}) => {
-  const { accounts, search, ...rest } = filters;
+  const { accounts, search, searchAccounts, ...rest } = filters;
   let detailIds;
   let searchDetailIds;
 
@@ -226,8 +226,12 @@ const resolveJournalFilter = async (site, filters = {}) => {
   }
 
   if (search) {
+    const keyword = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
+    const byAccount = searchAccounts
+      ? await Account.find({ site, $or: [{ name: keyword }, { accountNumber: keyword }] }, { _id: 1 }, { autopopulate: false }).distinct('_id')
+      : [];
     searchDetailIds = await JournalTransactionDetail.find(
-      { site, deleted: false, description: { $regex: escapeRegex(String(search).trim()), $options: 'i' } },
+      { site, deleted: false, $or: [{ description: keyword }, ...(byAccount.length ? [{ account: { $in: byAccount } }] : [])] },
       { _id: 1 },
       { autopopulate: false }
     ).distinct('_id');
@@ -288,7 +292,7 @@ module.exports.getJournalTransactions = async ({ site, filters = {}, options = {
   const filter = await resolveJournalFilter(site, filters);
   const paginated = await JournalTransaction.paginate(filter, {
     ...options,
-    sortBy: options.sortBy || 'transactionDate:desc,transactionNumber:desc',
+    sortBy: stableJournalSort(options.sortBy),
     autopopulate: false,
   });
 
@@ -334,11 +338,16 @@ module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy, 
     const [field, direction] = key.trim().split(':');
     sort[field] = direction === 'asc' ? 1 : -1;
   });
-  if (!sort.transactionNumber) sort.transactionNumber = Object.values(sort)[0];
+  if (!sort.transactionNumber) {
+    const [direction] = Object.values(sort);
+    sort.transactionNumber = direction;
+  }
   const docs = await JournalTransaction.find({ ...filter, deleted: false }, {}, { autopopulate: false }).sort(sort);
   return attachJournalDetails(docs.map((doc) => doc.toJSON()));
 };
 
+module.exports.resolveJournalFilter = resolveJournalFilter;
+module.exports.attachJournalDetails = attachJournalDetails;
 module.exports.EXPORT_MAX_JOURNALS = EXPORT_MAX_JOURNALS;
 module.exports.EXPORT_MAX_JOURNALS_PDF = EXPORT_MAX_JOURNALS_PDF;
 
@@ -452,11 +461,9 @@ const assertReferenceNumberAvailable = async (referenceNumber, site, session = n
   }
 };
 
-module.exports.generateTransactionNumber = async (site, session = null) => {
+module.exports.generateTransactionNumber = async (site) => {
   try {
-    const lastTransaction = await JournalTransaction.findOne({ site }).sort({ transactionNumber: -1 }).session(session);
-    const lastNumber = lastTransaction ? parseInt(lastTransaction.transactionNumber, 10) : 0;
-    return lastNumber + 1;
+    return await allocateNextJournalNumber({ site, JournalTransaction, JournalTransactionSequence });
   } catch (error) {
     logger.error('Error calculating next transaction number:', error);
     throw error;
@@ -494,9 +501,24 @@ const resolveTags = async (tags, site) => {
  * @param {String} [performedBy]
  * @param {Object} [options]
  * @param {Boolean} [options.allowHeadForReversal] set only when voiding a journal that still sits on a head account
+ * @param {Boolean} [options.skipAuditLog] import batches defer audit until after their transaction commits
  * @returns {Promise<JournalTransaction>}
  */
 module.exports.createJournalTransaction = async (data, session = null, performedBy = null, options = {}) => {
+  if (!session) {
+    const ownSession = await mongoose.startSession();
+    ownSession.startTransaction();
+    try {
+      const created = await this.createJournalTransaction(data, ownSession, performedBy, options);
+      await ownSession.commitTransaction();
+      return created;
+    } catch (error) {
+      await ownSession.abortTransaction();
+      throw error;
+    } finally {
+      ownSession.endSession();
+    }
+  }
   let attachments = [];
   if (data.attachments && data.attachments.length > 0) {
     if (mongoose.Types.ObjectId.isValid(data.attachments[0]) || typeof data.attachments[0] === 'string' || data.attachments[0]._id) {
@@ -552,7 +574,7 @@ module.exports.createJournalTransaction = async (data, session = null, performed
     session
   );
 
-  const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site, session));
+  const transactionNumber = data.transactionNumber || (await this.generateTransactionNumber(data.site));
   const transactionData = {
     ...data,
     transactionNumber,
@@ -564,18 +586,20 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   };
   const created = await JournalTransaction.create([transactionData], { session }).then((res) => res[0]);
 
-  // Write audit log (fire-and-forget — does not affect the main transaction)
-  auditLogService.writeAuditLog({
-    action: 'CREATE',
-    journal: created._id,
-    site: data.site,
-    performedBy,
-    snapshot: {
-      transactionNumber: created.transactionNumber,
-      referenceNumber: created.referenceNumber,
-      transactionDate: created.transactionDate,
-    },
-  });
+  // Import batches publish their audit records only after the complete batch commits.
+  if (!options.skipAuditLog) {
+    auditLogService.writeAuditLog({
+      action: 'CREATE',
+      journal: created._id,
+      site: data.site,
+      performedBy,
+      snapshot: {
+        transactionNumber: created.transactionNumber,
+        referenceNumber: created.referenceNumber,
+        transactionDate: created.transactionDate,
+      },
+    });
+  }
 
   return created;
 };
@@ -607,6 +631,9 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
     if (isPurchaseJournal(journal) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PURCHASE);
+    }
+    if (isExpenseJournal(journal) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.EXPENSE);
     }
     if (isSaleReturnSource(journal.sourceType) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.SALE_RETURN);
@@ -646,7 +673,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
       transactionDate: reversalDate || journal.transactionDate,
       transactionType: journal.transactionType,
       transactionDetail: reversalDetails,
-      notes: `Reversal of Journal #${journal.transactionNumber}`,
+      notes: `Pembalik jurnal #${journal.transactionNumber}`,
       site: journal.site._id || journal.site,
       isOpeningBalance: false,
     };
@@ -678,138 +705,13 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
   }
 };
 
-module.exports.importJournalTransaction = async (file, site) => {
-  try {
-    const result = await new Promise((resolve, reject) => {
-      const csvData = [];
-      csv.parse(
-        readFile(file.path),
-        {
-          columns: true,
-          trim: true,
-        },
-        async (err, data) => {
-          if (err) {
-            reject(err);
-          } else {
-            if (data.length > 0) {
-              try {
-                const datas = _.map(data, _.values);
-                const valid = await validateCsv({ datas }, importJournal);
-                if (valid) {
-                  const accountNumbers = _.chain(valid.datas)
-                    .map((e) => e[2])
-                    .uniq()
-                    .value();
-                  const accounts = _.keyBy(
-                    await Account.find({ accountNumber: { $in: accountNumbers }, site }),
-                    'accountNumber'
-                  );
-                  const map = (e, i, a) => {
-                    const errors = [];
-                    const mapData = {
-                      transactionNumber: parseInt(e[0], 10),
-                      transactionDate: moment(e[1], 'DD/MM/YYYY').format('YYYY-MM-DD'),
-                      accountNumber: e[2],
-                      description: e[3],
-                      debit: parseInt(e[4], 10) || 0,
-                      credit: parseInt(e[5], 10) || 0,
-                      notes: e[6],
-                    };
-                    let countTransaction = 0;
-                    let totalTransaction = 0;
-                    const groupAccounts = [];
-                    _.chain(a)
-                      .groupBy((f) => `${f[0]}_${f[1]}`)
-                      .get(`${e[0]}_${e[1]}`)
-                      .forEach((g) => {
-                        countTransaction += 1;
-                        totalTransaction += parseInt(g[4], 10) || 0;
-                        totalTransaction -= parseInt(g[5], 10) || 0;
-                        groupAccounts.push({ account: g[2] });
-                      })
-                      .value();
+/** Import a validated Excel/CSV batch using the shared posting service. */
+module.exports.importJournalTransaction = (file, site, performedBy, options) =>
+  journalImportService.importJournalTransaction(file, site, performedBy, this.createJournalTransaction, options);
 
-                    if (countTransaction < 2 || !isTransactionDateAllowed(mapData.transactionDate)) {
-                      errors.push('transactionNumber');
-                      errors.push('transactionDate');
-                    }
-                    // all lines on one account change nothing
-                    if (!hasDistinctAccounts(groupAccounts)) {
-                      errors.push('accountNumber');
-                    }
-                    // a head account only groups its sub accounts, it cannot be posted to
-                    if (!accounts[mapData.accountNumber] || (isPostableEnforced() && isHeadAccount(accounts[mapData.accountNumber]))) {
-                      errors.push('accountNumber');
-                    }
-                    if (getLineError(mapData) || totalTransaction !== 0) {
-                      errors.push('debit');
-                      errors.push('credit');
-                    }
-                    // if
-                    return _.merge(mapData, { errors });
-                  };
-                  const output = valid.datas.map(map);
+module.exports.previewJournalImport = journalImportService.previewJournalImport;
 
-                  csvData.push(...output);
-                }
-              } catch (error) {
-                reject(new Error(error));
-              }
-            }
-            resolve(csvData);
-          }
-        }
-      );
-    });
-    removeFile(file.path);
-    if (!csvHasError(result)) {
-      const accountNumbers = _.chain(result)
-        .map((e) => e.accountNumber)
-        .uniq()
-        .value();
-      const accounts = _.keyBy(await Account.find({ accountNumber: { $in: accountNumbers }, site }), 'accountNumber');
-
-      const grouped = _.chain(result)
-        .groupBy((item) => `${item.transactionNumber}_${item.transactionDate}`)
-        .map((value) => {
-          return this.createJournalTransaction({
-            transactionNumber: value[0].transactionNumber,
-            transactionDate: value[0].transactionDate,
-            transactionDetail: _.map(value, (e) => {
-              return {
-                account: accounts[e.accountNumber].id,
-                accountNumber: e.accountNumber,
-                description: e.description,
-                debit: e.debit,
-                credit: e.credit,
-              };
-            }),
-            notes: value[0].notes,
-            site,
-          });
-        })
-        .value();
-      const exec = await Promise.all(grouped);
-
-      // Write audit log for each imported journal (fire-and-forget)
-      exec.forEach((j) => {
-        auditLogService.writeAuditLog({
-          action: 'IMPORT',
-          journal: j._id,
-          site,
-          snapshot: { transactionNumber: j.transactionNumber, transactionDate: j.transactionDate },
-        });
-      });
-
-      return exec;
-    }
-    return result;
-  } catch (err) {
-    removeFile(file.path);
-    throw new ApiError(httpStatus.BAD_REQUEST, err);
-  }
-};
+module.exports.getImportTemplateBuffer = journalImportService.getTemplateBuffer;
 
 module.exports.findJournalTransactionById = async (id) => {
   const journalF = await JournalTransaction.findOne({ _id: id });
@@ -832,8 +734,6 @@ module.exports.getJournalTransactionByAccountReconcile = async (filter, options)
   if (expenditure) {
     filterDetail.credit = { $gte: 0 };
   }
-  const account = await Account.findOne({ _id: transactionDetail.account, site: filter.site });
-
   const dataDetail = ld
     .chain(await JournalTransactionDetail.find(filterDetail))
     .map((e) => e.toJSON())

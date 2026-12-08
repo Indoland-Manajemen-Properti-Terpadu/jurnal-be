@@ -51,6 +51,7 @@ const getPurchaseRequests = {
     mine: Joi.boolean(),
     // approved procurements waiting for their order
     readyForOrder: Joi.boolean(),
+    hasPO: Joi.boolean(),
     search: Joi.string().trim().allow(''),
     startDate: Joi.date(),
     endDate: Joi.date(),
@@ -73,16 +74,25 @@ const quote = Joi.object().keys({
   termOverrides: Joi.object().keys({
     advancePercent: Joi.number().min(0).max(100).allow(null),
     installments: Joi.number().integer().min(2).allow(null),
-    installmentPercents: Joi.array().items(Joi.number().greater(0)),
+    installmentPercents: Joi.array().items(Joi.number().greater(0).precision(2)),
+    periodUnit: Joi.string().valid('monthly', 'quarterly', 'semiannual', 'yearly').allow(null),
     dueDays: Joi.number().integer().min(0).allow(null),
     periods: Joi.number().integer().min(2).allow(null),
     retentionPercent: Joi.number().min(0).max(100).allow(null),
     maintenanceMonths: Joi.number().integer().min(0).allow(null),
+    maintenanceDuration: Joi.number().integer().min(0).allow(null),
+    maintenanceUnit: Joi.string().valid('day', 'month', 'year').allow(null),
   }),
   leadDays: Joi.number().integer().min(0),
   warranty: text(100),
   withReceipt: Joi.boolean(),
   isPriceIncludeTax: Joi.boolean(),
+  // the discount as typed: rupiah (`nominal`) or percent of the subtotal (`percentage`); `discountAmount` is the
+  // older rupiah-only field, still read when `discountType` is not sent
+  discountType: Joi.string().valid('nominal', 'percentage'),
+  discountValue: Joi.number()
+    .min(0)
+    .when('discountType', { is: 'percentage', then: Joi.number().max(100) }),
   discountAmount: Joi.number().min(0),
   shippingAmount: Joi.number().min(0),
   lines: Joi.array()
@@ -115,6 +125,7 @@ const updateProcurement = {
       winner: id.allow(null),
       reason: text(1000),
       negotiationNote: text(1000),
+      revisionNote: text(1000),
     })
     .min(1),
 };
@@ -129,15 +140,18 @@ module.exports = {
   returnPurchaseRequest: { ...idParam, body: noteBody(true) },
   cancelPurchaseRequest: { ...idParam, body: Joi.object().keys({ reason: Joi.string().trim().max(500).required() }) },
   updateProcurement,
-  submitProcurement: idParam,
+  submitProcurement: { ...idParam, body: Joi.object().keys({ revisionNote: Joi.string().trim().max(1000) }) },
   createOrders: idParam,
   approveProcurement: { ...idParam, body: noteBody(false) },
   rejectProcurement: {
     ...idParam,
-    body: Joi.object().keys({ reason: Joi.string().trim().max(1000).required() }),
+    body: Joi.object().keys({
+      rejectKind: Joi.string().valid('REVISION', 'VENDOR').required(),
+      reason: Joi.string().trim().max(1000).required(),
+    }),
   },
   uploadAttachments: {
     ...idParam,
-    body: Joi.object().keys({ target: Joi.string().valid('request', 'iom', 'quote'), quoteId: id }),
+    body: Joi.object().keys({ target: Joi.string().valid('request', 'iom', 'quote', 'negotiation'), quoteId: id }),
   },
 };

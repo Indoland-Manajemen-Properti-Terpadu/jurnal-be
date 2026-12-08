@@ -15,6 +15,8 @@ const read = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.READ)];
 const create = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.CREATE)];
 const update = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.STOCK, ACCESS_METHOD.DELETE)];
+// the warehouse picker of a purchase request (FPPBJ): requesters usually have no access to Stok
+const options = [auth(), menuAccess.any([MENU.STOCK, MENU.PURCHASE_FPPBJ], ACCESS_METHOD.READ)];
 
 router
   .route('/')
@@ -22,7 +24,7 @@ router
   .get(...read, validate(validation.getWarehouses), controller.getWarehouses);
 
 // before `/:warehouseId`, so "options" is not read as an id
-router.get('/options', ...read, controller.getWarehouseOptions);
+router.get('/options', ...options, controller.getWarehouseOptions);
 router.get('/pic-options', ...read, controller.getPicOptions);
 
 router

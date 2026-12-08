@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
+const { VENDOR_OPTION_SOURCE } = require('./paymentRequest.vendorOptions');
 
 const id = Joi.string().custom(objectId);
 const idParam = { params: Joi.object().keys({ requestId: id.required() }) };
@@ -18,11 +19,19 @@ module.exports.createPaymentRequest = {
       .required(),
     transactionDate: Joi.date().required(),
     dueDate: Joi.date(),
+    paymentSchedule: Joi.date(),
+    depositAccount: id,
+    fundingTransferJournals: Joi.array().items(id).unique(),
     // a down payment: the order and the amount (default: what is left of its down payment)
     purchaseOrder: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: id.required(), otherwise: Joi.forbidden() }),
     amount: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: Joi.number().min(0.01), otherwise: Joi.forbidden() }),
     advanceAccount: Joi.when('kind', { is: PAYMENT_REQUEST_KIND.DP, then: id.allow(null), otherwise: Joi.forbidden() }),
-    // a settlement: bills of one vendor
+    // a settlement: bills of one or more vendors; `vendors` are the vendors chosen on the form (each needs a bill)
+    vendors: Joi.when('kind', {
+      is: PAYMENT_REQUEST_KIND.SETTLEMENT,
+      then: Joi.array().items(id).min(1),
+      otherwise: Joi.forbidden(),
+    }),
     items: Joi.when('kind', {
       is: PAYMENT_REQUEST_KIND.SETTLEMENT,
       then: Joi.array().items(item).min(1).required(),
@@ -38,8 +47,12 @@ module.exports.updatePaymentRequest = {
     .keys({
       transactionDate: Joi.date(),
       dueDate: Joi.date(),
+      paymentSchedule: Joi.date(),
+      depositAccount: id,
+      fundingTransferJournals: Joi.array().items(id).unique(),
       amount: Joi.number().min(0.01),
       advanceAccount: id.allow(null),
+      vendors: Joi.array().items(id).min(1),
       items: Joi.array().items(item).min(1),
       memo: Joi.string().trim().max(2000).allow('', null),
     })
@@ -68,6 +81,14 @@ module.exports.getPaymentRequests = {
 };
 
 module.exports.getPaymentRequest = idParam;
+module.exports.getFundingOptions = { query: Joi.object().keys({ amount: Joi.number().min(0).default(0) }) };
+module.exports.getVendorOptions = {
+  query: Joi.object().keys({
+    source: Joi.string()
+      .valid(...Object.values(VENDOR_OPTION_SOURCE))
+      .required(),
+  }),
+};
 module.exports.submitPaymentRequest = idParam;
 module.exports.uploadAttachments = idParam;
 module.exports.approvePaymentRequest = {

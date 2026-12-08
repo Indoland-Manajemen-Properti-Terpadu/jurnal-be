@@ -32,6 +32,13 @@ const PERIOD_UNIT = {
   YEARLY: 'yearly',
 };
 
+const MAINTENANCE_UNIT = { DAY: 'day', MONTH: 'month', YEAR: 'year' };
+const MAINTENANCE_UNIT_LABEL = {
+  [MAINTENANCE_UNIT.DAY]: 'hari',
+  [MAINTENANCE_UNIT.MONTH]: 'bulan',
+  [MAINTENANCE_UNIT.YEAR]: 'tahun',
+};
+
 const PERIOD_UNIT_LABEL = {
   [PERIOD_UNIT.MONTHLY]: 'bulanan',
   [PERIOD_UNIT.QUARTERLY]: 'triwulanan',
@@ -59,6 +66,8 @@ module.exports = {
   BILLING_SPLIT,
   DUE_BASIS,
   PERIOD_UNIT,
+  MAINTENANCE_UNIT,
+  MAINTENANCE_UNIT_LABEL,
   PERIOD_UNIT_LABEL,
   DUE_BASIS_LABEL,
   SALE_DUE_BASIS_LABEL,

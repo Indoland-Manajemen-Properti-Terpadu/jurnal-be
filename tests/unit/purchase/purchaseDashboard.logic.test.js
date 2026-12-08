@@ -3,6 +3,8 @@ const {
   timingOf,
   buildActionList,
   payablesSummary,
+  purchaseMonthPeriods,
+  purchaseMonthSummary,
 } = require('../../../src/modules/purchaseDashboard/purchaseDashboard.logic');
 
 const now = new Date('2026-11-04T10:00:00');
@@ -35,6 +37,7 @@ describe('buildActionList', () => {
       now
     );
     expect(list.map((i) => i.key)).toEqual(['b', 'c', 'a', 'd']);
+    expect(list.map((i) => i.severity)).toEqual(['stale', 'stale', 'ok', 'ok']);
   });
 });
 
@@ -58,5 +61,56 @@ describe('payablesSummary', () => {
 
   test('rounds to the site precision from the raw sum', () => {
     expect(payablesSummary(bills, now, 0).total).toBe(19033001);
+  });
+});
+
+test('due today and the next seven Jakarta calendar days are separated from overdue and later bills', () => {
+  const summary = payablesSummary(
+    [
+      { vendor: 'a', remainingAmount: 50, dueDate: '2026-11-04T16:59:59Z' },
+      { vendor: 'b', remainingAmount: 20, dueDate: '2026-11-04T17:00:00Z' },
+      { vendor: 'b', remainingAmount: 10, dueDate: '2026-11-12T16:59:59Z' },
+      { vendor: 'a', remainingAmount: 5, dueDate: '2026-11-12T17:00:00Z' },
+    ],
+    new Date('2026-11-04T17:00:00Z'),
+    2,
+    new Map([
+      ['a', 'Vendor A'],
+      ['b', 'Vendor B'],
+    ])
+  );
+
+  expect(summary.due.overdue).toMatchObject({ amount: 50, billCount: 1 });
+  expect(summary.due.dueWithin7Days).toMatchObject({
+    amount: 30,
+    billCount: 2,
+    nearestDueDate: new Date('2026-11-04T17:00:00Z'),
+  });
+  expect(summary.due.dueAfter7Days).toMatchObject({ amount: 5, billCount: 1 });
+  expect(summary.topVendors[0]).toMatchObject({ vendor: { id: 'a', name: 'Vendor A' }, amount: 55, billCount: 2 });
+});
+
+test('month comparison caps the prior month at its last day and omits DP from DPP', () => {
+  const periods = purchaseMonthPeriods(new Date('2026-03-31T01:00:00Z'));
+  const summary = purchaseMonthSummary(
+    [
+      { transactionDate: new Date('2026-02-28T16:59:59Z'), items: [{ amount: 100 }] },
+      {
+        transactionDate: new Date('2026-02-28T17:00:00Z'),
+        items: [
+          { amount: 60, discountAmount: 20, freightAmount: 10 },
+          { amount: 20, advanceCost: 20 },
+        ],
+      },
+    ],
+    periods,
+    2
+  );
+  expect(summary.previousComparable.endDate.toISOString()).toBe('2026-02-28T16:59:59.999Z');
+  expect(summary).toMatchObject({
+    current: { amount: 50 },
+    previousComparable: { amount: 100 },
+    previousMonth: { amount: 100 },
+    percentOfPreviousMonth: 50,
   });
 });

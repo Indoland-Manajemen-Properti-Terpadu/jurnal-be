@@ -1,0 +1,9 @@
+$kind: collection
+name: Jurnal BE - Ringkasan Penjualan (PRO-120)
+description: Ringkasan Penjualan. Gunakan environment Accounting dengan base_url dan accessToken; token harus punya hak read untuk JP-SALES-OVERVIEW. Token tidak disimpan dalam koleksi.
+auth:
+  - id: 01e8b965-5142-40b1-80ac-94e38e35bec8
+    type: bearer
+    name: bearer auth
+    credentials:
+      token: "{{accessToken}}"

@@ -1,32 +1,129 @@
 const moment = require('moment');
 const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { JournalTransaction } = require('../journal/journal.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { buildAccountTree, buildHeadOf, getAncestorIds, getDescendantIds } = require('../account/account.hierarchy');
+const { getSourceLabel } = require('../journal/journal.source');
 const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
 const { roundMoney, roundAll } = require('../../utils/money');
+const config = require('../../config/config');
 const settingService = require('../setting/setting.service');
-const { buildProfitLoss, buildRows, labelsOf, P_AND_L_CATEGORY_IDS } = require('./profitLoss.calc');
+const {
+  buildProfitLoss,
+  buildRows,
+  buildStatement,
+  labelsOf,
+  periodLabel,
+  INCOME_TAX_ACCOUNT_NUMBERS,
+  P_AND_L_CATEGORY_IDS,
+} = require('./profitLoss.calc');
+
+/** Account numbers of the income tax expense section: the configured ones, else those of the default chart of accounts. */
+const incomeTaxAccountNumbers = () =>
+  config.incomeTaxAccountNumbers && config.incomeTaxAccountNumbers.length > 0
+    ? config.incomeTaxAccountNumbers
+    : INCOME_TAX_ACCOUNT_NUMBERS;
+
+/** The profit & loss accounts of a site with their category. */
+const loadAccounts = async (siteId) => {
+  const categories = await CategoryAccount.find({ categoryID: { $in: P_AND_L_CATEGORY_IDS } }, '_id')
+    .setOptions({ autopopulate: false })
+    .lean();
+  return Account.find({ site: siteId, deleted: false, category: { $in: categories.map((c) => c._id) } })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
+    .lean();
+};
 
 /**
- * Profit & loss of a site for a period (layout of the PRO-GL "PROFIT LOSS" sheet).
+ * Postings per account of a range.
+ * @param {Object} params
+ * @param {mongoose.Types.ObjectId} params.siteId
+ * @param {Date|null} params.start null = from the first journal of the site (balance sheet)
+ * @param {Date} params.end
+ * @param {Array<mongoose.Types.ObjectId>} params.accountIds
+ * @param {boolean} [params.includeClosing] the closing journal of a period zeroes the nominal accounts; the report of a
+ *   period is the one before closing, the balance sheet needs them to carry last year's profit to retained earnings
+ * @returns {Promise<Map<string, {debit: number, credit: number}>>}
+ */
+const loadTotals = async ({ siteId, start, end, accountIds, includeClosing = false }) => {
+  const rows = await JournalTransactionDetail.aggregate([
+    {
+      $match: {
+        site: siteId,
+        deleted: false,
+        account: { $in: accountIds },
+        transactionDate: start ? { $gte: start, $lte: end } : { $lte: end },
+        ...(includeClosing ? {} : { transactionType: { $ne: 'CLOSING' } }),
+      },
+    },
+    {
+      $group: {
+        _id: '$account',
+        debit: { $sum: { $ifNull: ['$debit', 0] } },
+        credit: { $sum: { $ifNull: ['$credit', 0] } },
+      },
+    },
+  ]);
+  return new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
+};
+
+/**
+ * How many journals the report was built from, per module (`sourceType`), for the footnote of §5.4. Cancelled journals
+ * are left out; their reversal is counted, because its postings are part of the amounts.
+ * @returns {Promise<{journalCount: number, modules: Object}>}
+ */
+const loadJournalStats = async ({ siteId, start, end }) => {
+  const rows = await JournalTransaction.aggregate([
+    {
+      $match: {
+        site: siteId,
+        deleted: false,
+        transactionDate: { $gte: start, $lte: end },
+        status: { $ne: 'VOID' },
+        transactionType: { $ne: 'CLOSING' },
+      },
+    },
+    { $group: { _id: '$sourceType', count: { $sum: 1 } } },
+  ]);
+  const modules = {};
+  let journalCount = 0;
+  rows.forEach(({ _id, count }) => {
+    const label = getSourceLabel(_id);
+    modules[label] = (modules[label] || 0) + count;
+    journalCount += count;
+  });
+  return { journalCount, modules };
+};
+
+/**
+ * Profit & loss of a site for a period (layout of the PRO-GL "PROFIT LOSS" sheet, plus the income statement of PRO-131
+ * in `statement`).
  * @param {Object} params
  * @param {string} params.site site id
  * @param {string} [params.period] this_month | last_month | this_quarter | this_year | custom (default)
  * @param {Date|string} [params.startDate] required for `custom`
  * @param {Date|string} [params.endDate] required for `custom`
+ * @param {Date|string} [params.compareStartDate] start of the comparison range (optional)
+ * @param {Date|string} [params.compareEndDate] end of the comparison range (optional)
  * @param {string[]} [params.accountIds] only these accounts (a head account stands for its sub accounts)
  * @param {string} [params.lang] `id` or `en`: one language for every text; without it the texts of the sheet
  * @param {number} [params.page=1] page of rows
  * @param {number} [params.limit] rows per page; omitted = all rows (exports)
- * @returns {Promise<{period: string, startDate: string, endDate: string, precision: number, sections: Array<{key: string, title: string, total: number}>, summary: Object, rows: Array<Object>, pagination: Object}>}
+ * @returns {Promise<Object>} the sheet (`sections`, `summary`, `rows`, `pagination`) and `statement`
+ *   (`current` and `compare`: sections per account, totals, journal count per module)
  */
+module.exports.loadJournalStats = loadJournalStats;
+
 module.exports.getProfitLoss = async ({
   site,
   period = 'custom',
   startDate,
   endDate,
+  compareStartDate,
+  compareEndDate,
   accountIds,
   lang,
   page = 1,
@@ -34,20 +131,20 @@ module.exports.getProfitLoss = async ({
 }) => {
   const siteId = new mongoose.Types.ObjectId(site);
   const { startDate: start, endDate: end } = resolvePeriod(period, { startDate, endDate });
+  const compare =
+    compareStartDate && compareEndDate
+      ? {
+          start: moment(compareStartDate).startOf('day').toDate(),
+          end: moment(compareEndDate).endOf('day').toDate(),
+        }
+      : null;
 
-  const categories = await CategoryAccount.find({ categoryID: { $in: P_AND_L_CATEGORY_IDS } }, '_id')
-    .setOptions({ autopopulate: false })
-    .lean();
-
-  const [accounts, allAccounts, precision] = await Promise.all([
-    Account.find({ site: siteId, deleted: false, category: { $in: categories.map((c) => c._id) } })
-      .setOptions({ autopopulate: false })
-      .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
-      .lean(),
+  const [accounts, allAccounts, { precision, negativeFormat }] = await Promise.all([
+    loadAccounts(siteId),
     Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
       .setOptions({ autopopulate: false })
       .lean(),
-    settingService.getDecimalPrecision(site),
+    settingService.getReportNumberFormat(site),
   ]);
 
   let reportAccounts = accounts;
@@ -66,28 +163,30 @@ module.exports.getProfitLoss = async ({
       .map((headId) => byId.get(headId))
       .filter(Boolean);
 
-  const rows = await JournalTransactionDetail.aggregate([
-    {
-      $match: {
-        site: siteId,
-        deleted: false,
-        account: { $in: reportAccounts.map((a) => a._id) },
-        transactionDate: { $gte: start, $lte: end },
-        // the closing journal of a period zeroes the nominal accounts; the report is the one before closing
-        transactionType: { $ne: 'CLOSING' },
-      },
-    },
-    {
-      $group: {
-        _id: '$account',
-        debit: { $sum: { $ifNull: ['$debit', 0] } },
-        credit: { $sum: { $ifNull: ['$credit', 0] } },
-      },
-    },
+  const ids = reportAccounts.map((a) => a._id);
+  const taxNumbers = incomeTaxAccountNumbers();
+  const [totalsById, stats, compareTotals, compareStats] = await Promise.all([
+    loadTotals({ siteId, start, end, accountIds: ids }),
+    loadJournalStats({ siteId, start, end }),
+    compare ? loadTotals({ siteId, start: compare.start, end: compare.end, accountIds: ids }) : null,
+    compare ? loadJournalStats({ siteId, start: compare.start, end: compare.end }) : null,
   ]);
-  const totalsById = new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
 
-  const report = buildProfitLoss({ accounts: reportAccounts, totalsById, headPathOf });
+  const report = buildProfitLoss({
+    accounts: reportAccounts,
+    totalsById,
+    headPathOf,
+    incomeTaxAccountNumbers: taxNumbers,
+  });
+  const statementOf = (built, from, to, counts) => ({
+    from: moment(from).format('YYYY-MM-DD'),
+    to: moment(to).format('YYYY-MM-DD'),
+    label: periodLabel(from, to),
+    ...buildStatement({ ...built, precision }),
+    journal_count: counts.journalCount,
+    modules: counts.modules,
+  });
+
   // totals cover every row, only the rows are paged; amounts are rounded to the precision of the site here, after the
   // totals were added up from the raw balances
   const { items, pagination } = paginateRows(buildRows({ ...report, lang, precision }), page, limit);
@@ -97,6 +196,7 @@ module.exports.getProfitLoss = async ({
     endDate: moment(end).format('YYYY-MM-DD'),
     lang: lang || null,
     precision,
+    negativeFormat,
     sections: report.sections.map(({ key, total }) => ({
       key,
       title: labelsOf(lang).sections[key],
@@ -105,5 +205,50 @@ module.exports.getProfitLoss = async ({
     summary: roundAll(report.summary, precision),
     rows: items,
     pagination,
+    statement: {
+      current: statementOf(report, start, end, stats),
+      compare: compare
+        ? statementOf(
+            buildProfitLoss({
+              accounts: reportAccounts,
+              totalsById: compareTotals,
+              headPathOf,
+              incomeTaxAccountNumbers: taxNumbers,
+            }),
+            compare.start,
+            compare.end,
+            compareStats
+          )
+        : null,
+    },
   };
+};
+
+/**
+ * Net profit after tax of a site, with the same calculation as the profit & loss report (§3.4 of the specification), so
+ * that "Laba Tahun Berjalan" of the balance sheet can never differ from the report.
+ * @param {Object} params
+ * @param {string} params.site site id
+ * @param {Date|string} [params.startDate] omitted = every journal up to `endDate` (balance sheet)
+ * @param {Date|string} params.endDate
+ * @param {boolean} [params.includeClosing] include the closing journals: the balance sheet needs them, because they
+ *   move the profit of the closed periods to retained earnings
+ * @returns {Promise<number>} raw (not rounded) net profit after tax
+ */
+module.exports.getNetProfit = async ({ site, startDate, endDate, includeClosing = false }) => {
+  const siteId = new mongoose.Types.ObjectId(site);
+  const accounts = await loadAccounts(siteId);
+  const totalsById = await loadTotals({
+    siteId,
+    start: startDate ? moment(startDate).startOf('day').toDate() : null,
+    end: moment(endDate).endOf('day').toDate(),
+    accountIds: accounts.map((a) => a._id),
+    includeClosing,
+  });
+  const { summary } = buildProfitLoss({
+    accounts,
+    totalsById,
+    incomeTaxAccountNumbers: incomeTaxAccountNumbers(),
+  });
+  return summary.profitAfterTax;
 };

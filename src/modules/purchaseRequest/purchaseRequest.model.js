@@ -2,7 +2,13 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { approvalFields } = require('../approval/approval.fields');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
-const { PR_STATUS, ITEM_KIND, PROCUREMENT_ROUTE, PROCUREMENT_STATUS } = require('./purchaseRequest.constant');
+const {
+  PR_STATUS,
+  ITEM_KIND,
+  PROCUREMENT_ROUTE,
+  PROCUREMENT_STATUS,
+  PROCUREMENT_REJECT_KIND,
+} = require('./purchaseRequest.constant');
 const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
@@ -44,6 +50,9 @@ const quoteSchema = mongoose.Schema({
   withReceipt: { type: Boolean, default: true },
   isPriceIncludeTax: { type: Boolean, default: false },
   discountAmount: { type: Number, min: 0, default: 0 },
+  // the discount as typed: rupiah or percent of the subtotal (`procurement.rules.quoteDiscountOf`)
+  discountType: { type: String, enum: ['nominal', 'percentage', null], default: null },
+  discountValue: { type: Number, min: 0, default: 0 },
   shippingAmount: { type: Number, min: 0, default: 0 },
   lines: { type: [quoteLineSchema], default: [] },
   // 1 (worst) to 5 (best) per criterion, see `SCORE_CRITERIA`
@@ -67,6 +76,41 @@ const procurementSchema = mongoose.Schema(
     // why the winner was chosen (required when it is not the cheapest)
     reason: { type: String, trim: true, default: '' },
     negotiationNote: { type: String, trim: true, default: '' },
+    // proof of the negotiation of a bidding (chat, minutes), uploaded with `target: negotiation`
+    negotiationAttachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
+    // winners whose procurement the approver rejected: they cannot be chosen as the winner of this request again
+    rejectedWinners: {
+      type: [
+        {
+          _id: false,
+          vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', autopopulate: false },
+          route: { type: String },
+          amount: { type: Number, default: 0 },
+          reason: { type: String, trim: true },
+          rejectedAt: { type: Date },
+          rejectedBy: userRef,
+        },
+      ],
+      default: [],
+    },
+    rejectionHistory: {
+      type: [
+        {
+          _id: false,
+          rejectKind: { type: String, enum: Object.values(PROCUREMENT_REJECT_KIND), required: true },
+          reason: { type: String, required: true },
+          rejectedAt: { type: Date, required: true },
+          rejectedBy: userRef,
+          winner: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', autopopulate: false, default: null },
+          amount: { type: Number, default: 0 },
+          snapshot: { type: mongoose.Schema.Types.Mixed, required: true },
+          legacy: { type: Boolean, default: false },
+        },
+      ],
+      default: [],
+    },
+    revisionNote: { type: String, trim: true, default: '' },
+    revisionCount: { type: Number, default: 0 },
     status: { type: String, enum: Object.values(PROCUREMENT_STATUS), default: PROCUREMENT_STATUS.DRAFT },
     // total of the winning quotation when it was submitted (the amount of the approval)
     amount: { type: Number, default: 0 },
@@ -79,8 +123,8 @@ const procurementSchema = mongoose.Schema(
 );
 
 /**
- * Purchase request (FPPBJ). The procurement is filled by accounting after verification; the approval fields are
- * the approval of the procurement (step `PURCHASE_PROCUREMENT`).
+ * Purchase request (FPPBJ). Verification has its own approval state; the top-level approval fields belong to
+ * procurement (step `PURCHASE_PROCUREMENT`).
  */
 const purchaseRequestSchema = mongoose.Schema(
   {
@@ -111,6 +155,10 @@ const purchaseRequestSchema = mongoose.Schema(
     returnedAt: { type: Date },
     returnedBy: userRef,
     returnNote: { type: String, trim: true, default: '' },
+    requestApproval: {
+      type: mongoose.Schema({ ...approvalFields, createdBy: userRef }, { _id: false }),
+      default: () => ({}),
+    },
     procurement: { type: procurementSchema, default: () => ({}) },
     // orders made from the approved procurement
     purchaseOrders: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false }],

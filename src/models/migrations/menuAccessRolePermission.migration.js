@@ -43,9 +43,9 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
-    description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, dan kas kecil.
+    description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, biaya (mencatat, membayar, membatalkan, laporan), dan kas kecil.
 • Lock Period dan Tutup Buku: bisa membuat dan mengubah, tapi tidak bisa membuka kembali (reopen) Tutup Buku; itu hak Super Admin
-• Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
+• Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, pelepasan retensi, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
@@ -53,7 +53,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.BANKER,
     isDefault: true,
     description:
-      'Kasir: mencatat dana reimbursement kas kecil diterima dan membayar payment request pembelian yang sudah disetujui (payment voucher). Bisa mengajukan permintaan pembelian. Fitur Bank & Cash lainnya belum tersedia.',
+      'Kasir: mencatat dana reimbursement kas kecil diterima dan membayar payment request pembelian yang sudah disetujui (payment voucher). Membayar biaya yang dicatat sebagai bayar nanti. Bisa mengajukan permintaan pembelian. Fitur Bank & Cash lainnya belum tersedia.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.REC_CLERK,
@@ -65,15 +65,15 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.PAY_CLERK,
     isDefault: true,
     description: `Menyiapkan dokumen pembelian (verifikasi permintaan, pengadaan, PO/SPK, faktur, payment request, retur), kontak, dan produk. Bisa mengajukan kasbon.
-• Tidak bisa menyetujui pengadaan, BAPP, atau payment request, dan tidak bisa membatalkan dokumen pembelian`,
+• Tidak bisa menyetujui pengadaan, BAPP, atau payment request, tidak bisa melepas retensi, dan tidak bisa membatalkan dokumen pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.EXP_CLERK,
     isDefault: true,
     description: `Mengelola kontak dan menjalankan kas kecil sebagai custodian.
 • Kas kecil: membuat voucher, opname, mengajukan reimbursement, menyerahkan dan memeriksa kasbon
-• Bisa mengajukan permintaan pembelian
-• Fitur biaya (Cost) belum tersedia`,
+• Biaya: mengajukan biaya dan melihat pembayarannya (persetujuan diatur di Pengaturan > Alur Persetujuan; membayar dan membatalkan biaya oleh Accountant atau Banker)
+• Bisa mengajukan permintaan pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.WAREHOUSING,
@@ -90,14 +90,16 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat pertama (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat akhir, setelah Chief Finance (diatur di Pengaturan > Alur Persetujuan)
+• Default menyetujui pengadaan, perubahan harga PO/SPK, BAPP, dan payment request pembelian di tingkat akhir, setelah Chief Finance (diatur di Pengaturan > Alur Persetujuan)
+• Stok: menyetujui stok opname, melihat Gudang, Mutasi Stok, dan nilai stok (hanya baca)
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui pengadaan, BAPP, dan payment request pembelian di tingkat pertama (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
+• Default menyetujui pengadaan, perubahan harga PO/SPK, pembatalan DP, BAPP, dan payment request pembelian (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
+• Default menyetujui biaya sebelum dibukukan (diatur di Pengaturan > Alur Persetujuan) dan melihat laporan biaya
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
 ];
@@ -132,8 +134,11 @@ const purchaseRequester = { menuId: MENU.PURCHASE_FPPBJ, ...allTrue };
 // approval menus to the chosen roles (a sub menu would otherwise inherit the parent's rights)
 const noPurchaseApprovals = [
   { menuId: MENU.PURCHASE_APPROVAL_PROC },
+  { menuId: MENU.PURCHASE_APPROVAL_REORDER },
   { menuId: MENU.PURCHASE_APPROVAL_BAPP },
+  { menuId: MENU.PURCHASE_APPROVAL_PRICE },
   { menuId: MENU.PURCHASE_APPROVAL_PAY },
+  { menuId: MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL },
 ];
 
 const dataPermission = [
@@ -147,6 +152,11 @@ const dataPermission = [
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.BUDGET, create: tr, read: tr, update: tr },
+      { menuId: MENU.BUDGET_APPROVAL, read: tr, update: tr },
+      // approving an expense sits under Biaya, whose rights it does not inherit from the others: Super Admin gets it itself
+      { menuId: MENU.EXPENSE_APPROVAL, ...allTrue },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
       // the approval menu sits under Pindah Barang, whose rights it does not inherit from Gudang: Super Admin gets it itself
       { menuId: MENU.STOCK_TRANSFER_APPROVAL, ...allTrue },
@@ -166,6 +176,8 @@ const dataPermission = [
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
+      { menuId: MENU.BUDGET, create: tr, read: tr, update: tr },
+      { menuId: MENU.BUDGET_APPROVAL },
       // closing the books is the accountant's job, but reopening a closed period (delete) stays with the Super Admin
       { menuId: MENU.PERIOD_CLOSING, create: tr, read: tr, update: tr },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
@@ -179,13 +191,21 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_APPROVAL_VCH },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV },
       { menuId: MENU.PETTY_CASH_APPROVAL_ADV_VERIFY },
-      // purchase (accounting): requests, verification, procurement, orders, bills, payment requests, returns and
-      // reports; receipts are recorded by the warehouse / service PIC and vouchers paid by the cashier
+      { menuId: MENU.PETTY_CASH_VOUCHER_VERIFY, read: tr, update: tr },
+      { menuId: MENU.PETTY_CASH_VOUCHER_CORRECT, create: tr, read: tr },
+      // purchase (accounting): verification update/read now comes from its approval rule; cancellation remains
+      // separate. Receipts are recorded by the warehouse / service PIC and vouchers paid by the cashier.
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
+      { menuId: MENU.PURCHASE_FPPBJ_VERIFY, delete: tr },
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
+      { menuId: MENU.PURCHASE_ADVANCE_CANCEL, delete: tr },
       ...noPurchaseApprovals,
+      // expenses: records, pays and voids them, and reads the report; approving is given by the approval rule
+      { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.EXPENSE_APPROVAL },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
+      { menuId: MENU.ASSET_WRITE_OFF, delete: tr },
       // the sub menus of Asset follow it (submitting a berita acara: create and read); approving is given by the approval rule
       { menuId: MENU.ASSET_WRITE_OFF_APPROVAL },
       { menuId: MENU.STOCK, parentMenuId: MENU.STOCK, ...allTrue },
@@ -202,6 +222,12 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_DISBURSE, ...allTrue },
       { menuId: MENU.PURCHASE_PAYMENT, ...allTrue },
       { menuId: MENU.PURCHASE_PAYMENT_REQUEST, read: tr },
+      // the cashier pays expenses recorded as pay later
+      { menuId: MENU.EXPENSE, read: tr },
+      { menuId: MENU.EXPENSE_PAYMENT, ...allTrue },
+      // the cashier neither approves expenses nor reads the expense report
+      { menuId: MENU.EXPENSE_APPROVAL },
+      { menuId: MENU.EXPENSE_REPORT },
       purchaseRequester,
     ])
   ),
@@ -221,8 +247,11 @@ const dataPermission = [
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, create: tr, read: tr, update: tr },
+      { menuId: MENU.PURCHASE_FPPBJ_VERIFY },
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
       { menuId: MENU.PURCHASE_PAYMENT, read: tr },
+      // releasing retention pays out held money: not for the clerk (a sub menu would otherwise inherit Pembelian)
+      { menuId: MENU.PURCHASE_RETENTION_RELEASE },
       { menuId: MENU.STOCK, read: tr },
       // reading stock does not show the opname books or values
       { menuId: MENU.STOCK_TRANSFER_APPROVAL },
@@ -242,6 +271,11 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_COUNT, ...allTrue },
       { menuId: MENU.PETTY_CASH_REIMBURSEMENT, ...allTrue },
       { menuId: MENU.PETTY_CASH_CUSTODIAN, ...allTrue },
+      // records expenses and sees their payments; paying and voiding stay with the cashier and accounting
+      { menuId: MENU.EXPENSE, create: tr, read: tr, update: tr },
+      { menuId: MENU.EXPENSE_PAYMENT, read: tr },
+      { menuId: MENU.EXPENSE_APPROVAL },
+      { menuId: MENU.EXPENSE_REPORT },
       advanceRequester,
       purchaseRequester,
     ])
@@ -275,6 +309,9 @@ const dataPermission = [
       // approves the stock opname: sees it with its books and values, then approves or rejects
       { menuId: MENU.STOCK_OPNAME, read: tr },
       { menuId: MENU.STOCK_OPNAME_APPROVAL, read: tr, update: tr },
+      // opens Gudang and Mutasi Stok (saldo, riwayat, kartu stok) to see what the documents he approves are about
+      { menuId: MENU.STOCK, read: tr },
+      { menuId: MENU.STOCK_CARD, read: tr },
       // sees the value of stock without managing warehouses
       { menuId: MENU.STOCK_VALUE, read: tr },
       advanceRequester,
@@ -288,6 +325,9 @@ const dataPermission = [
       { menuId: MENU.PURCHASE, read: tr },
       { menuId: MENU.PURCHASE_REPORT, read: tr },
       { menuId: MENU.SALES_REPORT, read: tr },
+      { menuId: MENU.SALES_OVERVIEW, read: tr },
+      // reads the expense report; approving expenses is given by the approval rule
+      { menuId: MENU.EXPENSE_REPORT, read: tr },
       advanceRequester,
       purchaseRequester,
     ])
@@ -330,7 +370,12 @@ const syncCustomRoles = async (menus) => {
     if (stale.length > 0 || missing.length > 0) {
       const created = await MenuAccessRolePermission.insertMany(
         missing.map((menu) => {
-          const parent = menu.parentMenuId ? rightsOfMenu(menu.parentMenuId) : undefined;
+          const inheritParent =
+            menu.parentMenuId &&
+            ![MENU.PURCHASE_APPROVAL_REORDER, MENU.PURCHASE_APPROVAL_PRICE, MENU.PURCHASE_ADVANCE_CANCEL].includes(
+              menu.menuId
+            );
+          const parent = inheritParent ? rightsOfMenu(menu.parentMenuId) : undefined;
           const rights = parent ? maskByEnabled(parent.toObject(), menu.enabled) : {};
           return { menu: menu.id, create: false, read: false, update: false, delete: false, ...rights };
         })

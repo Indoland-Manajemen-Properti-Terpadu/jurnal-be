@@ -55,6 +55,7 @@ const OPNAME_MENUS = [MENU.STOCK_OPNAME, MENU.STOCK_OPNAME_REVIEW, MENU.STOCK_OP
 const readOpname = [auth(), menuAccess.any(OPNAME_MENUS, ACCESS_METHOD.READ)];
 const readValues = [auth(), menuAccess.any([MENU.STOCK_OPNAME_REVIEW, MENU.STOCK_OPNAME_APPROVAL], ACCESS_METHOD.READ)];
 const createOpname = [auth(), menuAccess(MENU.STOCK_OPNAME, ACCESS_METHOD.CREATE)];
+const deleteOpname = [auth(), menuAccess(MENU.STOCK_OPNAME, ACCESS_METHOD.DELETE)];
 const countOpname = [auth(), menuAccess(MENU.STOCK_OPNAME, ACCESS_METHOD.UPDATE)];
 const reviewOpname = [auth(), menuAccess(MENU.STOCK_OPNAME_REVIEW, ACCESS_METHOD.UPDATE)];
 const cancelOpname = [auth(), menuAccess(MENU.STOCK_OPNAME_REVIEW, ACCESS_METHOD.DELETE)];
@@ -70,12 +71,15 @@ router.get('/opnames/running', ...readOpname, validate(opnameValidation.getRunni
 router
   .route('/opnames/:opnameId')
   .get(...readOpname, validate(opnameValidation.getOpname), opname.getOpname)
-  .put(...countOpname, validate(opnameValidation.updateOpname), opname.updateOpname);
+  .put(...countOpname, validate(opnameValidation.updateOpname), opname.updateOpname)
+  .delete(...deleteOpname, validate(opnameValidation.deleteOpname), opname.deleteOpname);
 router.post('/opnames/:opnameId/start', ...createOpname, validate(opnameValidation.opnameAction), opname.startOpname);
 router.post('/opnames/:opnameId/submit', ...reviewOpname, validate(opnameValidation.opnameAction), opname.submitOpname);
 router.post('/opnames/:opnameId/approve', ...approveOpname, validate(opnameValidation.approveOpname), opname.approveOpname);
 router.post('/opnames/:opnameId/reject', ...approveOpname, validate(opnameValidation.rejectOpname), opname.rejectOpname);
 router.post('/opnames/:opnameId/cancel', ...cancelOpname, validate(opnameValidation.cancelOpname), opname.cancelOpname);
+// berita acara (PDF): shows the books and values, so only reviewers and approvers
+router.get('/opnames/:opnameId/print', ...readValues, validate(opnameValidation.getOpname), opname.printOpnameReport);
 router.get(
   '/opnames/:opnameId/journal-preview',
   ...readValues,

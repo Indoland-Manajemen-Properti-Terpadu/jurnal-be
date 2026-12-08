@@ -19,6 +19,7 @@ const expenseLineSchema = mongoose.Schema(
     // only allowed when the voucher has a tax invoice number (faktur pajak)
     tax: { type: ObjectId, ref: 'Tax', default: null },
     taxAmount: { type: Number, default: 0, min: 0 },
+    taxInclusive: { type: Boolean, default: false },
     tags: [{ type: ObjectId, ref: 'Tag' }],
   },
   { _id: false }
@@ -40,6 +41,7 @@ const pettyCashVoucherSchema = mongoose.Schema(
     receiptNumber: { type: String, trim: true, default: null, maxlength: 100 },
     taxInvoiceNumber: { type: String, trim: true, default: null, maxlength: 50 },
     vendorTaxId: { type: String, trim: true, default: null, maxlength: 30 },
+    pphDeclaration: { type: String, enum: ['NOT_REQUIRED', 'REQUIRED'], default: null },
     lines: { type: [expenseLineSchema], default: [] },
     totalAmount: { type: Number, required: true, min: 0.01 },
     status: { type: String, enum: Object.values(VOUCHER_STATUS), default: VOUCHER_STATUS.DRAFT },
@@ -52,10 +54,21 @@ const pettyCashVoucherSchema = mongoose.Schema(
     rejectedBy: { type: ObjectId, ref: 'User', default: null },
     rejectedAt: { type: Date, default: null },
     rejectedReason: { type: String, trim: true, default: null, maxlength: 255 },
+    financeVerifiedBy: { type: ObjectId, ref: 'User', default: null },
+    financeVerifiedAt: { type: Date, default: null },
+    pphReviewedAt: { type: Date, default: null },
     voidedBy: { type: ObjectId, ref: 'User', default: null },
     voidedAt: { type: Date, default: null },
     voidReason: { type: String, trim: true, default: null, maxlength: 255 },
     reimbursement: { type: ObjectId, ref: 'PettyCashReimbursement', default: null },
+    correctionJournals: [
+      {
+        journal: { type: ObjectId, ref: 'JournalTransaction' },
+        date: Date,
+        by: { type: ObjectId, ref: 'User' },
+        reason: String,
+      },
+    ],
     updatedBy: { type: ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }

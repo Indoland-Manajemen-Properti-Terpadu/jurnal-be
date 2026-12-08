@@ -60,11 +60,10 @@ const defaultLevels = async (site, step, specs = specsOf(step)) => {
   const levels = [];
   // eslint-disable-next-line no-restricted-syntax
   for (const spec of specs) {
-    const holders = [
-      ...idsOf(spec.roles),
-      // eslint-disable-next-line no-await-in-loop
-      ...(await customHoldersOf(site, [...(levels.length === 0 ? [step.menuId] : []), ...(spec.legacyMenuIds || [])])),
-    ];
+    const legacyMenus = [...(levels.length === 0 ? [step.menuId] : []), ...(spec.legacyMenuIds || [])];
+    // eslint-disable-next-line no-await-in-loop
+    const customRoles = step.includeCustomHolders === false ? [] : await customHoldersOf(site, legacyMenus);
+    const holders = [...idsOf(spec.roles), ...customRoles];
     if (holders.length > 0) {
       levels.push({ name: spec.name, mode: APPROVAL_MODE.ANY, roles: [...new Set(holders.map(String))], minAmount: 0 });
     }
@@ -150,6 +149,31 @@ const ensureRules = async (site, overrides = {}) => {
   }
 };
 
+/** Upgrade only the original one-level asset BA default; preserve rules customized by an admin. */
+const upgradeAssetWriteOffRule = async (site) => {
+  const step = APPROVAL_STEPS.ASSET_WRITE_OFF;
+  const rule = await ApprovalRule.findOne({ site, key: step.key });
+  if (!rule || rule.levels.length !== 1 || rule.levels[0].name !== 'Persetujuan') return false;
+  const roles = await findRoles({
+    isDefault: true,
+    name: { $in: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE, ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+  });
+  const byName = new Map(roles.map((role) => [role.name, role._id]));
+  const finance = byName.get(ACCESS_ROLE_DEFAULT.CHIEF_FINANCE);
+  const manager = byName.get(ACCESS_ROLE_DEFAULT.BUILDING_MANAGER);
+  if (!finance || !manager || rule.levels[0].roles.length !== 1 || idOf(rule.levels[0].roles[0]) !== idOf(finance)) {
+    return false;
+  }
+  rule.levels = [
+    { name: 'Chief Finance', mode: APPROVAL_MODE.ANY, roles: [finance], minAmount: 0 },
+    { name: 'Building Manager', mode: APPROVAL_MODE.ANY, roles: [manager], minAmount: 0 },
+  ];
+  await rule.save();
+  await syncGrants(site, step, rule.levels);
+  logger.info('Alur berita acara aset diperbarui menjadi dua tingkat', { site: String(site) });
+  return true;
+};
+
 /**
  * Delete the rules (and the rights they gave) of steps that are no longer in the catalog, e.g. after a flow
  * dropped an approval step.
@@ -202,7 +226,13 @@ const getApprovalRules = async (site, { feature } = {}) => {
   const byKey = new Map(rules.map((r) => [r.key, r]));
   return Promise.all(
     steps.map(async (step) => ({
-      step: { key: step.key, feature: step.feature, label: step.label, supportsAmount: step.supportsAmount },
+      step: {
+        key: step.key,
+        feature: step.feature,
+        label: step.label,
+        supportsAmount: step.supportsAmount,
+        enabled: step.enabled !== false,
+      },
       rule: await withRoleNames(byKey.get(step.key)),
     }))
   );
@@ -321,8 +351,9 @@ const getPlanFor = async (site, key, amount = 0) => {
   const step = getStep(key);
   if (!step) throw new ApiError(httpStatus.NOT_FOUND, 'Langkah persetujuan tidak ditemukan');
   await ensureRules(site);
+  if (step.enabled === false) return [];
   const rule = await withRoleNames(await ApprovalRule.findOne({ site, key }).lean());
-  const plan = buildPlan(rule.levels, amount);
+  const plan = buildPlan(rule.levels, step.supportsAmount ? amount : Number.POSITIVE_INFINITY);
   if (plan.length === 0) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -368,6 +399,7 @@ const applyApprovalGrants = async (user) => {
 
 module.exports = {
   ensureRules,
+  upgradeAssetWriteOffRule,
   pruneObsoleteRules,
   withRoleNamesOf: (rule) => withRoleNames(rule),
   getApprovalRules,

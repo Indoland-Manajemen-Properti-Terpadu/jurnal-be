@@ -1159,6 +1159,7 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
 
   const previousStatus = sale.status;
   const previousRemaining = sale.remainingAmount;
+  const previousVoidedAt = sale.voidedAt;
 
   // Account mappings are read before the transaction starts; a missing mapping only skips the late fee reversal
   let lateFeeAccounts = null;
@@ -1219,6 +1220,7 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
     }
 
     sale.status = SALE_STATUS.VOID;
+    sale.voidedAt = new Date();
     // nothing is owed on a void invoice (it has no payments, see above)
     sale.remainingAmount = 0;
     await sale.save({ session });
@@ -1233,6 +1235,7 @@ const voidSaleById = async (saleId, siteId, performedBy = null) => {
     // the in-memory document must not keep a status that was rolled back
     sale.status = previousStatus;
     sale.remainingAmount = previousRemaining;
+    sale.voidedAt = previousVoidedAt;
     throw error;
   } finally {
     session.endSession();
@@ -1904,12 +1907,16 @@ const syncSaleRemoveItem = async (externalId, body, siteId) => {
  * Email the invoice (PDF attached) to the customer. Uses the emails saved on the sale, else the customer's emails.
  * @param {string} saleId
  * @param {string} siteId
+ * @param {{reminder?: boolean, email?: string, message?: string}} [options]
  * @returns {Promise<{recipients: string[]}>}
  */
-const sendInvoiceEmail = async (saleId, siteId) => {
+const sendInvoiceEmail = async (saleId, siteId, { reminder = false, email, message } = {}) => {
   const sale = await getSaleById(saleId, siteId);
   if (sale.status === SALE_STATUS.DRAFT || sale.status === SALE_STATUS.VOID) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Invoice draft atau void tidak dapat dikirim');
+  }
+  if (reminder && sale.remainingAmount <= 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur ini sudah lunas, pengingat tidak dikirim');
   }
 
   let recipients = (sale.emails || []).filter(Boolean);
@@ -1918,6 +1925,7 @@ const sendInvoiceEmail = async (saleId, siteId) => {
     const contact = await Contact.findById(customerId).setOptions({ autopopulate: false }).select('emails');
     recipients = ((contact && contact.emails) || []).filter(Boolean);
   }
+  if (reminder && email) recipients = [email];
   if (recipients.length === 0) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
@@ -1936,13 +1944,21 @@ const sendInvoiceEmail = async (saleId, siteId) => {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, `PDF faktur gagal dibuat, email tidak dikirim: ${error.message}`);
   }
   let invoiceUrl = null;
-  if (config.appBaseUrl) {
+  if (config.appBaseUrl && (!reminder || !message)) {
     const withLink = await generateInvoiceLink(saleId, siteId);
     invoiceUrl = `${config.appBaseUrl}/invoice/${withLink.invoiceLink}`;
   }
   const customerName = sale.customer && sale.customer.displayName ? sale.customer.displayName : 'Pelanggan';
-  const subject = `Invoice ${sale.transactionNumber}`;
-  const text = `Yth. ${customerName},
+  const subject = reminder ? `Pengingat pembayaran faktur ${sale.transactionNumber}` : `Invoice ${sale.transactionNumber}`;
+  const text = reminder
+    ? message || `Yth. ${customerName},
+
+Kami mengingatkan bahwa faktur ${sale.transactionNumber} masih memiliki sisa tagihan Rp ${sale.remainingAmount.toLocaleString(
+        'id-ID'
+      )}, dengan tanggal jatuh tempo ${moment(sale.dueDate).format('DD/MM/YYYY')}.
+${invoiceUrl ? `\nLihat faktur online: ${invoiceUrl}\n` : ''}
+Jika pembayaran sudah dilakukan, mohon abaikan pengingat ini. Terima kasih.`
+    : `Yth. ${customerName},
 
 Terlampir invoice ${sale.transactionNumber} sebesar Rp ${sale.finalAmount.toLocaleString('id-ID')}, jatuh tempo ${moment(
     sale.dueDate
@@ -1956,8 +1972,21 @@ Terima kasih.`;
   await emailService.sendEmail(recipients, subject, text, {
     attachments: [{ filename: `invoice-${sale.transactionNumber}.pdf`, content: pdfBuffer, contentType: 'application/pdf' }],
   });
+  try {
+    await Sale.updateOne({ _id: sale._id, site: siteId, deleted: false }, { $set: { emailSentAt: new Date() } });
+  } catch (error) {
+    // SMTP has already accepted the message; do not report a delivery failure that could trigger a duplicate send.
+    logger.error('Invoice email delivery status could not be saved', { saleId, error: error.message });
+  }
   logger.info(`Invoice emailed: ${sale.transactionNumber}`, { id: sale._id, recipients: recipients.length });
   return { recipients };
+};
+
+/** Send a payment reminder for an open invoice without changing its accounting state. */
+const sendInvoiceReminder = async (saleId, siteId, performedBy, options = {}) => {
+  const sale = await getSaleById(saleId, siteId);
+  assertManageableByActor(sale, performedBy);
+  return sendInvoiceEmail(saleId, siteId, { reminder: true, ...options });
 };
 
 /**
@@ -2093,6 +2122,7 @@ module.exports = {
   getStatusCounts,
   sendSale,
   sendInvoiceEmail,
+  sendInvoiceReminder,
   trySendInvoiceEmail,
   getReceivablesByCustomer,
   calculateSaleTotals,

@@ -10,6 +10,7 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const common = require('./pettyCash.common');
 const calc = require('./pettyCash.calc');
 const attachmentService = require('./pettyCashAttachment.service');
+const evidence = require('./pettyCashEvidence.service');
 const {
   ADVANCE_OUTSTANDING_STATUSES,
   ADVANCE_FINAL_STATUSES,
@@ -314,6 +315,12 @@ const disburseAdvance = async (advanceId, body, ctx) => {
  */
 const submitSettlement = async (advanceId, body, files, ctx) => {
   await common.assertDateAllowed(body.date, ctx.site);
+  if (body.pphDeclaration !== 'NOT_REQUIRED') {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Jasa yang wajib potong PPh tidak boleh dibayar lewat kas kecil. Gunakan modul Biaya.'
+    );
+  }
   await withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
     common.assertStatus(advance, [ADVANCE_STATUS.DISBURSED], 'Kasbon');
     if (!common.sameId(advance.requester, ctx.actor.id)) {
@@ -352,6 +359,7 @@ const submitSettlement = async (advanceId, body, files, ctx) => {
       receiptNumber: body.receiptNumber || null,
       taxInvoiceNumber: body.taxInvoiceNumber || null,
       vendorTaxId: body.vendorTaxId || null,
+      pphDeclaration: body.pphDeclaration,
       transactionDate: common.toDate(body.date),
       lines: built.lines,
       actualTotal: built.total,
@@ -493,6 +501,12 @@ const financeVerify = async (advanceId, body, ctx) => {
       return;
     }
     const { settlement } = advance;
+    if (settlement.actualTotal > 0 && settlement.pphDeclaration !== 'NOT_REQUIRED') {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Pertanggungjawaban kasbon belum menyatakan bebas kewajiban potong PPh; proses jasa wajib PPh lewat Biaya'
+      );
+    }
     const missing = settlement.lines.filter((l) => !l.expenseAccount).map((l) => l.lineNo);
     if (missing.length > 0) {
       throw fail(
@@ -519,6 +533,7 @@ const financeVerify = async (advanceId, body, ctx) => {
             receiptNumber: settlement.receiptNumber,
             taxInvoiceNumber: settlement.taxInvoiceNumber,
             vendorTaxId: settlement.vendorTaxId,
+            pphDeclaration: settlement.pphDeclaration,
             lines: settlement.lines,
             totalAmount: settlement.actualTotal,
             status: VOUCHER_STATUS.PENDING_REIMBURSE,
@@ -529,6 +544,16 @@ const financeVerify = async (advanceId, body, ctx) => {
           },
         ],
         { session: txCtx.session }
+      );
+      await evidence.claimEvidence(
+        {
+          site: fund.site,
+          ownerType: 'PETTY_CASH_VOUCHER',
+          ownerId: voucher._id,
+          receiptNumber: voucher.receiptNumber,
+          taxInvoiceNumber: voucher.taxInvoiceNumber,
+        },
+        txCtx.session
       );
       advance.voucher = voucher._id;
     }

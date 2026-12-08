@@ -10,6 +10,8 @@ const {
   DUE_BASIS,
   PERIOD_UNIT,
   PERIOD_UNIT_LABEL,
+  MAINTENANCE_UNIT,
+  MAINTENANCE_UNIT_LABEL,
   DUE_BASIS_LABEL,
   SALE_DUE_BASIS_LABEL,
   OPTION_CONTEXT,
@@ -20,6 +22,10 @@ const {
 const isNil = (value) => value === null || value === undefined || value === '';
 const isInt = (value) => Number.isInteger(value);
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+/** Every down payment is billed before it is paid, independently of the later billing schedule. */
+const isAdvanceBilledApart = (term = {}) =>
+  term.advanceType === ADVANCE_TYPE.PARTIAL || term.advanceType === ADVANCE_TYPE.FULL;
 
 /** Mechanism fields that `normalizePaymentTerm` returns (besides the descriptive ones it copies). */
 const MECHANISM_FIELDS = [
@@ -37,6 +43,8 @@ const MECHANISM_FIELDS = [
   'defaultPeriods',
   'defaultRetentionPercent',
   'defaultMaintenanceMonths',
+  'defaultMaintenanceDuration',
+  'defaultMaintenanceUnit',
   'days',
 ];
 
@@ -126,33 +134,48 @@ const normalizePaymentTerm = (input = {}) => {
     value.defaultPeriods = null;
   }
 
-  // the instalments are split from what is left after the advance: only for an advance plus milestones
-  if (value.advanceType !== ADVANCE_TYPE.PARTIAL || value.billingSplit !== BILLING_SPLIT.MILESTONE) {
-    value.advanceOutsideInstallments = false;
-  }
+  // Every advance is its own vendor bill before payment. Later bills cover only the remaining order value.
+  value.advanceOutsideInstallments = isAdvanceBilledApart(value);
 
   // retention
-  if (value.hasRetention && value.billingSplit !== BILLING_SPLIT.MILESTONE) {
-    errors.push('Retensi hanya bisa dipakai untuk tagihan beberapa termin (milestone)');
+  if (value.hasRetention && value.billingSplit === BILLING_SPLIT.RECURRING) {
+    errors.push('Retensi belum bisa dipakai untuk tagihan berulang');
   }
   if (value.hasRetention) {
     const percent = input.defaultRetentionPercent;
-    const months = input.defaultMaintenanceMonths;
+    const duration = isNil(input.defaultMaintenanceDuration)
+      ? input.defaultMaintenanceMonths
+      : input.defaultMaintenanceDuration;
+    const unit = input.defaultMaintenanceUnit || MAINTENANCE_UNIT.MONTH;
     if (isNil(percent)) {
       errors.push('Persen retensi wajib diisi jika ada retensi');
     } else if (!isNumber(percent) || percent < 0 || percent > 100) {
       errors.push('Persen retensi harus antara 0 dan 100');
     }
-    if (isNil(months)) {
+    if (isNil(duration)) {
       errors.push('Masa pemeliharaan wajib diisi jika ada retensi');
-    } else if (!isInt(months) || months < 0) {
+    } else if (!isInt(duration) || duration < 0) {
       errors.push('Masa pemeliharaan tidak boleh negatif');
     }
+    if (!Object.values(MAINTENANCE_UNIT).includes(unit)) errors.push('Satuan masa pemeliharaan tidak valid');
+    if (
+      value.billingSplit === BILLING_SPLIT.SINGLE &&
+      value.advanceType === ADVANCE_TYPE.PARTIAL &&
+      isNumber(percent) &&
+      isNumber(value.defaultAdvancePercent) &&
+      percent > 100 - value.defaultAdvancePercent
+    ) {
+      errors.push('Persen retensi tidak boleh melebihi sisa pelunasan setelah uang muka');
+    }
     value.defaultRetentionPercent = isNil(percent) ? null : percent;
-    value.defaultMaintenanceMonths = isNil(months) ? null : months;
+    value.defaultMaintenanceDuration = isNil(duration) ? null : duration;
+    value.defaultMaintenanceUnit = unit;
+    value.defaultMaintenanceMonths = unit === MAINTENANCE_UNIT.MONTH && !isNil(duration) ? duration : null;
   } else {
     value.defaultRetentionPercent = null;
     value.defaultMaintenanceMonths = null;
+    value.defaultMaintenanceDuration = null;
+    value.defaultMaintenanceUnit = null;
   }
 
   // due term: without one the due date is the reference date itself (0 days)
@@ -190,15 +213,33 @@ const buildSummary = (term = {}, context) => {
   let billingLabel = 'Sekali tagih';
   if (term.billingSplit === BILLING_SPLIT.MILESTONE) {
     billingLabel = isNil(term.defaultInstallments) ? 'Beberapa termin' : `${term.defaultInstallments} termin`;
-    if (term.advanceOutsideInstallments) billingLabel += ' (di luar uang muka)';
+    if (isAdvanceBilledApart(term)) billingLabel += ' (di luar uang muka)';
     if (term.hasRetention) {
-      const months = isNil(term.defaultMaintenanceMonths) ? '' : ` selama ${term.defaultMaintenanceMonths} bulan`;
-      billingLabel += ` + retensi ${isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`}${months}`;
+      const duration = isNil(term.defaultMaintenanceDuration)
+        ? term.defaultMaintenanceMonths
+        : term.defaultMaintenanceDuration;
+      const maintenance = isNil(duration)
+        ? ''
+        : ` selama ${duration} ${MAINTENANCE_UNIT_LABEL[term.defaultMaintenanceUnit] || 'bulan'}`;
+      billingLabel += ` + retensi ${
+        isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`
+      }${maintenance}`;
     }
   }
   if (term.billingSplit === BILLING_SPLIT.RECURRING) {
     const unit = PERIOD_UNIT_LABEL[term.periodUnit] || '';
     billingLabel = `${isNil(term.defaultPeriods) ? '' : `${term.defaultPeriods} `}periode ${unit}`.trim();
+  }
+  if (term.billingSplit === BILLING_SPLIT.SINGLE && term.hasRetention) {
+    const duration = isNil(term.defaultMaintenanceDuration)
+      ? term.defaultMaintenanceMonths
+      : term.defaultMaintenanceDuration;
+    const maintenance = isNil(duration)
+      ? ''
+      : ` selama ${duration} ${MAINTENANCE_UNIT_LABEL[term.defaultMaintenanceUnit] || 'bulan'}`;
+    billingLabel += ` + retensi ${
+      isNil(term.defaultRetentionPercent) ? '' : `${term.defaultRetentionPercent}%`
+    }${maintenance}`;
   }
 
   const basis =
@@ -223,6 +264,9 @@ const optionAppliesTo = (appliesTo) => {
   return [appliesTo, APPLIES_TO.BOTH];
 };
 
+/** Goods keep their physical quantity on one PO line, including when a partial advance is paid separately. */
+const isGoodsCompatibleTerm = (term) => !term || !term.billingSplit || term.billingSplit === BILLING_SPLIT.SINGLE;
+
 /**
  * Mongo filter for the terms a sales document can use: one bill, no advance, no retention. A sale has no instalment
  * or retention flow, so the other mechanisms would only be a label. A stored term without the field counts as simple.
@@ -240,4 +284,6 @@ module.exports = {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  isGoodsCompatibleTerm,
+  isAdvanceBilledApart,
 };

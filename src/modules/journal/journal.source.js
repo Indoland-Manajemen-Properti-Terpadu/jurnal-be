@@ -16,6 +16,7 @@ const JOURNAL_SOURCE = {
 
 const MODULE_LABEL = {
   PETTY_CASH: 'Kas Kecil',
+  STOCK: 'Gudang',
   PURCHASE: 'Pembelian',
   ASSET: 'Aset',
   SALE: 'Penjualan',
@@ -23,6 +24,9 @@ const MODULE_LABEL = {
   SALE_ADJUSTMENT: 'Penjualan',
   SALE_RETURN: 'Retur Penjualan',
   BANK_RECONCILIATION: 'Rekonsiliasi Bank',
+  STOCK_OPNAME: 'Gudang',
+  EXPENSE_PAYMENT: 'Pembayaran Biaya',
+  EXPENSE: 'Biaya',
   OPENING_BALANCE: 'Saldo Awal',
   PERIOD_CLOSING: 'Tutup Periode',
 };
@@ -40,6 +44,55 @@ const getSourceLabel = (sourceType) => {
   const value = String(sourceType);
   const key = KEYS.find((k) => value === k || value.startsWith(`${k}_`));
   return key ? MODULE_LABEL[key] : value;
+};
+
+/**
+ * Modules a journal can come from, for the filter and the grouping of the general journal. A module covers every
+ * `sourceType` that starts with one of its prefixes (`SALE`, `SALE_PAYMENT`, ...).
+ */
+const MODULE_GROUPS = [
+  { key: 'sale', label: 'Penjualan', prefixes: ['SALE'] },
+  { key: 'purchase', label: 'Pembelian', prefixes: ['PURCHASE'] },
+  { key: 'stock', label: 'Gudang', prefixes: ['STOCK'] },
+  { key: 'asset', label: 'Aset', prefixes: ['ASSET'] },
+  { key: 'petty_cash', label: 'Kas Kecil', prefixes: ['PETTY_CASH'] },
+  { key: 'bank_reconciliation', label: 'Rekonsiliasi Bank', prefixes: ['BANK_RECONCILIATION'] },
+  { key: 'opening_balance', label: 'Saldo Awal', prefixes: ['OPENING_BALANCE'] },
+  { key: 'period_closing', label: 'Tutup Periode', prefixes: ['PERIOD_CLOSING'] },
+];
+const MANUAL_MODULE = { key: 'manual', label: 'Manual' };
+const OTHER_MODULE_KEY = 'other';
+const MODULE_KEYS = [...MODULE_GROUPS.map((group) => group.key), MANUAL_MODULE.key, OTHER_MODULE_KEY];
+
+const belongsTo = (group, value) => group.prefixes.some((prefix) => value === prefix || value.startsWith(`${prefix}_`));
+const prefixPattern = (prefixes) => `^(${prefixes.join('|')})(_|$)`;
+
+/**
+ * Module that posted the journal.
+ * @param {String|null} sourceType
+ * @returns {{key: String, label: String}} `manual` when a user created it, `other` when the source is not known
+ */
+const getModule = (sourceType) => {
+  if (!sourceType) return { ...MANUAL_MODULE };
+  const value = String(sourceType);
+  const group = MODULE_GROUPS.find((item) => belongsTo(item, value));
+  return group ? { key: group.key, label: group.label } : { key: OTHER_MODULE_KEY, label: value };
+};
+
+/**
+ * Mongo condition on `sourceType` for a module key.
+ * @param {String} key one of MODULE_KEYS
+ * @returns {Object|null} null when the key is not a module
+ */
+const getModuleFilter = (key) => {
+  if (key === MANUAL_MODULE.key) return { $or: [{ sourceType: null }, { sourceType: '' }] };
+  if (key === OTHER_MODULE_KEY) {
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    const known = new RegExp(prefixPattern(MODULE_GROUPS.flatMap((group) => group.prefixes)));
+    return { sourceType: { $nin: [null, ''], $not: known } };
+  }
+  const group = MODULE_GROUPS.find((item) => item.key === key);
+  return group ? { sourceType: { $regex: prefixPattern(group.prefixes) } } : null;
 };
 
 /**
@@ -61,7 +114,11 @@ const isSalePaymentSource = (sourceType) => sourceType === JOURNAL_SOURCE.SALE_P
 module.exports = {
   JOURNAL_SOURCE,
   MODULE_LABEL,
+  MODULE_GROUPS,
+  MODULE_KEYS,
   getSourceLabel,
+  getModule,
+  getModuleFilter,
   isSaleReturnSource,
   isSaleInvoiceSource,
   isSalePaymentSource,

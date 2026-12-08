@@ -1,7 +1,10 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
+const activity = require('../purchaseActivity/purchaseActivity.service');
+const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
 const service = require('./purchaseRequest.service');
+const { printPurchaseProcurement, printPurchaseRequest } = require('../purchase/purchase.print');
 
 const view = (doc, req) => service.toView(doc, req.user, req.site.id);
 const id = (req) => req.params.requestId;
@@ -33,7 +36,10 @@ module.exports.submitPurchaseRequest = catchAsync(async (req, res) => {
 
 module.exports.verifyPurchaseRequest = catchAsync(async (req, res) => {
   const doc = await service.verifyPurchaseRequest(id(req), req.body.note, req.site.id, req.user);
-  return ApiResponse.success(res, httpStatus.OK, 'Permintaan pembelian diverifikasi', await view(doc, req));
+  const message = doc.verifiedAt
+    ? 'Permintaan pembelian selesai diverifikasi'
+    : 'Tingkat verifikasi permintaan pembelian disetujui';
+  return ApiResponse.success(res, httpStatus.OK, message, await view(doc, req));
 });
 
 module.exports.returnPurchaseRequest = catchAsync(async (req, res) => {
@@ -52,7 +58,7 @@ module.exports.updateProcurement = catchAsync(async (req, res) => {
 });
 
 module.exports.submitProcurement = catchAsync(async (req, res) => {
-  const doc = await service.submitProcurement(id(req), req.site.id, req.user);
+  const doc = await service.submitProcurement(id(req), req.site.id, req.user, req.body);
   return ApiResponse.success(res, httpStatus.OK, 'Pengadaan berhasil diajukan', await view(doc, req));
 });
 
@@ -66,7 +72,7 @@ module.exports.approveProcurement = catchAsync(async (req, res) => {
 });
 
 module.exports.rejectProcurement = catchAsync(async (req, res) => {
-  const doc = await service.rejectProcurement(id(req), req.site.id, req.user, req.body.reason);
+  const doc = await service.rejectProcurement(id(req), req.site.id, req.user, req.body);
   return ApiResponse.success(res, httpStatus.OK, 'Pengadaan ditolak', await view(doc, req));
 });
 
@@ -78,4 +84,30 @@ module.exports.uploadAttachments = catchAsync(async (req, res) => {
 module.exports.createOrders = catchAsync(async (req, res) => {
   const doc = await service.createOrders(id(req), req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.CREATED, 'Pesanan berhasil dibuat', await view(doc, req));
+});
+
+module.exports.printPurchaseRequest = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printPurchaseRequest(id(req), req.site.id, req.user);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});
+
+module.exports.printPurchaseProcurement = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printPurchaseProcurement(id(req), req.site.id, req.user);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});
+
+module.exports.getPurchaseRequestActivity = catchAsync(async (req, res) => {
+  const doc = await service.getVisibleRequest(id(req), req.site.id, req.user);
+  const log = await activity.listFor(req.site.id, ACTIVITY_DOC_TYPE.PURCHASE_REQUEST, doc._id);
+  return ApiResponse.success(res, httpStatus.OK, 'Riwayat tindakan permintaan pembelian', log);
 });

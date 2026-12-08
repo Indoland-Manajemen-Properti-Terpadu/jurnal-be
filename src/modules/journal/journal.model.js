@@ -81,6 +81,11 @@ const journalTransactionSchema = mongoose.Schema(
       trim: true,
       default: null,
     },
+    importInfo: {
+      performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      performedByName: String,
+      importedAt: Date,
+    },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',
@@ -109,6 +114,21 @@ journalTransactionSchema.index(
   }
 );
 
+const journalTransactionSequenceSchema = mongoose.Schema({
+  site: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Site',
+    required: true,
+  },
+  sequence: {
+    type: Number,
+    required: true,
+    min: 0,
+  },
+});
+
+journalTransactionSequenceSchema.index({ site: 1 }, { unique: true });
+
 // add plugin that converts mongoose to json
 journalTransactionSchema.plugin(paginate);
 journalTransactionSchema.plugin(toJSON);
@@ -121,5 +141,11 @@ journalTransactionSchema.plugin(mongooseDelete, {
  * @typedef JournalTransaction
  */
 const JournalTransaction = mongoose.model('JournalTransaction', journalTransactionSchema);
+const JournalTransactionSequence = mongoose.model('JournalTransactionSequence', journalTransactionSequenceSchema);
 
-module.exports = { JournalTransaction, journalTransactionSchema };
+module.exports = {
+  JournalTransaction,
+  journalTransactionSchema,
+  JournalTransactionSequence,
+  journalTransactionSequenceSchema,
+};

@@ -3,11 +3,13 @@ const moment = require('moment-timezone');
 const ExcelJS = require('exceljs');
 const { PurchaseBill } = require('./purchaseBill.model');
 const { BILL_PAYABLE_STATUSES } = require('./purchaseBill.constant');
-const { AGING_BUCKETS, bucketOf } = require('./purchaseBill.aging');
+const { AGING_BUCKETS, APP_TIMEZONE, bucketOf, daysUntilDue } = require('./purchaseBill.aging');
+const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
+const { PAYMENT_REQUEST_KIND, PAYMENT_REQUEST_STATUS } = require('../purchasePayment/paymentRequest.constant');
+const { PurchaseReturn } = require('../purchaseReturn/purchaseReturn.model');
+const { RETURN_STATUS } = require('../purchaseReturn/purchaseReturn.constant');
 const settingService = require('../setting/setting.service');
 const { roundMoney, excelMoneyFormat } = require('../../utils/money');
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const emptyBuckets = () => Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, 0]));
 // `credit`: paid down payments not used yet and return credit; `netPayable`: what is owed after that credit
@@ -18,42 +20,50 @@ const roundRow = (row, precision) => ({
   ...Object.fromEntries(MONEY_KEYS.map((key) => [key, roundMoney(row[key], precision)])),
 });
 
-/**
- * Accounts payable per vendor with aging: the verified bills that still owe money, by days past their due
- * date as of `asOf`. The amounts are what is owed now; `asOf` only moves the aging buckets.
- * @param {string} site
- * @param {Object} [options]
- * @param {Date|string} [options.asOf=now]
- * @param {string} [options.vendor] - only this vendor
- * @returns {Promise<{asOf: Date, precision: number, rows: Array, totals: Object}>}
- */
-const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
-  const asOfDate = asOf ? moment(asOf).endOf('day').toDate() : new Date();
-  const match = {
-    site: new mongoose.Types.ObjectId(String(site)),
-    deleted: false,
+const getOpenPayableBills = (site, vendor) =>
+  PurchaseBill.find({
+    site,
+    ...(vendor ? { vendor } : {}),
     status: { $in: BILL_PAYABLE_STATUSES },
     remainingAmount: { $gt: 0 },
-  };
-  if (vendor) match.vendor = new mongoose.Types.ObjectId(String(vendor));
+  })
+    .setOptions({ autopopulate: false })
+    .select('vendor remainingAmount dueDate transactionNumber vendorInvoiceNumber status')
+    .lean();
 
-  const creditMatch = { site: match.site, deleted: false, ...(match.vendor ? { vendor: match.vendor } : {}) };
-  const { PurchasePaymentRequest, PurchaseReturn } = mongoose.models;
-  const [bills, precision, advances, returns] = await Promise.all([
-    PurchaseBill.aggregate([{ $match: match }, { $project: { vendor: 1, remainingAmount: 1, dueDate: 1 } }]),
+const getOutstandingVendorCredits = async (site, vendor) => {
+  const match = { site: new mongoose.Types.ObjectId(String(site)), deleted: false };
+  if (vendor) match.vendor = new mongoose.Types.ObjectId(String(vendor));
+  const [advances, returns] = await Promise.all([
+    PurchasePaymentRequest.aggregate([
+      { $match: { ...match, kind: PAYMENT_REQUEST_KIND.DP, status: PAYMENT_REQUEST_STATUS.PAID } },
+      { $project: { vendor: 1, amount: { $subtract: ['$amount', { $ifNull: ['$advanceAppliedAmount', 0] }] } } },
+      { $match: { amount: { $gt: 0 } } },
+      { $group: { _id: '$vendor', amount: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
+    PurchaseReturn.aggregate([
+      { $match: { ...match, status: RETURN_STATUS.POSTED, creditRemaining: { $gt: 0 } } },
+      {
+        $group: {
+          _id: { vendor: '$vendor', settlement: '$settlement' },
+          amount: { $sum: '$creditRemaining' },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+  ]);
+  return { advances, returns };
+};
+
+/**
+ * Accounts payable per vendor with aging and invoice detail. asOf moves the aging buckets for current balances.
+ */
+const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
+  const asOfDate = asOf ? moment.tz(asOf, APP_TIMEZONE).endOf('day').toDate() : new Date();
+  const [bills, precision, { advances, returns }] = await Promise.all([
+    getOpenPayableBills(site, vendor),
     settingService.getDecimalPrecision(site),
-    PurchasePaymentRequest
-      ? PurchasePaymentRequest.aggregate([
-          { $match: { ...creditMatch, kind: 'DP', status: 'PAID' } },
-          { $group: { _id: '$vendor', amount: { $sum: { $subtract: ['$amount', '$advanceAppliedAmount'] } } } },
-        ])
-      : [],
-    PurchaseReturn
-      ? PurchaseReturn.aggregate([
-          { $match: { ...creditMatch, status: 'POSTED', creditRemaining: { $gt: 0 } } },
-          { $group: { _id: '$vendor', amount: { $sum: '$creditRemaining' } } },
-        ])
-      : [],
+    getOutstandingVendorCredits(site, vendor),
   ]);
 
   const byVendor = new Map();
@@ -66,17 +76,28 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
       credit: 0,
       netPayable: 0,
     };
-  bills.forEach((bill) => {
+  const invoices = bills.map((bill) => {
     const key = String(bill.vendor);
     const row = rowOf(bill.vendor);
-    const daysOverdue = Math.floor((asOfDate - bill.dueDate) / DAY_MS);
+    const daysOverdue = Math.max(0, -(daysUntilDue(bill.dueDate, asOfDate) ?? 0));
     row.billCount += 1;
     row.totalRemaining += bill.remainingAmount;
     const bucket = bucketOf(daysOverdue);
     row[bucket] += bill.remainingAmount;
     byVendor.set(key, row);
+    return {
+      id: String(bill._id),
+      vendor: bill.vendor,
+      transactionNumber: bill.transactionNumber,
+      vendorInvoiceNumber: bill.vendorInvoiceNumber || '',
+      dueDate: bill.dueDate || null,
+      status: bill.status,
+      daysOverdue,
+      agingBucket: bucket,
+      remainingAmount: roundMoney(bill.remainingAmount, precision),
+    };
   });
-  [...advances, ...returns].forEach(({ _id: vendorId, amount }) => {
+  [...advances, ...returns.map((row) => ({ ...row, _id: row._id.vendor }))].forEach(({ _id: vendorId, amount }) => {
     if (!(amount > 0)) return;
     const row = rowOf(vendorId);
     row.credit += amount;
@@ -89,13 +110,17 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
 
   // vendors are read without autopopulate: only the name is needed
   const { Contact } = mongoose.models;
-  const contacts = await Contact.find({ _id: { $in: [...byVendor.keys()] } }, { displayName: 1, companyName: 1 })
+  const contacts = await Contact.find(
+    { site, _id: { $in: [...byVendor.keys()].filter((id) => mongoose.isValidObjectId(id)) } },
+    { displayName: 1, companyName: 1 }
+  )
     .setOptions({ autopopulate: false })
     .lean();
   const nameOf = new Map(contacts.map((c) => [String(c._id), c.companyName || c.displayName]));
 
+  const vendorOf = (id) => ({ id, name: nameOf.get(String(id)) || '' });
   const rawRows = [...byVendor.values()]
-    .map((row) => ({ ...row, vendor: { id: row.vendor, name: nameOf.get(String(row.vendor)) || '' } }))
+    .map((row) => ({ ...row, vendor: vendorOf(row.vendor) }))
     .sort((a, b) => b.totalRemaining - a.totalRemaining);
 
   const totals = rawRows.reduce(
@@ -111,6 +136,13 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
     precision,
     rows: rawRows.map((row) => roundRow(row, precision)),
     totals: roundRow(totals, precision),
+    invoices: invoices
+      .sort((a, b) => {
+        const dueA = a.dueDate?.getTime() ?? Infinity;
+        const dueB = b.dueDate?.getTime() ?? Infinity;
+        return dueA === dueB ? a.transactionNumber.localeCompare(b.transactionNumber) : dueA - dueB;
+      })
+      .map((invoice) => ({ ...invoice, vendor: vendorOf(invoice.vendor) })),
   };
 };
 
@@ -123,7 +155,7 @@ const exportPayablesBySupplier = async (site, options) => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Hutang per Vendor');
 
-  sheet.addRow([`Hutang per Vendor per ${moment(asOf).format('YYYY-MM-DD')}`]).font = { bold: true };
+  sheet.addRow([`Hutang per Vendor per ${moment.tz(asOf, APP_TIMEZONE).format('YYYY-MM-DD')}`]).font = { bold: true };
   sheet.addRow([]);
   sheet.columns = [
     { key: 'vendor', width: 35 },
@@ -162,4 +194,11 @@ const exportPayablesBySupplier = async (site, options) => {
   return workbook.xlsx.writeBuffer();
 };
 
-module.exports = { AGING_BUCKETS, bucketOf, getPayablesBySupplier, exportPayablesBySupplier };
+module.exports = {
+  AGING_BUCKETS,
+  bucketOf,
+  getOpenPayableBills,
+  getOutstandingVendorCredits,
+  getPayablesBySupplier,
+  exportPayablesBySupplier,
+};

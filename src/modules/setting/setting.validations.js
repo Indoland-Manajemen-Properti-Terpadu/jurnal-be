@@ -1,12 +1,12 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { PURCHASE_NUMBER_TYPES, SALE_NUMBER_TYPES } = require('../purchase/purchase.constant');
+const { NUMBER_TYPES } = require('./setting.numberTypes');
 
 // Number Format
 module.exports.createNumberFormat = {
   body: Joi.object().keys({
     type: Joi.string()
-      .valid('invoice', 'transaction', ...PURCHASE_NUMBER_TYPES, ...SALE_NUMBER_TYPES)
+      .valid(...NUMBER_TYPES)
       .required(),
     prefix: Joi.string().trim().allow('').default(''),
     suffix: Joi.string().trim().allow('').default(''),
@@ -29,7 +29,7 @@ module.exports.updateNumberFormat = {
 
 module.exports.getNumberFormats = {
   query: Joi.object().keys({
-    type: Joi.string().valid('invoice', 'transaction', ...PURCHASE_NUMBER_TYPES, ...SALE_NUMBER_TYPES),
+    type: Joi.string().valid(...NUMBER_TYPES),
   }),
 };
 
@@ -73,6 +73,7 @@ module.exports.batchUpdateAccountMappings = {
 module.exports.updateGeneralSetting = {
   body: Joi.object().keys({
     decimalPrecision: Joi.number().integer().min(0).max(4),
+    negativeNumberFormat: Joi.string().valid('parentheses', 'minus'),
     // removed: petty cash approval levels now come from Settings > Alur Persetujuan. Accepted and ignored so a
     // frontend that still sends it keeps working; remove once the frontend no longer does
     isPropertyManagement: Joi.any().strip(),
@@ -80,6 +81,11 @@ module.exports.updateGeneralSetting = {
     purchaseSegregationOfDuties: Joi.boolean(),
     stockDeductOnSale: Joi.boolean(),
     purchaseFreightPolicy: Joi.string().valid('capitalize', 'expense'),
+    // moved to Settings > Profil Perusahaan (/settings/company-profile): accepted and ignored so a client that still
+    // sends them keeps working
+    companyAddress: Joi.any().strip(),
+    companyNpwp: Joi.any().strip(),
+    companyPhone: Joi.any().strip(),
   }),
 };
 

@@ -11,6 +11,7 @@ const { Product } = require('../product/product.model');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const { WarehouseMinStock } = require('../warehouse/warehouseMinStock.model');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
+const { PurchaseReturn } = require('../purchaseReturn/purchaseReturn.model');
 const { StockOpname } = require('./stockOpname.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
@@ -150,8 +151,8 @@ const getReconciliation = async (site, balances, trackedProducts, asOf, precisio
  * @param {string} [query.asOf] - `YYYY-MM-DD`, default now
  * @param {string} [query.warehouse] - only this warehouse
  * @param {string} [query.q] - product name or SKU
- * @param {string} [query.categoryId] - product category: only its products are listed (the cards and the
- *   reconciliation stay over the whole site)
+ * @param {string} [query.categoryId] - product category: only its products are listed and counted in the cards
+ *   (the reconciliation stays over the whole site)
  */
 const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
   const [balances, allBalances, precision, warehouses, mins, tracked] = await Promise.all([
@@ -165,30 +166,33 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
   ]);
   const siteBalances = allBalances || balances;
   const products = new Map(tracked.map((p) => [String(p._id), productInfo(p)]));
-  // a product that is no longer tracked can still hold stock
-  const strays = [...new Set(balances.map((b) => String(b.product)))].filter((id) => !products.has(id));
-  if (strays.length > 0)
-    (await loadProducts(site, { _id: { $in: strays } })).forEach((p) => products.set(String(p._id), productInfo(p)));
+  // Historical balances of products no longer tracked are not inventory and are excluded from reconciliation.
+  const trackedBalances = balances.filter((b) => products.has(String(b.product)));
 
-  let rows = buildBalanceRows(balances, products);
-  if (categoryId) {
-    const inCategory = new Set(
-      (await Product.distinct('_id', { site, deleted: false, productCategory: categoryId })).map(String)
-    );
-    rows = rows.filter((r) => inCategory.has(String(r.id)));
-  }
-  if (q) {
-    const needle = String(q).toLowerCase();
-    rows = rows.filter((r) => `${r.name} ${r.sku || ''}`.toLowerCase().includes(needle));
-  }
-  const holding = new Set(balances.filter((b) => b.quantity > 0).map((b) => String(b.warehouse)));
+  // the table, the cards and "Habis" all look at the same products: the ones that pass the category and search filters
+  const inCategory = categoryId
+    ? new Set((await Product.distinct('_id', { site, deleted: false, productCategory: categoryId })).map(String))
+    : null;
+  const needle = q ? String(q).toLowerCase() : null;
+  const matches = (id, name, sku) =>
+    (!inCategory || inCategory.has(String(id))) && (!needle || `${name} ${sku || ''}`.toLowerCase().includes(needle));
+  const rows = buildBalanceRows(trackedBalances, products).filter((r) => matches(r.id, r.name, r.sku));
+  const scoped = tracked.filter((p) => {
+    const info = products.get(String(p._id));
+    return matches(p._id, info.name, info.sku);
+  });
+  const holding = new Set(trackedBalances.filter((b) => b.quantity > 0).map((b) => String(b.warehouse)));
   const columns = warehouses
     .filter((w) => w.isActive || holding.has(String(w._id)))
     .map((w) => ({ id: String(w._id), code: w.code, name: w.name, isActive: w.isActive, isDefault: w.isDefault }));
 
-  const below = productsBelowMin(siteBalances, mins);
-  const stocked = new Set(siteBalances.filter((b) => b.quantity > 0).map((b) => String(b.product)));
-  const totalValue = balances.reduce((sum, b) => sum + b.value, 0);
+  const scopedIds = new Set(scoped.map((p) => String(p._id)));
+  const below = productsBelowMin(
+    trackedBalances,
+    mins.filter((m) => scopedIds.has(String(m.product)) && (!warehouse || String(m.warehouse) === String(warehouse)))
+  );
+  const stocked = new Set(trackedBalances.filter((b) => b.quantity > 0).map((b) => String(b.product)));
+  const totalValue = rows.reduce((sum, r) => sum + r.value, 0);
   const reconciliation = await getReconciliation(site, siteBalances, tracked, asOf, precision);
 
   return {
@@ -202,9 +206,9 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
     })),
     summary: {
       inventoryValue: roundMoney(totalValue, precision),
-      trackedProducts: tracked.length,
+      trackedProducts: scoped.length,
       belowMinCount: below.size,
-      emptyCount: tracked.filter((p) => !stocked.has(String(p._id))).length,
+      emptyCount: scoped.filter((p) => !stocked.has(String(p._id))).length,
     },
     reconciliation,
   };
@@ -213,8 +217,12 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
 /** Document number of the documents that moved stock, by `sourceType`. */
 const loadDocumentNumbers = async (site, movements) => {
   const idsOf = (type) => [...new Set(movements.filter((m) => m.sourceType === type).map((m) => String(m.sourceId)))];
-  const [receipts, transfers, opnames] = await Promise.all([
+  const [receipts, purchaseReturns, transfers, opnames] = await Promise.all([
     GoodsReceipt.find({ _id: { $in: idsOf(STOCK_SOURCE.RECEIPT) }, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber')
+      .lean(),
+    PurchaseReturn.find({ _id: { $in: idsOf(STOCK_SOURCE.PURCHASE_RETURN) }, site })
       .setOptions({ autopopulate: false })
       .select('transactionNumber')
       .lean(),
@@ -226,7 +234,9 @@ const loadDocumentNumbers = async (site, movements) => {
       .lean(),
   ]);
   const opnameNumbers = opnames.map((o) => ({ _id: o._id, transactionNumber: o.number }));
-  return new Map([...receipts, ...transfers, ...opnameNumbers].map((d) => [String(d._id), d.transactionNumber]));
+  return new Map(
+    [...receipts, ...purchaseReturns, ...transfers, ...opnameNumbers].map((d) => [String(d._id), d.transactionNumber])
+  );
 };
 
 const roundBreakdown = (b, precision) => ({
@@ -235,15 +245,16 @@ const roundBreakdown = (b, precision) => ({
   vat: roundMoney(b.vat || 0, precision),
 });
 
-/**
- * The "Riwayat mutasi" tab, newest first. Quantities in and out are totalled only when one product is chosen:
- * quantities of different products have different units.
- * @param {string} site
-/** Ids of the documents (receipts, transfers, opnames) whose number contains the text. */
+/** Ids of the documents (receipts, returns, transfers, opnames) whose number contains the text. */
 const sourceIdsOfDocuments = async (site, text) => {
   const number = { $regex: escapeRegex(text), $options: 'i' };
-  const [receipts, transfers, opnames] = await Promise.all([
+  const [receipts, purchaseReturns, transfers, opnames] = await Promise.all([
     GoodsReceipt.find({ site, transactionNumber: number })
+      .setOptions({ autopopulate: false })
+      .select('_id')
+      .limit(500)
+      .lean(),
+    PurchaseReturn.find({ site, transactionNumber: number })
       .setOptions({ autopopulate: false })
       .select('_id')
       .limit(500)
@@ -251,7 +262,7 @@ const sourceIdsOfDocuments = async (site, text) => {
     StockTransfer.find({ site, transactionNumber: number }).select('_id').limit(500).lean(),
     StockOpname.find({ site, number }).select('_id').limit(500).lean(),
   ]);
-  return [...receipts, ...transfers, ...opnames].map((d) => d._id);
+  return [...receipts, ...purchaseReturns, ...transfers, ...opnames].map((d) => d._id);
 };
 
 /**

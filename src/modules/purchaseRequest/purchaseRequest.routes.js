@@ -29,12 +29,25 @@ const order = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.CREATE)];
 const decide = [auth(), menuAccess(MENU.PURCHASE_APPROVAL_PROC, ACCESS_METHOD.UPDATE)];
 // request and IOM files by the requester, quotation files by procurement
 const attach = [auth(), menuAccess.any([MENU.PURCHASE_FPPBJ, MENU.PURCHASE], ACCESS_METHOD.UPDATE)];
+const readProcurement = [
+  auth(),
+  menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PROC, MENU.PURCHASE_FPPBJ_VERIFY], ACCESS_METHOD.READ),
+];
 
 router
   .route('/')
   .post(...create, validate(validation.createPurchaseRequest), controller.createPurchaseRequest)
   .get(...read, validate(validation.getPurchaseRequests), controller.getPurchaseRequests);
 
+router.get('/:requestId/print', ...read, validate(validation.getPurchaseRequest), controller.printPurchaseRequest);
+router.get(
+  '/:requestId/procurement/print',
+  ...readProcurement,
+  validate(validation.getPurchaseRequest),
+  controller.printPurchaseProcurement
+);
+// log of the actions (ajukan, verifikasi, kembalikan, setuju, tolak, batal) with role, step, time and note
+router.get('/:requestId/activity', ...read, validate(validation.getPurchaseRequest), controller.getPurchaseRequestActivity);
 router
   .route('/:requestId')
   .get(...read, validate(validation.getPurchaseRequest), controller.getPurchaseRequest)

@@ -4,6 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const saleService = require('./sale.service');
 const recurringService = require('./saleRecurring.service');
 const report = require('./sale.report');
+const saleOverview = require('./saleOverview.service');
 const { API_ACTOR } = require('../../constant/actor');
 const { SALE_STATUS } = require('./sale.constant');
 
@@ -227,11 +228,25 @@ module.exports.sendSale = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Sale sent successfully', { ...sale.toJSON(), ...emailResult });
 });
 
+module.exports.sendInvoiceReminder = catchAsync(async (req, res) => {
+  const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
+  const { recipients } = await saleService.sendInvoiceReminder(req.params.saleId, req.site.id, performedBy, req.body);
+  return ApiResponse.success(res, httpStatus.OK, 'Pengingat pembayaran berhasil dikirim', {
+    sent: true,
+    recipientCount: recipients.length,
+  });
+});
+
 module.exports.getReceivableSummary = catchAsync(async (req, res) => {
   const siteId = req.query.siteId || req.site.id;
   const { startDate, endDate } = req.query;
   const summary = await saleService.getReceivableSummary(siteId, { startDate, endDate });
   return ApiResponse.success(res, httpStatus.OK, 'Get receivable summary success', summary);
+});
+
+module.exports.getSaleOverview = catchAsync(async (req, res) => {
+  const overview = await saleOverview.getSaleOverview(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Ringkasan penjualan berhasil diambil', overview);
 });
 
 module.exports.getStatusCounts = catchAsync(async (req, res) => {

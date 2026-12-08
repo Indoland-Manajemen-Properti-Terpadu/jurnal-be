@@ -2,12 +2,15 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
+const { approvalFields } = require('../approval/approval.fields');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { PO_STATUS } = require('./purchaseOrder.constant');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
 const orderItemSchema = mongoose.Schema({
+  reorderSourceItem: { type: mongoose.Schema.Types.ObjectId },
+  previousUnitPrice: { type: Number, min: 0 },
   // the request item this line came from (null for the shipping line)
   requestItem: { type: mongoose.Schema.Types.ObjectId, default: null },
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
@@ -34,8 +37,8 @@ const orderItemSchema = mongoose.Schema({
     percent: { type: Number },
     periodFrom: { type: Date },
     periodTo: { type: Date },
-    // retention: billed after these maintenance months
-    dueAfterMonths: { type: Number },
+    // the part of the retention this termin holds back (Cr Hutang Retensi); released after the maintenance months
+    retentionAmount: { type: Number, default: 0, min: 0 },
   },
   // billed without a receipt even when the order has receipts (down payment line, shipping)
   billOnly: { type: Boolean, default: false },
@@ -50,6 +53,22 @@ const orderItemSchema = mongoose.Schema({
   clearedQty: { type: Number, default: 0, min: 0 },
 });
 
+const advanceCancellationSchema = mongoose.Schema(
+  {
+    status: { type: String, enum: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED'], default: 'PENDING_APPROVAL' },
+    requestedAt: { type: Date },
+    createdBy: userRef,
+    canceledAt: { type: Date },
+    canceledBy: userRef,
+    reason: { type: String, trim: true },
+    originalPaymentTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentTerm', autopopulate: false },
+    originalTermSnapshot: { type: termSnapshotSchema },
+    originalItems: { type: [orderItemSchema], default: [] },
+    ...approvalFields,
+  },
+  { _id: false }
+);
+
 /** Purchase order (PO) or work order (SPK) made from an approved procurement. */
 const purchaseOrderSchema = mongoose.Schema(
   {
@@ -60,6 +79,22 @@ const purchaseOrderSchema = mongoose.Schema(
     expectedDate: { type: Date },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
     purchaseRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseRequest', required: true, autopopulate: false },
+    ...approvalFields,
+    reorder: {
+      type: new mongoose.Schema(
+        {
+          sourceOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', required: true },
+          note: { type: String, trim: true, default: '' },
+          sourceTotal: { type: Number, required: true },
+          priceIncreased: { type: Boolean, required: true },
+          totalIncreased: { type: Boolean, required: true },
+          idempotencyKey: { type: String, required: true },
+          submissionHash: { type: String, required: true },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     // the quotation of the procurement it was made from
     quote: { type: mongoose.Schema.Types.ObjectId, default: null },
     // every item is a service: a work order (SPK), received with a BAPP
@@ -91,7 +126,30 @@ const purchaseOrderSchema = mongoose.Schema(
     finalAmount: { type: Number, default: 0 },
     // down payment of the term (percent of the total)
     advanceAmount: { type: Number, default: 0 },
-    status: { type: String, enum: Object.values(PO_STATUS), default: PO_STATUS.DRAFT },
+    // The original contract and lines remain available for audit after cancelling an unbilled DP.
+    advanceCancellation: { type: advanceCancellationSchema, default: null },
+    // faktur DP: what verified DP bills debited to Uang Muka Pembelian, and how much of it receipts moved to the cost
+    advancePostedAmount: { type: Number, default: 0 },
+    advanceRecognizedAmount: { type: Number, default: 0 },
+    // retention (retensi): every termin bill holds back its share (Cr Hutang Retensi) until the maintenance months
+    // after the last termin was paid; a release document then pays it out (see `purchase.retention.js`)
+    retention: {
+      percent: { type: Number, default: 0 },
+      maintenanceMonths: { type: Number, default: 0 },
+      maintenanceDuration: { type: Number, default: null },
+      maintenanceUnit: { type: String, enum: ['day', 'month', 'year', null], default: null },
+      // what the termin lines of the order hold back in all
+      totalAmount: { type: Number, default: 0 },
+      // held by verified termin bills / paid out by verified release documents
+      heldAmount: { type: Number, default: 0 },
+      releasedAmount: { type: Number, default: 0 },
+      // PPh withheld by the termin bills and the base of it: the release is withheld at the same rate
+      withheldWithholding: { type: Number, default: 0 },
+      withholdingBase: { type: Number, default: 0 },
+      // the day the last termin bill was paid: the maintenance months count from it
+      maintenanceFrom: { type: Date, default: null },
+    },
+    status: { type: String, enum: Object.values(PO_STATUS), default: PO_STATUS.WAITING_RECEIPT },
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     // sent to the vendor by email (with the PDF): when, by whom, to which addresses and with which note
@@ -116,6 +174,12 @@ purchaseOrderSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseOrderSchema.index({ site: 1, status: 1, transactionDate: -1 });
 purchaseOrderSchema.index({ site: 1, vendor: 1 });
 purchaseOrderSchema.index({ site: 1, purchaseRequest: 1 });
+purchaseOrderSchema.index({ site: 1, 'reorder.sourceOrder': 1, status: 1 });
+
+purchaseOrderSchema.index(
+  { site: 1, 'reorder.sourceOrder': 1, 'reorder.idempotencyKey': 1 },
+  { unique: true, partialFilterExpression: { 'reorder.idempotencyKey': { $type: 'string' } } }
+);
 
 purchaseOrderSchema.plugin(toJSON);
 purchaseOrderSchema.plugin(paginate);

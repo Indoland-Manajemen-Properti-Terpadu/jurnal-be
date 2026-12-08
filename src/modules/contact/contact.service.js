@@ -27,6 +27,7 @@ const {
   findCategoryViolations,
   normalizeIdentityNumber,
   getIdentityError,
+  normalizeBankAccounts,
   resolvePaymentTermDays,
   findDuplicateDisplayNames,
   displayNameMatcher,
@@ -322,6 +323,14 @@ const assertUniqueDisplayName = async (siteObjectId, displayName, excludeId = nu
 const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
   const siteObjectId = toObjectId(siteId, 'siteId');
   const { existing = null } = options;
+  let bankAccounts;
+  try {
+    bankAccounts = normalizeBankAccounts(
+      payload.bankAccounts === undefined ? existing?.bankAccounts || [] : payload.bankAccounts
+    );
+  } catch (error) {
+    throw new ApiError(httpStatus.BAD_REQUEST, error.message, [{ field: error.field, message: error.message }]);
+  }
 
   if (payload.identity) {
     const identity = { ...payload.identity, number: normalizeIdentityNumber(payload.identity.number) };
@@ -370,7 +379,7 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
     contactType: Array.isArray(payload.contactType) ? payload.contactType : splitByComma(payload.contactType),
     contactGroups,
     emails: Array.isArray(payload.emails) ? payload.emails.filter(Boolean) : payload.emails,
-    bankAccounts: Array.isArray(payload.bankAccounts) ? payload.bankAccounts : [],
+    bankAccounts,
     addresses,
     mappingAccount,
   };
@@ -396,7 +405,7 @@ const createTemplateWorkbook = (contactGroupNames = [], paymentTermNames = [], d
   templateSheet.mergeCells(2, 1, 2, lastColumn);
   const subtitleCell = templateSheet.getCell(2, 1);
   subtitleCell.value =
-    'Columns with (*) are mandatory (Display Name, Contact Type, Emails). Province, City, Bank Name and Default Payment Term use dropdowns. See the "Reference & Options Guide" sheet for details.';
+    'Columns with (*) are mandatory (Display Name, Contact Type, Emails). If a bank account is entered, Bank Name, Bank Account Holder and Bank Account Number are all required. Province, City, Bank Name and Default Payment Term use dropdowns. See the "Reference & Options Guide" sheet for details.';
   subtitleCell.font = { name: 'Calibri', italic: true, size: 10, color: { argb: 'FF64748B' } };
   subtitleCell.alignment = { horizontal: 'left', vertical: 'middle' };
   templateSheet.getRow(2).height = 20;
@@ -1372,6 +1381,7 @@ module.exports.importContacts = async (file, siteId) => {
           if (bank) row.bankAccounts[0].bankName = bank;
           else addError('Bank Name', `Bank Name "${bankName}" tidak ada di daftar bank`);
         }
+        const bankAccounts = check('Bank Name', () => normalizeBankAccounts(row.bankAccounts));
 
         const accountCodes = { arAccount: row.mappingAccount.arAccountCode, apAccount: row.mappingAccount.apAccountCode };
         CONTACT_ACCOUNT_RULES.forEach((rule) => {
@@ -1400,9 +1410,7 @@ module.exports.importContacts = async (file, siteId) => {
               contactType: contactTypes,
               identity,
               emails: emailList,
-              bankAccounts: row.bankAccounts.filter(
-                (bank) => bank.bankName || bank.branch || bank.accountHolder || bank.accountNumber
-              ),
+              bankAccounts,
               mappingAccount,
             },
             parsedSiteId,

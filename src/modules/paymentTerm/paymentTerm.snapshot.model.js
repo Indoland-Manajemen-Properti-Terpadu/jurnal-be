@@ -1,5 +1,12 @@
 const mongoose = require('mongoose');
-const { APPLIES_TO, ADVANCE_TYPE, BILLING_SPLIT, DUE_BASIS, PERIOD_UNIT } = require('./paymentTerm.constant');
+const {
+  APPLIES_TO,
+  ADVANCE_TYPE,
+  BILLING_SPLIT,
+  DUE_BASIS,
+  PERIOD_UNIT,
+  MAINTENANCE_UNIT,
+} = require('./paymentTerm.constant');
 
 /**
  * The copy of a payment term kept on a quotation, a purchase order and a bill (see `snapshotOf`), so later
@@ -24,6 +31,8 @@ const termSnapshotSchema = mongoose.Schema(
     periods: { type: Number, default: null },
     retentionPercent: { type: Number, default: 0 },
     maintenanceMonths: { type: Number, default: 0 },
+    maintenanceDuration: { type: Number, default: null },
+    maintenanceUnit: { type: String, enum: [...Object.values(MAINTENANCE_UNIT), null], default: null },
   },
   { _id: false }
 );

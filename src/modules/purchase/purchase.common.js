@@ -10,14 +10,23 @@ const settingService = require('../setting/setting.service');
 const { Account } = require('../account/account.model');
 const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
 const { calculatePurchaseTotals } = require('./purchase.calc');
+const { uniqueIds, applyTaxRates } = require('./purchase.references');
 const { approvalView } = require('../approval/approval.engine');
-
-const uniqueIds = (ids) => [...new Set(ids.filter(Boolean).map(String))];
 
 /** Throw 400 unless the document is in one of `allowed` statuses. */
 const assertStatus = (doc, allowed, message) => {
   if (!allowed.includes(doc.status)) {
     throw new ApiError(httpStatus.BAD_REQUEST, message || `Dokumen berstatus ${doc.status} dan tidak bisa diproses`);
+  }
+};
+
+/**
+ * Refuse a step while the form misses required fields (`purchase.required.js`): 400 with every message, and `data`
+ * holding the `[{ field, message }]` list so the screen can mark each field.
+ */
+const assertComplete = (errors, prefix = 'Lengkapi data terlebih dahulu') => {
+  if (errors.length > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `${prefix}: ${errors.map((e) => e.message).join('; ')}`, errors);
   }
 };
 
@@ -97,8 +106,8 @@ const assertPeriodOpen = async (date, site) => {
 };
 
 /** Whether separation of duties is switched on (Settings > General); off by default. */
-const getSegregationOfDuties = async (site) => {
-  const setting = await settingService.getGeneralSetting(site);
+const getSegregationOfDuties = async (site, options) => {
+  const setting = await settingService.getGeneralSetting(site, options);
   return !!(setting && setting.purchaseSegregationOfDuties);
 };
 
@@ -125,8 +134,7 @@ const withTaxRates = async (items, site) => {
   const taxIds = uniqueIds(items.map((i) => i.tax));
   const taxes = taxIds.length > 0 ? await Tax.find({ _id: { $in: taxIds }, site }) : [];
   if (taxes.length !== taxIds.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada pajak yang tidak ditemukan');
-  const rateOf = new Map(taxes.map((t) => [String(t._id), t.rate]));
-  return items.map((item) => ({ ...item, taxRate: item.tax ? rateOf.get(String(item.tax)) : 0 }));
+  return applyTaxRates(items, taxes);
 };
 
 /**
@@ -172,6 +180,7 @@ module.exports = {
   getMappedAccount,
   priceDocument,
   assertStatus,
+  assertComplete,
   getSupplier,
   assertItemReferences,
   uploadAttachments,

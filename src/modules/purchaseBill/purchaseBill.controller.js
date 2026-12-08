@@ -3,7 +3,10 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseBill.service');
 const report = require('./purchaseBill.report');
+const release = require('./purchaseBill.release');
 const credit = require('./purchaseBill.credit');
+const expenseService = require('./purchaseBill.expense.service');
+const { printPurchaseBill } = require('../purchase/purchase.print');
 
 module.exports.createPurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.createPurchaseBill(req.body, req.site.id, req.user);
@@ -51,6 +54,16 @@ module.exports.verifyPurchaseBill = catchAsync(async (req, res) => {
     res,
     httpStatus.OK,
     'Faktur vendor berhasil diverifikasi dan dijurnal',
+    await service.toView(doc, req.site.id)
+  );
+});
+
+module.exports.reclassifyInventoryPriceVariance = catchAsync(async (req, res) => {
+  const doc = await service.reclassifyInventoryPriceVariance(req.params.billId, req.site.id, req.user);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Selisih harga faktur direklasifikasi; pembayaran tidak berubah',
     await service.toView(doc, req.site.id)
   );
 });
@@ -108,4 +121,105 @@ module.exports.unapplyCredit = catchAsync(async (req, res) => {
     'Alokasi kredit vendor berhasil dibatalkan',
     await service.toView(doc, req.site.id)
   );
+});
+
+module.exports.printPurchaseBill = catchAsync(async (req, res) => {
+  const { buffer, filename } = await printPurchaseBill(req.params.billId, req.site.id);
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename=${filename}`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
+});
+
+module.exports.previewRetentionRelease = catchAsync(async (req, res) => {
+  const { order, state, ...preview } = await release.previewRetentionRelease(req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau pelepasan retensi', {
+    purchaseOrder: { id: order.id, transactionNumber: order.transactionNumber },
+    state,
+    ...preview,
+  });
+});
+
+module.exports.createRetentionRelease = catchAsync(async (req, res) => {
+  const doc = await release.createRetentionRelease(req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Retensi berhasil dilepas', await service.toView(doc, req.site.id));
+});
+
+module.exports.getRetentionPayables = catchAsync(async (req, res) => {
+  const result = await release.getRetentionPayables(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Hutang retensi berhasil diambil', result);
+});
+
+module.exports.getRetentionTasks = catchAsync(async (req, res) => {
+  const result = await release.getRetentionTasks(req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Tugas retensi berhasil diambil', result);
+});
+
+const expenseView = async (doc, req) => expenseService.getExpense(doc._id, req.site.id, req.user);
+
+module.exports.getExpenses = catchAsync(async (req, res) => {
+  const result = await expenseService.getExpenses(req.site.id, req.query, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Daftar biaya berhasil diambil', result);
+});
+
+module.exports.createExpenseDraft = catchAsync(async (req, res) => {
+  const doc = await expenseService.createExpenseDraft(req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Draf biaya berhasil disimpan', await expenseView(doc, req));
+});
+
+module.exports.getExpense = catchAsync(async (req, res) => {
+  const doc = await expenseService.getExpense(req.params.expenseId, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Detail biaya berhasil diambil', doc);
+});
+
+module.exports.updateExpenseDraft = catchAsync(async (req, res) => {
+  const doc = await expenseService.updateExpenseDraft(req.params.expenseId, req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Draf biaya berhasil diubah', await expenseView(doc, req));
+});
+
+module.exports.submitExpense = catchAsync(async (req, res) => {
+  const doc = await expenseService.submitExpense(req.params.expenseId, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Biaya berhasil diajukan untuk verifikasi', await expenseView(doc, req));
+});
+
+module.exports.previewExpenseDraft = catchAsync(async (req, res) => {
+  const result = await expenseService.previewExpenseDraft(req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau perhitungan biaya', result);
+});
+
+module.exports.previewExpenseVerification = catchAsync(async (req, res) => {
+  const result = await expenseService.previewExpenseVerification(req.params.expenseId, req.body, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau perhitungan biaya', result);
+});
+
+module.exports.verifyExpense = catchAsync(async (req, res) => {
+  const doc = await expenseService.verifyExpense(req.params.expenseId, req.body, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Biaya berhasil diverifikasi', await expenseView(doc, req));
+});
+
+module.exports.returnExpense = catchAsync(async (req, res) => {
+  const doc = await expenseService.returnExpense(req.params.expenseId, req.body.reason, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Biaya dikembalikan ke pengaju', await expenseView(doc, req));
+});
+
+module.exports.approveExpense = catchAsync(async (req, res) => {
+  const doc = await expenseService.approveExpense(req.params.expenseId, req.body.note, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Persetujuan biaya berhasil dicatat', await expenseView(doc, req));
+});
+
+module.exports.rejectExpense = catchAsync(async (req, res) => {
+  const doc = await expenseService.rejectExpense(req.params.expenseId, req.body.reason, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Biaya ditolak', await expenseView(doc, req));
+});
+
+module.exports.cancelExpense = catchAsync(async (req, res) => {
+  const doc = await expenseService.voidExpense(req.params.expenseId, req.body.reason, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Biaya berhasil dibatalkan', await expenseView(doc, req));
+});
+
+module.exports.uploadExpenseAttachments = catchAsync(async (req, res) => {
+  const doc = await expenseService.addExpenseAttachments(req.params.expenseId, req.files, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Bukti biaya berhasil diunggah', await expenseView(doc, req));
 });

@@ -154,6 +154,42 @@ describe('receipt journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
+  test('moves the share of the faktur DP from Uang Muka Pembelian to the cost', () => {
+    const lines = buildReceiptJournalLines({
+      items: [{ account: 'EXP', amount: 17500000 + 7500000 }],
+      accrualAccount: 'ACCR',
+      advance: { account: 'ADV', amount: 7500000 },
+      description: 'BAPP',
+    });
+    expect(line(lines, 'EXP')).toMatchObject({ debit: 25000000, credit: 0 });
+    expect(line(lines, 'ACCR')).toMatchObject({ debit: 0, credit: 17500000 });
+    expect(line(lines, 'ADV')).toMatchObject({ debit: 0, credit: 7500000 });
+    expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
+  });
+
+  test('a fully prepaid receipt recognizes cost without an unbilled payable', () => {
+    const lines = buildReceiptJournalLines({
+      items: [{ account: 'INV', amount: 100000 }],
+      accrualAccount: null,
+      advance: { account: 'ADV', amount: 100000 },
+      description: 'FPB',
+    });
+    expect(line(lines, 'INV')).toMatchObject({ debit: 100000, credit: 0 });
+    expect(line(lines, 'ADV')).toMatchObject({ debit: 0, credit: 100000 });
+    expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
+    expect(lines).toHaveLength(2);
+  });
+
+  test('a DP share needs its account and cannot exceed what is debited', () => {
+    const items = [{ account: 'EXP', amount: 100 }];
+    expect(() =>
+      buildReceiptJournalLines({ items, accrualAccount: 'ACCR', advance: { account: null, amount: 10 }, description: 'x' })
+    ).toThrow('uang muka');
+    expect(() =>
+      buildReceiptJournalLines({ items, accrualAccount: 'ACCR', advance: { account: 'ADV', amount: 101 }, description: 'x' })
+    ).toThrow('melebihi');
+  });
+
   test('makes no journal when nothing is accrued', () => {
     expect(
       buildReceiptJournalLines({ items: [{ account: 'EXP', amount: 0 }], accrualAccount: null, description: 'x' })
@@ -219,7 +255,7 @@ describe('payment journal', () => {
     expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
   });
 
-  test('the bank fee is an expense and the bank pays the amount plus the fee', () => {
+  test('ignores a legacy fee when constructing the voucher journal', () => {
     const lines = buildPaymentJournalLines({
       payables: [{ account: 'AP', amount: 100000 }],
       depositAccount: 'BANK',
@@ -227,9 +263,16 @@ describe('payment journal', () => {
       feeAmount: 2500,
       description: 'Bayar',
     });
-    expect(line(lines, 'FEE')).toMatchObject({ debit: 2500, credit: 0 });
-    expect(line(lines, 'BANK')).toMatchObject({ debit: 0, credit: 102500 });
-    expect(sum(lines, 'debit')).toBe(sum(lines, 'credit'));
+    expect(lines).toHaveLength(2);
+    expect(line(lines, 'BANK')).toMatchObject({ debit: 0, credit: 100000 });
+  });
+
+  test('accepts but strips the legacy adminFee request field', () => {
+    // eslint-disable-next-line global-require
+    const { payPurchasePayment } = require('../../../src/modules/purchasePayment/purchasePayment.validations');
+    const { error, value } = payPurchasePayment.body.validate({ adminFee: 2500 });
+    expect(error).toBeUndefined();
+    expect(value).not.toHaveProperty('adminFee');
   });
 });
 

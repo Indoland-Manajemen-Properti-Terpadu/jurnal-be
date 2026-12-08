@@ -1,5 +1,7 @@
 const moment = require('moment');
 
+const { getModuleFilter } = require('./journal.source');
+
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const toDate = (value, edge) => moment(value)[edge === 'end' ? 'endOf' : 'startOf']('day').toDate();
@@ -14,6 +16,7 @@ const toDate = (value, edge) => moment(value)[edge === 'end' ? 'endOf' : 'startO
  * @param {String|String[]} [params.status] - ACTIVE | VOID | REVERSAL
  * @param {String} [params.transactionType] - one of TRANSACTION_TYPES (journal.constant.js)
  * @param {String} [params.source] - `manual` (sourceType empty) or `system` (created by another module)
+ * @param {String|String[]} [params.modules] - one or more of MODULE_KEYS (journal.source.js)
  * @param {String[]} [params.tags]
  * @param {String} [params.search] - matches transaction number and notes
  * @param {Array} [params.detailIds] - journal detail ids that match the account filter
@@ -27,6 +30,7 @@ const buildJournalListFilter = ({
   status,
   transactionType,
   source,
+  modules,
   tags,
   search,
   detailIds,
@@ -47,6 +51,9 @@ const buildJournalListFilter = ({
   if (source === 'manual') and.push({ $or: [{ sourceType: null }, { sourceType: '' }] });
   if (source === 'system') and.push({ sourceType: { $nin: [null, ''] } });
 
+  const moduleFilters = modules ? [].concat(modules).map(getModuleFilter).filter(Boolean) : [];
+  if (moduleFilters.length) and.push({ $or: moduleFilters });
+
   if (tags && tags.length) filter.tags = { $in: tags };
 
   if (detailIds) and.push({ transactionDetail: { $in: detailIds } });
@@ -57,7 +64,9 @@ const buildJournalListFilter = ({
       { notes: { $regex: escapeRegex(keyword), $options: 'i' } },
       { referenceNumber: { $regex: escapeRegex(keyword), $options: 'i' } },
     ];
-    if (/^\d+$/.test(keyword)) or.push({ transactionNumber: Number(keyword) });
+    // `#17050` is how a journal number is shown
+    const numberText = keyword.replace(/^#/, '');
+    if (/^\d+$/.test(numberText)) or.push({ transactionNumber: Number(numberText) });
     if (searchDetailIds && searchDetailIds.length) or.push({ transactionDetail: { $in: searchDetailIds } });
     and.push({ $or: or });
   }

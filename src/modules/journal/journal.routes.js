@@ -72,6 +72,34 @@ router
   .route('/export/pdf')
   .get(accessMiddleware(validate(journalValidation.exportJournals), journalTransactionController.exportJournalsPdf).read);
 
+// General journal report (Laporan > Jurnal Umum): chronological journals with debit and credit lines, with exports
+router
+  .route('/general-journal')
+  .get(accessMiddleware(validate(journalValidation.getGeneralJournal), journalTransactionController.getGeneralJournal).read);
+router
+  .route('/general-journal/export/pdf')
+  .get(
+    accessMiddleware(validate(journalValidation.exportGeneralJournal), journalTransactionController.exportGeneralJournalPdf)
+      .read
+  );
+router
+  .route('/general-journal/export/xlsx')
+  .get(
+    accessMiddleware(validate(journalValidation.exportGeneralJournal), journalTransactionController.exportGeneralJournalXlsx)
+      .read
+  );
+router
+  .route('/general-journal/export/csv')
+  .get(
+    accessMiddleware(validate(journalValidation.exportGeneralJournal), journalTransactionController.exportGeneralJournalCsv)
+      .read
+  );
+router
+  .route('/general-journal/print')
+  .get(
+    accessMiddleware(validate(journalValidation.exportGeneralJournal), journalTransactionController.printGeneralJournal).read
+  );
+
 router
   .route('/external')
   .post(
@@ -123,12 +151,24 @@ router
   .route('/:journalId/void')
   .post(accessMiddleware(prefetchJournalDate, checkPeriodLock, journalTransactionController.voidJournalTransaction).delete);
 
+router.route('/template/download').get(accessMiddleware(journalTransactionController.downloadImportTemplate).read);
+
+router
+  .route('/import/preview')
+  .post(
+    accessMiddleware(
+      upload.single(FILE_UPLOAD_FIELD),
+      validate(journalValidation.importJournalFile),
+      journalTransactionController.previewJournalImport
+    ).create
+  );
+
 router
   .route('/import')
   .post(
     accessMiddleware(
       upload.single(FILE_UPLOAD_FIELD),
-      checkPeriodLock,
+      validate(journalValidation.importJournalFile),
       journalTransactionController.importJournalTransaction
     ).create
   );

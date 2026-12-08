@@ -1,13 +1,17 @@
 /**
  * Pure rules of the asset berita acara (no mongoose, so they can be unit tested).
  */
+const { isUnrestricted } = require('../../utils/permissionRights');
+
+/** Super Admin may sign each BA approval level, including a BA they submitted. API tokens never approve. */
+const decisionOptions = (actor) => ({ segregation: !(actor && !actor.isApiToken && isUnrestricted(actor)) });
 
 /** `BA/ASET/2026/11/0001`: the running number is per site and month. */
 const formatReportNumber = (year, month, seq) =>
   `BA/ASET/${year}/${String(month).padStart(2, '0')}/${String(seq).padStart(4, '0')}`;
 
 /**
- * Why an asset cannot get a berita acara, or null. Only an active asset can be written off, and only one report
+ * Why an asset cannot get a berita acara, or null. An active or fully depreciated asset can be written off; one report
  * may wait for approval per asset.
  * @param {Object|null} asset
  * @param {{hasOpenReport?: boolean}} [options]
@@ -15,13 +19,15 @@ const formatReportNumber = (year, month, seq) =>
  */
 const reportBlocker = (asset, { hasOpenReport = false } = {}) => {
   if (!asset) return 'Aset tidak ditemukan';
-  if (asset.status !== 'active') return 'Berita acara hanya bisa dibuat untuk aset yang aktif';
+  if (!['active', 'fully_depreciated'].includes(asset.status)) {
+    return 'Berita acara hanya bisa dibuat untuk aset yang aktif atau habis disusutkan';
+  }
   if (hasOpenReport) return 'Aset ini sudah punya berita acara yang menunggu persetujuan';
   return null;
 };
 
 /**
- * The problem with the date the incident happened, or null. The journal is booked on this date.
+ * The problem with the date the incident happened, or null. A closed period may move the journal to a later date.
  * @param {string} incidentDate - YYYY-MM-DD
  * @param {string} acquisitionDate - YYYY-MM-DD
  * @param {string} today - YYYY-MM-DD
@@ -51,13 +57,30 @@ const typeProblem = (type, { proceedsAmount = 0, proceedsAccount = null, bookVal
 };
 
 /**
- * Evidence is needed for every release except a lost asset: there is nothing to photograph, and a police report is
- * attached when there is one. At least one file is needed for the others.
+ * A lost asset must have a loss report; other evidence is optional.
  * @param {string} type
  * @param {number} fileCount - evidence files uploaded with the report
  * @returns {string|null}
  */
 const evidenceProblem = (type, fileCount) =>
-  type !== 'lost' && fileCount < 1 ? 'Bukti pendukung wajib dilampirkan (minimal satu berkas)' : null;
+  type === 'lost' && fileCount < 1 ? 'Lampirkan laporan kehilangan untuk aset yang hilang atau dicuri' : null;
 
-module.exports = { formatReportNumber, reportBlocker, incidentDateProblem, typeProblem, evidenceProblem };
+/** Each BA document mode has a different approval proof. */
+const approvalDocumentProblem = (source, { hasSignature = false, verifiedDocument = false } = {}) => {
+  if (source === 'UPLOADED') {
+    if (hasSignature) return 'Dokumen sendiri tidak perlu tanda tangan ulang di aplikasi';
+    if (!verifiedDocument) return 'Periksa tanda tangan dan kecocokan dokumen sebelum menyetujui';
+    return null;
+  }
+  return hasSignature ? null : 'Unggah tanda tangan untuk menyetujui berita acara';
+};
+
+module.exports = {
+  decisionOptions,
+  formatReportNumber,
+  reportBlocker,
+  incidentDateProblem,
+  typeProblem,
+  evidenceProblem,
+  approvalDocumentProblem,
+};

@@ -3,6 +3,7 @@ const {
   normalizePaymentTerm,
   buildSummary,
   optionAppliesTo,
+  isGoodsCompatibleTerm,
   SIMPLE_TERM_FILTER,
 } = require('../../../src/modules/paymentTerm/paymentTerm.rules');
 
@@ -76,6 +77,20 @@ const EXAMPLES = {
 };
 
 describe('normalizePaymentTerm', () => {
+  it('accepts day, month and year maintenance and keeps legacy months', () => {
+    const base = { hasRetention: true, defaultRetentionPercent: 5, defaultDueDays: 0 };
+    expect(ok({ ...base, defaultMaintenanceMonths: 3 })).toMatchObject({
+      defaultMaintenanceDuration: 3,
+      defaultMaintenanceUnit: 'month',
+      defaultMaintenanceMonths: 3,
+    });
+    expect(ok({ ...base, defaultMaintenanceDuration: 45, defaultMaintenanceUnit: 'day' })).toMatchObject({
+      defaultMaintenanceDuration: 45,
+      defaultMaintenanceUnit: 'day',
+      defaultMaintenanceMonths: null,
+    });
+    expect(errorsOf({ ...base, defaultMaintenanceDuration: 1, defaultMaintenanceUnit: 'week' })).toMatch(/Satuan/);
+  });
   it.each(Object.entries(EXAMPLES))('accepts the example term %s', (key, input) => {
     expect(normalizePaymentTerm(input).errors).toEqual([]);
   });
@@ -132,20 +147,31 @@ describe('normalizePaymentTerm', () => {
     expect(recurring.defaultInstallments).toBeNull();
   });
 
-  it('keeps advanceOutsideInstallments only for an advance with milestones', () => {
+  it('bills every down payment before its later bills', () => {
     expect(ok(EXAMPLES.dpProgress).advanceOutsideInstallments).toBe(true);
+    expect(ok({ ...EXAMPLES.dpProgress, advanceOutsideInstallments: false }).advanceOutsideInstallments).toBe(true);
     expect(ok({ ...EXAMPLES.progress, advanceOutsideInstallments: true }).advanceOutsideInstallments).toBe(false);
-    expect(ok({ ...EXAMPLES.dpSettle, advanceOutsideInstallments: true }).advanceOutsideInstallments).toBe(false);
+    expect(ok({ ...EXAMPLES.dpSettle, advanceOutsideInstallments: false }).advanceOutsideInstallments).toBe(true);
   });
 
-  it('allows retention only for milestones and requires its percent and months', () => {
+  it('allows retention for single billing and milestones, but not recurring bills', () => {
     expect(
       errorsOf({ ...EXAMPLES.recurring, hasRetention: true, defaultRetentionPercent: 5, defaultMaintenanceMonths: 3 })
-    ).toMatch(/Retensi hanya bisa/);
+    ).toMatch(/Retensi belum bisa/);
+    expect(errorsOf({ ...EXAMPLES.dp, hasRetention: true, defaultRetentionPercent: 5, defaultMaintenanceMonths: 0 })).toBe(
+      ''
+    );
     const errors = errorsOf({ ...EXAMPLES.progress, hasRetention: true });
     expect(errors).toMatch(/Persen retensi wajib/);
     expect(errors).toMatch(/Masa pemeliharaan wajib/);
     expect(errorsOf({ ...EXAMPLES.progressRetention, defaultRetentionPercent: 101 })).toMatch(/0 dan 100/);
+    expect(
+      buildSummary(ok({ ...EXAMPLES.dp, hasRetention: true, defaultRetentionPercent: 5, defaultMaintenanceMonths: 0 }))
+        .billingLabel
+    ).toBe('Sekali tagih + retensi 5% selama 0 bulan');
+    expect(
+      errorsOf({ ...EXAMPLES.dp, hasRetention: true, defaultRetentionPercent: 80, defaultMaintenanceMonths: 0 })
+    ).toMatch(/sisa pelunasan/);
   });
 
   it('clears retention values when there is no retention', () => {
@@ -207,6 +233,32 @@ describe('optionAppliesTo', () => {
     expect(optionAppliesTo('goods')).toEqual(['goods', 'both']);
     expect(optionAppliesTo('service')).toEqual(['service', 'both']);
     expect(optionAppliesTo()).toBeNull();
+  });
+});
+
+describe('goods payment terms', () => {
+  it('keeps single billing and DP plus settlement available for goods and mixed requests', () => {
+    expect(isGoodsCompatibleTerm(ok(EXAMPLES.cad))).toBe(true);
+    expect(isGoodsCompatibleTerm(ok(EXAMPLES.dp))).toBe(true);
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.dp, appliesTo: 'both' }))).toBe(true);
+    expect(isGoodsCompatibleTerm({ appliesTo: 'both' })).toBe(true);
+    expect(
+      isGoodsCompatibleTerm(
+        ok({
+          ...EXAMPLES.dp,
+          appliesTo: 'both',
+          hasRetention: true,
+          defaultRetentionPercent: 5,
+          defaultMaintenanceMonths: 0,
+        })
+      )
+    ).toBe(true);
+  });
+
+  it('rejects milestone and recurring terms that alter physical PO lines', () => {
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.progress, appliesTo: 'both' }))).toBe(false);
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.recurring, appliesTo: 'both' }))).toBe(false);
+    expect(isGoodsCompatibleTerm(ok(EXAMPLES.progressRetention))).toBe(false);
   });
 });
 

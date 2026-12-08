@@ -19,6 +19,9 @@ const SALE_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
 /** `NumberFormat.type` of stock documents. */
 const STOCK_NUMBER_TYPES = ['stockTransfer', 'stockOpname'];
 
+/** `NumberFormat.type` of expense (biaya) documents: the expense and the payment of an unpaid one. */
+const EXPENSE_NUMBER_TYPES = ['expense', 'expensePayment'];
+
 /**
  * Used when the site has no active number format for the type, e.g. `FPPBJ/2026/11/0001` (see `formatDefaultNumber`).
  */
@@ -32,11 +35,13 @@ const DEFAULT_NUMBER_PREFIX = {
   goodsReceipt: 'FPB',
   serviceAcceptance: 'BAPP',
   bill: 'FKT',
-  paymentRequest: 'PP',
+  paymentRequest: 'PR',
   paymentVoucher: 'PV',
   purchaseReturn: 'RB',
   stockTransfer: 'PDH',
   stockOpname: 'SO',
+  expense: 'EXP',
+  expensePayment: 'EXPPAY',
 };
 
 /** `sourceType` of the journals created by purchase documents. */
@@ -47,6 +52,7 @@ const JOURNAL_SOURCE = {
   ADVANCE: 'PURCHASE_ADVANCE',
   ADVANCE_APPLICATION: 'PURCHASE_ADVANCE_APPLICATION',
   BILL: 'PURCHASE_BILL',
+  BILL_VARIANCE_RECLASSIFICATION: 'PURCHASE_BILL_VARIANCE_RECLASSIFICATION',
   PAYMENT: 'PURCHASE_PAYMENT',
 };
 
@@ -54,6 +60,7 @@ module.exports = {
   PURCHASE_NUMBER_TYPES,
   SALE_NUMBER_TYPES,
   STOCK_NUMBER_TYPES,
+  EXPENSE_NUMBER_TYPES,
   DEFAULT_NUMBER_PREFIX,
   JOURNAL_SOURCE,
 };

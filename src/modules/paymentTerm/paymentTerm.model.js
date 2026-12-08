@@ -1,6 +1,13 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { APPLIES_TO, ADVANCE_TYPE, BILLING_SPLIT, DUE_BASIS, PERIOD_UNIT } = require('./paymentTerm.constant');
+const {
+  APPLIES_TO,
+  ADVANCE_TYPE,
+  BILLING_SPLIT,
+  DUE_BASIS,
+  PERIOD_UNIT,
+  MAINTENANCE_UNIT,
+} = require('./paymentTerm.constant');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false, default: null };
 
@@ -29,6 +36,8 @@ const paymentTermSchema = mongoose.Schema(
     defaultPeriods: { type: Number, min: 2, default: null },
     defaultRetentionPercent: { type: Number, min: 0, max: 100, default: null },
     defaultMaintenanceMonths: { type: Number, min: 0, default: null },
+    defaultMaintenanceDuration: { type: Number, min: 0, default: null },
+    defaultMaintenanceUnit: { type: String, enum: [...Object.values(MAINTENANCE_UNIT), null], default: null },
     // derived: hasDueTerm ? defaultDueDays : 0. Sales, purchase bills and contacts read it for the due date
     days: { type: Number, required: true, min: 0, default: 0 },
     isDefault: { type: Boolean, default: false },

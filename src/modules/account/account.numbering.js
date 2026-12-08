@@ -104,6 +104,14 @@ const resolveImportColumns = (headerRow) => {
  */
 const cellOf = (row, columns, key) => (columns[key] === undefined ? '' : row[columns[key]]);
 
+/** Numeric COA codes may use dashes (1-10001) or the existing compact form (110001). */
+const accountImportNumberError = (number) => {
+  const text = String(number || '').trim();
+  return text.length > 50 || !text.split('-').every((part) => /^\d+$/.test(part))
+    ? 'Format nomor akun tidak valid. Gunakan kode angka, misalnya 1-10001.'
+    : null;
+};
+
 module.exports = {
   CATEGORY_NUMBER_PREFIX,
   IMPORT_COLUMNS,
@@ -112,4 +120,5 @@ module.exports = {
   normalizeHeader,
   resolveImportColumns,
   cellOf,
+  accountImportNumberError,
 };

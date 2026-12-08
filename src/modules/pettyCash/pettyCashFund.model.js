@@ -48,10 +48,12 @@ const pettyCashFundSchema = mongoose.Schema(
     // empty on funds created before pockets existed: they only have the cash pocket (see `pocketsOf`)
     pockets: { type: [pocketSchema], default: [] },
     warningThresholdPct: { type: Number, default: 20, min: 1, max: 100 },
-    // vouchers with total >= threshold need approval before the cash is handed out; null = no approval
-    voucherApprovalThreshold: { type: Number, default: null, min: 0 },
-    // vouchers with total >= threshold need an attachment; null = never required
-    attachmentRequiredThreshold: { type: Number, default: null, min: 0 },
+    // vouchers with total >= threshold need approval before cash is handed out; 0 = all vouchers
+    voucherApprovalThreshold: { type: Number, default: 0, min: 0 },
+    // maximum combined vouchers for one beneficiary on one calendar day; null uses the pagu
+    voucherDailyRecipientLimit: { type: Number, default: null, min: 0.01 },
+    // vouchers with total >= threshold need an attachment; 0 = all vouchers
+    attachmentRequiredThreshold: { type: Number, default: 0, min: 0 },
     requireCountBeforeReimbursement: { type: Boolean, default: true },
     requireWitness: { type: Boolean, default: true },
     // small organisations: let one person hold several roles (every use is written to the audit log)

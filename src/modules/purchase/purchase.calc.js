@@ -71,8 +71,10 @@ const proportionalAmount = (amount, quantity, qtySoFar, precision = 2) =>
  * @param {number} [data.freightAmount] - freight (ongkir) the vendor charges for the whole document. It is shared over the
  *   items in proportion to their base after discount (DPP), adds to the total (the vendor is owed it) and is not taxed
  * @param {number} [precision=2] - decimal places
+ * Each item may carry `retentionAmount` (what its termin holds back): it lowers what is owed now (`finalAmount`) and
+ * the base of the withholding, not the tax.
  * @returns {{items: Array, subtotal: number, taxAmount: number, discountAmount: number, freightAmount: number,
- *   total: number, withholdingAmount: number, finalAmount: number}}
+ *   total: number, retentionAmount: number, withholdingAmount: number, finalAmount: number}}
  */
 const calculatePurchaseTotals = (data, precision = 2) => {
   const { items, isPriceIncludeTax, discountType, discountValue, withholdingType, withholdingValue } = data;
@@ -114,6 +116,7 @@ const calculatePurchaseTotals = (data, precision = 2) => {
       discountAmount: shares[index],
       freightAmount: freightShares[index],
       taxAmount: tax,
+      retentionAmount: Math.max(0, Number(line.item.retentionAmount) || 0),
     };
   });
   taxAmount = round(taxAmount, precision);
@@ -123,9 +126,21 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     precision
   );
   const total = round(subtotal - discountAmount + taxAmount + freightAmount, precision);
-  const withholdingBase = round(subtotal - discountAmount, precision);
-  const withholdingAmount = Math.min(amountOf(withholdingType, withholdingValue, withholdingBase, precision), total);
-  const finalAmount = round(total - withholdingAmount, precision);
+  // retention (retensi): held back from what is paid now and released later, with its own PPh then. The PPh of this
+  // document is worked out on what is left of the base after it.
+  const retentionAmount = Math.min(
+    round(
+      calculatedItems.reduce((sum, i) => sum + i.retentionAmount, 0),
+      precision
+    ),
+    round(subtotal - discountAmount, precision)
+  );
+  const withholdingBase = round(subtotal - discountAmount - retentionAmount, precision);
+  const withholdingAmount = Math.min(
+    amountOf(withholdingType, withholdingValue, withholdingBase, precision),
+    round(total - retentionAmount, precision)
+  );
+  const finalAmount = round(total - retentionAmount - withholdingAmount, precision);
 
   return {
     items: calculatedItems,
@@ -134,6 +149,7 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     discountAmount,
     freightAmount,
     total,
+    retentionAmount,
     withholdingAmount,
     finalAmount,
   };

@@ -27,7 +27,10 @@ const ApiError = require('../../utils/ApiError');
 const { AccountDraft } = require('./accountDraft.model');
 const { AccountDraftLog } = require('./accountDraftLog.model');
 const { accountMap } = require('../../utils/arrayMap');
-const { removeFile } = require('../../utils/multer');
+const { removeFile, readFile } = require('../../utils/multer');
+const { fingerprint, signPreview, verifyPreview, invalidateDependentAccounts } = require('../dataImport/import.preview');
+const importBatchService = require('../dataImport/importBatch.service');
+const config = require('../../config/config');
 const categoryAccountService = require('../categoryAccount/categoryAccount.service'); // temporary
 const accountList = require('../../models/migrations/account_migrations_data.json');
 const journal = require('../journal');
@@ -42,10 +45,16 @@ const { AccountMapping } = require('../setting/setting.model');
 const { Tax } = require('../tax/tax.model');
 const { TAX_ACCOUNT_TYPES, FORBIDDEN_TAX_ACCOUNT_CATEGORIES, isSuggestedTaxCategory } = require('../tax/tax.rules');
 const { findReferencesTo, describeReferences } = require('./account.references');
-const { accountNumberCategoryError, resolveImportColumns, cellOf } = require('./account.numbering');
+const {
+  accountNumberCategoryError,
+  accountImportNumberError,
+  resolveImportColumns,
+  cellOf,
+} = require('./account.numbering');
 const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
+const { createTemplateWorkbook, SHEET_NAME, MAX_IMPORT_ROWS } = require('./account.importTemplate');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 const { JournalTransaction } = journal.model;
@@ -774,25 +783,36 @@ const parseYesNo = (value) => {
  * @param {ObjectId} site
  * @returns {Promise<Array>} [{totalData}, {correctData}, {wrongData}, {wrongMessages}]
  */
-module.exports.importAccount = async (file, site) => {
+module.exports.importAccount = async (file, site, performedBy = null) => {
   if (!file) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'File is required', true);
   }
 
   try {
-    const workbook = XLSX.readFile(file.path);
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const allRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true });
+    if (!/\.(xlsx|xls)$/i.test(file.originalname || '')) throw new ApiError(400, 'Gunakan file Excel (.xlsx/.xls).');
+    const bytes = readFile(file.path);
+    const fileFingerprint = fingerprint(bytes);
+    await importBatchService.assertAvailable('ACCOUNT', site, fileFingerprint);
+    const workbook = XLSX.read(bytes, { type: 'buffer' });
+    const sheet = workbook.Sheets[SHEET_NAME] || workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet || !sheet['!ref'] || XLSX.utils.decode_range(sheet['!ref']).e.r > MAX_IMPORT_ROWS + 10) {
+      throw new ApiError(400, 'File harus berisi data akun, maksimal 5000 baris.');
+    }
+    const allRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', blankrows: true, range: 0 });
     // columns are found by header name, so a file with other or reordered columns is not read into the wrong field
-    const { columns, error: headerError } = resolveImportColumns(allRows[0]);
+    const headerIndex = allRows.slice(0, 10).findIndex((row) => {
+      const { columns: found } = resolveImportColumns(row);
+      return ['accountNumber', 'name', 'categoryID'].every((key) => found[key] !== undefined);
+    });
+    const { columns, error: headerError } = resolveImportColumns(allRows[Math.max(0, headerIndex)]);
     if (headerError) throw new ApiError(httpStatus.BAD_REQUEST, headerError);
-    const sheetRows = allRows.slice(1);
+    const sheetRows = allRows.slice(headerIndex + 1);
 
-    // sheet row number is kept (header = row 1) so messages point to the right line; blank lines are skipped
+    // Keep the actual Excel row for both styled and legacy templates; blank lines are skipped.
     const items = sheetRows
       .map((row, i) => ({
         id: i,
-        rowNumber: i + 2,
+        rowNumber: headerIndex + i + 2,
         accountNumber: cellText(cellOf(row, columns, 'accountNumber')),
         name: cellText(cellOf(row, columns, 'name')),
         categoryID: cellText(cellOf(row, columns, 'categoryID')),
@@ -801,7 +821,18 @@ module.exports.importAccount = async (file, site) => {
         desc: cellText(cellOf(row, columns, 'desc')),
         headAccountNumber: cellText(cellOf(row, columns, 'headAccountNumber')),
       }))
-      .filter((item) => item.accountNumber || item.name || item.categoryID || item.headAccountNumber);
+      .filter(
+        (item) =>
+          item.accountNumber ||
+          item.name ||
+          item.categoryID ||
+          item.headAccountNumber ||
+          item.isContraText ||
+          item.defaultTaxText ||
+          item.desc
+      );
+    if (!items.length) throw new ApiError(400, 'File belum berisi data akun.');
+    if (items.length > MAX_IMPORT_ROWS) throw new ApiError(400, `Maksimal ${MAX_IMPORT_ROWS} baris data per import.`);
 
     const [siteAccounts, taxes] = await Promise.all([
       Account.find({ site }, 'accountNumber name level category isArchived subAccount')
@@ -823,6 +854,10 @@ module.exports.importAccount = async (file, site) => {
     const fileByNumber = new Map(items.map((item) => [item.accountNumber, item]));
     const headNumbersInFile = new Set(items.map((item) => item.headAccountNumber).filter(Boolean));
     const dbHeadOf = buildHeadOf(siteAccounts);
+    const existingHeadIds = siteAccounts
+      .filter((account) => headNumbersInFile.has(account.accountNumber))
+      .map((account) => account._id);
+    const headReferences = await findReferencesTo(existingHeadIds);
 
     // level of a row in the hierarchy (1 = top level), following its head through the file and then the database;
     // null when the heads of the file form a cycle
@@ -868,7 +903,13 @@ module.exports.importAccount = async (file, site) => {
         if (!errorItem.includes(column)) errorItem.push(column);
       };
 
+      Object.entries(columns).forEach(([field, col]) => {
+        const cell = sheet[XLSX.utils.encode_cell({ r: item.rowNumber - 1, c: col })];
+        if (cell && cell.f) fail(field, 'Gunakan nilai, bukan rumus Excel.');
+      });
       if (!item.accountNumber) fail('accountNumber', 'Account number is required');
+      else if (accountImportNumberError(item.accountNumber))
+        fail('accountNumber', accountImportNumberError(item.accountNumber));
       else if (dbByNumber.has(item.accountNumber)) fail('accountNumber', ACCOUNT_NUMBER_TAKEN(item.accountNumber));
       else if (numberCount.get(item.accountNumber) > 1) fail('accountNumber', 'Account number is duplicated in the file');
 
@@ -914,6 +955,8 @@ module.exports.importAccount = async (file, site) => {
           if (dbHead.isArchived) fail('headAccountNumber', `Head account ${dbHead.accountNumber} is archived`);
           else if (category && String(dbHead.category) !== String(category._id))
             fail('headAccountNumber', 'Category must be the same as the head account');
+          else if ((headReferences.get(String(dbHead._id)) || []).length)
+            fail('headAccountNumber', 'Akun induk sedang dipakai oleh pengaturan atau dokumen. Gunakan akun lain.');
           // eslint-disable-next-line no-await-in-loop
           else if (await hasJournalHistory(dbHead._id))
             fail(
@@ -931,7 +974,7 @@ module.exports.importAccount = async (file, site) => {
         accountNumber: item.accountNumber,
         name: item.name,
         categoryID: item.categoryID,
-        category: category ? category.id : null,
+        category: category ? String(category._id || category.id) : null,
         categoryName: category ? category.name : null,
         isContra: isContra === true,
         defaultTax: defaultTax ? defaultTax._id.toString() : null,
@@ -945,7 +988,27 @@ module.exports.importAccount = async (file, site) => {
       wrongMessages.push(errorMessages);
     }
 
-    return [{ totalData: items }, { correctData }, { wrongData }, { wrongMessages }];
+    invalidateDependentAccounts(correctData, wrongData, wrongMessages);
+    const summary = {
+      totalRows: items.length,
+      validRows: correctData.length,
+      invalidRows: wrongData.length,
+      canImport: items.length > 0 && wrongData.length === 0,
+      previewToken:
+        wrongData.length === 0
+          ? signPreview(
+              {
+                kind: 'ACCOUNT',
+                site: String(site),
+                actor: String(performedBy),
+                fingerprint: fileFingerprint,
+                rowsDigest: fingerprint(correctData),
+              },
+              config.jwt.secret
+            )
+          : null,
+    };
+    return [{ totalData: items }, { correctData }, { wrongData }, { wrongMessages }, { summary }];
   } catch (error) {
     if (error instanceof ApiError) throw error;
     logger.error('Import account failed', { error: error.message });
@@ -960,9 +1023,40 @@ module.exports.importAccount = async (file, site) => {
  * the create form applies. A head is created before the rows under it (heads of the file can be nested).
  * @param {Array} data correctData of the preview
  * @param {ObjectId} site
+ * @param {Object} options authenticated actor, signed preview and optional reuploaded Excel file
  * @returns {Promise<Array>}
  */
-module.exports.confirmImportAccount = async (data, site) => {
+module.exports.confirmImportAccount = async (data, site, options = {}) => {
+  const { performedBy, performedByName, file } = options;
+  let { previewToken } = options;
+  if (file) {
+    try {
+      const fileFingerprint = fingerprint(readFile(file.path));
+      verifyPreview(
+        previewToken,
+        { kind: 'ACCOUNT', site: String(site), actor: String(performedBy), fingerprint: fileFingerprint },
+        config.jwt.secret
+      );
+      const preview = await module.exports.importAccount(file, site, performedBy);
+      const { summary } = preview.find((part) => part.summary);
+      if (!summary.canImport)
+        throw new ApiError(400, 'Data berubah atau file memiliki kesalahan. Jalankan pratinjau kembali.', {
+          details: preview.find((part) => part.wrongMessages).wrongMessages.flat(),
+        });
+      data = preview.find((part) => part.correctData).correctData;
+      previewToken = summary.previewToken;
+    } finally {
+      removeFile(file.path);
+    }
+  }
+  if (!Array.isArray(data) || !data.length) throw new ApiError(400, 'Tidak ada akun yang valid untuk diimport.');
+  const context = verifyPreview(
+    previewToken,
+    { kind: 'ACCOUNT', site: String(site), actor: String(performedBy), rowsDigest: fingerprint(data) },
+    config.jwt.secret
+  );
+  await importBatchService.ensureIndexes();
+  const importInfo = { performedBy, performedByName: performedByName || String(performedBy), importedAt: new Date() };
   const byNumber = new Map(data.map((item) => [item.accountNumber, item]));
   // number of heads of a row that are rows of the file too
   const depthInFile = (item) => {
@@ -981,6 +1075,18 @@ module.exports.confirmImportAccount = async (data, site) => {
     .sort((a, b) => a.depth - b.depth)
     .map(({ item }) => item);
   await runInTransaction(null, async (session) => {
+    await importBatchService.assertAvailable('ACCOUNT', site, context.fingerprint, session);
+    await importBatchService.claim(
+      {
+        kind: 'ACCOUNT',
+        site,
+        fingerprint: context.fingerprint,
+        performedBy,
+        imported: data.length,
+        importedLines: data.length,
+      },
+      session
+    );
     // sequential: a sub account needs its head to exist, and creating accounts of one head must not race
     // eslint-disable-next-line no-restricted-syntax
     for (const item of ordered) {
@@ -992,6 +1098,7 @@ module.exports.confirmImportAccount = async (data, site) => {
         isContra: Boolean(item.isContra),
         defaultTax: item.defaultTax || null,
         desc: item.desc || null,
+        importInfo,
       };
       if (item.headAccountNumber) {
         // eslint-disable-next-line no-await-in-loop
@@ -1009,7 +1116,7 @@ module.exports.confirmImportAccount = async (data, site) => {
     }
   });
 
-  logger.info('Accounts imported', { site, total: data.length });
+  logger.info('Accounts imported', { site, performedBy, total: data.length });
   return data;
 };
 
@@ -1376,23 +1483,38 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
   const linesByAccount = new Map();
   transactionDetail.forEach((trans) => {
     // callers may pass a populated account (e.g. AccountMapping.account); String() of a document is not its id
-    const key = String((trans.account && trans.account._id) || trans.account);
+    const accountId = (trans.account && trans.account._id) || trans.account;
+    // Legacy journal details can have a missing/orphaned account. Keep their amounts in the journal (especially
+    // when creating a reversal), but there is no account balance to update for a reference that is not an ObjectId.
+    if (!mongoose.isValidObjectId(accountId)) return;
+    const key = String(accountId);
     if (!linesByAccount.has(key)) linesByAccount.set(key, []);
     linesByAccount.get(key).push(trans);
   });
 
-  await Promise.all(
-    [...linesByAccount.entries()].map(async ([accountId, lines]) => {
-      const account = await Account.findById(accountId).session(session);
-      if (!account) return;
-
+  // Guard every cash/bank outflow. The conditional update prevents concurrent journals from
+  // spending the same balance; a read-then-check outside the update would allow an overdraft.
+  const entries = [...linesByAccount.entries()];
+  // eslint-disable-next-line no-restricted-syntax
+  for (const [accountId, lines] of entries) {
+    // eslint-disable-next-line no-await-in-loop
+    const account = await Account.findById(accountId).session(session);
+    if (account) {
       const { total } = applyLinesToAmount(lines, account, 0);
       // $inc so a journal saved at the same time on this account is not lost either
+      const guard = account.isBankAndCash && total < 0 ? { amount: { $gte: -total } } : {};
+      // eslint-disable-next-line no-await-in-loop
       const updated = await Account.findOneAndUpdate(
-        { _id: account._id },
+        { _id: account._id, ...guard },
         { $inc: { amount: total }, $set: { isLocked: true } }, // lock account once it has a journal transaction
         { new: true, session, autopopulate: false }
       );
+      if (!updated && account.isBankAndCash && total < 0) {
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          `Saldo akun ${account.accountNumber} - ${account.name} tidak cukup untuk transaksi ini`
+        );
+      }
 
       // Attach the balance snapshot after each line to the transaction detail
       const { balances } = applyLinesToAmount(lines, account, (updated ? updated.amount : account.amount + total) - total);
@@ -1400,8 +1522,8 @@ module.exports.journalUpdateAmountAccount = async (transactionDetail, session = 
         // eslint-disable-next-line no-param-reassign
         trans.balance = balances[i];
       });
-    })
-  );
+    }
+  }
 };
 
 module.exports.sumAmountByType = async (site, type) => {
@@ -1762,68 +1884,12 @@ module.exports.exportAccounts = async (siteId) => {
 };
 
 /**
- * Generate and return a download template for account import as an XLSX buffer,
- * with examples (head, sub, contra) and a sheet that explains every column.
+ * Generate the styled COA workbook with blank input rows, a guide and current category references.
  * @returns {Promise<Buffer>}
  */
 module.exports.downloadImportTemplate = async () => {
   const categories = await CategoryAccount.find({}).setOptions({ autopopulate: false }).sort({ categoryID: 1 }).lean();
-
-  const template = sheetFrom(
-    IMPORT_HEADERS,
-    [
-      ['1-19000', 'Kas dan Bank Proyek', 'KB', 'Tidak', '', 'Akun induk, hanya mengelompokkan sub akun', ''],
-      ['1-19001', 'Kas Besar Proyek', 'KB', 'Tidak', '', '', '1-19000'],
-      ['1-19002', 'Bank BCA Proyek', 'KB', 'Tidak', '', '', '1-19000'],
-      [
-        '1-59001',
-        'Akumulasi Penyusutan Kendaraan Proyek',
-        'AT',
-        'Ya',
-        '',
-        'Akun kontra: saldo normal berlawanan dengan kategori',
-        '',
-      ],
-    ],
-    [20, 40, 14, 20, 28, 40, 20]
-  );
-
-  const guide = sheetFrom(
-    ['Kolom', 'Wajib', 'Keterangan'],
-    [
-      [
-        'Account Number',
-        'Ya',
-        'Nomor akun, unik di seluruh akun, format seperti 1-10000. Angka pertama harus sesuai kategori: 1 aset (KB, AR, PSD, ALL, AT, DA, ALN), 2 kewajiban (AP, KLL, KJP), 3 ekuitas (EKU), 4 pendapatan (PDP), 5 HPP, 6 beban (BOP), 7 pendapatan lainnya (PLN), 8 beban lainnya (BLN).',
-      ],
-      ['Account Name', 'Ya', 'Nama akun, unik.'],
-      ['Category ID', 'Ya', 'Kode kategori (lihat daftar di bawah). Menentukan saldo normal akun.'],
-      ['Is Contra', 'Tidak', 'Ya/Tidak (default Tidak). Akun kontra memiliki saldo normal berlawanan dengan kategorinya.'],
-      ['Default Tax', 'Tidak', 'Nama atau kode pajak dari pengaturan Pajak. Tidak boleh diisi untuk akun induk.'],
-      ['Description', 'Tidak', 'Keterangan akun.'],
-      [
-        'Head Account Number',
-        'Tidak',
-        `Nomor akun induk bila akun ini sub akun. Induk boleh akun yang sudah ada atau baris lain di file (termasuk sub akun, sehingga hierarki bisa bertingkat sampai ${MAX_ACCOUNT_DEPTH} level), harus satu kategori dan belum punya riwayat jurnal. Akun induk tidak dapat diposting transaksi, saldonya adalah total sub akunnya.`,
-      ],
-      ['', '', 'Saldo awal tidak diisi di sini, gunakan menu Saldo Awal.'],
-      [
-        '',
-        '',
-        'Kolom dibaca berdasarkan nama header di baris pertama, bukan urutannya. Kolom lain di luar daftar ini diabaikan.',
-      ],
-      ['', '', ''],
-      ['Category ID', 'Nama Kategori', 'Saldo Normal'],
-      ...categories.map((c) => [c.categoryID, c.name, c.isDebit ? 'Debit' : 'Kredit']),
-    ],
-    [24, 40, 90]
-  );
-
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, template, 'Template');
-  XLSX.utils.book_append_sheet(workbook, guide, 'Petunjuk');
-
-  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+  return createTemplateWorkbook(categories).xlsx.writeBuffer();
 };
 
 /**

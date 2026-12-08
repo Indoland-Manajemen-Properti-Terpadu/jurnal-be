@@ -2,7 +2,17 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
-const { BILL_STATUS, BILL_SOURCE, VARIANCE_TYPE, CREDIT_SOURCE, ATTACHMENT_KIND } = require('./purchaseBill.constant');
+const { approvalFields } = require('../approval/approval.fields');
+const {
+  BILL_STATUS,
+  BILL_KIND,
+  BILL_TYPE,
+  EXPENSE_STAGE,
+  BILL_SOURCE,
+  VARIANCE_TYPE,
+  CREDIT_SOURCE,
+  ATTACHMENT_KIND,
+} = require('./purchaseBill.constant');
 
 const attachmentKindSchema = mongoose.Schema(
   {
@@ -22,6 +32,11 @@ const billItemSchema = mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', autopopulate: true, default: null },
   // posted to this account instead of the product's (a typed line, or the shipping line of an order)
   account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+  // Biaya: a user-entered expense name (legacy records use category IDs) and the invoice gross amount.
+  expenseCategory: { type: String, trim: true, default: '' },
+  expenseGross: { type: Number, default: null, min: 0 },
+  expensePpn: { type: Boolean, default: false },
+  expenseTaxAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
   description: { type: String, trim: true, default: '' },
   quantity: { type: Number, required: true, min: 0.01 },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
@@ -36,6 +51,10 @@ const billItemSchema = mongoose.Schema({
   amount: { type: Number, required: true, min: 0 },
   // unbilled payable this line cleared when the bill was verified (0 for a draft)
   accrualCleared: { type: Number, default: 0 },
+  // a down payment line (faktur DP): what it debited to Uang Muka Pembelian when the bill was verified
+  advanceCost: { type: Number, default: 0 },
+  // what this line holds back as retention (retensi): its termin's share, in proportion to the quantity billed
+  retentionAmount: { type: Number, default: 0, min: 0 },
   // quantity returned to the vendor (purchase returns)
   returnedQty: { type: Number, default: 0, min: 0 },
 });
@@ -52,9 +71,31 @@ const varianceSchema = mongoose.Schema(
   { _id: false }
 );
 
+const expenseLogSchema = mongoose.Schema(
+  {
+    action: { type: String, required: true, trim: true },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false, required: true },
+    at: { type: Date, default: Date.now, required: true },
+    note: { type: String, trim: true, default: '' },
+    roleName: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+const paidDirectSchema = mongoose.Schema(
+  {
+    date: { type: Date, required: true },
+    source: { type: String, trim: true, default: '' },
+    account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, required: true },
+  },
+  { _id: false }
+);
+
 const purchaseBillSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
+    // `biaya` shares the vendor-bill collection so the payables and payment-request flows stay single-source.
+    type: { type: String, enum: Object.values(BILL_TYPE), default: BILL_TYPE.INVOICE, required: true },
     transactionNumber: { type: String, required: true, trim: true },
     transactionDate: { type: Date, required: true },
     // number printed on the vendor's invoice
@@ -64,6 +105,12 @@ const purchaseBillSchema = mongoose.Schema(
     // number of the vendor's tax invoice (faktur pajak)
     taxInvoiceNumber: { type: String, trim: true, default: '' },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
+    department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', autopopulate: false, default: null },
+    expenseStage: { type: String, enum: [...Object.values(EXPENSE_STAGE), null], default: null },
+    paidDirect: { type: paidDirectSchema, default: null },
+    expenseReturnNote: { type: String, trim: true, default: '' },
+    expenseLog: { type: [expenseLogSchema], default: [] },
+    ...approvalFields,
     source: { type: String, enum: Object.values(BILL_SOURCE), required: true },
     // orders and receipts the lines come from (kept for filtering)
     purchaseOrders: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false }],
@@ -81,13 +128,25 @@ const purchaseBillSchema = mongoose.Schema(
     freightAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
+    // retention held back from this bill (Cr Hutang Retensi); the PPh is worked out on the base less the retention
+    retentionAmount: { type: Number, default: 0, min: 0 },
     withholdingType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },
     withholdingValue: { type: Number, default: 0, min: 0 },
     withholdingAmount: { type: Number, default: 0 },
     // account the PPh is credited to (default: the `purchase_withholding_payable` mapping) and its code, e.g. PPh23
     withholdingAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
     withholdingTaxCode: { type: String, trim: true, default: '' },
-    // total - withholding: what the vendor is finally owed
+    // BILL: a vendor bill; RETENTION_RELEASE: pays out the retention of an order after its maintenance period
+    kind: { type: String, enum: Object.values(BILL_KIND), default: BILL_KIND.BILL },
+    // release of retention: the order, the final handover (BAST) it needs and its date
+    retentionRelease: {
+      purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false },
+      bastNumber: { type: String, trim: true },
+      bastDate: { type: Date },
+      // PPh rate of the release, in percent (that of the termin bills)
+      withholdingPercent: { type: Number, default: 0 },
+    },
+    // total - retention - withholding: what the vendor is finally owed
     finalAmount: { type: Number, default: 0 },
     paidAmount: { type: Number, default: 0, min: 0 },
     // returns applied to this bill (what the return took off what is owed)
@@ -131,8 +190,16 @@ const purchaseBillSchema = mongoose.Schema(
       autopopulate: false,
       default: null,
     },
+    inventoryVarianceReclassificationJournal: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      autopopulate: false,
+      default: null,
+    },
     verifiedAt: { type: Date },
     verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    bookedAt: { type: Date },
+    bookedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
     tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: false }],
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
@@ -146,8 +213,11 @@ const purchaseBillSchema = mongoose.Schema(
 );
 
 purchaseBillSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
+purchaseBillSchema.index({ site: 1, type: 1, expenseStage: 1, transactionDate: -1 });
+purchaseBillSchema.index({ site: 1, type: 1, expenseStage: 1, bookedAt: -1 });
 purchaseBillSchema.index({ site: 1, status: 1, dueDate: 1 });
 purchaseBillSchema.index({ site: 1, vendor: 1 });
+purchaseBillSchema.index({ site: 1, kind: 1, 'retentionRelease.purchaseOrder': 1 });
 purchaseBillSchema.index({ site: 1, purchaseOrders: 1 });
 purchaseBillSchema.index({ site: 1, 'items.purchaseOrder': 1 });
 purchaseBillSchema.index({ site: 1, goodsReceipts: 1 });

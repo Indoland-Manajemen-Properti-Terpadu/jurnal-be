@@ -1,47 +1,119 @@
-const { buildPurchaseOrderHtml, termText } = require('../../../src/modules/purchaseOrder/purchaseOrder.pdf');
+const {
+  buildPurchaseOrderHtml,
+  buildPurchaseOrderFooter,
+  termText,
+  termDetail,
+  initialsOf,
+} = require('../../../src/modules/purchaseOrder/purchaseOrder.pdf');
 
 const order = {
   transactionNumber: 'PO/2026/11/0011',
   transactionDate: '2026-11-03',
   expectedDate: '2026-12-15',
-  items: [{ description: 'Kertas <A4>', quantity: 50, unit: { name: 'rim' }, unitPrice: 56000 }],
+  items: [{ description: 'Kertas <A4>', specification: '80 gsm', quantity: 50, unit: { name: 'rim' }, unitPrice: 56000 }],
   subtotal: 2800000,
   discountAmount: 0,
   taxAmount: 308000,
   total: 3108000,
 };
 
-describe('termText', () => {
-  test('names the term and when it is due', () => {
-    expect(termText({ name: 'CAD', dueBasis: 'receipt_date', dueDays: 0 })).toBe('CAD · jatuh tempo saat penerimaan');
-    expect(termText({ name: 'Net 30', dueBasis: 'vendor_invoice_date', dueDays: 30 })).toBe(
-      'Net 30 · jatuh tempo 30 hari sejak faktur'
+describe('termDetail and termText', () => {
+  test('says what the term means under its name, as the prototype prints it', () => {
+    const cad = { name: 'CAD', dueBasis: 'receipt_date', dueDays: 0, advanceType: 'none', billingSplit: 'single' };
+    expect(termDetail(cad)).toBe('bayar setelah diterima - jatuh tempo saat penerimaan');
+    expect(termDetail({ dueBasis: 'receipt_date', dueDays: 30, billingSplit: 'milestone', installments: 3 })).toBe(
+      '3 termin - tempo 30 hari sejak penerimaan'
     );
-    expect(termText({ name: 'CBD', advanceType: 'full' })).toBe('CBD · dibayar di muka');
+    expect(termDetail({ dueBasis: 'vendor_invoice_date', dueDays: 14, advanceType: 'partial', advancePercent: 30 })).toBe(
+      'DP 30% - tempo 14 hari sejak faktur'
+    );
+    expect(termDetail({ advanceType: 'full' })).toBe('dibayar di muka');
+    expect(termText(cad)).toBe('CAD · bayar setelah diterima - jatuh tempo saat penerimaan');
     expect(termText(null)).toBe('-');
   });
 });
 
+describe('initialsOf', () => {
+  test('two first letters of the company name for the logo', () => {
+    expect(initialsOf('Demo Site')).toBe('DS');
+    expect(initialsOf('indoland group jakarta')).toBe('IG');
+    expect(initialsOf('')).toBe('-');
+  });
+});
+
 describe('buildPurchaseOrderHtml', () => {
-  test('shows the order, escapes data and uses the precision', () => {
+  test('a PO shows the company, the vendor, the warehouse it goes to, the lines, the total in words and escapes data', () => {
     const html = buildPurchaseOrderHtml({
       order,
-      statusLabel: 'Dikirim ke vendor',
-      vendor: { name: 'PT Alfa', pic: 'Rina' },
+      company: { name: 'Demo Site', npwp: '00.000.000.0-000.000', phone: '(021) 000-0000' },
+      vendor: { name: 'PT Alfa', pic: 'Rina', email: 'rina@alfa.co.id' },
+      shipTo: { name: 'Gudang Utama', code: 'GDG-001', pic: 'Rudi' },
+      requestNumber: 'FPPBJ/2026/11/0011',
+      createdBy: { name: 'Maya Sari', title: 'Staff Accounting' },
+      approverTitle: 'Building Manager',
       taxRates: [11],
       precision: 0,
     });
     expect(html).toContain('PURCHASE ORDER');
+    expect(html).toContain('>DS<');
+    expect(html).toContain('NPWP 00.000.000.0-000.000 - Telp (021) 000-0000');
+    expect(html).toContain('Kirim ke');
+    expect(html).toContain('GDG-001');
+    expect(html).toContain('rina@alfa.co.id');
     expect(html).toContain('Kertas &lt;A4&gt;');
     expect(html).toContain('PPN 11%');
     expect(html).toContain('Rp 3.108.000');
     expect(html).toContain('Total PO');
+    expect(html).toContain('Tiga juta seratus delapan ribu rupiah');
+    expect(html).toContain('Faktur pajak atas nama dan NPWP Demo Site.');
+    expect(html).toContain('Building Manager');
   });
 
-  test('a work order is an SPK with a target date', () => {
-    const html = buildPurchaseOrderHtml({ order: { ...order, isService: true }, precision: 2 });
+  test('a work order is an SPK with the scope of work instead of a warehouse', () => {
+    const lines = [1, 2, 3].map((n) => ({
+      description: `Renovasi - Termin ${n} dari 3`,
+      quantity: 1,
+      schedule: { kind: 'TERM' },
+      unitPrice: 1000,
+    }));
+    const html = buildPurchaseOrderHtml({ order: { ...order, items: lines, isService: true }, precision: 2 });
     expect(html).toContain('SURAT PERINTAH KERJA');
+    expect(html).toContain('3 lingkup pekerjaan');
     expect(html).toContain('Target selesai');
+    expect(html).toContain('>termin<');
+    expect(html).not.toContain('Kirim ke');
     expect(html).toContain('Total SPK');
+  });
+
+  test('an SPK prints the retention amount, maintenance period and approver name', () => {
+    const html = buildPurchaseOrderHtml({
+      order: {
+        ...order,
+        isService: true,
+        retention: { totalAmount: 7500000, maintenanceDuration: 6, maintenanceUnit: 'month' },
+        termSnapshot: {
+          name: 'Termin',
+          hasRetention: true,
+          retentionPercent: 5,
+          maintenanceDuration: 6,
+          maintenanceUnit: 'month',
+        },
+      },
+      approvedBy: { name: 'Budi', title: 'Building Manager' },
+      precision: 0,
+    });
+    expect(html).toContain('Total retensi');
+    expect(html).toContain('Rp 7.500.000');
+    expect(html).toContain('Masa pemeliharaan');
+    expect(html).toContain('6 bulan');
+    expect(html).toContain('Budi');
+    expect(html).toContain('Building Manager');
+    expect(html).toContain('signs compact');
+  });
+
+  test('the footer numbers the pages and names the order', () => {
+    const footer = buildPurchaseOrderFooter(order, new Date('2026-11-04T03:00:00Z'));
+    expect(footer).toContain('Dicetak 4 Nov 2026 dari Jurnal Accounting');
+    expect(footer).toContain('PO/2026/11/0011 - Halaman <span class="pageNumber"></span>');
   });
 });
