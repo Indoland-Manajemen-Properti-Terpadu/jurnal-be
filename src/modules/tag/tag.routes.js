@@ -10,7 +10,21 @@ const router = express.Router();
 
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],
-  read: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.READ), ...additionalMiddlewares],
+  read: [
+    auth(),
+    menuAccess.any(
+      [
+        MENU.SETTING,
+        MENU.PURCHASE,
+        MENU.PURCHASE_PAYMENT_REQUEST,
+        MENU.PURCHASE_PAYMENT,
+        MENU.PURCHASE_RETURN,
+        MENU.PURCHASE_APPROVAL_PAY,
+      ],
+      ACCESS_METHOD.READ
+    ),
+    ...additionalMiddlewares,
+  ],
   update: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
   delete: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
