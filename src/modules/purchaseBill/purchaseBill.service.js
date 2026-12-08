@@ -61,6 +61,7 @@ const { getDecimalPrecision } = require('../setting/setting.service');
 const { refsOf, pick } = require('../purchase/purchase.refs');
 const { journalsOf } = require('../purchase/purchase.journals');
 const { Tax } = require('../tax/tax.model');
+const { Tag } = require('../tag/tag.model');
 const { PurchaseOrderPriceChange } = require('../purchaseOrder/purchaseOrderPriceChange.model');
 const { postPriceAdjustmentEntries } = require('../purchaseOrder/purchaseOrder.priceChange');
 const { advanceOnlyPriceChangeEligible } = require('../purchaseOrder/purchaseOrder.priceChangeEligibility');
@@ -75,6 +76,13 @@ const qty = (value) => round(value || 0, QTY_PRECISION);
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 const key = (value) => String(idOf(value));
+
+const assertTagsBelongToSite = async (tags, site, session) => {
+  if (!tags || !tags.length) return;
+  const ids = [...new Set(tags.map(String))];
+  const count = await Tag.countDocuments({ _id: { $in: ids }, site }).session(session || null);
+  if (count !== ids.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Tag faktur tidak ditemukan pada site ini');
+};
 
 const pendingPriceChangeOf = async (orderIds, site, session) => {
   const ids = [...new Set((orderIds || []).filter(Boolean).map(String))];
@@ -952,6 +960,7 @@ const createPurchaseBill = async (data, site, actor) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
+    await assertTagsBelongToSite(data.tags, site, session);
     const raw = [
       ...(data.items || []),
       ...(data.goodsReceipts || []).map((id) => ({ goodsReceipt: id })),
@@ -1255,6 +1264,7 @@ const getPurchaseBills = async (site, query = {}) => {
     scope.$or = [{ type: BILL_TYPE.INVOICE }, { type: { $exists: false } }];
   }
   if (query.vendor) scope.vendor = query.vendor;
+  if (query.tag) scope.tags = query.tag;
   if (query.source) scope.source = query.source;
   if (query.purchaseOrder) scope.purchaseOrders = query.purchaseOrder;
   if (query.goodsReceipt) scope.goodsReceipts = query.goodsReceipt;
@@ -1321,6 +1331,7 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
+    await assertTagsBelongToSite(data.tags, site, session);
     const bill = await getPurchaseBillById(billId, site, { session });
     common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya faktur draf yang bisa diubah');
     const current = bill.items.map((i) => i.toObject());

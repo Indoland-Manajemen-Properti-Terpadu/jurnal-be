@@ -51,9 +51,9 @@ describe('purchase request (FPPBJ) PDF', () => {
     });
     expect(html).toContain('Gudang tujuan');
     expect(html).toContain('GD-01 · Gudang Utama');
-    expect(html).toContain('FORMULIR PERMINTAAN<br>PEMBELIAN BARANG / JASA');
+    expect(html).toContain('FORMULIR PERMINTAAN PEMBELIAN BARANG / JASA');
     expect(html).toContain('Dokumen internal');
-    expect(html).toContain('Dalam pengadaan');
+    expect(html).not.toContain('Dalam pengadaan');
     expect(html).toContain('Vendor tunggal');
     expect(html).toContain('Tidak ada'); // no IOM
     expect(html).toContain('ATK &lt;lantai 1&gt;');
@@ -61,8 +61,9 @@ describe('purchase request (FPPBJ) PDF', () => {
     expect(html).toContain('>Jasa<');
     expect(html).toContain('2 item diminta');
     expect(html).toContain('Harga belum ditentukan');
-    expect(html).toContain('Kepala Departemen Umum');
-    expect(html).toContain('PO/2026/11/011');
+    expect(html).not.toContain('Departemen');
+    expect(html).not.toContain('Kepala Departemen Umum');
+    expect(html).not.toContain('PO/2026/11/011');
     expect(html).not.toContain('Rp ');
   });
 
@@ -102,7 +103,7 @@ describe('receipt PDF', () => {
     expect(html).toContain('>110<');
     expect(html).toContain('2 baris barang');
     expect(html).toContain('Ongkir ditagih terpisah');
-    expect(html).toContain('Diserahkan vendor');
+    expect(html).not.toContain('Diserahkan vendor');
     expect(html).not.toContain('Disetujui oleh');
   });
 
@@ -174,7 +175,7 @@ describe('bill PDF', () => {
       precision: 0,
     });
     expect(html).toContain('FAKTUR PEMBELIAN');
-    expect(html).toContain('Belum dibayar');
+    expect(html).not.toContain('class="badge"');
     expect(html).toContain('2 baris difaktur');
     expect(html).toContain('CAD - bayar setelah diterima - jatuh tempo saat penerimaan');
     expect(html).toContain('FPB/2026/11/0003');
@@ -266,7 +267,7 @@ describe('payment request PDF', () => {
       createdBy: { name: 'Andi' },
       precision: 0,
     });
-    expect(html).toContain('PERMINTAAN PEMBAYARAN');
+    expect(html).toContain('PAYMENT REQUEST');
     expect(html).toContain('PO/2026/12/0001');
     expect(html).toContain('BCA · 123 · a.n. PT Alfa');
     expect(html).toContain('Rp 500.000');

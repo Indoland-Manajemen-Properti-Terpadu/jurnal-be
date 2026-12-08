@@ -90,6 +90,7 @@ const buildPurchaseOrderHtml = ({
   createdBy,
   approvedBy,
   approverTitle,
+  signatures,
   precision,
 }) => {
   const money = L.moneyOf(precision);
@@ -194,14 +195,13 @@ const buildPurchaseOrderHtml = ({
     </div>
   </div>
   ${L.signatures(
-    [
+    signatures || [
       { caption: 'Dibuat oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
       {
         caption: 'Disetujui oleh',
         name: approvedBy && approvedBy.name,
         title: (approvedBy && approvedBy.title) || approverTitle,
       },
-      { caption: 'Diterima vendor', name: vendor.pic, title: vendor.name },
     ],
     { compact: true }
   )}`);

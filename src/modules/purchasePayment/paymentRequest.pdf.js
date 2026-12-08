@@ -1,6 +1,6 @@
 const L = require('../purchase/purchase.pdfLayout');
 const { PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
-const { toneOf } = require('../purchase/purchase.statusTone');
+const { terbilang } = require('../../utils/terbilang');
 
 /** HTML of a payment request (DP or settlement) as a document for approval and payment. */
 const buildPaymentRequestHtml = ({
@@ -12,6 +12,7 @@ const buildPaymentRequestHtml = ({
   vendorBankAccounts = [],
   createdBy,
   approvedBy,
+  signatures,
   files = [],
   precision = 2,
 }) => {
@@ -21,6 +22,8 @@ const buildPaymentRequestHtml = ({
   const requestRows = isAdvance
     ? `<tr><td class="no">1</td><td>Uang muka ${L.escapeHtml(
         (purchaseOrderRef && purchaseOrderRef.transactionNumber) || '-'
+      )}</td><td>${L.escapeHtml((purchaseOrderRef && purchaseOrderRef.transactionNumber) || '-')}</td><td>${L.escapeHtml(
+        L.longDate(request.transactionDate)
       )}</td><td class="r">${L.escapeHtml(money(request.amount))}</td></tr>`
     : (request.items || [])
         .map((item, index) => {
@@ -35,7 +38,9 @@ const buildPaymentRequestHtml = ({
             <div class="spec">Invoice vendor ${L.escapeHtml(bill.vendorInvoiceNumber || '-')} · ${L.escapeHtml(
             vendorName || vendor.displayName || '-'
           )}</div></td>
-            <td class="r">${L.escapeHtml(money(item.amount))}</td></tr>`;
+            <td>${L.escapeHtml((purchaseOrderRef && purchaseOrderRef.transactionNumber) || '-')}</td><td>${L.escapeHtml(
+            L.longDate(request.transactionDate)
+          )}</td><td class="r">${L.escapeHtml(money(item.amount))}</td></tr>`;
         })
         .join('');
   const bankRows = vendorBankAccounts.flatMap((row) => {
@@ -46,11 +51,6 @@ const buildPaymentRequestHtml = ({
       [bank.bankName, bank.accountNumber, bank.accountHolder && `a.n. ${bank.accountHolder}`].filter(Boolean).join(' · '),
     ]);
   });
-  const bankCard = L.card({
-    caption: 'Rekening tujuan',
-    title: vendorBankAccounts.length > 1 ? 'Transfer per vendor' : vendorBankAccounts[0]?.vendorName || vendor.displayName,
-    rows: bankRows,
-  });
   const sourceTitle = isAdvance
     ? `Uang muka · ${purchaseOrderRef && purchaseOrderRef.transactionNumber ? purchaseOrderRef.transactionNumber : '-'}`
     : `${(request.items || []).length} faktur dipilih`;
@@ -58,61 +58,43 @@ const buildPaymentRequestHtml = ({
   return L.page(`
   ${L.head({
     company,
-    title: 'PERMINTAAN PEMBAYARAN',
+    companyLines: [company.address, 'Permintaan pembayaran vendor'].filter(Boolean),
+    title: 'PAYMENT REQUEST',
     number: request.transactionNumber,
-    status: { label: request.statusLabel || request.status || 'Draf', tone: toneOf(request.status) },
   })}
   ${L.metaBox([
+    { label: 'Jenis pembayaran', value: isAdvance ? 'Uang muka' : 'Pelunasan faktur' },
     { label: 'Tanggal pengajuan', value: L.longDate(request.transactionDate) },
-    { label: 'Jatuh tempo', value: request.dueDate ? L.longDate(request.dueDate) : '' },
-    { label: 'Jadwal pembayaran', value: request.paymentSchedule ? L.longDate(request.paymentSchedule) : '' },
     {
-      label: 'Dibayarkan dari',
-      value: request.funding?.account ? `${request.funding.account.accountNumber} · ${request.funding.account.name}` : '',
+      label: 'Jadwal bayar',
+      value: request.paymentSchedule ? L.longDate(request.paymentSchedule) : '',
+      empty: 'Belum dicatat',
     },
-    { label: 'Jenis', value: isAdvance ? 'DP / CBD' : 'Pembayaran faktur' },
-    {
-      label: 'No. payment voucher',
-      value: (request.paymentVoucherRefs || [])
-        .map((p) => p.transactionNumber)
-        .filter(Boolean)
-        .join(', '),
-      empty: 'Belum diterbitkan',
-    },
+    { label: 'Pesanan', value: (purchaseOrderRef && purchaseOrderRef.transactionNumber) || '', empty: 'Beberapa faktur' },
   ])}
   ${L.cards(
-    L.vendorCard({
-      name: vendor.companyName || vendor.displayName,
-      pic:
-        vendor.fullName &&
-        [vendor.fullName.firstName, vendor.fullName.middleName, vendor.fullName.lastName].filter(Boolean).join(' '),
-      npwp: vendor.npwp,
-      phone: vendor.phones && (vendor.phones.telephone || vendor.phones.mobile),
+    L.card({
+      caption: 'Dibayarkan kepada',
+      title: vendor.companyName || vendor.displayName,
+      rows: [...bankRows, ['NPWP', vendor.npwp]],
     }),
     L.card({
-      caption: 'Sumber pembayaran',
+      caption: 'Dasar pembayaran',
       title: sourceTitle,
       rows: [
-        ['Status', request.statusLabel || request.status],
-        ['Memo', request.memo],
-        ['Lampiran', files.length ? files.join(', ') : 'Tidak ada'],
+        ['Catatan', request.memo],
+        ['Berkas', files.length ? files.join(', ') : 'Tidak ada'],
       ],
     })
   )}
-  ${bankCard}
-  <table><thead><tr><th class="no">No</th><th>${
-    isAdvance ? 'Keterangan' : 'Faktur yang dibayar'
-  }</th><th class="r">Nominal diajukan</th></tr></thead>
-    <tbody>${requestRows || '<tr><td colspan="3">Tidak ada rincian.</td></tr>'}</tbody>
-    <tfoot><tr><td></td><td>Total pengajuan</td><td class="r">${L.escapeHtml(money(request.amount))}</td></tr></tfoot>
+  <table><thead><tr><th class="no">No</th><th>Uraian</th><th>Pesanan</th><th>Tanggal</th><th class="r">Jumlah dibayar</th></tr></thead>
+    <tbody>${requestRows || '<tr><td colspan="5">Tidak ada rincian.</td></tr>'}</tbody>
   </table>
-  ${L.note(
-    isAdvance
-      ? 'Pembayaran ini diajukan sebagai uang muka sebelum faktur pelunasan.'
-      : 'Pembayaran dilakukan sebesar alokasi masing-masing faktur.'
-  )}
+  <div class="bottom"><div><div class="cap">Terbilang</div><div class="words">${L.escapeHtml(
+    terbilang(Math.round(request.amount || 0))
+  )}</div></div><div>${L.grand('Total dibayar', money(request.amount))}</div></div>
   ${L.signatures(
-    [
+    signatures || [
       { caption: 'Diajukan oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
       { caption: 'Disetujui oleh', name: approvedBy && approvedBy.name, title: approvedBy && approvedBy.title },
     ],

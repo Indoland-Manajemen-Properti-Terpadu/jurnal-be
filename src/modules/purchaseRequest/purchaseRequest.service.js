@@ -457,7 +457,6 @@ const submitPurchaseRequest = async (requestId, site, actor) => {
   assertOwner(doc, actor, 'Hanya pemohon yang bisa mengajukan permintaannya');
   common.assertStatus(doc, PR_EDITABLE_STATUSES, 'Hanya permintaan draf atau dikembalikan yang bisa diajukan');
   assertItems(doc.items);
-  if (!doc.department) throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih departemen sebelum mengajukan');
   if (!(doc.purpose || '').trim()) throw new ApiError(httpStatus.BAD_REQUEST, 'Isi keperluan sebelum mengajukan');
   common.assertComplete(required.requestSubmitErrors(doc), 'Lengkapi permintaan sebelum diajukan');
   // a request saved before delivery locations existed gets the main warehouse here

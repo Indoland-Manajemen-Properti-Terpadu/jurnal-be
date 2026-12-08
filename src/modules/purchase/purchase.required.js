@@ -21,7 +21,7 @@ const isDayBefore = (date, other) => !!date && !!other && dayOf(date) < dayOf(ot
 
 /**
  * FPPBJ, when it is submitted: the needed-by date (not before the request date), a request date that is not in the
- * future, and an IOM date that is not after the request date. Department, purpose, items and delivery warehouse are
+ * future, and an IOM date that is not after the request date. Purpose, items and delivery warehouse are
  * checked by the service.
  * @param {{transactionDate: Date, requiredDate?: Date, iom?: {date?: Date}}} doc
  */

@@ -3,7 +3,6 @@
  * A request has no prices: the value comes from the vendor quotations during procurement.
  */
 const L = require('../purchase/purchase.pdfLayout');
-const { toneOf } = require('../purchase/purchase.statusTone');
 
 const { escapeHtml, longDate, qty } = L;
 
@@ -13,28 +12,16 @@ const ROUTE_LABEL = { BIDDING: 'Bidding', SINGLE: 'Vendor tunggal' };
 /**
  * @param {Object} data
  * @param {Object} data.request - the request (plain object): number, dates, status, purpose, iom, items, procurement
- * @param {string} data.statusLabel
  * @param {Object} [data.company] - `{ name, address }`
  * @param {{name: string, title?: string}} [data.requester]
  * @param {{name: string, title?: string}} [data.verifiedBy]
- * @param {string} [data.departmentName]
- * @param {string[]} [data.orderNumbers] - orders made from it
+ * @param {Array} [data.signatures] - recorded submission, verification and configured approvals
  * @param {{code?: string, name: string}} [data.deliveryWarehouse] - where the goods go (none for services only)
  * @returns {string}
  */
-const buildPurchaseRequestHtml = ({
-  request,
-  statusLabel,
-  company = {},
-  requester,
-  verifiedBy,
-  departmentName,
-  orderNumbers = [],
-  deliveryWarehouse,
-}) => {
+const buildPurchaseRequestHtml = ({ request, company = {}, requester, verifiedBy, signatures = [], deliveryWarehouse }) => {
   const proc = request.procurement || {};
   const items = request.items || [];
-  const routeReason = proc.route === 'SINGLE' ? proc.singleReason : proc.reason;
   const lines = items
     .map(
       (item, index) => `<tr>
@@ -53,9 +40,8 @@ const buildPurchaseRequestHtml = ({
   ${L.head({
     company,
     companyLines: [company.address, 'Dokumen internal'].filter(Boolean),
-    title: ['FORMULIR PERMINTAAN', 'PEMBELIAN BARANG / JASA'],
+    title: 'FORMULIR PERMINTAAN PEMBELIAN BARANG / JASA',
     number: request.transactionNumber,
-    status: { label: statusLabel, tone: toneOf(request.status) },
   })}
   ${L.metaBox([
     { label: 'Tanggal permintaan', value: longDate(request.transactionDate) },
@@ -69,18 +55,13 @@ const buildPurchaseRequestHtml = ({
       title: requester && requester.name,
       rows: [
         ['Jabatan', requester && requester.title],
-        ['Departemen', departmentName],
         ['Gudang tujuan', deliveryWarehouse && [deliveryWarehouse.code, deliveryWarehouse.name].filter(Boolean).join(' · ')],
       ],
     }),
     L.card({
       caption: 'Keperluan',
       title: request.purpose,
-      rows: [
-        ['Alasan jalur', routeReason],
-        ['PO terkait', orderNumbers.join(', ')],
-        ['Catatan', request.memo],
-      ],
+      rows: [['Catatan', request.memo]],
     })
   )}
   <table>
@@ -89,11 +70,14 @@ const buildPurchaseRequestHtml = ({
     <tfoot><tr><td></td><td colspan="4">${items.length} item diminta</td></tr></tfoot>
   </table>
   ${L.note('Harga belum ditentukan pada tahap permintaan. Nilainya mengikuti penawaran vendor saat pengadaan.')}
-  ${L.signatures([
-    { caption: 'Diajukan oleh', name: requester && requester.name, title: requester && requester.title },
-    { caption: 'Disetujui oleh', title: departmentName ? `Kepala Departemen ${departmentName}` : 'Kepala Departemen' },
-    { caption: 'Diverifikasi oleh', name: verifiedBy && verifiedBy.name, title: verifiedBy && verifiedBy.title },
-  ])}`);
+  ${L.signatures(
+    signatures.length
+      ? signatures
+      : [
+          { caption: 'Diajukan oleh', name: requester && requester.name, title: requester && requester.title },
+          { caption: 'Diverifikasi oleh', name: verifiedBy && verifiedBy.name, title: verifiedBy && verifiedBy.title },
+        ]
+  )}`);
 };
 
 module.exports = { buildPurchaseRequestHtml };

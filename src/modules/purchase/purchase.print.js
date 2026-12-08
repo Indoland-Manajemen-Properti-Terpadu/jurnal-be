@@ -13,12 +13,14 @@ const { buildBillHtml } = require('../purchaseBill/purchaseBill.pdf');
 const { buildPaymentRequestHtml } = require('../purchasePayment/paymentRequest.pdf');
 const { buildPaymentVoucherHtml } = require('../purchasePayment/purchasePayment.pdf');
 const { PAGE_MARGIN, pageFooter } = require('./purchase.pdfLayout');
+const { approvalSlots, withSignatureQrs } = require('./purchase.signatures');
+const approvalService = require('../approval/approval.service');
+const { ApprovalRule } = require('../approval/approval.model');
+const { buildPlan } = require('../approval/approval.engine');
 const { usersOf, refsOf, pick } = require('./purchase.refs');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
-const { receiptStatusFieldsOf } = require('../goodsReceipt/goodsReceipt.status');
 const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_STATUS_LABEL } = require('../purchasePayment/paymentRequest.constant');
-const { PR_STATUS_LABEL } = require('../purchaseRequest/purchaseRequest.constant');
 const { BILL_DISPLAY_STATUS_LABEL } = require('../purchaseBill/purchaseBill.constant');
 const { billRemaining, displayStatusOf } = require('../purchaseBill/purchaseBill.calc');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
@@ -113,6 +115,15 @@ const approvalLevels = (doc) =>
     approved: (doc.approvals || []).some((a) => a.level === index),
   }));
 
+const approvalActorIds = (doc) => ((doc && doc.approvals) || []).map((row) => row.by);
+
+const plannedProcurementApprovals = async (site) => {
+  const rule = await ApprovalRule.findOne({ site, key: 'PURCHASE_PROCUREMENT' }).lean();
+  if (!rule) return [];
+  const named = await approvalService.withRoleNamesOf(rule);
+  return buildPlan(named.levels, Number.POSITIVE_INFINITY);
+};
+
 /** The approval of the last level of a document (`{ by, role name }`), or null. */
 const lastApproval = (doc) => {
   const approvals = (doc && doc.approvals) || [];
@@ -165,7 +176,12 @@ const printPurchaseOrder = async (orderId, site) => {
       : null,
   ]);
   const approval = lastApproval(po.reorder ? po : request);
-  const users = await usersOf([po.createdBy, warehouse && warehouse.picUserId, approval && approval.by]);
+  const users = await usersOf([
+    po.createdBy,
+    warehouse && warehouse.picUserId,
+    approval && approval.by,
+    ...approvalActorIds(po),
+  ]);
   const shipTo = warehouse
     ? {
         name: warehouse.name,
@@ -177,6 +193,13 @@ const printPurchaseOrder = async (orderId, site) => {
       }
     : null;
   const order = po.toObject();
+  const maker = pick(users, po.createdBy);
+  const signatures = await withSignatureQrs(order.transactionNumber, [
+    { caption: 'Dibuat oleh', action: 'Dibuat', name: maker && maker.name, title: maker && maker.title, at: po.createdAt },
+    ...(po.approvalPlan && po.approvalPlan.length
+      ? approvalSlots(po, users)
+      : [{ caption: 'Disetujui oleh', title: approval && approval.title }]),
+  ]);
   const html = buildPurchaseOrderHtml({
     order,
     company,
@@ -186,6 +209,7 @@ const printPurchaseOrder = async (orderId, site) => {
     taxRates: po.items.map((i) => i.tax && i.tax.rate),
     createdBy: pick(users, po.createdBy),
     approvedBy: approval && pick(users, approval.by) ? { ...pick(users, approval.by), title: approval.title } : null,
+    signatures,
     precision,
   });
   const buffer = await renderLayoutPdf(html, order.transactionNumber);
@@ -223,21 +247,52 @@ const printPurchaseRequest = async (requestId, site, actor) => {
   // eslint-disable-next-line global-require
   const requestService = require('../purchaseRequest/purchaseRequest.service');
   const doc = await requestService.getVisibleRequest(requestId, site, actor);
-  const [company, users, orders, warehouses] = await Promise.all([
+  const [company, users, warehouses, procurementPlan] = await Promise.all([
     companyOf(site),
-    usersOf([doc.requester || doc.createdBy, doc.verifiedBy]),
-    refsOf('PurchaseOrder', doc.purchaseOrders || [], site),
+    usersOf([
+      doc.requester || doc.createdBy,
+      doc.verifiedBy,
+      ...approvalActorIds(doc.requestApproval),
+      ...approvalActorIds(doc),
+    ]),
     refsOf('Warehouse', [doc.deliveryWarehouse], site),
+    // Show configured approval slots even before the procurement is submitted.
+    doc.approvalPlan && doc.approvalPlan.length ? [] : plannedProcurementApprovals(site),
   ]);
   const request = doc.toObject();
+  const requester = pick(users, doc.requester || doc.createdBy);
+  const verifier = pick(users, doc.verifiedBy);
+  const verificationSignatures = approvalSlots(doc.requestApproval || {}, users, 'Diverifikasi oleh', 'Diverifikasi');
+  const signatures = await withSignatureQrs(doc.transactionNumber, [
+    {
+      caption: 'Diajukan oleh',
+      action: 'Diajukan',
+      name: requester && requester.name,
+      title: requester && requester.title,
+      at: doc.submittedOn,
+    },
+    ...(verificationSignatures.length
+      ? verificationSignatures
+      : [
+          {
+            caption: 'Diverifikasi oleh',
+            action: 'Diverifikasi',
+            name: verifier && verifier.name,
+            title: verifier && verifier.title,
+            at: doc.verifiedAt,
+          },
+        ]),
+    ...approvalSlots(
+      doc.approvalPlan && doc.approvalPlan.length ? doc : { approvalPlan: procurementPlan, approvals: [] },
+      users
+    ),
+  ]);
   const html = buildPurchaseRequestHtml({
     request,
-    statusLabel: PR_STATUS_LABEL[doc.status],
     company,
-    requester: pick(users, doc.requester || doc.createdBy),
-    verifiedBy: pick(users, doc.verifiedBy),
-    departmentName: doc.department && doc.department.name,
-    orderNumbers: [...orders.values()].map((o) => o.transactionNumber),
+    requester,
+    verifiedBy: verifier,
+    signatures,
     deliveryWarehouse: pick(warehouses, doc.deliveryWarehouse),
   });
   return {
@@ -257,8 +312,19 @@ const printPaymentRequest = async (requestId, site, actor) => {
   const doc = await paymentRequestService.getPaymentRequestById(requestId, site);
   const [view, company] = await Promise.all([paymentRequestService.toView(doc, actor, site), companyOf(site)]);
   const approval = lastApproval(doc);
-  const users = await usersOf([doc.createdBy, approval && approval.by]);
+  const users = await usersOf([doc.createdBy, approval && approval.by, ...approvalActorIds(doc)]);
   const vendor = doc.vendor && typeof doc.vendor === 'object' ? doc.vendor : {};
+  const maker = pick(users, doc.createdBy);
+  const signatures = await withSignatureQrs(doc.transactionNumber, [
+    {
+      caption: 'Diajukan oleh',
+      action: 'Diajukan',
+      name: maker && maker.name,
+      title: maker && maker.title,
+      at: doc.submittedAt,
+    },
+    ...approvalSlots(doc, users),
+  ]);
   const html = buildPaymentRequestHtml({
     request: { ...doc.toObject(), ...view },
     company,
@@ -268,6 +334,7 @@ const printPaymentRequest = async (requestId, site, actor) => {
     vendorBankAccounts: view.vendorBankAccounts,
     createdBy: pick(users, doc.createdBy),
     approvedBy: approval && pick(users, approval.by) ? { ...pick(users, approval.by), title: approval.title } : null,
+    signatures,
     files: fileNames(doc.attachments),
     precision: await settingService.getDecimalPrecision(site),
   });
@@ -283,24 +350,33 @@ const printGoodsReceipt = async (receiptId, site) => {
   const receipt = await GoodsReceipt.findOne({ _id: receiptId, site });
   if (!receipt) throw new ApiError(httpStatus.NOT_FOUND, 'Penerimaan tidak ditemukan');
   const approval = lastApproval(receipt);
-  const [precision, company, order, users, status] = await Promise.all([
+  const [precision, company, order, users] = await Promise.all([
     settingService.getDecimalPrecision(site),
     companyOf(site),
     PurchaseOrder.findOne({ _id: receipt.purchaseOrder, site })
       .setOptions({ autopopulate: false })
       .select('transactionNumber items._id items.quantity items.unitPrice')
       .lean(),
-    usersOf([receipt.createdBy, approval && approval.by]),
-    receiptStatusFieldsOf(receipt, site),
+    usersOf([receipt.createdBy, approval && approval.by, ...approvalActorIds(receipt)]),
   ]);
   const orderLines = Object.fromEntries(
     ((order && order.items) || []).map((i) => [String(i._id), { quantity: i.quantity, unitPrice: i.unitPrice }])
   );
   const approver = approval && pick(users, approval.by);
-  const receiptObj = { ...receipt.toObject(), displayStatus: status.displayStatus };
+  const receiptObj = receipt.toObject();
+  const recorder = pick(users, receipt.createdBy);
+  const signatures = await withSignatureQrs(receipt.transactionNumber, [
+    {
+      caption: receipt.kind === 'SERVICE' ? 'Diperiksa oleh' : 'Diterima oleh',
+      action: receipt.kind === 'SERVICE' ? 'Diperiksa' : 'Diterima',
+      name: recorder && recorder.name,
+      title: recorder && recorder.title,
+      at: receipt.postedAt || receipt.createdAt,
+    },
+    ...approvalSlots(receipt, users),
+  ]);
   const html = buildReceiptHtml({
     receipt: receiptObj,
-    statusLabel: status.statusLabel,
     company,
     vendor: vendorBlock(receipt.vendor),
     orderNumber: order && order.transactionNumber,
@@ -308,6 +384,7 @@ const printGoodsReceipt = async (receiptId, site) => {
     createdBy: pick(users, receipt.createdBy),
     approvals: approvalLevels(receipt),
     approvedBy: approver ? { name: approver.name, title: approval.title } : null,
+    signatures,
     files: fileNames(receipt.attachments),
     precision,
   });

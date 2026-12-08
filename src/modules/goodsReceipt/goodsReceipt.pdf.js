@@ -4,7 +4,6 @@
  * work with its value and the approvals.
  */
 const L = require('../purchase/purchase.pdfLayout');
-const { toneOf } = require('../purchase/purchase.statusTone');
 
 const { escapeHtml, longDate, qty } = L;
 
@@ -14,7 +13,6 @@ const withUnit = (value, unit) => `${qty(value)}${unit ? ` ${unit}` : ''}`;
 /**
  * @param {Object} data
  * @param {Object} data.receipt - the receipt (plain object): number, date, kind, status, deliveryNote, items, amount
- * @param {string} data.statusLabel
  * @param {Object} [data.company]
  * @param {Object} [data.vendor] - `{ name, pic, email, phone }`
  * @param {string} [data.orderNumber]
@@ -29,7 +27,6 @@ const withUnit = (value, unit) => `${qty(value)}${unit ? ` ${unit}` : ''}`;
  */
 const buildReceiptHtml = ({
   receipt,
-  statusLabel,
   company = {},
   vendor = {},
   orderNumber,
@@ -37,6 +34,7 @@ const buildReceiptHtml = ({
   createdBy,
   approvals = [],
   approvedBy,
+  signatures,
   files = [],
   precision,
 }) => {
@@ -97,7 +95,6 @@ const buildReceiptHtml = ({
     company,
     title: isService ? ['BERITA ACARA', 'PEMERIKSAAN PEKERJAAN'] : 'FORMULIR PENERIMAAN BARANG',
     number: receipt.transactionNumber,
-    status: { label: statusLabel, tone: toneOf(receipt.displayStatus || receipt.status) },
   })}
   ${L.metaBox([
     { label: isService ? 'Tanggal BAPP' : 'Tanggal terima', value: longDate(receipt.transactionDate) },
@@ -120,16 +117,13 @@ const buildReceiptHtml = ({
   ${isService ? serviceTable() : goodsTable()}
   ${L.note(receipt.memo)}
   ${L.signatures(
-    isService
-      ? [
-          { caption: 'Diperiksa oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
-          { caption: 'Disetujui oleh', name: approvedBy && approvedBy.name, title: approvedBy && approvedBy.title },
-          { caption: 'Diserahkan vendor', name: vendor.pic, title: vendor.name },
-        ]
-      : [
-          { caption: 'Diterima oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
-          { caption: 'Diserahkan vendor', name: vendor.pic, title: vendor.name },
-        ]
+    signatures ||
+      (isService
+        ? [
+            { caption: 'Diperiksa oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
+            { caption: 'Disetujui oleh', name: approvedBy && approvedBy.name, title: approvedBy && approvedBy.title },
+          ]
+        : [{ caption: 'Diterima oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title }])
   )}`);
 };
 

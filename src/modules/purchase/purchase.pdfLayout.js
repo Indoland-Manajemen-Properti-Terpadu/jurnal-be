@@ -3,7 +3,7 @@
  * (no mongoose, unit tested through the documents): each document builds its parts with these helpers and the print
  * module renders the page with Chromium on A4, with `pageFooter` as the footer of every page.
  *
- * Parts, top to bottom: `head` (company, title, number, status badge), `metaBox` (four key facts), two `card`s,
+ * Parts, top to bottom: `head` (company, title, number), `metaBox` (four key facts), two `card`s,
  * the document's own table, its bottom block, `signatures`.
  */
 const moment = require('moment-timezone');
@@ -44,30 +44,21 @@ const companyLinesOf = (company = {}) =>
     [company.npwp && `NPWP ${company.npwp}`, company.phone && `Telp ${company.phone}`].filter(Boolean).join(' - '),
   ].filter(Boolean);
 
-/** Colors of the status badge: `warning` (in progress), `success`, `danger`, `neutral` (draft). */
-const TONES = {
-  warning: { bg: '#fdf1d3', fg: '#8a5a00' },
-  success: { bg: '#dcf5e3', fg: '#18794e' },
-  danger: { bg: '#fde2e1', fg: '#b42318' },
-  neutral: { bg: '#e9edf2', fg: '#52606d' },
-};
-
 const STYLES = `
   * { box-sizing: border-box; }
   :root { color-scheme: light; }
   html, body { margin: 0; background: #fff; }
   body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #1f2933; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; padding-bottom: 5mm; border-bottom: 2px solid ${PDF_COLOR}; }
-  .brand { display: flex; flex: none; gap: 4mm; align-items: center; }
+  .head { display: flex; flex-direction: column; align-items: flex-start; gap: 4mm; padding-bottom: 5mm; border-bottom: 2px solid ${PDF_COLOR}; }
+  .brand { display: flex; width: 100%; justify-content: space-between; gap: 4mm; align-items: flex-start; }
   .logo { flex: none; width: 16mm; height: 16mm; border-radius: 3mm; background: ${PDF_COLOR}; color: #fff; font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center; }
-  .logo-img { flex: none; max-width: 34mm; max-height: 16mm; object-fit: contain; }
-  .company { font-size: 17px; font-weight: 700; color: #102a43; }
-  .company-line { color: #52606d; margin-top: 2px; font-size: 10.5px; white-space: nowrap; }
-  .doc { text-align: right; flex: 1; min-width: 0; }
+  .logo-img { flex: none; max-width: 45mm; max-height: 16mm; object-fit: contain; }
+  .company { text-align: right; font-size: 17px; font-weight: 700; color: #102a43; }
+  .company-line { text-align: right; color: #52606d; margin-top: 2px; font-size: 10.5px; white-space: nowrap; }
+  .doc { text-align: left; min-width: 0; }
   .doc h1 { margin: 0; color: ${PDF_COLOR}; font-size: 23px; line-height: 1.15; letter-spacing: .2px; }
   .doc h1.long { font-size: 20px; white-space: nowrap; }
   .doc .number { margin-top: 6px; font-size: 15px; font-weight: 700; color: #102a43; }
-  .badge { display: inline-block; margin-top: 3mm; padding: 1.2mm 3.5mm; border-radius: 1.5mm; font-size: 10px; font-weight: 700; }
   .meta { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 6mm; border: 1px solid #d9e2ec; border-radius: 3mm; background: #f8fafc; padding: 3.5mm 0; }
   .meta > div { padding: 0 5mm; border-left: 1px solid #d9e2ec; min-width: 0; }
   .meta > div:first-child { border-left: none; }
@@ -118,22 +109,23 @@ const STYLES = `
   .sign-line { height: 15mm; border-bottom: 1px solid #9aa5b1; margin: 0 4mm 3mm 0; }
   .sign-name { font-weight: 700; font-size: 12.5px; color: #102a43; }
   .sign-title, .sign-date { color: #7b8794; margin-top: 1mm; }
+  .sign-proof { display: flex; align-items: center; gap: 2mm; min-height: 20mm; margin: 2mm 0; }
+  .sign-qr { display: block; width: 18mm; height: 18mm; }
+  .sign-action { color: #52606d; font-size: 9px; margin-top: 1mm; }
 `;
 
 /**
- * The page head: logo and company on the left, title, number and status badge on the right.
+ * The page head: company logo and identity, followed by the document title and number.
  * @param {Object} p
  * @param {Object} p.company - `{ name, address, npwp, phone, logo }`; `logo` is a data URI, printed instead of the
  *   initials square
  * @param {string[]} [p.companyLines] - instead of the address and NPWP lines
  * @param {string[]} p.title - one or more lines of the title
  * @param {string} p.number
- * @param {{label: string, tone?: string}} [p.status]
  */
-const head = ({ company = {}, companyLines, title, number, status }) => {
+const head = ({ company = {}, companyLines, title, number }) => {
   const name = company.name || 'Perusahaan';
   const lines = companyLines || companyLinesOf(company);
-  const tone = status && (TONES[status.tone] || TONES.neutral);
   const titles = [].concat(title);
   return `<div class="head">
     <div class="brand">
@@ -148,11 +140,7 @@ const head = ({ company = {}, companyLines, title, number, status }) => {
     </div>
     <div class="doc"><h1${titles.length === 1 && titles[0].length > 22 ? ' class="long"' : ''}>${titles
     .map(escapeHtml)
-    .join('<br>')}</h1><div class="number">${escapeHtml(number)}</div>${
-    status && status.label
-      ? `<div class="badge" style="background:${tone.bg};color:${tone.fg}">${escapeHtml(status.label)}</div>`
-      : ''
-  }</div>
+    .join('<br>')}</h1><div class="number">${escapeHtml(number)}</div></div>
   </div>`;
 };
 
@@ -218,17 +206,29 @@ const grand = (label, value) =>
 
 /**
  * The signatures, in as many columns as given.
- * @param {Array<{caption: string, name?: string, title?: string}>} people
+ * @param {Array<{caption: string, name?: string, title?: string, at?: Date, action?: string, qr?: string}>} people
  */
 const signatures = (people, { compact = false } = {}) =>
   `<div class="signs${compact ? ' compact' : ''}" style="grid-template-columns: repeat(${people.length}, 1fr)">${people
     .map(
-      ({ caption, name, title }) => `<div>
+      ({ caption, name, title, at, action, qr }) => `<div>
       <div class="cap">${escapeHtml(caption)}</div>
-      <div class="sign-line"></div>
+      ${
+        qr
+          ? `<div class="sign-proof"><img class="sign-qr" src="${escapeHtml(
+              qr
+            )}" alt="QR tanda tangan elektronik"><div class="sign-action">${escapeHtml(
+              action || ''
+            )}<br>secara elektronik<br>${escapeHtml(
+              moment.tz(at, APP_TIMEZONE).locale('id').format('D MMM YYYY, HH:mm [WIB]')
+            )}</div></div>`
+          : '<div class="sign-line"></div>'
+      }
       <div class="sign-name">${escapeHtml(name || '')}&nbsp;</div>
       <div class="sign-title">${escapeHtml(title || '')}&nbsp;</div>
-      <div class="sign-date">Tgl: ______________</div>
+      <div class="sign-date">Tgl: ${
+        at ? escapeHtml(moment.tz(at, APP_TIMEZONE).locale('id').format('D MMM YYYY, HH:mm [WIB]')) : '______________'
+      }</div>
     </div>`
     )
     .join('')}</div>`;
