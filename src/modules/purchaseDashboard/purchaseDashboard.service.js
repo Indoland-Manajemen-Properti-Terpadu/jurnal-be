@@ -21,6 +21,7 @@ const {
   PROCUREMENT_ROUTE_LABEL,
 } = require('../purchaseRequest/purchaseRequest.constant');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
+const { PurchaseOrderPriceChange } = require('../purchaseOrder/purchaseOrderPriceChange.model');
 const { getRetentionPayables } = require('../purchaseBill/purchaseBill.release');
 const {
   PO_STATUS,
@@ -314,6 +315,24 @@ const getActions = async (site, actor, now = new Date(), targetType) => {
       });
     }
   });
+
+  if (can(MENU.PURCHASE_APPROVAL_PRICE, UPDATE)) {
+    const pendingPriceChanges = await lean(PurchaseOrderPriceChange.find({ site, status: 'PENDING_APPROVAL' }));
+    const orderById = new Map(orders.map((order) => [String(order._id), order]));
+    pendingPriceChanges.forEach((change) => {
+      const order = orderById.get(String(change.purchaseOrder));
+      if (!order || !decides(change)) return;
+      add({
+        key: `pc-${change._id}`,
+        title: 'Setujui perubahan harga PO/SPK',
+        subtitle: `${order.transactionNumber} · ${vendor(order)}${progressOf(change)}`,
+        cta: 'Tinjau',
+        target: open('purchaseOrder', order),
+        since: change.createdAt,
+        limit: SLA_DAYS.approve,
+      });
+    });
+  }
 
   receipts.forEach((g) => {
     const doc = g.kind === GR_KIND.SERVICE ? 'BAPP' : 'FPB';

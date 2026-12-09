@@ -1,4 +1,4 @@
-const APPROVAL_EVENT = { SUBMITTED: 'submitted', REJECTED: 'rejected', APPROVED: 'approved' };
+const APPROVAL_EVENT = { SUBMITTED: 'submitted', REJECTED: 'rejected', APPROVED: 'approved', RETURNED: 'returned' };
 
 /**
  * What a save did to the approval state of a document.

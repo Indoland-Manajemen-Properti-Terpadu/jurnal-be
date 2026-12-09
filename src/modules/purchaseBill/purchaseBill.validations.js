@@ -226,6 +226,7 @@ const expenseDraftFields = {
     .required(),
   taxInvoiceNumber: Joi.string().trim().max(100).allow('', null),
   memo: Joi.string().trim().max(2000).allow('', null),
+  tags: Joi.array().items(id).max(20).default([]),
 };
 
 const expenseParam = { params: Joi.object().keys({ expenseId: id.required() }) };
@@ -260,11 +261,25 @@ module.exports.getExpenses = {
       )
     ),
     category: Joi.string().trim().max(100),
+    tag: id,
     department: id,
     startDate: Joi.date(),
     endDate: Joi.date(),
     sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber', 'total', 'dueDate'),
     sortOrder: Joi.string().valid('asc', 'desc'),
+  }),
+};
+
+module.exports.getExpenseTags = {
+  query: Joi.object().keys({
+    limit: Joi.number().integer().min(1).max(100).default(100),
+    search: Joi.string().trim().max(100).allow(''),
+  }),
+};
+
+module.exports.createExpenseTag = {
+  body: Joi.object().keys({
+    name: Joi.string().trim().min(1).max(100).required(),
   }),
 };
 

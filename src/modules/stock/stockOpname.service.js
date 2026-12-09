@@ -24,6 +24,8 @@ const { JournalTransaction } = require('../journal/journal.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const common = require('../purchase/purchase.common');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
+const { isUnrestricted } = require('../../utils/permissionRights');
+const opnameApproval = require('./opname.approval');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 const dayOf = (date) => moment.tz(date, APP_TIMEZONE).format('YYYY-MM-DD');
@@ -211,12 +213,6 @@ const startOpname = async (id, site, userId) => {
 
 const SUBMIT_ACTION = 'Dikirim untuk persetujuan';
 
-/** Ids of who made the opname and who sent it for approval. */
-const involvedIn = (doc) => {
-  const submitter = [...doc.history].reverse().find((h) => h.action === SUBMIT_ACTION);
-  return [doc.createdBy, submitter && submitter.user].filter(Boolean).map(String);
-};
-
 const lineOf = (doc, productId) => {
   const line = doc.lines.find((l) => String(l.product) === String(productId));
   if (!line) throw new ApiError(httpStatus.BAD_REQUEST, 'Produk tidak ada di opname ini');
@@ -335,10 +331,16 @@ const submitOpname = async (id, site, userId) => {
 };
 
 /** Building Manager sends it back to counting (the warehouse stays frozen). The reason is required. */
-const rejectOpname = async (id, reason, site, userId) => {
+const rejectOpname = async (id, reason, site, actor) => {
+  const userId = actor.id || actor._id;
   const doc = await getOpname(id, site);
   assertAction(doc, 'reject', 'Hanya opname yang menunggu persetujuan yang bisa ditolak');
-  if (involvedIn(doc).includes(String(userId)))
+  if (
+    !opnameApproval.canDecide(doc, userId, {
+      canApprove: true,
+      isSuperAdmin: isUnrestricted(actor) && !actor.isApiToken,
+    })
+  )
     throw new ApiError(httpStatus.FORBIDDEN, 'Pembuat atau pengirim opname tidak boleh memutuskan opnamenya sendiri');
   doc.status = OPNAME_STATUS.COUNTING;
   log(doc, userId, 'Ditolak, dikembalikan ke petugas', reason);
@@ -389,12 +391,17 @@ const planOf = async (site, doc, session) => {
  * Approve and post: one movement and one journal per line whose difference is not zero, dated on the count date
  * (O9, O10). The accounts are locked on the movement. Posting refuses a reason or product without an account.
  */
-const approveOpname = async (id, note, site, userId) => {
+const approveOpname = async (id, note, site, actor) => {
+  const userId = actor.id || actor._id;
   const doc = await stockService.runInTransaction(async (session) => {
     const current = await getOpname(id, site, { session });
     assertAction(current, 'approve', 'Hanya opname yang menunggu persetujuan yang bisa disetujui');
-    // who made or sent the count never approves it, whatever the segregation setting says
-    if (involvedIn(current).includes(String(userId)))
+    if (
+      !opnameApproval.canDecide(current, userId, {
+        canApprove: true,
+        isSuperAdmin: isUnrestricted(actor) && !actor.isApiToken,
+      })
+    )
       throw new ApiError(httpStatus.FORBIDDEN, 'Pembuat atau pengirim opname tidak boleh menyetujuinya sendiri');
     const { accountOf, inventories, precision } = await planOf(site, current, session);
     const plan = rules.postingPlan(
@@ -591,7 +598,7 @@ const describeLines = async (site, doc, { canSeeValues, precision }) => {
 
 const progressOf = (lines) => ({ counted: lines.filter(rules.isCounted).length, total: lines.length });
 
-const describe = async (site, doc, { canSeeValues, userId = null }) => {
+const describe = async (site, doc, { canSeeValues, userId = null, canApprove = false, isSuperAdmin = false }) => {
   const precision = await common.getPrecision(site);
   const [warehouse, users, lines] = await Promise.all([
     Warehouse.findOne({ _id: doc.warehouse }).select('code name').lean(),
@@ -610,8 +617,8 @@ const describe = async (site, doc, { canSeeValues, userId = null }) => {
     counterUser: users.get(String(doc.counterUser)) || null,
     createdBy: users.get(String(doc.createdBy)) || null,
     approvedBy: users.get(String(doc.approvedBy)) || null,
-    // the one who made or sent the count cannot approve it (also refused when approving)
-    canDecide: !!userId && !involvedIn(doc).includes(String(userId)),
+    // `canDecide` mirrors the same maker/submitter rule enforced by approve and reject.
+    canDecide: opnameApproval.canDecide(doc, userId, { canApprove, isSuperAdmin }),
     createdAt: doc.createdAt,
     startedAt: doc.startedAt,
     postedAt: doc.postedAt,
@@ -626,7 +633,7 @@ const describe = async (site, doc, { canSeeValues, userId = null }) => {
 };
 
 /** Opnames of a site, newest first, with the summary cards. */
-const getOpnames = async (site, query = {}, { canSeeValues }) => {
+const getOpnames = async (site, query = {}, { canSeeValues, canApprove = false, userId = null, isSuperAdmin = false }) => {
   const filter = { site };
   if (query.warehouse) filter.warehouse = query.warehouse;
   if (query.status) filter.status = { $in: [].concat(query.status) };
@@ -665,9 +672,11 @@ const getOpnames = async (site, query = {}, { canSeeValues }) => {
         number: doc.number,
         status: doc.status,
         date: doc.date,
+        submittedAt: opnameApproval.submittedAt(doc),
         warehouse: warehouseOf.get(String(doc.warehouse)) || null,
         progress: progressOf(doc.lines),
         createdBy: users.get(String(doc.createdBy)) || null,
+        canDecide: opnameApproval.canDecide(doc, userId, { canApprove, isSuperAdmin }),
         // the number of products with a difference and its value are for reviewers (blind count)
         ...(canSeeValues && { diffProducts: summary.withDiff, diffValue: summary.withDiff ? summary.netValue : null }),
       };

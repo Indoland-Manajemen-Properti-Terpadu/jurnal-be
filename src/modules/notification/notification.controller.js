@@ -39,6 +39,7 @@ module.exports.sendTest = catchAsync(async (req, res) => {
   const notification = await notificationService.sendNotification({
     site: req.site.id,
     user: req.user.id,
+    from: req.user.id,
     ...sample,
     message: `Dikirim pukul ${new Date().toLocaleTimeString('id-ID')}`,
   });
