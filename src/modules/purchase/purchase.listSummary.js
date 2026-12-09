@@ -6,7 +6,7 @@ const listSummaryStages = (metrics) => [{ $group: { _id: null, total: { $sum: 1 
 
 const emptyListSummary = (metrics) => Object.fromEntries(['total', ...Object.keys(metrics)].map((key) => [key, 0]));
 
-/** The cards use the visible scope and common filters, before status filters and pagination. */
+/** Aggregate the caller's chosen list scope, before pagination. */
 const summarizePurchaseList = async (Model, scope, metrics) => {
   // Aggregation does not cast input or run the find/count soft-delete middleware.
   const match = Model.find({ ...scope, deleted: false }).cast(Model);

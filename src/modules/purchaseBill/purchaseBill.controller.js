@@ -48,6 +48,16 @@ module.exports.updatePurchaseBill = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Faktur vendor berhasil diubah', await service.toView(doc, req.site.id));
 });
 
+module.exports.updatePurchaseBillTags = catchAsync(async (req, res) => {
+  const doc = await service.updatePurchaseBillTags(req.params.billId, req.body.tags, req.site.id, req.user.id);
+  return ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Tag faktur vendor berhasil diubah',
+    await service.toView(doc, req.site.id)
+  );
+});
+
 module.exports.verifyPurchaseBill = catchAsync(async (req, res) => {
   const doc = await service.verifyPurchaseBill(req.params.billId, req.body, req.site.id, req.user);
   return ApiResponse.success(

@@ -107,6 +107,7 @@ router.get(
 );
 
 router.get('/:billId/print', ...read, validate(validation.getPurchaseBill), controller.printPurchaseBill);
+router.patch('/:billId/tags', ...update, validate(validation.updatePurchaseBillTags), controller.updatePurchaseBillTags);
 router
   .route('/:billId')
   .get(...read, validate(validation.getPurchaseBill), controller.getPurchaseBill)

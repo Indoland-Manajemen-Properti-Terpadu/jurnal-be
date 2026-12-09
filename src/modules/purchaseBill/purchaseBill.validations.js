@@ -97,6 +97,11 @@ module.exports.updatePurchaseBill = {
     .min(1),
 };
 
+module.exports.updatePurchaseBillTags = {
+  ...idParam,
+  body: Joi.object().keys({ tags: Joi.array().items(id).required() }),
+};
+
 module.exports.getPurchaseBills = {
   query: Joi.object().keys({
     page: Joi.number().integer().min(1),

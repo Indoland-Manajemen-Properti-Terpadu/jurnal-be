@@ -79,7 +79,8 @@ const key = (value) => String(idOf(value));
 
 const assertTagsBelongToSite = async (tags, site, session) => {
   if (!tags || !tags.length) return;
-  const ids = [...new Set(tags.map(String))];
+  const ids = tags.map((tag) => String(tag).toLowerCase());
+  if (new Set(ids).size !== ids.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Tag faktur tidak boleh duplikat');
   const count = await Tag.countDocuments({ _id: { $in: ids }, site }).session(session || null);
   if (count !== ids.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Tag faktur tidak ditemukan pada site ini');
 };
@@ -1275,7 +1276,20 @@ const getPurchaseBills = async (site, query = {}) => {
   }
   const filter = { ...scope };
   if (query.search) {
-    const search = { $or: [common.numberSearch(query.search), common.numberSearch(query.search, 'vendorInvoiceNumber')] };
+    const vendors = await Contact.find({
+      site,
+      $or: [common.numberSearch(query.search, 'displayName'), common.numberSearch(query.search, 'companyName')],
+    })
+      .setOptions({ autopopulate: false })
+      .select('_id')
+      .lean();
+    const search = {
+      $or: [
+        common.numberSearch(query.search),
+        common.numberSearch(query.search, 'vendorInvoiceNumber'),
+        { vendor: { $in: vendors.map((vendor) => vendor._id) } },
+      ],
+    };
     if (filter.$or) {
       filter.$and = [...(filter.$and || []), { $or: filter.$or }, search];
       delete filter.$or;
@@ -1310,7 +1324,7 @@ const getPurchaseBills = async (site, query = {}) => {
   const overdue = { $and: [open, { $eq: [{ $type: '$dueDate' }, 'date'] }, { $lt: ['$dueDate', today] }] };
   const [result, summary, precision] = await Promise.all([
     PurchaseBill.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
-    summarizePurchaseList(PurchaseBill, scope, {
+    summarizePurchaseList(PurchaseBill, filter, {
       unpaid: countWhen(open),
       overdue: countWhen(overdue),
       remainingPayable: { $sum: { $cond: [open, '$remainingAmount', 0] } },
@@ -1324,6 +1338,32 @@ const getPurchaseBills = async (site, query = {}) => {
     precision,
     summary: { ...summary, remainingPayable: roundMoney(summary.remainingPayable, precision) },
   };
+};
+
+/** Change only the classification tags of a bill, without repricing or reposting its journal. */
+const updatePurchaseBillTags = async (billId, tags, site, userId) => {
+  await assertTagsBelongToSite(tags, site);
+  const bill = await getPurchaseBillById(billId, site);
+  if (bill.type === BILL_TYPE.EXPENSE || bill.kind === BILL_KIND.RETENTION_RELEASE) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tag hanya bisa diubah pada faktur vendor');
+  }
+  if (bill.status === BILL_STATUS.VOID) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tag faktur yang dibatalkan tidak bisa diubah');
+  }
+  const updated = await PurchaseBill.findOneAndUpdate(
+    {
+      _id: billId,
+      site,
+      status: { $ne: BILL_STATUS.VOID },
+      type: { $ne: BILL_TYPE.EXPENSE },
+      kind: { $ne: BILL_KIND.RETENTION_RELEASE },
+    },
+    { $set: { tags, updatedBy: userId } },
+    { new: true, runValidators: true }
+  );
+  if (!updated) throw new ApiError(httpStatus.CONFLICT, 'Status faktur berubah; muat ulang lalu coba lagi');
+  logger.info('Tag faktur vendor diubah', { id: billId, by: userId, tagCount: tags.length });
+  return updated;
 };
 
 /** Update a draft bill: the held quantities are released and held again with the new lines. */
@@ -1737,6 +1777,7 @@ module.exports = {
   getBillableSources,
   getPurchaseBills,
   updatePurchaseBill,
+  updatePurchaseBillTags,
   verifyPurchaseBill,
   reclassifyInventoryPriceVariance,
   verifyInSession,
