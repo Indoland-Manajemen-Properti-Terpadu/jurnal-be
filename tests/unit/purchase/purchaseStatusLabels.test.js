@@ -28,7 +28,15 @@ describe('Aligned purchase status labels', () => {
     [GR_STATUS.REJECTED, 'Ditolak'],
     [GR_STATUS.VOID, 'Dibatalkan'],
   ])('returns the label for receipt display status %s', (displayStatus, statusLabel) => {
-    expect(receiptStatusFields(displayStatus)).toEqual({ displayStatus, statusLabel });
+    expect(receiptStatusFields(displayStatus)).toEqual({ displayStatus, statusLabel, billingSource: null });
+  });
+
+  test('a CBD receipt covered by the advance invoice has an explicit label', () => {
+    expect(receiptStatusFields(GR_DISPLAY_STATUS.BILLED, true)).toEqual({
+      displayStatus: GR_DISPLAY_STATUS.BILLED,
+      statusLabel: 'Dicakup faktur uang muka',
+      billingSource: 'ADVANCE_BILL',
+    });
   });
 
   test('Goods Receipt filter aliases map Indonesian keys to display statuses', () => {

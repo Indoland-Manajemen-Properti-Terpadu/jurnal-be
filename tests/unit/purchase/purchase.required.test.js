@@ -65,21 +65,17 @@ describe('quoteSubmitErrors (penawaran)', () => {
       'quotes[0].paymentTerm',
       'quotes[0].attachments',
       'quotes[0].lines.unitPrice',
-      'quotes[0].lines.specification',
     ]);
     expect(errors[0].message).toBe('Penawaran CV Maju: isi no. penawaran');
   });
 
-  test('every requested item needs a price above 0 and a specification', () => {
+  test('every requested item needs a price above 0; the offered specification is optional', () => {
     const zero = { ...complete, lines: [{ ...complete.lines[0], unitPrice: 0 }, complete.lines[1]] };
     const noSpec = { ...complete, lines: [complete.lines[0], { ...complete.lines[1], specification: ' ' }] };
     const missingItem = { ...complete, lines: [complete.lines[0]] };
     expect(fields(required.quoteSubmitErrors(items, [zero]))).toEqual(['quotes[0].lines.unitPrice']);
-    expect(fields(required.quoteSubmitErrors(items, [noSpec]))).toEqual(['quotes[0].lines.specification']);
-    expect(fields(required.quoteSubmitErrors(items, [missingItem]))).toEqual([
-      'quotes[0].lines.unitPrice',
-      'quotes[0].lines.specification',
-    ]);
+    expect(required.quoteSubmitErrors(items, [noSpec])).toEqual([]);
+    expect(fields(required.quoteSubmitErrors(items, [missingItem]))).toEqual(['quotes[0].lines.unitPrice']);
   });
 });
 

@@ -44,7 +44,7 @@ const requestSubmitErrors = (doc, now = new Date()) => {
 
 /**
  * Every quotation of a procurement, when it is submitted for approval: its number, validity date, lead time,
- * payment term and file, and a price above 0 with the offered specification for every requested item.
+ * payment term and file, and a price above 0 for every requested item. The offered specification is optional.
  * @param {Array<{_id}>} items - the request items
  * @param {Array<Object>} quotes - `procurement.quotes`
  * @param {(vendorId: string) => string} [nameOf] - vendor name for the messages
@@ -63,9 +63,6 @@ const quoteSubmitErrors = (items, quotes, nameOf = () => '') => {
     const lineOf = new Map((quote.lines || []).map((l) => [idOf(l.requestItem), l]));
     const lines = (items || []).map((item) => lineOf.get(idOf(item._id || item.id)));
     if (lines.some((l) => !l || !(Number(l.unitPrice) > 0))) add('lines.unitPrice', 'isi harga untuk semua item');
-    if (lines.some((l) => !l || blank(l.specification))) {
-      add('lines.specification', 'isi spesifikasi yang ditawarkan untuk semua item');
-    }
   });
   return errors;
 };

@@ -758,7 +758,7 @@ const submitProcurement = async (requestId, site, actor, data = {}) => {
   const errors = rules.submitErrors(doc.items, doc.procurement, rateOf, precision);
   if (errors.length)
     throw new ApiError(resubmitting ? httpStatus.UNPROCESSABLE_ENTITY : httpStatus.BAD_REQUEST, errors.join('. '));
-  // every quotation must be complete, as the prototype's quotation form asks
+  // every quotation must price each requested item; the offered specification is optional
   const vendorName = (vendorId) => {
     const quote = doc.procurement.quotes.find((q) => String(idOf(q.vendor)) === vendorId);
     const vendor = quote && quote.vendor;

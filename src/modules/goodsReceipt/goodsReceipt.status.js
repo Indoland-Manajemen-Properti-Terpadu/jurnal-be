@@ -90,6 +90,18 @@ const fullyBilled = {
   },
 };
 
+const fullyCoveredByAdvance = {
+  $let: {
+    vars: { items: { $ifNull: ['$items', []] } },
+    in: {
+      $and: [
+        { $gt: [{ $size: '$$items' }, 0] },
+        { $allElementsTrue: [{ $map: { input: '$$items', as: 'item', in: coveredByAdvance } }] },
+      ],
+    },
+  },
+};
+
 const verifiedReceiptBills = (site) => ({
   $lookup: {
     from: PurchaseBill.collection.name,
@@ -119,13 +131,18 @@ const receiptDisplayStatusStages = (site, additionalFields = {}) => [
           { $cond: [fullyBilled, GR_DISPLAY_STATUS.BILLED, GR_DISPLAY_STATUS.UNBILLED] },
         ],
       },
+      coveredByAdvance: fullyCoveredByAdvance,
     },
   },
 ];
 
-const receiptStatusFields = (displayStatus) => ({
+const receiptStatusFields = (displayStatus, advanceCovered = false) => ({
   displayStatus,
-  statusLabel: GR_DISPLAY_STATUS_LABEL[displayStatus] || GR_STATUS_LABEL[displayStatus] || '',
+  statusLabel:
+    displayStatus === GR_DISPLAY_STATUS.BILLED && advanceCovered
+      ? 'Dicakup faktur uang muka'
+      : GR_DISPLAY_STATUS_LABEL[displayStatus] || GR_STATUS_LABEL[displayStatus] || '',
+  billingSource: displayStatus === GR_DISPLAY_STATUS.BILLED && advanceCovered ? 'ADVANCE_BILL' : null,
 });
 
 const receiptStatusFieldsOf = async (receipt, site) => {
@@ -135,7 +152,7 @@ const receiptStatusFieldsOf = async (receipt, site) => {
     { $match: { _id: receipt._id, site: siteId, deleted: false } },
     ...receiptDisplayStatusStages(siteId),
   ]);
-  return receiptStatusFields(row?.displayStatus || GR_DISPLAY_STATUS.UNBILLED);
+  return receiptStatusFields(row?.displayStatus || GR_DISPLAY_STATUS.UNBILLED, row?.coveredByAdvance);
 };
 
 const getUnbilledReceiptSummary = async (site) => {

@@ -25,7 +25,8 @@ const approvalSlots = (doc, users, caption = 'Disetujui oleh', action = 'Disetuj
         caption,
         action,
         name: user && user.name,
-        title: (role && role.name) || level.name || (user && user.title),
+        title:
+          (role && role.name) || (level.name === 'Persetujuan' && user && user.title) || level.name || (user && user.title),
         at: approval && approval.at,
       };
     });

@@ -26,7 +26,7 @@ const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
 const { advanceToRecognize } = require('../purchaseOrder/purchaseOrder.advance');
-const { isPrepaidPhysicalItem } = require('./goodsReceipt.cbd');
+const { isPrepaidPhysicalItem, prepaidValueOf, prepaidBasisOf } = require('./goodsReceipt.cbd');
 const { goodsReceiptBlockReason, receiptQuantityError } = require('../purchaseOrder/purchaseOrder.receipt');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
@@ -156,7 +156,8 @@ const valueOf = (po, items, precision) =>
   round(
     items.reduce((sum, line) => {
       const poItem = po.items.id(line.purchaseOrderItem);
-      return sum + (poItem.amount * line.receivedQty) / poItem.quantity;
+      const prepaid = prepaidValueOf(po, poItem, line.receivedQty, precision);
+      return sum + (prepaid || (poItem.amount * line.receivedQty) / poItem.quantity);
     }, 0),
     precision
   );
@@ -217,17 +218,23 @@ const postReceipt = async (receipt, po, site, userId, session) => {
 
   // faktur DP: this receipt's share of the paid DP moves from Uang Muka Pembelian to the cost of what it received
   const receivable = receivableLines(po);
+  const prepaidBasis = prepaidBasisOf(po);
   const advanceShare = advanceToRecognize(
     {
       posted: po.advancePostedAmount || 0,
       recognized: po.advanceRecognizedAmount || 0,
-      receivableValue: receivable.reduce((sum, i) => sum + i.amount + (i.freightAmount || 0), 0),
-      accruedValue: receivable.reduce((sum, i) => sum + (i.accruedAmount || 0), 0),
+      receivableValue: prepaidBasis
+        ? prepaidBasis.total
+        : receivable.reduce((sum, i) => sum + i.amount + (i.freightAmount || 0), 0),
+      accruedValue: prepaidBasis ? prepaidBasis.received : receivable.reduce((sum, i) => sum + (i.accruedAmount || 0), 0),
       complete: receivable.every((i) => qty(i.receivedQty) >= qty(i.quantity)),
     },
     2
   );
-  const weights = split.map((s) => s.cost);
+  const weights = split.map(
+    (s, index) =>
+      s.cost + prepaidValueOf(po, po.items.id(receipt.items[index].purchaseOrderItem), receipt.items[index].receivedQty)
+  );
   const shares = allocate(advanceShare, weights.some((w) => w > 0) ? weights : weights.map(() => 1), 2);
   receipt.items.forEach((line, index) => {
     // eslint-disable-next-line no-param-reassign
@@ -615,13 +622,13 @@ const getGoodsReceipts = async (site, query = {}) => {
   const docs = rows.length ? await GoodsReceipt.find({ site: siteId, _id: { $in: rows.map((row) => row._id) } }) : [];
   const docsById = new Map(docs.map((doc) => [String(doc._id), doc]));
   const links = await linksOf(docs, site);
-  const results = rows.flatMap(({ _id, displayStatus }) => {
+  const results = rows.flatMap(({ _id, displayStatus, coveredByAdvance }) => {
     const doc = docsById.get(String(_id));
     if (!doc) return [];
     return [
       {
         ...doc.toJSON(),
-        ...receiptStatusFields(displayStatus),
+        ...receiptStatusFields(displayStatus, coveredByAdvance),
         documentLabel: GR_KIND_LABEL[doc.kind],
         ...links.get(String(doc._id)),
       },

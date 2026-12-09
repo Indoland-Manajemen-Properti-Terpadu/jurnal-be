@@ -4,6 +4,17 @@ const { readProof } = require('../../../src/modules/purchase/purchase.signatureP
 const config = require('../../../src/config/config');
 
 describe('purchase PDF electronic signatures', () => {
+  test('uses the verifier role instead of a generic approval step as the QR job title', () => {
+    const users = new Map([['u1', { name: 'Raga', title: 'Staff Procurement' }]]);
+    const slots = approvalSlots(
+      { approvalPlan: [{ name: 'Persetujuan' }], approvals: [{ level: 0, by: 'u1', at: new Date() }] },
+      users,
+      'Diverifikasi oleh',
+      'Diverifikasi'
+    );
+    expect(slots[0]).toMatchObject({ title: 'Staff Procurement', action: 'Diverifikasi' });
+  });
+
   test('uses the saved approval levels and only signs recorded actions', async () => {
     const users = new Map([['u1', { name: 'Raga', title: 'Accounting' }]]);
     const doc = {
