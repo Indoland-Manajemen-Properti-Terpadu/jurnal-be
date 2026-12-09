@@ -1,9 +1,23 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { PaymentMethod } = require('./paymentMethod.model');
-const { AccountMapping } = require('../setting/setting.model');
+const { Account } = require('../account/account.model');
 const ApiError = require('../../utils/ApiError');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
+const { normalizePaymentAccounts, paymentAccountErrors } = require('./paymentMethod.accounts');
+
+/** Validate the supplied payment account references against the site's chart of accounts. */
+const assertPaymentAccounts = async (payload, site, method = payload) => {
+  const ids = [payload.defaultAccount, payload.feeAccount].filter(Boolean);
+  if (!ids.length) return;
+  await assertPostableAccounts(ids);
+  const accounts = await Account.find({ _id: { $in: ids }, site, deleted: false })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .lean();
+  const errors = paymentAccountErrors(payload, accounts, site, method);
+  if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('; '));
+};
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -20,14 +34,9 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @returns {Promise<PaymentMethod>}
  */
 const createPaymentMethod = async (payload) => {
-  if (!payload.defaultAccount) {
-    const mapping = await AccountMapping.findOne({ site: payload.site, key: 'accounts_receivable' });
-    if (mapping && mapping.account) {
-      payload.defaultAccount = mapping.account;
-    }
-  }
-  await assertPostableAccounts([payload.defaultAccount, payload.feeAccount]);
-  const pm = await PaymentMethod.create(payload);
+  const normalized = normalizePaymentAccounts(payload);
+  await assertPaymentAccounts(normalized, payload.site);
+  const pm = await PaymentMethod.create(normalized);
   return pm;
 };
 
@@ -39,7 +48,7 @@ const createPaymentMethod = async (payload) => {
  */
 const getPaymentMethods = async (
   siteId,
-  { page = 1, limit = 50, search, external_id, sortBy = 'createdAt', sortOrder = 'asc' } = {}
+  { page = 1, limit = 50, search, external_id: externalId, sortBy = 'createdAt', sortOrder = 'asc' } = {}
 ) => {
   const filter = { site: toObjectId(siteId, 'siteId') };
 
@@ -48,8 +57,8 @@ const getPaymentMethods = async (
     filter.name = { $regex: escapedSearch, $options: 'i' };
   }
 
-  if (external_id) {
-    filter.external_id = external_id;
+  if (externalId) {
+    filter.external_id = externalId;
   }
 
   const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
@@ -92,8 +101,11 @@ const getPaymentMethodById = async (paymentMethodId, siteId) => {
  */
 const updatePaymentMethodById = async (paymentMethodId, payload, siteId) => {
   const pm = await getPaymentMethodById(paymentMethodId, siteId);
-  await assertPostableAccounts([payload.defaultAccount, payload.feeAccount]);
-  Object.assign(pm, payload);
+  const normalized = normalizePaymentAccounts(payload, pm);
+  await assertPaymentAccounts(normalized, siteId, {
+    external_id: normalized.external_id === undefined ? pm.external_id : normalized.external_id,
+  });
+  Object.assign(pm, normalized);
   await pm.save();
   return pm;
 };

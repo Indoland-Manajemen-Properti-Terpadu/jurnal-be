@@ -1,0 +1,312 @@
+{
+  "issue": "PRO-152",
+  "execution": "Saved through Postman MCP; not executed against production. Configure disposable QA fixtures before running.",
+  "requests": [
+    {
+      "input": {
+        "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+        "folder": "f29d650e-d962-4cbe-bf02-d4932e6705bf",
+        "name": "Hapus induk aktif ditolak",
+        "method": "DELETE",
+        "url": "{{base_url}}/v1/accounts",
+        "description": "PRO-152 · expected 400. Jalankan hanya dengan fixture QA yang dapat dibuang. BELUM dijalankan ke production. Fixture: induk dengan anak aktif, termasuk kasus child.headAccount tanpa parent.subAccount. Isi variabel: pro152HeadId.",
+        "dataMode": "raw",
+        "rawModeData": "{\n  \"accountIds\": [\n    \"{{pro152HeadId}}\"\n  ]\n}",
+        "dataOptions": {
+          "raw": {
+            "language": "json"
+          }
+        },
+        "headerData": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "events": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (!pm.variables.get('pro152HeadId')) throw new Error('Isi fixture pro152HeadId terlebih dahulu');"
+              ]
+            }
+          },
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Invalid operation rejected with 400', () => pm.response.to.have.status(400));",
+                "pm.test('Specific validation message', () => pm.expect(pm.response.json().message).to.match(/sub-akun aktif/i));"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "88bf9797-8742-4782-8a23-a1315a2ffbdf"
+    },
+    {
+      "input": {
+        "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+        "folder": "f29d650e-d962-4cbe-bf02-d4932e6705bf",
+        "name": "Arsip akun terpakai ditolak",
+        "method": "PATCH",
+        "url": "{{base_url}}/v1/accounts/{{pro152MappedAccountId}}/archive",
+        "description": "PRO-152 · expected 400. Jalankan hanya dengan fixture QA yang dapat dibuang. BELUM dijalankan ke production. Fixture: akun daun belum diarsip, tidak terkunci, saldo nol, direferensikan master aktif. Isi variabel: pro152MappedAccountId.",
+        "events": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (!pm.variables.get('pro152MappedAccountId')) throw new Error('Isi fixture pro152MappedAccountId terlebih dahulu');"
+              ]
+            }
+          },
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Invalid operation rejected with 400', () => pm.response.to.have.status(400));",
+                "pm.test('Specific validation message', () => pm.expect(pm.response.json().message).to.match(/sedang dipakai/i));"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "0309a552-e753-4e17-bb31-55b00a74537a"
+    },
+    {
+      "input": {
+        "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+        "folder": "f29d650e-d962-4cbe-bf02-d4932e6705bf",
+        "name": "Buat akses terbatas kosong ditolak",
+        "method": "POST",
+        "url": "{{base_url}}/v1/accounts",
+        "description": "PRO-152 · expected 400. Jalankan hanya dengan fixture QA yang dapat dibuang. BELUM dijalankan ke production.  Isi variabel: pro152UnusedNumber, pro152CategoryId.",
+        "dataMode": "raw",
+        "rawModeData": "{\n  \"name\": \"PRO152 QA Restricted\",\n  \"accountNumber\": \"{{pro152UnusedNumber}}\",\n  \"category\": \"{{pro152CategoryId}}\",\n  \"isAllUser\": false,\n  \"allowedUsers\": [],\n  \"allowedRoles\": []\n}",
+        "dataOptions": {
+          "raw": {
+            "language": "json"
+          }
+        },
+        "headerData": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "events": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (!pm.variables.get('pro152UnusedNumber')) throw new Error('Isi fixture pro152UnusedNumber terlebih dahulu');",
+                "if (!pm.variables.get('pro152CategoryId')) throw new Error('Isi fixture pro152CategoryId terlebih dahulu');"
+              ]
+            }
+          },
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Invalid operation rejected with 400', () => pm.response.to.have.status(400));",
+                "pm.test('Specific validation message', () => pm.expect(pm.response.json().message).to.match(/minimal satu/i));"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "d4bef1a4-369f-4465-98ec-b252d94c2211"
+    },
+    {
+      "input": {
+        "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+        "folder": "f29d650e-d962-4cbe-bf02-d4932e6705bf",
+        "name": "Nama spasi ditolak",
+        "method": "POST",
+        "url": "{{base_url}}/v1/accounts",
+        "description": "PRO-152 · expected 400. Jalankan hanya dengan fixture QA yang dapat dibuang. BELUM dijalankan ke production.  Isi variabel: pro152UnusedNumber.",
+        "dataMode": "raw",
+        "rawModeData": "{\n  \"name\": \"   \",\n  \"accountNumber\": \"{{pro152UnusedNumber}}\"\n}",
+        "dataOptions": {
+          "raw": {
+            "language": "json"
+          }
+        },
+        "headerData": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "events": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (!pm.variables.get('pro152UnusedNumber')) throw new Error('Isi fixture pro152UnusedNumber terlebih dahulu');"
+              ]
+            }
+          },
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Invalid operation rejected with 400', () => pm.response.to.have.status(400));",
+                "pm.test('Specific validation message', () => pm.expect(pm.response.json().message).to.match(/Nama akun wajib diisi/i));"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "aafef790-4c9e-47da-89a6-c1b898b894c5"
+    },
+    {
+      "input": {
+        "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+        "folder": "f29d650e-d962-4cbe-bf02-d4932e6705bf",
+        "name": "PM akun arsip ditolak",
+        "method": "PUT",
+        "url": "{{base_url}}/v1/payment-methods/{{pro152PaymentMethodId}}",
+        "description": "PRO-152 · expected 400. Jalankan hanya dengan fixture QA yang dapat dibuang. BELUM dijalankan ke production.  Isi variabel: pro152PaymentMethodId, pro152ArchivedBankId.",
+        "dataMode": "raw",
+        "rawModeData": "{\n  \"defaultAccount\": \"{{pro152ArchivedBankId}}\"\n}",
+        "dataOptions": {
+          "raw": {
+            "language": "json"
+          }
+        },
+        "headerData": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "events": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (!pm.variables.get('pro152PaymentMethodId')) throw new Error('Isi fixture pro152PaymentMethodId terlebih dahulu');",
+                "if (!pm.variables.get('pro152ArchivedBankId')) throw new Error('Isi fixture pro152ArchivedBankId terlebih dahulu');"
+              ]
+            }
+          },
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Invalid operation rejected with 400', () => pm.response.to.have.status(400));",
+                "pm.test('Specific validation message', () => pm.expect(pm.response.json().message).to.match(/diarsipkan/i));"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "8f2ee828-20bf-4ac6-bec6-265fb3012483"
+    },
+    {
+      "input": {
+        "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+        "folder": "f29d650e-d962-4cbe-bf02-d4932e6705bf",
+        "name": "PM pendapatan sebagai bank ditolak",
+        "method": "PUT",
+        "url": "{{base_url}}/v1/payment-methods/{{pro152PaymentMethodId}}",
+        "description": "PRO-152 · expected 400. Jalankan hanya dengan fixture QA yang dapat dibuang. BELUM dijalankan ke production.  Isi variabel: pro152PaymentMethodId, pro152RevenueAccountId.",
+        "dataMode": "raw",
+        "rawModeData": "{\n  \"defaultAccount\": \"{{pro152RevenueAccountId}}\"\n}",
+        "dataOptions": {
+          "raw": {
+            "language": "json"
+          }
+        },
+        "headerData": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "events": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (!pm.variables.get('pro152PaymentMethodId')) throw new Error('Isi fixture pro152PaymentMethodId terlebih dahulu');",
+                "if (!pm.variables.get('pro152RevenueAccountId')) throw new Error('Isi fixture pro152RevenueAccountId terlebih dahulu');"
+              ]
+            }
+          },
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Invalid operation rejected with 400', () => pm.response.to.have.status(400));",
+                "pm.test('Specific validation message', () => pm.expect(pm.response.json().message).to.match(/KB/i));"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "a03498da-7984-4a7c-837d-57b2276895f9"
+    },
+    {
+      "input": {
+        "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+        "folder": "f29d650e-d962-4cbe-bf02-d4932e6705bf",
+        "name": "PM kas sebagai biaya admin ditolak",
+        "method": "PUT",
+        "url": "{{base_url}}/v1/payment-methods/{{pro152PaymentMethodId}}",
+        "description": "PRO-152 · expected 400. Jalankan hanya dengan fixture QA yang dapat dibuang. BELUM dijalankan ke production.  Isi variabel: pro152PaymentMethodId, pro152BankAccountId.",
+        "dataMode": "raw",
+        "rawModeData": "{\n  \"adminFee\": 100,\n  \"feeAccount\": \"{{pro152BankAccountId}}\"\n}",
+        "dataOptions": {
+          "raw": {
+            "language": "json"
+          }
+        },
+        "headerData": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "events": [
+          {
+            "listen": "prerequest",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "if (!pm.variables.get('pro152PaymentMethodId')) throw new Error('Isi fixture pro152PaymentMethodId terlebih dahulu');",
+                "if (!pm.variables.get('pro152BankAccountId')) throw new Error('Isi fixture pro152BankAccountId terlebih dahulu');"
+              ]
+            }
+          },
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "pm.test('Invalid operation rejected with 400', () => pm.response.to.have.status(400));",
+                "pm.test('Specific validation message', () => pm.expect(pm.response.json().message).to.match(/BOP/i));"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "9ae92190-b7e4-426f-984a-44748df287c9"
+    }
+  ]
+}

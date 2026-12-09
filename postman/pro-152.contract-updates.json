@@ -1,0 +1,56 @@
+{
+  "issue": "PRO-152",
+  "collectionUrl": "https://go.postman.co/collection/30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+  "updates": [
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "b6c52542-8afe-4bcb-95f7-2514c451b082",
+      "description": "PRO-152: DELETE /v1/accounts bersifat atomik, accountIds wajib berisi minimal satu ID unik. 400 jika ada akun terkunci, ber-jurnal, punya anak aktif (headAccount maupun subAccount), atau referensi aktif. Tidak ada cascade akun anak. Referensi deleted:true diabaikan; kontak diarsipkan tetap dihitung. Error menyebut entitas pemakai beserta namanya/status arsip. 404 jika ada ID tidak ditemukan di site pengguna. Akun daun tanpa penggunaan dapat dihapus (200)."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "3f6168fa-8841-4449-94af-54f9329a245b",
+      "description": "PRO-152: Toggle arsip akun. Saat mengarsipkan, 400 jika terkunci, memiliki sub-akun aktif, saldo jurnal mentah bukan nol, atau referensi aktif (mapping, master, dokumen). Referensi soft-delete diabaikan. Error menyebut entitas pemakai. Membuka arsip tetap diizinkan untuk akun yang tidak terkunci. FE wajib menonaktifkan arsip untuk kondisi terlarang dan menampilkan pesan API."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "34f758ff-9280-4f2d-bde8-4f90572ec650",
+      "description": "PRO-152: name di-trim; kosong/spasi saja -> 400 'Nama akun wajib diisi'. Nama yang sama (tanpa membedakan kapital) dengan akun belum dihapus pada site yang sama -> 400. isAllUser:false wajib punya minimal satu allowedUsers atau allowedRoles, termasuk request internal/import. Head hanya mengelompokkan sub; tidak postable. Hierarki maksimal 5 level, satu kategori, tanpa siklus; induk tujuan tidak boleh punya jurnal/referensi aktif. level dan isBankAndCash diturunkan server."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "f415b386-ea97-4ce3-b3b2-ff7f1b94ab4e",
+      "description": "PRO-152: Edit akun memvalidasi nama trim/nonkosong/unik pada site yang sama. Akses terbatas wajib minimal satu user/role, dihitung dari gabungan payload parsial dan data tersimpan. headAccountId memindahkan akun beserta turunannya ke induk lain; null melepas induk. Tujuan boleh sub akun, maksimal 5 level, satu kategori, tanpa siklus, tanpa jurnal/referensi aktif. Akun terkunci hanya dapat mengubah hierarki dan defaultTax. Kategori/isContra tidak boleh merusak mapping default."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "b1bc2299-4bbe-4dfc-8af2-b6fe68e63b26",
+      "description": "PRO-152: Respons results (termasuk nested subAccount) menambahkan isInUse:boolean dan referenceDescription:string berisi modul, nama pemakai dan status arsip contoh entitas. Referensi deleted:true tidak dihitung; kontak diarsipkan tetap dihitung. Untuk checkbox hapus, blokir isHead/isLocked/isInUse. Arsip juga blokir saldo bukan nol. Tetap gunakan isHead/isPostable/normalBalance dari API."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "26733f82-a7ee-4161-a96e-a25e8c98e060",
+      "description": "PRO-152: defaultAccount harus akun KB (Kas & Bank), feeAccount harus BOP/BLN (beban). Akun wajib milik site login, belum dihapus, belum diarsip dan postable; pelanggaran -> 400. null atau string kosong melepas akun; defaultAccount tidak lagi diisi otomatis dari akun piutang. adminFee:0 mengosongkan feeAccount. FE gunakan dropdown aktif/postable dan filter kategori. Pengecualian metode bawaan external_id=proapps-deposit (Deposit Unit): defaultAccount kategori KLL untuk penyelesaian liabilitas deposit pelanggan; nama saja tidak mengaktifkan pengecualian."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "15174a58-d92d-4d0e-9d22-edc4c4d5a3a7",
+      "description": "PRO-152: Akun yang dikirim divalidasi milik site login, aktif, postable, belum diarsip. defaultAccount kategori KB; feeAccount BOP/BLN; invalid -> 400. null atau string kosong melepas referensi. adminFee:0 otomatis mengosongkan feeAccount. Jika adminFee tidak dikirim, nilai tersimpan dipertahankan. Backspace/clear FE wajib mengirim null, bukan ID lama. Pengecualian metode bawaan external_id=proapps-deposit (Deposit Unit): defaultAccount kategori KLL untuk penyelesaian liabilitas deposit pelanggan; nama saja tidak mengaktifkan pengecualian."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "564b304c-b189-4e2c-b4f8-26bb8e98b132",
+      "description": "PRO-152 — klarifikasi aturan pajak: akun beban (termasuk BLN) sah untuk PPN yang tidak dapat dikreditkan; tidak semua pajak harus hutang/aset. Kategori KB/EKU/PDP/PLN/DA dilarang sesuai tax.rules.js. type=tax_sales/tax_purchase pada /v1/accounts/simple mengembalikan opsi diizinkan dan isSuggested untuk kategori lazim."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "3e17b991-3c7d-4cb2-bab3-ffea98dbf989",
+      "description": "Buat produk (multipart). `productType`: `goods` (barang, default) atau `service` (jasa); nilai lain ditolak 400. Produk jasa tidak boleh `inventoryInfo[isTracked]=true` (400 \"Produk jasa tidak bisa dilacak stoknya...\"). Hak akses: menu Produk (create).\n\nPRO-152: Validasi kategori sudah tersedia di main-backend: salesAccount PDP/PLN, purchaseAccount HPP/BOP/BLN, inventoryAccount PSD, accountReceivable AR. Akun baru/berubah salah kategori ditolak 400; akun lama yang tidak berubah tidak menghalangi edit. Dropdown /v1/products/accounts?type=sales|purchase|inventory|receivable. FE perlu menyediakan pelepasan inventory tracking/account sesuai isTracked."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "83321631-cb8b-4fa1-be2e-dcedc3c327e4",
+      "description": "PRO-152: Impor Kontak terbaru memvalidasi AR Account Code harus kategori AR dan AP Account Code harus AP. Kode tidak ditemukan/kategori tidak sesuai dicatat sebagai error per baris; tidak boleh dianggap impor sukses. Koreksi data uji lama harus melalui edit/import yang tervalidasi."
+    }
+  ]
+}

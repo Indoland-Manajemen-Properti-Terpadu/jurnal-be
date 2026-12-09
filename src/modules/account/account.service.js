@@ -7,17 +7,18 @@ const { default: mongoose } = require('mongoose');
 
 const { Account } = require('./account.model');
 const { canUserAccessAccount } = require('./account.access');
+const { accountAccessError, accountLifecycleError } = require('./account.rules');
 const {
   idOf,
   isHeadAccount,
   getNormalBalance,
+  computeBalance,
   accountFlags,
   assertPostableAccounts,
   rollUpBalances,
   buildAccountTree,
   buildHeadOf,
   getAncestorIds,
-  getDescendantIds,
   checkHeadPlacement,
   HEAD_PLACEMENT_ERROR,
   MAX_ACCOUNT_DEPTH,
@@ -191,12 +192,15 @@ module.exports.getAccounts = async (filter, req) => {
   if (results.length === 0) return { results };
 
   const context = await loadBalanceContext(filter.site);
+  const usage = await findReferencesTo([...context.meta.keys()]);
   // a sub account nested under its head carries the same computed fields as a top level account
   const decorate = (account) => {
     const json = account.toJSON ? account.toJSON() : account;
     return {
       ...json,
       ...describeAccount(json.id || json._id, context, json.defaultTax || null),
+      isInUse: usage.has(String(json.id || json._id)),
+      referenceDescription: describeReferences(usage.get(String(json.id || json._id)) || []),
       subAccount: (json.subAccount || []).map((sub) => (sub && typeof sub === 'object' ? decorate(sub) : sub)),
     };
   };
@@ -215,6 +219,7 @@ module.exports.getAccountById = async (id, site) => {
 
   // the one header (head) account this account sits under, if any
   const context = await loadBalanceContext(site);
+  const usage = await findReferencesTo([account._id]);
   const header = await Account.findOne({ subAccount: account._id, site })
     .setOptions({ autopopulate: false })
     .select('name accountNumber level');
@@ -222,6 +227,8 @@ module.exports.getAccountById = async (id, site) => {
   return {
     ...account.toJSON(),
     ...describeAccount(account.id, context, account.defaultTax || null),
+    isInUse: usage.has(String(account._id)),
+    referenceDescription: describeReferences(usage.get(String(account._id)) || []),
     headerAccount: header ? { id: header.id, name: header.name, accountNumber: header.accountNumber } : null,
   };
 };
@@ -436,6 +443,28 @@ const assertMappingsStayValid = async (account, { isContra, category }, site, se
   }
 };
 
+/** Reject blank and duplicate names within a site, including internal/import callers. */
+const assertUniqueAccountName = async (value, site, excludeId = null, session = null) => {
+  const name = String(value || '').trim();
+  if (!name) throw new ApiError(httpStatus.BAD_REQUEST, 'Nama akun wajib diisi');
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const duplicate = await Account.findOne({
+    site,
+    deleted: false,
+    name: { $regex: `^${escaped}$`, $options: 'i' },
+    ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+  })
+    .setOptions({ autopopulate: false })
+    .select('name accountNumber')
+    .session(session);
+  if (duplicate)
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Nama akun "${name}" sudah dipakai (${duplicate.accountNumber}). Gunakan nama berbeda`
+    );
+  return name;
+};
+
 /**
  * Update account by id.
  * - `headAccountId` moves the account (with its sub accounts) under another account (or detaches it with `null`); the
@@ -453,6 +482,17 @@ module.exports.updateAccountById = async (accountId, updateBody, site) => {
     const account = await Account.findOne({ _id: accountId, site }).session(session);
     if (!account) {
       throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+    }
+
+    const accessError = accountAccessError({
+      isAllUser: account.isAllUser,
+      allowedUsers: account.allowedUsers,
+      allowedRoles: account.allowedRoles,
+      ...fields,
+    });
+    if (accessError) throw new ApiError(httpStatus.BAD_REQUEST, accessError);
+    if (fields.name !== undefined && fields.name !== account.name) {
+      fields.name = await assertUniqueAccountName(fields.name, site, accountId, session);
     }
 
     // the form may send every field back: only real changes count
@@ -591,6 +631,9 @@ const createHeadAccount = async (requestBody, externalSession = null) =>
  * @returns {Promise<Account>}
  */
 module.exports.createAccount = async (requestBody, externalSession = null) => {
+  const accessError = accountAccessError(requestBody);
+  if (accessError) throw new ApiError(httpStatus.BAD_REQUEST, accessError);
+  requestBody.name = await assertUniqueAccountName(requestBody.name, requestBody.site, null, externalSession);
   if (requestBody.accountNumber && (await Account.isAccountNumberExist(requestBody.accountNumber, requestBody.site))) {
     throw new ApiError(httpStatus.BAD_REQUEST, ACCOUNT_NUMBER_TAKEN(requestBody.accountNumber));
   }
@@ -639,8 +682,7 @@ module.exports.createAccount = async (requestBody, externalSession = null) => {
  * Delete accounts by ids
  * - Accounts must not have journal transaction history
  * - Accounts must not be locked
- * - If a head account is deleted, all its sub accounts (every level) are deleted too
- *   (unless a sub-account has journal history — in that case the whole operation is blocked)
+ * - Accounts with active children must be detached or have their children removed first
  * @param {ObjectId[]} accountIds
  * @param {ObjectId} site
  * @returns {Promise<void>}
@@ -650,57 +692,32 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
   session.startTransaction();
   try {
     const accounts = await Account.find({ _id: { $in: accountIds }, site }).session(session);
-    const { childrenOf } = await loadHierarchy(site, session);
-
-    // Collect all IDs to delete (including the sub accounts of a head, at every level)
-    const allIdsToDelete = accountIds.map(String);
-
-    await Promise.all(
-      accounts.map(async (account) => {
-        if (account.isLocked) {
-          throw new ApiError(httpStatus.BAD_REQUEST, `Akun "${account.name}" ter-lock dan tidak dapat dihapus`);
-        }
-
-        // Check if this account has journal transaction history
-        const hasJournal = await JournalTransactionDetail.findOne({ account: account._id }).session(session);
-        if (hasJournal) {
-          throw new ApiError(
-            httpStatus.BAD_REQUEST,
-            `Akun "${account.name}" memiliki riwayat jurnal transaksi dan tidak dapat dihapus`
-          );
-        }
-
-        // Collect every sub account below a head
-        const subIds = getDescendantIds(account.id, childrenOf);
-        if (subIds.length > 0) {
-          await Promise.all(
-            subIds.map(async (subId) => {
-              const subAccount = await Account.findOne({ _id: subId, site }).session(session);
-              if (!subAccount) return;
-
-              if (subAccount.isLocked) {
-                throw new ApiError(
-                  httpStatus.BAD_REQUEST,
-                  `Sub-akun "${subAccount.name}" ter-lock sehingga akun induk tidak dapat dihapus`
-                );
-              }
-
-              const subHasJournal = await JournalTransactionDetail.findOne({ account: subAccount._id }).session(session);
-              if (subHasJournal) {
-                throw new ApiError(
-                  httpStatus.BAD_REQUEST,
-                  `Sub-akun "${subAccount.name}" memiliki riwayat jurnal transaksi sehingga akun induk tidak dapat dihapus`
-                );
-              }
-
-              if (!allIdsToDelete.includes(subId)) {
-                allIdsToDelete.push(subId);
-              }
-            })
-          );
-        }
+    if (accounts.length !== accountIds.length) throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+    const allIdsToDelete = accounts.map((account) => String(account._id));
+    // Both directions are checked: legacy data may only have headAccount on the child.
+    // Sequential DB operations keep the transaction session supported by MongoDB.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const account of accounts) {
+      // eslint-disable-next-line no-await-in-loop
+      const child = await Account.findOne({
+        site,
+        deleted: false,
+        $or: [{ headAccount: account._id }, { _id: { $in: account.subAccount || [] } }],
       })
-    );
+        .setOptions({ autopopulate: false })
+        .session(session);
+      // eslint-disable-next-line no-await-in-loop
+      const hasJournal = await JournalTransactionDetail.findOne({ account: account._id }).session(session);
+      const error = accountLifecycleError(
+        { name: account.name, isLocked: account.isLocked },
+        {
+          action: 'dihapus',
+          hasChildren: Boolean(child),
+          hasJournal: Boolean(hasJournal),
+        }
+      );
+      if (error) throw new ApiError(httpStatus.BAD_REQUEST, error);
+    }
 
     // an account still used by configuration or documents (default mapping, tax, product, ...) cannot be deleted,
     // otherwise those settings point to a deleted account
@@ -1595,17 +1612,39 @@ module.exports.getAccountsGroupedByCategory = async (filter) => {
  * @returns {Promise<Account>}
  */
 module.exports.archiveAccount = async (accountId, site) => {
+  await runInTransaction(null, async (session) => {
+    const account = await Account.findOne({ _id: accountId, site }).session(session);
+    if (!account) throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+    if (account.isLocked) throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat diarsipkan');
+    if (!account.isArchived) {
+      const child = await Account.findOne({
+        site,
+        deleted: false,
+        $or: [{ headAccount: account._id }, { _id: { $in: account.subAccount || [] } }],
+      })
+        .setOptions({ autopopulate: false })
+        .session(session);
+      const references = await findReferencesTo([account._id], { session });
+      const totals = await JournalTransactionDetail.aggregate([
+        { $match: { account: account._id } },
+        { $group: { _id: null, debit: { $sum: '$debit' }, credit: { $sum: '$credit' } } },
+      ]).session(session);
+      const total = totals[0] || {};
+      const error = accountLifecycleError(
+        { name: account.name },
+        {
+          action: 'diarsipkan',
+          hasChildren: Boolean(child),
+          balance: computeBalance(total.debit, total.credit, account),
+          references: describeReferences(references.get(String(account._id)) || []),
+        }
+      );
+      if (error) throw new ApiError(httpStatus.BAD_REQUEST, error);
+    }
+    account.isArchived = !account.isArchived;
+    await account.save({ session });
+  });
   const account = await Account.findOne({ _id: accountId, site });
-  if (!account) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
-  }
-  if (account.isLocked) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Akun yang ter-lock tidak dapat di-archive');
-  }
-
-  account.isArchived = !account.isArchived;
-  await account.save();
-
   logger.info(`Account ${account.isArchived ? 'archived' : 'unarchived'}`, { accountId });
   return account;
 };

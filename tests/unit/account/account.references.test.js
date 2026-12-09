@@ -1,0 +1,56 @@
+jest.mock('mongoose', () => ({ Types: { ObjectId: jest.fn((v) => v) }, models: {} }));
+jest.mock('../../../src/modules/account/../setting/setting.model', () => ({}));
+jest.mock('../../../src/modules/account/../tax/tax.model', () => ({}));
+jest.mock('../../../src/modules/account/../product/product.model', () => ({}));
+jest.mock('../../../src/modules/account/../paymentMethod/paymentMethod.model', () => ({}));
+jest.mock('../../../src/modules/account/../contact/contact.model', () => ({}));
+jest.mock('../../../src/modules/account/../sale/sale.model', () => ({}));
+jest.mock('../../../src/modules/account/../salePayment/salePayment.model', () => ({}));
+jest.mock('../../../src/modules/account/../purchaseOrder/purchaseOrder.model', () => ({}));
+jest.mock('../../../src/modules/account/../purchaseBill/purchaseBill.model', () => ({}));
+jest.mock('../../../src/modules/account/../purchasePayment/paymentRequest.model', () => ({}));
+jest.mock('../../../src/modules/account/../purchasePayment/purchasePayment.model', () => ({}));
+jest.mock('../../../src/modules/account/../purchaseReturn/purchaseReturn.model', () => ({}));
+jest.mock('../../../src/modules/account/../bankReconciliation/bankStatement.model', () => ({}));
+jest.mock('../../../src/modules/account/../pettyCash/pettyCashFund.model', () => ({}));
+jest.mock('../../../src/modules/account/../pettyCash/pettyCashReimbursement.model', () => ({}));
+jest.mock('../../../src/modules/account/../pettyCash/pettyCashVoucher.model', () => ({}));
+jest.mock('../../../src/modules/account/../expense/expense.model', () => ({}));
+jest.mock('../../../src/modules/account/../expense/expensePayment.model', () => ({}));
+jest.mock('../../../src/modules/account/../budget/budget.model', () => ({}));
+jest.mock('../../../src/modules/account/../asset/asset.model', () => ({}));
+jest.mock('../../../src/modules/account/../assetReport/assetReport.model', () => ({}));
+const mongoose = require('mongoose');
+const { findReferencesTo, describeReferences } = require('../../../src/modules/account/account.references');
+
+test('all active-reference queries ignore soft-delete but preserve archived contacts and named entities', async () => {
+  const aggregate = jest.fn().mockReturnValue({
+    session: jest
+      .fn()
+      .mockResolvedValue([
+        { _id: 'account', count: 1, example: { _id: 'item', displayName: 'Pelanggan Lama', isArchived: true } },
+      ]),
+  });
+  mongoose.models = Object.fromEntries(['Tax', 'Product', 'PaymentMethod', 'Contact'].map((name) => [name, { aggregate }]));
+  const references = await findReferencesTo(['account']);
+  expect(aggregate).toHaveBeenCalled();
+  const pipelines = aggregate.mock.calls.map(([pipeline]) => pipeline);
+  const isContact = (pipeline) => Object.keys(pipeline[0].$match).some((field) => field.startsWith('mappingAccount.'));
+  pipelines.filter(isContact).forEach((pipeline) => {
+    expect(pipeline[0].$match.deleted).toBeUndefined();
+    expect(pipeline[pipeline.length - 1].$group.example.$first.isArchived).toBe('$deleted');
+  });
+  pipelines
+    .filter((pipeline) => !isContact(pipeline))
+    .forEach((pipeline) => {
+      expect(pipeline[0].$match.deleted).toEqual({ $ne: true });
+      expect(pipeline[0].$match.isArchived).toBeUndefined();
+    });
+  expect(describeReferences(references.get('account'))).toMatch(/Kontak: "Pelanggan Lama" \(diarsipkan\)/);
+});
+
+test('reference description retains item names and summarizes additional users of the account', () => {
+  expect(describeReferences([{ model: 'PaymentMethod', count: 3, example: { name: 'BCA' } }])).toBe(
+    'Metode pembayaran: "BCA" dan 2 lainnya'
+  );
+});

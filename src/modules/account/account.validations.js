@@ -4,7 +4,7 @@ const { objectId } = require('../../validations/custom.validation');
 
 module.exports.createAccount = {
   body: Joi.object().keys({
-    name: Joi.string().required(),
+    name: Joi.string().trim().required().messages({ 'string.empty': 'Nama akun wajib diisi' }),
     accountNumber: Joi.string().required(),
     category: Joi.string().custom(objectId),
     // derived from the category (Kas & Bank); client input is ignored
@@ -28,7 +28,7 @@ module.exports.updateAccount = {
     accountId: Joi.string().custom(objectId).required(),
   }),
   body: Joi.object().keys({
-    name: Joi.string(),
+    name: Joi.string().trim().messages({ 'string.empty': 'Nama akun wajib diisi' }),
     accountNumber: Joi.string(),
     category: Joi.string().custom(objectId),
     // derived from the category (Kas & Bank); client input is ignored
@@ -47,7 +47,7 @@ module.exports.updateAccount = {
 
 module.exports.deleteAccount = {
   body: Joi.object().keys({
-    accountIds: Joi.array().items(Joi.string().custom(objectId)).required(),
+    accountIds: Joi.array().items(Joi.string().custom(objectId)).min(1).unique().required(),
   }),
 };
 

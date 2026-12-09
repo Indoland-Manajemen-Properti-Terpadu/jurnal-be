@@ -84,7 +84,19 @@ const REFERENCE_LABELS = {
  * @returns {string} for example "Pengaturan akun default, Produk"
  */
 const describeReferences = (references) =>
-  [...new Set(references.map((ref) => REFERENCE_LABELS[ref.model] || ref.model))].join(', ');
+  [
+    ...new Set(
+      references.map((ref) => {
+        const label = REFERENCE_LABELS[ref.model] || ref.model;
+        const item = ref.example;
+        if (!item) return label;
+        const name = item.displayName || item.name || item.label || item.key || String(item._id);
+        return `${label}: "${name}"${item.isArchived ? ' (diarsipkan)' : ''}${
+          ref.count > 1 ? ` dan ${ref.count - 1} lainnya` : ''
+        }`;
+      })
+    ),
+  ].join(', ');
 
 // model files by name, so a script that did not boot the whole app still sees every model
 const MODEL_FILES = {
@@ -136,25 +148,51 @@ const getAccountReferences = () => {
 const findReferencesTo = async (accountIds, { session = null } = {}) => {
   const ids = accountIds.map((id) => new mongoose.Types.ObjectId(String(id)));
   const found = new Map();
-  await Promise.all(
-    getAccountReferences().map(async ({ Model, model, path, arrayPath }) => {
-      const fieldPath = arrayPath ? `${arrayPath}.${path}` : path;
-      const unwindStages = arrayPath
-        ? arrayPath.split('.').map((_, index, parts) => ({ $unwind: `$${parts.slice(0, index + 1).join('.')}` }))
-        : [];
-      const groups = await Model.aggregate([
-        { $match: { [fieldPath]: { $in: ids } } },
-        ...unwindStages,
-        ...(arrayPath ? [{ $match: { [fieldPath]: { $in: ids } } }] : []),
-        { $group: { _id: `$${fieldPath}`, count: { $sum: 1 } } },
-      ]).session(session);
-      groups.forEach((group) => {
-        const key = String(group._id);
-        if (!found.has(key)) found.set(key, []);
-        found.get(key).push({ model, field: fieldPath, count: group.count });
-      });
-    })
-  );
+  if (!ids.length) return found;
+  const inspectReference = async ({ Model, model, path, arrayPath }) => {
+    const fieldPath = arrayPath ? `${arrayPath}.${path}` : path;
+    const unwindStages = arrayPath
+      ? arrayPath.split('.').map((_, index, parts) => ({ $unwind: `$${parts.slice(0, index + 1).join('.')}` }))
+      : [];
+    const groups = await Model.aggregate([
+      // Contacts use deleted:true for a reversible archive, so their references must survive archiving.
+      { $match: { ...(model === 'Contact' ? {} : { deleted: { $ne: true } }), [fieldPath]: { $in: ids } } },
+      ...unwindStages,
+      ...(arrayPath ? [{ $match: { [fieldPath]: { $in: ids } } }] : []),
+      {
+        $group: {
+          _id: `$${fieldPath}`,
+          count: { $sum: 1 },
+          example: {
+            $first: {
+              _id: '$_id',
+              name: '$name',
+              displayName: '$displayName',
+              label: '$label',
+              key: '$key',
+              isArchived: model === 'Contact' ? '$deleted' : '$isArchived',
+            },
+          },
+        },
+      },
+    ]).session(session);
+    groups.forEach((group) => {
+      const key = String(group._id);
+      if (!found.has(key)) found.set(key, []);
+      found.get(key).push({ model, field: fieldPath, count: group.count, example: group.example });
+    });
+  };
+  const references = getAccountReferences();
+  if (session) {
+    // A transaction session cannot run parallel operations.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const reference of references) {
+      // eslint-disable-next-line no-await-in-loop
+      await inspectReference(reference);
+    }
+  } else {
+    await Promise.all(references.map(inspectReference));
+  }
   return found;
 };
 
