@@ -53,8 +53,9 @@ const STYLES = `
   .brand { display: flex; width: 100%; justify-content: space-between; gap: 4mm; align-items: flex-start; }
   .logo { flex: none; width: 16mm; height: 16mm; border-radius: 3mm; background: ${PDF_COLOR}; color: #fff; font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center; }
   .logo-img { flex: none; max-width: 45mm; max-height: 16mm; object-fit: contain; }
+  .brand-info { max-width: 115mm; min-width: 0; margin-left: auto; }
   .company { text-align: right; font-size: 17px; font-weight: 700; color: #102a43; }
-  .company-line { text-align: right; color: #52606d; margin-top: 2px; font-size: 10.5px; white-space: nowrap; }
+  .company-line { text-align: right; color: #52606d; margin-top: 2px; font-size: 10.5px; line-height: 1.35; overflow-wrap: anywhere; }
   .doc { text-align: left; min-width: 0; }
   .doc h1 { margin: 0; color: ${PDF_COLOR}; font-size: 23px; line-height: 1.15; letter-spacing: .2px; }
   .doc h1.long { font-size: 20px; white-space: nowrap; }
@@ -134,7 +135,7 @@ const head = ({ company = {}, companyLines, title, number }) => {
           ? `<img class="logo-img" src="${escapeHtml(company.logo)}" alt="">`
           : `<div class="logo">${escapeHtml(initialsOf(name))}</div>`
       }
-      <div><div class="company">${escapeHtml(name)}</div>${lines
+      <div class="brand-info"><div class="company">${escapeHtml(name)}</div>${lines
     .map((line) => `<div class="company-line">${escapeHtml(line)}</div>`)
     .join('')}</div>
     </div>
