@@ -22,13 +22,19 @@ const readProof = (token, secret) => {
   try {
     const [, ivPart, encryptedPart, tagPart] = token.split('.');
     const iv = Buffer.from(ivPart, 'base64url');
+    const encrypted = Buffer.from(encryptedPart, 'base64url');
     const tag = Buffer.from(tagPart, 'base64url');
-    if (iv.length !== 12 || tag.length !== 16) return null;
+    if (
+      iv.length !== 12 ||
+      tag.length !== 16 ||
+      iv.toString('base64url') !== ivPart ||
+      encrypted.toString('base64url') !== encryptedPart ||
+      tag.toString('base64url') !== tagPart
+    )
+      return null;
     const decipher = crypto.createDecipheriv('aes-256-gcm', keyOf(secret), iv);
     decipher.setAuthTag(tag);
-    const result = JSON.parse(
-      Buffer.concat([decipher.update(Buffer.from(encryptedPart, 'base64url')), decipher.final()]).toString('utf8')
-    );
+    const result = JSON.parse(Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8'));
     if (!result || !result.number || !result.action || !result.name || !result.at) return null;
     return result;
   } catch (error) {

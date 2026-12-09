@@ -194,12 +194,16 @@ const printPurchaseOrder = async (orderId, site) => {
     : null;
   const order = po.toObject();
   const maker = pick(users, po.createdBy);
-  const signatures = await withSignatureQrs(order.transactionNumber, [
-    { caption: 'Dibuat oleh', action: 'Dibuat', name: maker && maker.name, title: maker && maker.title, at: po.createdAt },
-    ...(po.approvalPlan && po.approvalPlan.length
-      ? approvalSlots(po, users)
-      : [{ caption: 'Disetujui oleh', title: approval && approval.title }]),
-  ]);
+  const signatures = await withSignatureQrs(
+    order.transactionNumber,
+    [
+      { caption: 'Dibuat oleh', action: 'Dibuat', name: maker && maker.name, title: maker && maker.title, at: po.createdAt },
+      ...(po.approvalPlan && po.approvalPlan.length
+        ? approvalSlots(po, users)
+        : [{ caption: 'Disetujui oleh', title: approval && approval.title }]),
+    ],
+    { logo: company.logo }
+  );
   const html = buildPurchaseOrderHtml({
     order,
     company,
@@ -263,30 +267,34 @@ const printPurchaseRequest = async (requestId, site, actor) => {
   const requester = pick(users, doc.requester || doc.createdBy);
   const verifier = pick(users, doc.verifiedBy);
   const verificationSignatures = approvalSlots(doc.requestApproval || {}, users, 'Diverifikasi oleh', 'Diverifikasi');
-  const signatures = await withSignatureQrs(doc.transactionNumber, [
-    {
-      caption: 'Diajukan oleh',
-      action: 'Diajukan',
-      name: requester && requester.name,
-      title: requester && requester.title,
-      at: doc.submittedOn,
-    },
-    ...(verificationSignatures.length
-      ? verificationSignatures
-      : [
-          {
-            caption: 'Diverifikasi oleh',
-            action: 'Diverifikasi',
-            name: verifier && verifier.name,
-            title: verifier && verifier.title,
-            at: doc.verifiedAt,
-          },
-        ]),
-    ...approvalSlots(
-      doc.approvalPlan && doc.approvalPlan.length ? doc : { approvalPlan: procurementPlan, approvals: [] },
-      users
-    ),
-  ]);
+  const signatures = await withSignatureQrs(
+    doc.transactionNumber,
+    [
+      {
+        caption: 'Diajukan oleh',
+        action: 'Diajukan',
+        name: requester && requester.name,
+        title: requester && requester.title,
+        at: doc.submittedOn,
+      },
+      ...(verificationSignatures.length
+        ? verificationSignatures
+        : [
+            {
+              caption: 'Diverifikasi oleh',
+              action: 'Diverifikasi',
+              name: verifier && verifier.name,
+              title: verifier && verifier.title,
+              at: doc.verifiedAt,
+            },
+          ]),
+      ...approvalSlots(
+        doc.approvalPlan && doc.approvalPlan.length ? doc : { approvalPlan: procurementPlan, approvals: [] },
+        users
+      ),
+    ],
+    { logo: company.logo }
+  );
   const html = buildPurchaseRequestHtml({
     request,
     company,
@@ -315,16 +323,20 @@ const printPaymentRequest = async (requestId, site, actor) => {
   const users = await usersOf([doc.createdBy, approval && approval.by, ...approvalActorIds(doc)]);
   const vendor = doc.vendor && typeof doc.vendor === 'object' ? doc.vendor : {};
   const maker = pick(users, doc.createdBy);
-  const signatures = await withSignatureQrs(doc.transactionNumber, [
-    {
-      caption: 'Diajukan oleh',
-      action: 'Diajukan',
-      name: maker && maker.name,
-      title: maker && maker.title,
-      at: doc.submittedAt,
-    },
-    ...approvalSlots(doc, users),
-  ]);
+  const signatures = await withSignatureQrs(
+    doc.transactionNumber,
+    [
+      {
+        caption: 'Diajukan oleh',
+        action: 'Diajukan',
+        name: maker && maker.name,
+        title: maker && maker.title,
+        at: doc.submittedAt,
+      },
+      ...approvalSlots(doc, users),
+    ],
+    { logo: company.logo }
+  );
   const html = buildPaymentRequestHtml({
     request: { ...doc.toObject(), ...view },
     company,
@@ -365,16 +377,20 @@ const printGoodsReceipt = async (receiptId, site) => {
   const approver = approval && pick(users, approval.by);
   const receiptObj = receipt.toObject();
   const recorder = pick(users, receipt.createdBy);
-  const signatures = await withSignatureQrs(receipt.transactionNumber, [
-    {
-      caption: receipt.kind === 'SERVICE' ? 'Diperiksa oleh' : 'Diterima oleh',
-      action: receipt.kind === 'SERVICE' ? 'Diperiksa' : 'Diterima',
-      name: recorder && recorder.name,
-      title: recorder && recorder.title,
-      at: receipt.postedAt || receipt.createdAt,
-    },
-    ...approvalSlots(receipt, users),
-  ]);
+  const signatures = await withSignatureQrs(
+    receipt.transactionNumber,
+    [
+      {
+        caption: receipt.kind === 'SERVICE' ? 'Diperiksa oleh' : 'Diterima oleh',
+        action: receipt.kind === 'SERVICE' ? 'Diperiksa' : 'Diterima',
+        name: recorder && recorder.name,
+        title: recorder && recorder.title,
+        at: receipt.postedAt || receipt.createdAt,
+      },
+      ...approvalSlots(receipt, users),
+    ],
+    { logo: company.logo }
+  );
   const html = buildReceiptHtml({
     receipt: receiptObj,
     company,

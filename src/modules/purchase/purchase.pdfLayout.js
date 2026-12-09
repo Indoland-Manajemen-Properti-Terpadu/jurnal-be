@@ -111,7 +111,9 @@ const STYLES = `
   .sign-name { font-weight: 700; font-size: 12.5px; color: #102a43; }
   .sign-title, .sign-date { color: #7b8794; margin-top: 1mm; }
   .sign-proof { display: flex; align-items: center; gap: 2mm; min-height: 20mm; margin: 2mm 0; }
+  .sign-qr-link { position: relative; display: block; flex: none; width: 18mm; height: 18mm; }
   .sign-qr { display: block; width: 18mm; height: 18mm; }
+  .sign-qr-logo { position: absolute; top: 50%; left: 50%; width: 6mm; height: 4mm; padding: .35mm; transform: translate(-50%, -50%); background: #fff; border-radius: .5mm; object-fit: contain; }
   .sign-action { color: #52606d; font-size: 9px; margin-top: 1mm; }
 `;
 
@@ -207,20 +209,20 @@ const grand = (label, value) =>
 
 /**
  * The signatures, in as many columns as given.
- * @param {Array<{caption: string, name?: string, title?: string, at?: Date, action?: string, qr?: string, verificationUrl?: string}>} people
+ * @param {Array<{caption: string, name?: string, title?: string, at?: Date, action?: string, qr?: string, qrLogo?: string, verificationUrl?: string}>} people
  */
 const signatures = (people, { compact = false } = {}) =>
   `<div class="signs${compact ? ' compact' : ''}" style="grid-template-columns: repeat(${people.length}, 1fr)">${people
     .map(
-      ({ caption, name, title, at, action, qr, verificationUrl }) => `<div>
+      ({ caption, name, title, at, action, qr, qrLogo, verificationUrl }) => `<div>
       <div class="cap">${escapeHtml(caption)}</div>
       ${
         qr
-          ? `<div class="sign-proof"><a href="${escapeHtml(verificationUrl || '')}"><img class="sign-qr" src="${escapeHtml(
-              qr
-            )}" alt="QR verifikasi tanda tangan elektronik"></a><div class="sign-action">${escapeHtml(
-              action || ''
-            )}<br>secara elektronik<br>${escapeHtml(
+          ? `<div class="sign-proof"><a class="sign-qr-link" href="${escapeHtml(
+              verificationUrl || ''
+            )}"><img class="sign-qr" src="${escapeHtml(qr)}" alt="QR verifikasi tanda tangan elektronik">${
+              qrLogo ? `<img class="sign-qr-logo" src="${escapeHtml(qrLogo)}" alt="">` : ''
+            }</a><div class="sign-action">${escapeHtml(action || '')}<br>secara elektronik<br>${escapeHtml(
               moment.tz(at, APP_TIMEZONE).locale('id').format('D MMM YYYY, HH:mm [WIB]')
             )}</div></div>`
           : '<div class="sign-line"></div>'

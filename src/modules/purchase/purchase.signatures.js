@@ -33,7 +33,7 @@ const approvalSlots = (doc, users, caption = 'Disetujui oleh', action = 'Disetuj
 };
 
 /** A QR opens the public verification page; pending slots remain blank. */
-const withSignatureQrs = async (number, people, baseUrl = config.appBaseUrl) =>
+const withSignatureQrs = async (number, people, { baseUrl = config.appBaseUrl, logo } = {}) =>
   Promise.all(
     people.map(async (person) => {
       if (!person.at || !person.name) return person;
@@ -45,8 +45,13 @@ const withSignatureQrs = async (number, people, baseUrl = config.appBaseUrl) =>
         config.jwt.secret
       );
       const verificationUrl = `${origin.replace(/\/+$/, '')}/verify/purchase-signature/${proof}`;
-      const qr = await QRCode.toDataURL(verificationUrl, { errorCorrectionLevel: 'M', margin: 1, width: 256 });
-      return { ...person, qr, verificationUrl };
+      const qrLogo = /^data:image\/(png|jpeg|webp);base64,/i.test(logo || '') ? logo : null;
+      const qr = await QRCode.toDataURL(verificationUrl, {
+        errorCorrectionLevel: qrLogo ? 'H' : 'M',
+        margin: 1,
+        width: 256,
+      });
+      return { ...person, qr, qrLogo, verificationUrl };
     })
   );
 

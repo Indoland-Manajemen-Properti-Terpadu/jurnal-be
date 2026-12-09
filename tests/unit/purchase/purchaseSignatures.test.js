@@ -10,10 +10,15 @@ describe('purchase PDF electronic signatures', () => {
       approvalPlan: [{ name: 'Chief Finance' }, { name: 'Building Manager' }],
       approvals: [{ level: 0, by: 'u1', at: '2026-12-08T10:00:00.000Z' }],
     };
-    const people = await withSignatureQrs('FPPBJ/2026/12/0001', approvalSlots(doc, users), 'https://acc.proapps.id');
+    const logo = 'data:image/png;base64,YWJj';
+    const people = await withSignatureQrs('FPPBJ/2026/12/0001', approvalSlots(doc, users), {
+      baseUrl: 'https://acc.proapps.id',
+      logo,
+    });
     expect(people).toHaveLength(2);
     expect(people[0]).toMatchObject({ name: 'Raga', title: 'Chief Finance', action: 'Disetujui' });
     expect(people[0].qr).toMatch(/^data:image\/png;base64,/);
+    expect(people[0].qrLogo).toBe(logo);
     expect(people[0].verificationUrl).toMatch(/^https:\/\/acc\.proapps\.id\/verify\/purchase-signature\/v1\./);
     expect(people[0].verificationUrl).not.toContain('Raga');
     const token = people[0].verificationUrl.split('/').pop();
@@ -30,6 +35,7 @@ describe('purchase PDF electronic signatures', () => {
     const html = L.signatures(people);
     expect(html).toContain('secara elektronik');
     expect(html).toContain('href="https://acc.proapps.id/verify/purchase-signature/');
+    expect(html).toContain('class="sign-qr-logo" src="data:image/png;base64,YWJj"');
     expect(html).toContain('8 Des 2026, 17:00 WIB');
     expect(html).toContain('Building Manager');
   });
