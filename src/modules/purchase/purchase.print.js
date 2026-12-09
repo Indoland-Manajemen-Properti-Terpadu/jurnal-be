@@ -202,7 +202,7 @@ const printPurchaseOrder = async (orderId, site) => {
         ? approvalSlots(po, users)
         : [{ caption: 'Disetujui oleh', title: approval && approval.title }]),
     ],
-    { logo: company.logo }
+    { logo: company.logo, document: { model: 'PurchaseOrder', id: String(po._id) } }
   );
   const html = buildPurchaseOrderHtml({
     order,
@@ -293,7 +293,7 @@ const printPurchaseRequest = async (requestId, site, actor) => {
         users
       ),
     ],
-    { logo: company.logo }
+    { logo: company.logo, document: { model: 'PurchaseRequest', id: String(doc._id) } }
   );
   const html = buildPurchaseRequestHtml({
     request,
@@ -335,7 +335,7 @@ const printPaymentRequest = async (requestId, site, actor) => {
       },
       ...approvalSlots(doc, users),
     ],
-    { logo: company.logo }
+    { logo: company.logo, document: { model: 'PurchasePaymentRequest', id: String(doc._id) } }
   );
   const html = buildPaymentRequestHtml({
     request: { ...doc.toObject(), ...view },
@@ -389,7 +389,7 @@ const printGoodsReceipt = async (receiptId, site) => {
       },
       ...approvalSlots(receipt, users),
     ],
-    { logo: company.logo }
+    { logo: company.logo, document: { model: 'GoodsReceipt', id: String(receipt._id) } }
   );
   const html = buildReceiptHtml({
     receipt: receiptObj,

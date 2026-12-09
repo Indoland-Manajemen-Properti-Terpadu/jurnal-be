@@ -60,6 +60,7 @@ const STYLES = `
   .doc h1 { margin: 0; color: ${PDF_COLOR}; font-size: 23px; line-height: 1.15; letter-spacing: .2px; }
   .doc h1.long { font-size: 20px; white-space: nowrap; }
   .doc .number { margin-top: 6px; font-size: 15px; font-weight: 700; color: #102a43; }
+  .doc-watermark { position: fixed; top: 44%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); color: #b42318; opacity: .12; font-size: 68px; font-weight: 800; letter-spacing: 5px; white-space: nowrap; pointer-events: none; z-index: 20; }
   .meta { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 6mm; border: 1px solid #d9e2ec; border-radius: 3mm; background: #f8fafc; padding: 3.5mm 0; }
   .meta > div { padding: 0 5mm; border-left: 1px solid #d9e2ec; min-width: 0; }
   .meta > div:first-child { border-left: none; }
@@ -242,6 +243,14 @@ const page = (body) => `<!doctype html>
 ${body}
 </body></html>`;
 
+const inactiveWatermark = (status, procurementStatus) => {
+  if (['CANCELLED', 'VOID'].includes(status)) return 'DIBATALKAN';
+  if (status === 'REJECTED' || procurementStatus === 'REJECTED') return 'DITOLAK';
+  return '';
+};
+
+const watermark = (label) => (label ? `<div class="doc-watermark">${escapeHtml(label)}</div>` : '');
+
 /**
  * Footer of every page (Chromium footer template: inline styles only, it does not see the page CSS).
  * @param {string} number - the document number
@@ -273,5 +282,7 @@ module.exports = {
   grand,
   signatures,
   page,
+  inactiveWatermark,
+  watermark,
   pageFooter,
 };

@@ -82,6 +82,7 @@ const buildProcurementHtml = ({ request, procurementView, company = {}, departme
     .filter(Boolean);
 
   return L.page(`
+  ${L.watermark(L.inactiveWatermark(request.status, proc.status))}
   ${L.head({
     company,
     companyLines: [company.address, 'Dokumen internal'].filter(Boolean),

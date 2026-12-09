@@ -91,6 +91,7 @@ const buildReceiptHtml = ({
   const approvalText = approvals.map((a) => `${a.name} (${a.approved ? 'sudah' : 'menunggu'})`).join(', ');
 
   return L.page(`
+  ${L.watermark(L.inactiveWatermark(receipt.status))}
   ${L.head({
     company,
     title: isService ? ['BERITA ACARA', 'PEMERIKSAAN PEKERJAAN'] : 'FORMULIR PENERIMAAN BARANG',

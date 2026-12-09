@@ -31,6 +31,7 @@ const buildPaymentVoucherHtml = ({
     { caption: 'Dibayar oleh', name: paidBy && paidBy.name, title: paidBy && paidBy.title },
   ];
   return L.page(`
+  ${L.watermark(L.inactiveWatermark(payment.status))}
   ${L.head({
     company,
     title: 'PAYMENT VOUCHER',

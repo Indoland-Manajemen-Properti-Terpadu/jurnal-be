@@ -1,6 +1,8 @@
+const mongoose = require('mongoose');
 const { approvalSlots, withSignatureQrs } = require('../../../src/modules/purchase/purchase.signatures');
 const L = require('../../../src/modules/purchase/purchase.pdfLayout');
 const { readProof } = require('../../../src/modules/purchase/purchase.signatureProof');
+const { statusOf, signatureDocumentStatus } = require('../../../src/modules/purchase/purchase.signatureStatus');
 const config = require('../../../src/config/config');
 
 describe('purchase PDF electronic signatures', () => {
@@ -25,6 +27,7 @@ describe('purchase PDF electronic signatures', () => {
     const people = await withSignatureQrs('FPPBJ/2026/12/0001', approvalSlots(doc, users), {
       baseUrl: 'https://acc.proapps.id',
       logo,
+      document: { model: 'PurchaseRequest', id: '6b17d84b42a2470c0b9ceda8' },
     });
     expect(people).toHaveLength(2);
     expect(people[0]).toMatchObject({ name: 'Raga', title: 'Chief Finance', action: 'Disetujui' });
@@ -39,6 +42,7 @@ describe('purchase PDF electronic signatures', () => {
       name: 'Raga',
       title: 'Chief Finance',
       at: '8 Des 2026, 17:00 WIB',
+      document: { model: 'PurchaseRequest', id: '6b17d84b42a2470c0b9ceda8' },
     });
     expect(readProof(`${token.slice(0, -1)}x`, config.jwt.secret)).toBeNull();
     expect(people[1]).toMatchObject({ title: 'Building Manager' });
@@ -49,6 +53,48 @@ describe('purchase PDF electronic signatures', () => {
     expect(html).toContain('class="sign-qr-logo" src="data:image/png;base64,YWJj"');
     expect(html).toContain('8 Des 2026, 17:00 WIB');
     expect(html).toContain('Building Manager');
+  });
+
+  test('a valid historical signature remains valid while cancellation is reported separately', () => {
+    expect(statusOf('PurchaseRequest', { status: 'CANCELLED' })).toEqual({
+      documentStatus: 'CANCELLED',
+      documentStatusLabel: 'Dibatalkan',
+      documentWarning: 'Dokumen ini telah dibatalkan',
+    });
+    expect(statusOf('PurchaseRequest', { status: 'IN_PROCUREMENT', procurement: { status: 'REJECTED' } })).toEqual({
+      documentStatus: 'REJECTED',
+      documentStatusLabel: 'Pengadaan ditolak',
+      documentWarning: 'Pengadaan pada dokumen ini ditolak',
+    });
+  });
+
+  test('an older QR without a document id resolves status only for one matching document', async () => {
+    const original = mongoose.models.PurchaseRequest;
+    const find = jest.fn();
+    mongoose.models.PurchaseRequest = { find };
+    const query = (rows) => ({
+      setOptions() {
+        return this;
+      },
+      select() {
+        return this;
+      },
+      limit() {
+        return this;
+      },
+      lean: async () => rows,
+    });
+    try {
+      find.mockReturnValueOnce(query([{ status: 'CANCELLED' }]));
+      expect(await signatureDocumentStatus(null, 'FPPBJ/2026/11/0053')).toMatchObject({
+        documentStatus: 'CANCELLED',
+      });
+      find.mockReturnValueOnce(query([{ status: 'CANCELLED' }, { status: 'VERIFIED' }]));
+      expect(await signatureDocumentStatus(null, 'FPPBJ/2026/11/0053')).toBeNull();
+    } finally {
+      if (original) mongoose.models.PurchaseRequest = original;
+      else delete mongoose.models.PurchaseRequest;
+    }
   });
 
   test('document header omits status and places document below company', () => {

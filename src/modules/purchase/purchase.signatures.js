@@ -34,7 +34,7 @@ const approvalSlots = (doc, users, caption = 'Disetujui oleh', action = 'Disetuj
 };
 
 /** A QR opens the public verification page; pending slots remain blank. */
-const withSignatureQrs = async (number, people, { baseUrl = config.appBaseUrl, logo } = {}) =>
+const withSignatureQrs = async (number, people, { baseUrl = config.appBaseUrl, logo, document } = {}) =>
   Promise.all(
     people.map(async (person) => {
       if (!person.at || !person.name) return person;
@@ -42,7 +42,7 @@ const withSignatureQrs = async (number, people, { baseUrl = config.appBaseUrl, l
       const origin = baseUrl || (config.env === 'production' ? '' : 'http://localhost:5173');
       if (!origin) throw new Error('APP_BASE_URL wajib diatur untuk QR verifikasi dokumen pembelian');
       const proof = createProof(
-        { number, action: person.action || person.caption, name: person.name, title: person.title || '', at },
+        { number, action: person.action || person.caption, name: person.name, title: person.title || '', at, document },
         config.jwt.secret
       );
       const verificationUrl = `${origin.replace(/\/+$/, '')}/verify/purchase-signature/${proof}`;

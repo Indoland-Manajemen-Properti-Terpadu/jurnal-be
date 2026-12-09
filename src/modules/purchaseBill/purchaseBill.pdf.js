@@ -104,6 +104,7 @@ const buildBillHtml = ({
     : '<div class="spec">Belum ada Payment Request atas faktur ini.</div>';
 
   return L.page(`
+  ${L.watermark(L.inactiveWatermark(bill.status))}
   ${L.head({
     company,
     title: 'FAKTUR PEMBELIAN',

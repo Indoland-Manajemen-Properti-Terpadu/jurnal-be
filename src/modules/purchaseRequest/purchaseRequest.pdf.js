@@ -37,6 +37,7 @@ const buildPurchaseRequestHtml = ({ request, company = {}, requester, verifiedBy
     .join('');
 
   return L.page(`
+  ${L.watermark(L.inactiveWatermark(request.status, proc.status))}
   ${L.head({
     company,
     companyLines: [company.address, 'Dokumen internal'].filter(Boolean),

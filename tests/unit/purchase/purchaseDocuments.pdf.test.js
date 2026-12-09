@@ -24,6 +24,15 @@ describe('status badge tone', () => {
 });
 
 describe('purchase request (FPPBJ) PDF', () => {
+  test('marks only cancelled or rejected documents as inactive', () => {
+    const request = { transactionNumber: 'FPPBJ/2026/12/0042', items: [], status: 'CANCELLED' };
+    expect(buildPurchaseRequestHtml({ request })).toContain('class="doc-watermark">DIBATALKAN');
+    expect(
+      buildPurchaseRequestHtml({ request: { ...request, status: 'IN_PROCUREMENT', procurement: { status: 'REJECTED' } } })
+    ).toContain('class="doc-watermark">DITOLAK');
+    expect(buildPurchaseRequestHtml({ request: { ...request, status: 'VERIFIED' } })).not.toContain('class="doc-watermark"');
+  });
+
   const request = {
     transactionNumber: 'FPPBJ/2026/11/011',
     transactionDate: '2026-11-02',
@@ -244,6 +253,26 @@ describe('procurement PDF', () => {
 });
 
 describe('payment request PDF', () => {
+  test('shows the source order of a settlement bill', () => {
+    const html = buildPaymentRequestHtml({
+      request: {
+        transactionNumber: 'PR/2026/12/0042',
+        transactionDate: '2026-12-09',
+        kind: 'SETTLEMENT',
+        amount: 200000,
+        items: [{ amount: 200000 }],
+      },
+      itemRefs: [
+        {
+          bill: { transactionNumber: 'FKT/2026/12/0040' },
+          purchaseOrderRefs: [{ transactionNumber: 'PO/2026/12/0021' }],
+        },
+      ],
+    });
+    expect(html).toContain('PO/2026/12/0021');
+    expect(html).not.toContain('Beberapa faktur');
+  });
+
   test('shows the DP source, vendor bank account and requested amount', () => {
     const html = buildPaymentRequestHtml({
       request: {

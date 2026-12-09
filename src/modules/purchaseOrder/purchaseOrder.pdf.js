@@ -162,6 +162,7 @@ const buildPurchaseOrderHtml = ({
   const terms = [...TERMS[isService ? 'service' : 'goods'], `Faktur pajak atas nama dan NPWP ${companyName}.`];
 
   return L.page(`
+  ${L.watermark(L.inactiveWatermark(order.status))}
   ${L.head({ company, title: isService ? 'SURAT PERINTAH KERJA' : 'PURCHASE ORDER', number: order.transactionNumber })}
   ${L.metaBox([
     { label: `Tanggal ${docLabel}`, value: longDate(order.transactionDate) },

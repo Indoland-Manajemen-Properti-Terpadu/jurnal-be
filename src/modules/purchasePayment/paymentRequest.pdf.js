@@ -19,6 +19,14 @@ const buildPaymentRequestHtml = ({
   const money = L.moneyOf(precision);
   const isAdvance = request.kind === PAYMENT_REQUEST_KIND.DP;
   const banksByVendor = new Map(vendorBankAccounts.map((row) => [String(row.vendor), row]));
+  const orderNumbers = [
+    ...new Set(
+      itemRefs.flatMap((ref) => (ref.purchaseOrderRefs || []).map((order) => order.transactionNumber)).filter(Boolean)
+    ),
+  ];
+  let orderLabel = '';
+  if (orderNumbers.length === 1) [orderLabel] = orderNumbers;
+  if (orderNumbers.length > 1) orderLabel = 'Beberapa pesanan';
   const requestRows = isAdvance
     ? `<tr><td class="no">1</td><td>Uang muka ${L.escapeHtml(
         (purchaseOrderRef && purchaseOrderRef.transactionNumber) || '-'
@@ -38,9 +46,14 @@ const buildPaymentRequestHtml = ({
             <div class="spec">Invoice vendor ${L.escapeHtml(bill.vendorInvoiceNumber || '-')} · ${L.escapeHtml(
             vendorName || vendor.displayName || '-'
           )}</div></td>
-            <td>${L.escapeHtml((purchaseOrderRef && purchaseOrderRef.transactionNumber) || '-')}</td><td>${L.escapeHtml(
-            L.longDate(request.transactionDate)
-          )}</td><td class="r">${L.escapeHtml(money(item.amount))}</td></tr>`;
+            <td>${L.escapeHtml(
+              (ref.purchaseOrderRefs || [])
+                .map((order) => order.transactionNumber)
+                .filter(Boolean)
+                .join(', ') || '-'
+            )}</td><td>${L.escapeHtml(L.longDate(request.transactionDate))}</td><td class="r">${L.escapeHtml(
+            money(item.amount)
+          )}</td></tr>`;
         })
         .join('');
   const bankRows = vendorBankAccounts.flatMap((row) => {
@@ -56,6 +69,7 @@ const buildPaymentRequestHtml = ({
     : `${(request.items || []).length} faktur dipilih`;
 
   return L.page(`
+  ${L.watermark(L.inactiveWatermark(request.status))}
   ${L.head({
     company,
     companyLines: [company.address, 'Permintaan pembayaran vendor'].filter(Boolean),
@@ -70,7 +84,11 @@ const buildPaymentRequestHtml = ({
       value: request.paymentSchedule ? L.longDate(request.paymentSchedule) : '',
       empty: 'Belum dicatat',
     },
-    { label: 'Pesanan', value: (purchaseOrderRef && purchaseOrderRef.transactionNumber) || '', empty: 'Beberapa faktur' },
+    {
+      label: 'Pesanan',
+      value: (purchaseOrderRef && purchaseOrderRef.transactionNumber) || orderLabel,
+      empty: 'Tanpa pesanan',
+    },
   ])}
   ${L.cards(
     L.card({

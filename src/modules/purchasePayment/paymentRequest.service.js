@@ -96,6 +96,15 @@ const linksOf = async (requests, site) => {
     .lean();
   const orderById = new Map(stageOrders.map((order) => [String(order._id), order]));
   const billStageById = new Map(billStageDocs.map((bill) => [String(bill._id), sourceStageOfBill(bill, orderById)]));
+  const billOrderRefsById = new Map(
+    billStageDocs.map((bill) => [
+      String(bill._id),
+      [...new Set((bill.items || []).map((item) => String(idOf(item.purchaseOrder) || '')).filter(Boolean))]
+        .map((id) => orderById.get(id))
+        .filter(Boolean)
+        .map((order) => ({ id: String(order._id), transactionNumber: order.transactionNumber })),
+    ])
+  );
   const billPaymentStagesById = new Map(
     billStageDocs.map((bill) => [String(bill._id), paymentStagesForLines(bill.items, orderById)])
   );
@@ -115,6 +124,7 @@ const linksOf = async (requests, site) => {
               ),
         itemRefs: (r.items || []).map((i) => ({
           bill: pick(bills, i.bill),
+          purchaseOrderRefs: billOrderRefsById.get(String(idOf(i.bill))) || [],
           // ADVANCE marks a faktur DP even though the PR itself is correctly a SETTLEMENT.
           sourceStage: billStageById.get(String(idOf(i.bill))) || null,
           paymentStages: billPaymentStagesById.get(String(idOf(i.bill))) || [],
