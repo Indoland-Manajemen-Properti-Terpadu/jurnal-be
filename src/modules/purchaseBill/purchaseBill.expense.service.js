@@ -5,6 +5,7 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { roundMoney } = require('../../utils/money');
 const { PurchaseBill } = require('./purchaseBill.model');
+const { Tag } = require('../tag/tag.model');
 const {
   BILL_STATUS,
   BILL_STATUS_LABEL,
@@ -247,6 +248,16 @@ const assertNoActiveExpenseDuplicate = async ({ doc, vendorId, invoiceNumber, si
   }
 };
 
+const assertExpenseTagsBelongToSite = async (tagIds, site, session) => {
+  const ids = [...new Set((tagIds || []).map(String))];
+  if (!ids.length) return [];
+  const query = Tag.countDocuments({ _id: { $in: ids }, site, deleted: false });
+  if (session) query.session(session);
+  const count = await query;
+  if (count !== ids.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Satu atau lebih tag tidak ditemukan');
+  return ids.map((id) => new mongoose.Types.ObjectId(id));
+};
+
 const saveDraftData = async (doc, data, site, actorId, session) => {
   const vendor = await assertRecipient(data.vendor, site, session);
   const vendorInvoiceNumber = String(data.vendorInvoiceNumber || '').trim();
@@ -270,6 +281,7 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Sumber dan rekening pembayaran langsung wajib ditentukan');
   }
   const items = buildExpenseItems(data.lines);
+  const tags = await assertExpenseTagsBelongToSite(data.tags || [], site, session);
   const { totals, withholdingAccount } = await priceExpenseLines(
     data.lines.map((line, index) => ({
       expenseCategory: items[index].expenseCategory,
@@ -341,6 +353,7 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     status: BILL_STATUS.DRAFT,
     payableAccount: null,
     memo: data.memo || '',
+    tags,
     updatedBy: actorId,
   });
   return doc;
@@ -1172,6 +1185,7 @@ const getExpenses = async (site, query = {}, actor = null) => {
     // eslint-disable-next-line security/detect-non-literal-regexp
     filter['items.expenseCategory'] = new RegExp(escapeRegex(query.category.trim()), 'i');
   }
+  if (query.tag) filter.tags = query.tag;
   if (query.startDate || query.endDate) {
     filter.transactionDate = {};
     if (query.startDate) filter.transactionDate.$gte = moment.tz(query.startDate, APP_TIMEZONE).startOf('day').toDate();
@@ -1230,6 +1244,40 @@ const getExpenses = async (site, query = {}, actor = null) => {
   };
 };
 
+const expenseTagView = (tag) => ({ id: String(tag._id || tag.id), name: tag.name, color: tag.color });
+
+const getExpenseTags = async (site, { search = '', limit = 100 } = {}) => {
+  const filter = { site, deleted: false };
+  if (search.trim()) {
+    // User input is escaped before it is used for tag-name matching.
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    filter.name = new RegExp(escapeRegex(search.trim()), 'i');
+  }
+  const tags = await Tag.find(filter)
+    .setOptions({ autopopulate: false })
+    .select('_id name color')
+    .sort({ name: 1 })
+    .limit(Math.min(limit, 100))
+    .lean();
+  return tags.map(expenseTagView);
+};
+
+const createExpenseTag = async (name, site) => {
+  const normalizedName = String(name || '').trim();
+  const existing = await Tag.findOne({
+    site,
+    deleted: false,
+    // The escaped name is used for an exact, case-insensitive duplicate check.
+    // eslint-disable-next-line security/detect-non-literal-regexp
+    name: new RegExp(`^${escapeRegex(normalizedName)}$`, 'i'),
+  })
+    .setOptions({ autopopulate: false })
+    .lean();
+  if (existing) return expenseTagView(existing);
+  const [created] = await Tag.create([{ site, name: normalizedName }]);
+  return expenseTagView(created);
+};
+
 const getExpense = async (expenseId, site, actor = null) => {
   const doc = await getExpenseById(expenseId, site);
   const [view] = await toExpenseViews([doc], { site, actor, detailed: true });
@@ -1249,5 +1297,7 @@ module.exports = {
   rejectExpense,
   voidExpense,
   getExpenses,
+  getExpenseTags,
+  createExpenseTag,
   getExpense,
 };

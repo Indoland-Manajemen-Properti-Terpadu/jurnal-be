@@ -174,6 +174,16 @@ module.exports.getExpenses = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Daftar biaya berhasil diambil', result);
 });
 
+module.exports.getExpenseTags = catchAsync(async (req, res) => {
+  const tags = await expenseService.getExpenseTags(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Tag biaya berhasil diambil', tags);
+});
+
+module.exports.createExpenseTag = catchAsync(async (req, res) => {
+  const tag = await expenseService.createExpenseTag(req.body.name, req.site.id);
+  return ApiResponse.success(res, httpStatus.CREATED, 'Tag biaya berhasil dibuat', tag);
+});
+
 module.exports.createExpenseDraft = catchAsync(async (req, res) => {
   const doc = await expenseService.createExpenseDraft(req.body, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.CREATED, 'Draf biaya berhasil disimpan', await expenseView(doc, req));

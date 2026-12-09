@@ -55,6 +55,7 @@ const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.ro
 const BackupModule = require('../../modules/backup');
 const PettyCashModule = require('../../modules/pettyCash');
 const NotificationModule = require('../../modules/notification');
+const sidebarBadgeRoute = require('../../modules/sidebarBadge/sidebarBadge.routes');
 
 const router = express.Router();
 
@@ -66,6 +67,10 @@ const defaultRoutes = [
   {
     path: '/pending-changes',
     route: pendingChangeRoute,
+  },
+  {
+    path: '/sidebar-badges',
+    route: sidebarBadgeRoute,
   },
   {
     path: '/users',

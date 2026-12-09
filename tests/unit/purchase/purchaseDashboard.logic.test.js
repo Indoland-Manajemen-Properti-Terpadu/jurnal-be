@@ -3,6 +3,7 @@ const {
   timingOf,
   buildActionList,
   buildActionSummary,
+  purchaseActionCounts,
   payablesSummary,
   purchaseMonthPeriods,
   purchaseMonthSummary,
@@ -101,6 +102,29 @@ describe('buildActionSummary', () => {
       bySeverity: { stale: 1, warn: 0, ok: 0 },
       oldest: { key: 'overdue' },
     });
+  });
+});
+
+describe('purchaseActionCounts', () => {
+  test('groups the same document types used by each purchasing list action dialog', () => {
+    const counts = purchaseActionCounts([
+      { target: { type: 'purchaseRequest', id: 'request-1' } },
+      { target: { type: 'purchaseOrder', id: 'order-1' } },
+      { target: { type: 'purchaseOrder', id: 'order-2' } },
+      { target: { type: 'goodsReceipt', id: 'receipt-1' } },
+      { target: { type: 'purchaseBill', id: 'bill-1' } },
+      { target: { type: 'paymentRequest', id: 'request-2' } },
+      { target: { type: 'expense', id: 'expense-1' } },
+      { target: { type: 'purchasePayment', id: 'payment-1' } },
+      { target: { type: 'purchaseReturn', id: 'return-1' } },
+    ]);
+
+    expect(counts).toEqual({ requests: 1, orders: 2, receipts: 1, bills: 1, payments: 1 });
+    expect(Object.values(counts).reduce((total, count) => total + count, 0)).toBe(6);
+  });
+
+  test('returns zero counts when no purchase list actions exist', () => {
+    expect(purchaseActionCounts([])).toEqual({ requests: 0, orders: 0, receipts: 0, bills: 0, payments: 0 });
   });
 });
 

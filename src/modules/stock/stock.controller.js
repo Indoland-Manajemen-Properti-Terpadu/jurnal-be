@@ -46,7 +46,7 @@ module.exports.createTransfer = catchAsync(async (req, res) => {
 });
 
 module.exports.getTransfers = catchAsync(async (req, res) =>
-  ok(res, 'Daftar pindah barang', await transferService.getTransfers(req.site.id, req.query))
+  ok(res, 'Daftar pindah barang', await transferService.getTransfers(req.site.id, req.query, req.user))
 );
 
 module.exports.getTransfer = catchAsync(async (req, res) =>

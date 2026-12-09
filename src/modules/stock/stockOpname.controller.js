@@ -3,6 +3,7 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { isUnrestricted } = require('../../utils/permissionRights');
 const service = require('./stockOpname.service');
 const { printOpnameReport } = require('./stockOpname.print');
 
@@ -12,9 +13,16 @@ const ok = (res, message, data) => ApiResponse.success(res, httpStatus.OK, messa
 const canSeeValues = (user) =>
   menuAccess.can(user, [MENU.STOCK_OPNAME_REVIEW, MENU.STOCK_OPNAME_APPROVAL], ACCESS_METHOD.READ);
 const canReview = (user) => menuAccess.can(user, MENU.STOCK_OPNAME_REVIEW, ACCESS_METHOD.UPDATE);
+const canApprove = (user) => menuAccess.can(user, MENU.STOCK_OPNAME_APPROVAL, ACCESS_METHOD.UPDATE);
+const isSuperAdmin = (user) => isUnrestricted(user) && !user.isApiToken;
 
 const view = async (req, doc) =>
-  service.describe(req.site.id, doc, { canSeeValues: canSeeValues(req.user), userId: req.user.id });
+  service.describe(req.site.id, doc, {
+    canSeeValues: canSeeValues(req.user),
+    canApprove: canApprove(req.user),
+    isSuperAdmin: isSuperAdmin(req.user),
+    userId: req.user.id,
+  });
 
 module.exports.createOpname = catchAsync(async (req, res) => {
   const doc = await service.createOpname(req.body, req.site.id, req.user.id);
@@ -22,7 +30,16 @@ module.exports.createOpname = catchAsync(async (req, res) => {
 });
 
 module.exports.getOpnames = catchAsync(async (req, res) =>
-  ok(res, 'Daftar stok opname', await service.getOpnames(req.site.id, req.query, { canSeeValues: canSeeValues(req.user) }))
+  ok(
+    res,
+    'Daftar stok opname',
+    await service.getOpnames(req.site.id, req.query, {
+      canSeeValues: canSeeValues(req.user),
+      canApprove: canApprove(req.user),
+      isSuperAdmin: isSuperAdmin(req.user),
+      userId: req.user.id,
+    })
+  )
 );
 
 module.exports.getRunning = catchAsync(async (req, res) =>
@@ -61,7 +78,7 @@ module.exports.approveOpname = catchAsync(async (req, res) =>
   ok(
     res,
     'Opname diposting',
-    await view(req, await service.approveOpname(req.params.opnameId, req.body.note, req.site.id, req.user.id))
+    await view(req, await service.approveOpname(req.params.opnameId, req.body.note, req.site.id, req.user))
   )
 );
 
@@ -69,7 +86,7 @@ module.exports.rejectOpname = catchAsync(async (req, res) =>
   ok(
     res,
     'Opname ditolak dan dikembalikan ke petugas',
-    await view(req, await service.rejectOpname(req.params.opnameId, req.body.reason, req.site.id, req.user.id))
+    await view(req, await service.rejectOpname(req.params.opnameId, req.body.reason, req.site.id, req.user))
   )
 );
 

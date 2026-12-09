@@ -3,6 +3,8 @@ const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { termSnapshotSchema } = require('../paymentTerm/paymentTerm.snapshot.model');
 const { approvalFields } = require('../approval/approval.fields');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
+const { expenseApprovalEvent, expenseEventActor } = require('./purchaseBill.expenseNotification');
 const {
   BILL_STATUS,
   BILL_KIND,
@@ -226,6 +228,14 @@ purchaseBillSchema.plugin(toJSON);
 purchaseBillSchema.plugin(paginate);
 purchaseBillSchema.plugin(autoPopulate);
 purchaseBillSchema.plugin(mongooseDelete, { deletedAt: true });
+purchaseBillSchema.plugin(approvalNotifyPlugin, {
+  label: 'Biaya',
+  numberField: 'transactionNumber',
+  link: (doc) => `/finance/cost/${doc.id}`,
+  when: (doc) => doc.type === BILL_TYPE.EXPENSE,
+  resolveEvent: expenseApprovalEvent,
+  actorForEvent: expenseEventActor,
+});
 
 purchaseBillSchema.pre('find', function () {
   this.where({ deleted: false });

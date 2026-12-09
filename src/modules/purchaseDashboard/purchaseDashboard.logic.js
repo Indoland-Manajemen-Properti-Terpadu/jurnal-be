@@ -116,6 +116,23 @@ const buildActionSummary = (items, now = new Date(), targetType) => {
   return { total: list.length, late, bySeverity, oldest: late ? list[0] : null, items: list };
 };
 
+/** Match the five purchasing list dialogs to their document actions. */
+const purchaseActionCounts = (items) => {
+  const counts = { requests: 0, orders: 0, receipts: 0, bills: 0, payments: 0 };
+  const menuByTarget = {
+    purchaseRequest: 'requests',
+    purchaseOrder: 'orders',
+    goodsReceipt: 'receipts',
+    purchaseBill: 'bills',
+    paymentRequest: 'payments',
+  };
+  items.forEach((item) => {
+    const menu = menuByTarget[item.target?.type];
+    if (menu) counts[menu] += 1;
+  });
+  return counts;
+};
+
 /**
  * Payables of open bills: the total, what is overdue (and its share), and the aging buckets. Amounts are added up
  * raw and rounded at the end.
@@ -218,6 +235,7 @@ module.exports = {
   timingOf,
   buildActionList,
   buildActionSummary,
+  purchaseActionCounts,
   payablesSummary,
   daysBetween,
   purchaseMonthPeriods,

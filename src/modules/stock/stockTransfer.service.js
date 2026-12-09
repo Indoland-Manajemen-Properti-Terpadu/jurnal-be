@@ -17,6 +17,7 @@ const { User } = require('../../models/user.model');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const { assertNotFrozen } = require('./stock.freeze');
+const { isUnrestricted } = require('../../utils/permissionRights');
 
 const APPROVAL_STEP = 'STOCK_TRANSFER';
 
@@ -136,8 +137,8 @@ const createTransfer = async (data, site, userId) => {
  * @param {Date} [options.date] - day of the movements, today unless a script loads past data
  */
 const approveTransfer = async (transferId, note, site, actor, { date: movementDate = new Date() } = {}) => {
-  // a transfer is never approved by the one who asked for it, whatever the purchase segregation setting says
-  const segregation = true;
+  // Super Admin is the designated exception to the separation-of-duties rule.
+  const segregation = !isUnrestricted(actor);
   const transfer = await stockService.runInTransaction(async (session) => {
     const doc = await getTransferById(transferId, site, { session });
     common.assertStatus(doc, [TRANSFER_STATUS.PENDING_APPROVAL], 'Pindah barang tidak sedang menunggu persetujuan');
@@ -160,7 +161,7 @@ const approveTransfer = async (transferId, note, site, actor, { date: movementDa
 const rejectTransfer = async (transferId, reason, site, actor) => {
   const doc = await getTransferById(transferId, site);
   common.assertStatus(doc, [TRANSFER_STATUS.PENDING_APPROVAL], 'Pindah barang tidak sedang menunggu persetujuan');
-  engine.recordRejection(doc, actor, reason, { segregation: true });
+  engine.recordRejection(doc, actor, reason, { segregation: !isUnrestricted(actor) });
   doc.status = TRANSFER_STATUS.REJECTED;
   await doc.save();
   logger.info('Pindah barang ditolak', { id: doc.id, by: actor.id });
@@ -206,7 +207,7 @@ const lastApproval = (doc) =>
 
 /** One transfer with names of the warehouses and products, for the detail screen. */
 const describeTransfers = async (site, docs, actor = null) => {
-  const segregation = true;
+  const segregation = !isUnrestricted(actor);
   const userIds = [
     ...new Set(
       docs
@@ -285,7 +286,7 @@ const getTransferDetail = async (transferId, site, actor = null) => {
 };
 
 /** Transfers of a site, newest first. Filters: status, warehouse (from or to), q (number), startDate, endDate. */
-const getTransfers = async (site, query = {}) => {
+const getTransfers = async (site, query = {}, actor = null) => {
   const filter = { site };
   if (query.status) filter.status = query.status;
   if (query.warehouse) filter.$or = [{ fromWarehouse: query.warehouse }, { toWarehouse: query.warehouse }];
@@ -300,7 +301,7 @@ const getTransfers = async (site, query = {}) => {
     page: query.page,
     limit: query.limit,
   });
-  return { ...result, results: await describeTransfers(site, result.results) };
+  return { ...result, results: await describeTransfers(site, result.results, actor) };
 };
 
 module.exports = {
