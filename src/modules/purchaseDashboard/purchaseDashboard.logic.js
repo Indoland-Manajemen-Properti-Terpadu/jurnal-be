@@ -75,9 +75,39 @@ const buildActionList = (items, now = new Date()) =>
       severity: severityOf(item.late),
     }));
 
+/** Keep the most urgent action for each document; the next action appears once the first is completed. */
+const uniqueActionsByTarget = (list) => {
+  const chosen = new Map();
+  const targetKey = ({ target }) => `${target.type}:${target.id}`;
+  list.forEach((item) => {
+    const key = targetKey(item);
+    const current = chosen.get(key);
+    if (!current) {
+      chosen.set(key, item);
+      return;
+    }
+    const itemLate = item.late > 0;
+    const currentLate = current.late > 0;
+    if (itemLate !== currentLate) {
+      if (itemLate) chosen.set(key, item);
+      return;
+    }
+    if (itemLate && item.late !== current.late) {
+      if (item.late > current.late) chosen.set(key, item);
+      return;
+    }
+    const itemDue = item.due ? new Date(item.due).getTime() : Infinity;
+    const currentDue = current.due ? new Date(current.due).getTime() : Infinity;
+    if (itemDue < currentDue) chosen.set(key, item);
+  });
+  return list.filter((item) => chosen.get(targetKey(item)) === item);
+};
+
 /** Build the action list and its counters for one document type, or the entire purchase flow. */
 const buildActionSummary = (items, now = new Date(), targetType) => {
-  const list = buildActionList(items, now).filter((item) => !targetType || item.target.type === targetType);
+  const list = uniqueActionsByTarget(
+    buildActionList(items, now).filter((item) => !targetType || item.target.type === targetType)
+  );
   const bySeverity = { stale: 0, warn: 0, ok: 0 };
   list.forEach(({ severity }) => {
     bySeverity[severity] += 1;

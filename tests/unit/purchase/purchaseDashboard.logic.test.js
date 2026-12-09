@@ -69,6 +69,39 @@ describe('buildActionSummary', () => {
       items: [],
     });
   });
+
+  test('shows the nearest due action once for a PO with DP and direct billing pending', () => {
+    const order = { type: 'purchaseOrder', id: '6b17d84b42a2470c0b9ceda8' };
+    const result = buildActionSummary(
+      [
+        { key: 'fo-order', target: order, since: '2026-12-08', limit: 7 },
+        { key: 'd-order', target: order, since: '2026-12-08', limit: 5 },
+        { key: 'bill-same-id', target: { type: 'purchaseBill', id: order.id }, since: '2026-12-08', limit: 7 },
+      ],
+      new Date('2026-12-09T10:00:00Z')
+    );
+    expect(result.items.map(({ key }) => key)).toEqual(['d-order', 'bill-same-id']);
+    expect(result).toMatchObject({ total: 2, late: 0, bySeverity: { stale: 0, warn: 0, ok: 2 }, oldest: null });
+  });
+
+  test('prefers an overdue action for the same document and recalculates severity counts', () => {
+    const target = { type: 'purchaseRequest', id: '1' };
+    const result = buildActionSummary(
+      [
+        { key: 'future', target, due: '2026-11-10' },
+        { key: 'overdue', target, due: '2026-10-25' },
+      ],
+      now,
+      'purchaseRequest'
+    );
+    expect(result.items.map(({ key }) => key)).toEqual(['overdue']);
+    expect(result).toMatchObject({
+      total: 1,
+      late: 1,
+      bySeverity: { stale: 1, warn: 0, ok: 0 },
+      oldest: { key: 'overdue' },
+    });
+  });
 });
 
 describe('payablesSummary', () => {
