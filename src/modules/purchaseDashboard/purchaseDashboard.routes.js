@@ -7,6 +7,7 @@ const validate = require('../../middlewares/validate');
 const { objectId } = require('../../validations/custom.validation');
 const controller = require('./purchaseDashboard.controller');
 const { CHAIN_TYPES } = require('./purchaseDashboard.service');
+const { ACTION_TARGET_TYPES } = require('./purchaseDashboard.logic');
 
 const router = express.Router();
 
@@ -34,7 +35,12 @@ const read = [
 ];
 
 router.get('/summary', ...read, controller.getSummary);
-router.get('/actions', ...read, controller.getActions);
+router.get(
+  '/actions',
+  ...read,
+  validate({ query: Joi.object().keys({ targetType: Joi.string().valid(...ACTION_TARGET_TYPES) }) }),
+  controller.getActions
+);
 // every document linked to one document ("Alur pembelian")
 router.get(
   '/chain',

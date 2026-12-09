@@ -10,7 +10,7 @@ module.exports.getSummary = catchAsync(async (req, res) => {
 });
 
 module.exports.getActions = catchAsync(async (req, res) => {
-  const result = await service.getActions(req.site.id, req.user);
+  const result = await service.getActions(req.site.id, req.user, undefined, req.query.targetType);
   return ApiResponse.success(res, httpStatus.OK, 'Tindakan pembelian yang menunggu', result);
 });
 

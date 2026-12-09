@@ -6,6 +6,16 @@ const { round } = require('../../utils/math');
 const { AGING_BUCKETS, bucketOf, daysBetween, daysUntilDue, jakartaDay } = require('../purchaseBill/purchaseBill.aging');
 
 const STALE_AFTER_DAYS = 7;
+const ACTION_TARGET_TYPES = [
+  'purchaseRequest',
+  'purchaseOrder',
+  'goodsReceipt',
+  'purchaseBill',
+  'expense',
+  'paymentRequest',
+  'purchasePayment',
+  'purchaseReturn',
+];
 const severityOf = (late) => {
   if (late > STALE_AFTER_DAYS) return 'stale';
   return late > 0 ? 'warn' : 'ok';
@@ -64,6 +74,17 @@ const buildActionList = (items, now = new Date()) =>
       ...item,
       severity: severityOf(item.late),
     }));
+
+/** Build the action list and its counters for one document type, or the entire purchase flow. */
+const buildActionSummary = (items, now = new Date(), targetType) => {
+  const list = buildActionList(items, now).filter((item) => !targetType || item.target.type === targetType);
+  const bySeverity = { stale: 0, warn: 0, ok: 0 };
+  list.forEach(({ severity }) => {
+    bySeverity[severity] += 1;
+  });
+  const late = bySeverity.stale + bySeverity.warn;
+  return { total: list.length, late, bySeverity, oldest: late ? list[0] : null, items: list };
+};
 
 /**
  * Payables of open bills: the total, what is overdue (and its share), and the aging buckets. Amounts are added up
@@ -162,9 +183,11 @@ const purchaseMonthSummary = (bills, periods, precision) => {
 };
 
 module.exports = {
+  ACTION_TARGET_TYPES,
   SLA_DAYS,
   timingOf,
   buildActionList,
+  buildActionSummary,
   payablesSummary,
   daysBetween,
   purchaseMonthPeriods,

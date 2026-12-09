@@ -6,7 +6,7 @@ const { isUnrestricted } = require('../../utils/permissionRights');
 const { round } = require('../../utils/math');
 const {
   SLA_DAYS,
-  buildActionList,
+  buildActionSummary,
   payablesSummary,
   daysBetween,
   purchaseMonthPeriods,
@@ -87,8 +87,9 @@ const progressOf = (doc) => {
  * @param {string} site
  * @param {Object} actor - `req.user`
  * @param {Date} [now]
+ * @param {string} [targetType] - Restrict results to one `target.type`.
  */
-const getActions = async (site, actor, now = new Date()) => {
+const getActions = async (site, actor, now = new Date(), targetType) => {
   const can = (menu, method) => menuAccess.can(actor, menu, method);
   const segregation = await common.getSegregationOfDuties(site, { createIfMissing: false });
   const decides = (doc) => canDecide(doc, actor, { segregation });
@@ -470,13 +471,7 @@ const getActions = async (site, actor, now = new Date()) => {
     }
   });
 
-  const list = buildActionList(items, now);
-  const bySeverity = { stale: 0, warn: 0, ok: 0 };
-  list.forEach(({ severity }) => {
-    bySeverity[severity] += 1;
-  });
-  const late = bySeverity.stale + bySeverity.warn;
-  return { total: list.length, late, bySeverity, oldest: late ? list[0] : null, items: list };
+  return buildActionSummary(items, now, targetType);
 };
 
 /**

@@ -2,6 +2,7 @@ const {
   SLA_DAYS,
   timingOf,
   buildActionList,
+  buildActionSummary,
   payablesSummary,
   purchaseMonthPeriods,
   purchaseMonthSummary,
@@ -38,6 +39,35 @@ describe('buildActionList', () => {
     );
     expect(list.map((i) => i.key)).toEqual(['b', 'c', 'a', 'd']);
     expect(list.map((i) => i.severity)).toEqual(['stale', 'stale', 'ok', 'ok']);
+  });
+});
+
+describe('buildActionSummary', () => {
+  const items = [
+    { key: 'order-late', target: { type: 'purchaseOrder', id: '1' }, since: '2026-10-01', limit: 7 },
+    { key: 'bill-late', target: { type: 'purchaseBill', id: '2' }, since: '2026-10-20', limit: 7 },
+    { key: 'order-new', target: { type: 'purchaseOrder', id: '3' }, since: '2026-11-03', limit: 7 },
+  ];
+
+  test('filters items and all counters to the selected document type', () => {
+    expect(buildActionSummary(items, now, 'purchaseOrder')).toMatchObject({
+      total: 2,
+      late: 1,
+      bySeverity: { stale: 1, warn: 0, ok: 1 },
+      oldest: { key: 'order-late' },
+      items: [{ key: 'order-late' }, { key: 'order-new' }],
+    });
+  });
+
+  test('keeps the global list by default and returns empty counters for a type without actions', () => {
+    expect(buildActionSummary(items, now).total).toBe(3);
+    expect(buildActionSummary(items, now, 'purchaseReturn')).toEqual({
+      total: 0,
+      late: 0,
+      bySeverity: { stale: 0, warn: 0, ok: 0 },
+      oldest: null,
+      items: [],
+    });
   });
 });
 
