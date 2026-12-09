@@ -1682,8 +1682,9 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
  * by default: the first cannot be posted to, the second only moves through the petty cash module.
  * @param {ObjectId} siteId
  * @param {Object} [options]
- * @param {'debit'|'credit'|'sales'|'purchase'|'tax_sales'|'tax_purchase'} [options.type] debit / credit: normal balance
- *   (a contra account is the opposite of its category); sales / purchase: categories a product account may use;
+ * @param {'debit'|'credit'|'sales'|'purchase'|'inventory'|'receivable'|'tax_sales'|'tax_purchase'} [options.type]
+ *   debit / credit: normal balance (a contra account is the opposite of its category);
+ *   sales / purchase / inventory / receivable: categories a product account may use;
  *   tax_sales / tax_purchase: accounts a tax may use, the usual ones first with `isSuggested: true`
  * @param {boolean} [options.isBankAndCash]
  * @param {boolean} [options.includePettyCashAccount]
@@ -1696,7 +1697,7 @@ module.exports.getSimpleAccounts = async (
 ) => {
   const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
 
-  // type sales / purchase: only the categories a product's sales / purchase account may use
+  // Product types use the same category rules as product create/update (receivable = AR).
   // type fixed_asset / accumulated_depreciation / depreciation_expense: the same for the asset form
   const allowedCategories = (PRODUCT_ACCOUNT_RULES[type] || {}).categories || ASSET_ACCOUNT_CATEGORIES[type];
   if (allowedCategories) {

@@ -3,6 +3,14 @@ const { getAccountsToCheck, findCategoryViolations } = require('../../../src/mod
 const acc = (id, categoryID) => ({ _id: id, accountNumber: id, name: `Akun ${id}`, category: { categoryID } });
 
 describe('product account category rules', () => {
+  test('sales receivable accepts AR and rejects revenue and other asset categories', () => {
+    const checks = getAccountsToCheck({ sellingInfo: { accountReceivable: 'ar1' } });
+    expect(findCategoryViolations(checks, [acc('ar1', 'AR')])).toEqual([]);
+    ['PDP', 'KB', 'AL'].forEach((categoryID) => {
+      expect(findCategoryViolations(checks, [acc('ar1', categoryID)])).toEqual([expect.stringMatching(/Akun piutang/)]);
+    });
+  });
+
   test('accepts revenue as sales account and cost/expense as purchase account', () => {
     const payload = { sellingInfo: { salesAccount: 'a1' }, buyingInfo: { purchaseAccount: 'a2' } };
     const errors = findCategoryViolations(getAccountsToCheck(payload), [acc('a1', 'PDP'), acc('a2', 'HPP')]);
