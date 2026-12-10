@@ -1,3 +1,4 @@
+jest.mock('../../../src/models/site.model', () => ({ Site: { findById: jest.fn() } }));
 jest.mock('mongoose', () => ({
   Types: {
     ObjectId: Object.assign(

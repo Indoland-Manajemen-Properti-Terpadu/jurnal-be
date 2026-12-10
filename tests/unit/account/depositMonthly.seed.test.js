@@ -1,6 +1,9 @@
+jest.mock('../../../src/models/site.model', () => ({ Site: { findById: jest.fn() } }));
 jest.mock('mongoose', () => ({ Types: { ObjectId: jest.fn((v) => v) } }));
 jest.mock('../../../src/modules/setting/setting.model', () => ({}));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: {} }));
+jest.mock('../../../src/modules/purchaseOrder/purchaseOrder.model', () => ({ PurchaseOrder: {} }));
+jest.mock('../../../src/modules/journal/journalDetail.model', () => ({ JournalTransactionDetail: {} }));
 jest.mock('../../../src/modules/account/account.hierarchy', () => ({}));
 jest.mock('../../../src/config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 

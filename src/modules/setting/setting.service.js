@@ -1,6 +1,7 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { NumberFormat, AccountMapping, GeneralSetting } = require('./setting.model');
+const { Site } = require('../../models/site.model');
 const { Account } = require('../account/account.model');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
@@ -203,14 +204,19 @@ const assertUnbilledPayableMappingChangeAllowed = async (mapping, nextAccountId,
 };
 
 /**
- * Get all account mappings by site
+ * Get account mappings by site; Midtrans withdrawal is only visible for externally linked sites.
  * @param {string} siteId
  * @returns {Promise<Array<AccountMapping>>}
  */
 const getAccountMappings = async (siteId) => {
-  const data = await AccountMapping.find({
-    site: toObjectId(siteId, 'siteId'),
-  })
+  const siteObjectId = toObjectId(siteId, 'siteId');
+  const site = await Site.findById(siteObjectId).select('external_site_id').lean();
+  const filter = { site: siteObjectId };
+  if (typeof site?.external_site_id !== 'string' || !site.external_site_id.trim()) {
+    filter.key = { $ne: 'midtrans_withdrawal_destination' };
+  }
+
+  const data = await AccountMapping.find(filter)
     .setOptions({
       autopopulate: false,
     })
