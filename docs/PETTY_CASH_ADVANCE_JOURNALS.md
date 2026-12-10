@@ -29,6 +29,11 @@ tersebut aktif, saldo normal debit, dan bisa diposting. Mapping baru atau mappin
 masih kosong diisi default ini; pilihan akun yang sudah diatur admin tetap dipertahankan.
 Jika akun default tidak tersedia atau tidak memenuhi syarat, mapping tetap kosong dan penyerahan
 ditolak sampai admin memilih akun COA yang sesuai.
+Deployment menjalankan `node scripts/default-employee-advance-account.js` (dry-run) lalu `--apply`
+agar default juga terisi pada site lama tanpa bergantung pada versi migrasi startup. Skrip hanya
+mengisi mapping yang belum ada/kosong; pembaruan bersyarat menjaga pilihan admin bila berubah
+bersamaan dengan deployment. Akun yang tidak layak dilewati dan jumlahnya dicatat di log deployment.
+
 Akun disimpan pada advance saat penyerahan sehingga perubahan mapping hanya memengaruhi
 penyerahan berikutnya. Kas Kecil memakai akun dana, Beban memakai baris pertanggungjawaban,
 dan PPN Masukan memakai akun pembelian pajak, sesuai konfigurasi yang sudah ada.
