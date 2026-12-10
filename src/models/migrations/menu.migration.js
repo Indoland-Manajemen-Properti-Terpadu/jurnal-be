@@ -304,6 +304,18 @@ const data = [
     enabled: allEnabled,
   },
   {
+    menuId: MENU.SETTING_TRANSACTION_RESET,
+    name: 'Reset Transaksi Site',
+    parentMenuId: MENU.SETTING,
+    description:
+      'Menghapus permanen seluruh transaksi dan saldo awal site yang sedang dipakai, serta mengembalikan saldo akun ke nol. Data master dan hak akses tetap disimpan. Hanya user dengan role superadmin yang dapat menjalankannya meskipun role lain diberi hak ini.',
+    actions: {
+      delete:
+        'Mereset seluruh transaksi site: pembelian, penjualan, biaya, jurnal, pending changes, aset, anggaran, saldo awal, stok, kas kecil, rekonsiliasi, tutup buku, dan notifikasi. Tidak dapat dibatalkan.',
+    },
+    enabled: ['d'],
+  },
+  {
     menuId: MENU.SETTING_SITE,
     name: 'Manage Sites',
     parentMenuId: MENU.SETTING,

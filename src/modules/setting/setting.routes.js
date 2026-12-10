@@ -7,7 +7,19 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const settingController = require('./setting.controller');
 const settingValidation = require('./setting.validations');
 
+const resetController = require('../transactionReset/transactionReset.controller');
+const resetValidation = require('../transactionReset/transactionReset.validations');
+
 const router = express.Router();
+
+router.delete(
+  '/transactions',
+  auth(),
+  menuAccess(MENU.SETTING_TRANSACTION_RESET, ACCESS_METHOD.DELETE),
+  resetController.requireSuperadmin,
+  validate(resetValidation.resetTransactions),
+  resetController.resetTransactions
+);
 
 const accessMiddleware = (...additionalMiddlewares) => ({
   create: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.CREATE), ...additionalMiddlewares],

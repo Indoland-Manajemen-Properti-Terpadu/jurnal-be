@@ -32,7 +32,8 @@ const dataAccessRole = [
     description: `Akses penuh ke semua fitur, termasuk mengelola user dan role.
 • Mengundang user baru dan memberi role
 • Melihat dan mengubah semua data transaksi
-• Mengubah pengaturan aplikasi`,
+• Mengubah pengaturan aplikasi
+• Mereset permanen seluruh transaksi site (hanya user ber-role superadmin)`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.ADMIN,
@@ -168,6 +169,7 @@ const dataPermission = [
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
+      { menuId: MENU.SETTING_TRANSACTION_RESET },
       // managing sites is for the platform owner, not for the admin of a single site
       { menuId: MENU.SETTING_SITE },
       purchaseRequester,
@@ -373,9 +375,12 @@ const syncCustomRoles = async (menus) => {
         missing.map((menu) => {
           const inheritParent =
             menu.parentMenuId &&
-            ![MENU.PURCHASE_APPROVAL_REORDER, MENU.PURCHASE_APPROVAL_PRICE, MENU.PURCHASE_ADVANCE_CANCEL].includes(
-              menu.menuId
-            );
+            ![
+              MENU.SETTING_TRANSACTION_RESET,
+              MENU.PURCHASE_APPROVAL_REORDER,
+              MENU.PURCHASE_APPROVAL_PRICE,
+              MENU.PURCHASE_ADVANCE_CANCEL,
+            ].includes(menu.menuId);
           const parent = inheritParent ? rightsOfMenu(menu.parentMenuId) : undefined;
           const rights = parent ? maskByEnabled(parent.toObject(), menu.enabled) : {};
           return { menu: menu.id, create: false, read: false, update: false, delete: false, ...rights };

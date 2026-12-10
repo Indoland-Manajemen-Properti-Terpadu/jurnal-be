@@ -21,6 +21,7 @@ const MENU = {
   PRODUCT: 'JP-PRDCT',
   CONTACT: 'JP-CNTCT',
   SETTING: 'JP-SETT',
+  SETTING_TRANSACTION_RESET: 'JP-SETT-RESET',
   SETTING_USER: 'JP-SETT-UM',
   // id kept as `JP-SETT-CT` so existing permission data keeps working
   SETTING_ROLE: 'JP-SETT-CT',
