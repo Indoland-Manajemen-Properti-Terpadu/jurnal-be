@@ -342,6 +342,13 @@ const batchUpdateAccountMappings = async (mappings, siteId) => {
 
 // Default accounts must be postable: never a head account (an account that has sub accounts in the default COA).
 const DEFAULT_ACCOUNT_MAPPINGS = [
+  {
+    key: 'midtrans_withdrawal_destination',
+    label: 'Akun Tujuan Withdrawal Midtrans',
+    group: 'other',
+    isDebit: true,
+    accountNumber: null,
+  },
   // stock opname: the account of a difference follows its reason (Settings > Persediaan > Akun selisih opname)
   { key: 'opname_rusak', label: 'Selisih opname: Rusak', group: 'inventory', isDebit: true, accountNumber: '6-60006' },
   {
