@@ -402,8 +402,8 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
 
   const paginateOptions = {
     ...options,
-    // newest first by date, the order the running balance is computed in
-    sortBy: options.sortBy || 'transactionDate:desc,createdAt:desc',
+    // oldest first by date, matching the chronological running balance
+    sortBy: options.sortBy || 'transactionDate:asc,createdAt:asc,_id:asc',
     autopopulate: false,
   };
 
