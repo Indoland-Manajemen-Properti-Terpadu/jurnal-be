@@ -655,7 +655,7 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     label: 'Uang Muka Karyawan (Kasbon Kas Kecil)',
     group: 'other',
     isDebit: true,
-    accountNumber: null,
+    accountNumber: '1-10110',
   },
   {
     // one account both ways: debit = cash short, credit = cash over. No default: the COA has no such account yet
@@ -745,15 +745,25 @@ const seedAccountMappings = async (siteId, options = {}) => {
     let existingQuery = AccountMapping.findOne({
       site: siteId,
       key: mapping.key,
-    });
+    }).setOptions({ autopopulate: false });
     if (session) {
       existingQuery = existingQuery.session(session);
     }
     // eslint-disable-next-line no-await-in-loop
     const existing = await existingQuery;
-    const accountId = accountMap.get(mapping.accountNumber) || null;
+    let accountId = accountMap.get(mapping.accountNumber) || null;
+    if (
+      mapping.key === 'petty_cash_advance' &&
+      !isAdvanceAccount(accounts.find((a) => String(a._id) === String(accountId)))
+    ) {
+      accountId = null;
+    }
 
     if (!existing) {
+      if (mapping.key === 'petty_cash_advance' && accountId) {
+        // eslint-disable-next-line no-await-in-loop
+        await assertPostableAccounts([accountId], { session });
+      }
       // eslint-disable-next-line no-await-in-loop
       await AccountMapping.create(
         [
@@ -775,8 +785,16 @@ const seedAccountMappings = async (siteId, options = {}) => {
         existing.group = mapping.group;
         isUpdated = true;
       }
-      if (forceReset) {
+      const fillEmptyAdvance = mapping.key === 'petty_cash_advance' && !existing.account && accountId;
+      if (forceReset || fillEmptyAdvance) {
+        if (mapping.key === 'petty_cash_advance' && accountId) {
+          // eslint-disable-next-line no-await-in-loop
+          await assertPostableAccounts([accountId], { session });
+        }
         existing.account = accountId;
+        isUpdated = true;
+      }
+      if (forceReset) {
         existing.label = mapping.label;
         existing.isDebit = mapping.isDebit;
         existing.deleted = false;

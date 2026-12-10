@@ -24,8 +24,11 @@ selesai ditolak oleh status dokumen.
 ## Account Mapping
 
 Key `petty_cash_advance`, label **Uang Muka Karyawan (Kasbon Kas Kecil)**, group `other`.
-Pilih akun aset lancar yang aktif, saldo normal debit, dan bisa diposting. Mapping baru dibiarkan
-kosong agar admin memilih akun COA yang sesuai; penyerahan ditolak bila mapping belum diatur.
+Default akun adalah **1-10110 — Piutang Lainnya (Cash Advance)** pada site yang sama, jika akun
+tersebut aktif, saldo normal debit, dan bisa diposting. Mapping baru atau mapping uang muka yang
+masih kosong diisi default ini; pilihan akun yang sudah diatur admin tetap dipertahankan.
+Jika akun default tidak tersedia atau tidak memenuhi syarat, mapping tetap kosong dan penyerahan
+ditolak sampai admin memilih akun COA yang sesuai.
 Akun disimpan pada advance saat penyerahan sehingga perubahan mapping hanya memengaruhi
 penyerahan berikutnya. Kas Kecil memakai akun dana, Beban memakai baris pertanggungjawaban,
 dan PPN Masukan memakai akun pembelian pajak, sesuai konfigurasi yang sudah ada.
