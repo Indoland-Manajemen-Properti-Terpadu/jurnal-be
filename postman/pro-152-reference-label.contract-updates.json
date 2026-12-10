@@ -1,0 +1,16 @@
+{
+  "issue": "PRO-152",
+  "qaCommentId": "10505",
+  "updates": [
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "915fd1c5-b236-4f5d-8066-59d1e20efcc3",
+      "description": "Detail akun. Respons kini memuat `headerAccount {id, name, accountNumber}` (akun induk/header) atau `null` bila tidak punya.\n\nPRO-151: record yang dibuat melalui import memuat data.importInfo = {performedBy, performedByName, importedAt}. Tampilkan nama pembuat dan timestamp import di detail. Record manual/lama dapat tidak memiliki importInfo; perlakukan field ini opsional. Data import tetap muncul pada daftar/detail yang sama dengan input manual.\n\nPRO-152: data.isInUse:boolean dan data.referenceDescription:string menyebut modul/nama contoh pemakai/status arsip. Referensi deleted:true diabaikan; kontak terarsip tetap dihitung. FE gunakan indikator ini untuk hapus/arsip bersama isHead/isLocked/saldo.\n\nPRO-152 retest 10 Desember 2026: referenceDescription untuk Voucher Kas Kecil memakai voucherNumber (nomor dokumen), misalnya Voucher kas kecil: \"PCV/2026/12/0012\". ID hanya dipakai sebagai fallback dokumen lama yang belum memiliki nomor. Bentuk respons dan aturan proteksi akun tetap sama."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "b1bc2299-4bbe-4dfc-8af2-b6fe68e63b26",
+      "description": "PRO-152: Respons results (termasuk nested subAccount) menambahkan isInUse:boolean dan referenceDescription:string berisi modul, nama pemakai dan status arsip contoh entitas. Referensi deleted:true tidak dihitung; kontak diarsipkan tetap dihitung. Untuk checkbox hapus, blokir isHead/isLocked/isInUse. Arsip juga blokir saldo bukan nol. Tetap gunakan isHead/isPostable/normalBalance dari API.\n\nPRO-152 retest 10 Desember 2026: referenceDescription untuk Voucher Kas Kecil memakai voucherNumber (nomor dokumen), misalnya Voucher kas kecil: \"PCV/2026/12/0012\". ID hanya dipakai sebagai fallback dokumen lama yang belum memiliki nomor. Bentuk respons dan aturan proteksi akun tetap sama."
+    }
+  ]
+}

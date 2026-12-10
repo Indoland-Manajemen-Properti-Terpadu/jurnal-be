@@ -24,3 +24,10 @@ Validasi akhir:
 - Postman MCP: 11 request didokumentasikan, contoh respons delete diperbarui, 7 request regresi berassertion tersimpan di folder Account / PRO-152. Belum dieksekusi terhadap production; isi fixture QA dahulu. Postman CLI tidak dapat dipakai (`init`: Keychain error), sehingga sinkronisasi dilakukan lewat MCP sesuai permintaan.
 
 Tindak lanjut tim FE production diperlukan; frontend preview lokal tidak diedit. Data uji lama tidak diubah; perlu retest QA setelah deploy backend dan perbaikan FE.
+
+Retest Raga, 10 Desember 2026 (komentar Jira 10505):
+
+- QA mengonfirmasi seluruh 6 bug merah lulus; sisa BE hanya label nomor Voucher Kas Kecil. Tiga catatan lain ditujukan ke FE.
+- Agregasi referensi sekarang membawa `voucherNumber`; `referenceDescription` memakainya sebelum fallback ObjectId. Contoh: `Voucher kas kecil: "PCV/2026/12/0012"`. Dokumen lama tanpa nomor tetap memakai ID agar dapat dilacak.
+- 17 tes terkait lulus (referensi, proteksi akun, path referensi), termasuk pengujian nomor voucher dan fallback dokumen lama. Permission check lulus 482 route. ESLint kedua file yang berubah tanpa error (satu warning require dinamis yang sudah ada); lint global melaporkan 49 error/38 warning pada bagian lain.
+- Dokumentasi request daftar/detail akun diperbarui melalui Postman MCP. Tidak ada perubahan bentuk API, permission, data tersimpan, atau frontend. Pengujian ini menggunakan model mock tanpa koneksi DB dev; hasil production setelah deploy masih perlu dikonfirmasi QA.

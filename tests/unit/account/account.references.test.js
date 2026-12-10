@@ -15,6 +15,7 @@ jest.mock('../../../src/modules/account/../bankReconciliation/bankStatement.mode
 jest.mock('../../../src/modules/account/../pettyCash/pettyCashFund.model', () => ({}));
 jest.mock('../../../src/modules/account/../pettyCash/pettyCashReimbursement.model', () => ({}));
 jest.mock('../../../src/modules/account/../pettyCash/pettyCashVoucher.model', () => ({}));
+jest.mock('../../../src/modules/account/../pettyCash/pettyCashAdvance.model', () => ({}));
 jest.mock('../../../src/modules/account/../expense/expense.model', () => ({}));
 jest.mock('../../../src/modules/account/../expense/expensePayment.model', () => ({}));
 jest.mock('../../../src/modules/account/../budget/budget.model', () => ({}));
@@ -53,4 +54,33 @@ test('reference description retains item names and summarizes additional users o
   expect(describeReferences([{ model: 'PaymentMethod', count: 3, example: { name: 'BCA' } }])).toBe(
     'Metode pembayaran: "BCA" dan 2 lainnya'
   );
+});
+
+test('voucher reference carries its document number from aggregation into the account usage label', async () => {
+  const voucherNumber = 'PCV/2026/12/0012';
+  const aggregate = jest.fn().mockReturnValue({
+    session: jest
+      .fn()
+      .mockResolvedValue([{ _id: 'account', count: 2, example: { _id: '6b0f913dce8cbba710d8ab71', voucherNumber } }]),
+  });
+  mongoose.models = { PettyCashVoucher: { aggregate } };
+  const references = await findReferencesTo(['account']);
+  const [pipeline] = aggregate.mock.calls[0];
+  expect(pipeline[pipeline.length - 1].$group.example.$first.voucherNumber).toBe('$voucherNumber');
+  expect(describeReferences(references.get('account'))).toBe(`Voucher kas kecil: "${voucherNumber}" dan 1 lainnya`);
+});
+
+test('old vouchers without a document number retain an identifiable fallback', () => {
+  expect(
+    describeReferences([
+      {
+        model: 'PettyCashVoucher',
+        count: 1,
+        example: {
+          _id: '6b0f913dce8cbba710d8ab71',
+          voucherNumber: null,
+        },
+      },
+    ])
+  ).toBe('Voucher kas kecil: "6b0f913dce8cbba710d8ab71"');
 });
