@@ -15,7 +15,14 @@ const migrate = async () => {
       for (const mapping of DEFAULT_ACCOUNT_MAPPINGS) {
         const existing = await AccountMapping.findOne({ key: mapping.key, site: site._id });
         if (!existing) {
-          const account = await Account.findOne({ accountNumber: mapping.accountNumber, site: site._id });
+          const account = mapping.accountNumber
+            ? await Account.findOne({
+                accountNumber: mapping.accountNumber,
+                site: site._id,
+                level: { $ne: 'header' },
+                'subAccount.0': { $exists: false },
+              })
+            : null;
           await AccountMapping.create({
             site: site._id,
             key: mapping.key,

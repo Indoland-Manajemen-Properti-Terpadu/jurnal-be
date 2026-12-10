@@ -204,6 +204,7 @@ const reimbursementJournalLines = ({
   bankAccount,
   totalAmount,
   pendingPocketAdjustment = 0,
+  postedVoucherAmount = 0,
   fundAccount = null,
 }) => {
   const lines = [
@@ -212,8 +213,9 @@ const reimbursementJournalLines = ({
   ];
   if (varianceAmount < 0) lines.push({ account: varianceAccount, debit: round2(-varianceAmount), credit: 0 });
   if (varianceAmount > 0) lines.push({ account: varianceAccount, debit: 0, credit: round2(varianceAmount) });
-  if (pendingPocketAdjustment > 0) lines.push({ account: fundAccount, debit: round2(pendingPocketAdjustment), credit: 0 });
-  if (pendingPocketAdjustment < 0) lines.push({ account: fundAccount, debit: 0, credit: round2(-pendingPocketAdjustment) });
+  const postedCash = pendingPocketAdjustment + postedVoucherAmount;
+  if (postedCash > 0) lines.push({ account: fundAccount, debit: round2(postedCash), credit: 0 });
+  if (postedCash < 0) lines.push({ account: fundAccount, debit: 0, credit: round2(-postedCash) });
   lines.push({ account: bankAccount, debit: 0, credit: round2(totalAmount) });
   return lines;
 };
@@ -248,6 +250,7 @@ const datedReimbursementJournals = ({
 }) => {
   const byDate = new Map();
   vouchers.forEach((voucher) => {
+    if (voucher.expenseJournal) return;
     const date = moment.utc(voucher.transactionDate).format('YYYY-MM-DD');
     if (!byDate.has(date)) byDate.set(date, { date, kind: 'VOUCHER', lines: [], total: 0 });
     const entry = byDate.get(date);

@@ -9,6 +9,7 @@ const { PettyCashUserRestriction } = require('./pettyCashSupport.model');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const common = require('./pettyCash.common');
 const calc = require('./pettyCash.calc');
+const { cashSettlementLines } = require('./pettyCashAdvance.accounting');
 const attachmentService = require('./pettyCashAttachment.service');
 const evidence = require('./pettyCashEvidence.service');
 const {
@@ -279,6 +280,31 @@ const disburseAdvance = async (advanceId, body, ctx) => {
     const pocket = common.findPocket(fund, body.pocket);
 
     const now = new Date();
+    const date = common.today();
+    await common.assertDateAllowed(date, fund.site);
+    const advanceAccount = await common.mappedAccount(
+      fund.site,
+      MAPPING_KEY.ADVANCE,
+      'Uang Muka Karyawan (Kasbon Kas Kecil)',
+      txCtx.session
+    );
+    await common.assertAdvanceAccount(advanceAccount, fund.site, txCtx.session);
+    const journal = await common.postJournal(
+      {
+        site: fund.site,
+        date,
+        notes: `Penyerahan kasbon ${advance.advanceNumber} - ${advance.requesterName}`,
+        sourceType: JOURNAL_SOURCE.ADVANCE_DISBURSEMENT,
+        sourceId: advance._id,
+        lines: [
+          { account: advanceAccount, debit: advance.amount },
+          { account: fund.account, credit: advance.amount },
+        ],
+      },
+      txCtx
+    );
+    advance.advanceAccount = advanceAccount;
+    advance.disbursementJournal = journal._id;
     await common.appendCashBook(
       fund,
       [
@@ -287,9 +313,10 @@ const disburseAdvance = async (advanceId, body, ctx) => {
           direction: DIRECTION.OUT,
           amount: advance.amount,
           pocket: pocket.code,
-          txnDate: common.toDate(common.today()),
+          txnDate: common.toDate(date),
           refType: 'ADVANCE',
           refId: advance._id,
+          journal: journal._id,
           memo: `${advance.advanceNumber} - ${advance.requesterName}`,
         },
       ],
@@ -413,6 +440,24 @@ const custodianVerify = async (advanceId, body, ctx) => {
     if (delta < 0) await common.assertAvailable(fund, -delta, txCtx.session);
     // leftover comes back to (or the extra is paid from) the pocket of the disbursement unless stated
     const pocket = common.findPocket(fund, body.pocket || advance.disbursePocket);
+    const date = common.today();
+    let journal = null;
+    if (advance.disbursementJournal && delta !== 0) {
+      await common.assertDateAllowed(date, fund.site);
+      await common.assertAdvanceAccount(advance.advanceAccount, fund.site, txCtx.session);
+      journal = await common.postJournal(
+        {
+          site: fund.site,
+          date,
+          notes: `Penyelesaian selisih kasbon ${advance.advanceNumber}`,
+          sourceType: JOURNAL_SOURCE.ADVANCE_CASH_SETTLEMENT,
+          sourceId: advance._id,
+          lines: cashSettlementLines({ advanceAccount: advance.advanceAccount, fundAccount: fund.account, delta }),
+        },
+        txCtx
+      );
+      advance.cashSettlementJournals.push(journal._id);
+    }
     await common.appendCashBook(
       fund,
       [
@@ -421,9 +466,10 @@ const custodianVerify = async (advanceId, body, ctx) => {
           direction: delta > 0 ? DIRECTION.IN : DIRECTION.OUT,
           amount: Math.abs(delta),
           pocket: pocket.code,
-          txnDate: common.toDate(common.today()),
+          txnDate: common.toDate(date),
           refType: 'ADVANCE',
           refId: advance._id,
+          journal: journal ? journal._id : null,
           memo:
             delta > 0
               ? `Sisa kasbon ${advance.advanceNumber} dikembalikan`
@@ -476,7 +522,7 @@ const custodianReject = async (advanceId, reason, ctx) => {
 };
 
 /**
- * Finance verifies the settlement: the receipts become a voucher waiting for reimbursement.
+ * Final Finance verification posts the expense and creates a voucher waiting for funding only.
  * The cash already moved, so the voucher makes no cash book entry.
  */
 const financeVerify = async (advanceId, body, ctx) => {
@@ -518,6 +564,26 @@ const financeVerify = async (advanceId, body, ctx) => {
     }
     if (settlement.actualTotal > 0) {
       await common.assertDateAllowed(settlement.transactionDate, fund.site);
+      const lines = await common.expensePostingLines(settlement.lines, fund.site, txCtx.session);
+      // Legacy disbursements never debited an advance account: expense their cash directly, once.
+      if (advance.disbursementJournal) {
+        await common.assertAdvanceAccount(advance.advanceAccount, fund.site, txCtx.session);
+      }
+      const journal = await common.postJournal(
+        {
+          site: fund.site,
+          date: settlement.transactionDate,
+          notes: `Pertanggungjawaban kasbon ${advance.advanceNumber} - ${advance.requesterName}`,
+          sourceType: JOURNAL_SOURCE.ADVANCE_SETTLEMENT,
+          sourceId: advance._id,
+          lines: [
+            ...lines,
+            { account: advance.disbursementJournal ? advance.advanceAccount : fund.account, credit: settlement.actualTotal },
+          ],
+        },
+        txCtx
+      );
+      advance.settlementJournal = journal._id;
       const [voucher] = await PettyCashVoucher.create(
         [
           {
@@ -527,6 +593,7 @@ const financeVerify = async (advanceId, body, ctx) => {
             source: VOUCHER_SOURCE.ADVANCE,
             pocket: advance.disbursePocket,
             advance: advance._id,
+            expenseJournal: journal._id,
             transactionDate: settlement.transactionDate,
             beneficiary: settlement.beneficiary || advance.requesterName,
             description: settlement.description || advance.purpose,
@@ -657,6 +724,9 @@ const convertToReceivable = async (advanceId, body, ctx) => {
       txCtx.session
     );
     const description = `Kasbon ${advance.advanceNumber} (${advance.requesterName}) dijadikan piutang karyawan`;
+    if (advance.disbursementJournal) {
+      await common.assertAdvanceAccount(advance.advanceAccount, fund.site, txCtx.session);
+    }
     const journal = await common.postJournal(
       {
         site: fund.site,
@@ -666,6 +736,12 @@ const convertToReceivable = async (advanceId, body, ctx) => {
         sourceId: advance._id,
         lines: [
           { account: receivableAccount, description, debit: outstanding },
+          ...(advance.disbursementJournal
+            ? [
+                { account: advance.advanceAccount, description, credit: outstanding },
+                { account: fund.account, description, debit: outstanding },
+              ]
+            : []),
           { account: body.bankAccountId, description, credit: outstanding },
         ],
       },

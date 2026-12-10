@@ -33,6 +33,8 @@ const pettyCashVoucherSchema = mongoose.Schema(
     source: { type: String, enum: Object.values(VOUCHER_SOURCE), default: VOUCHER_SOURCE.DIRECT },
     // cash advance this voucher accounts for (source = ADVANCE)
     advance: { type: ObjectId, ref: 'PettyCashAdvance', default: null },
+    // Present only when the expense was posted before reimbursement; old vouchers remain unposted.
+    expenseJournal: { type: ObjectId, ref: 'JournalTransaction', default: null },
     transactionDate: { type: Date, required: true },
     // pocket the money was paid from
     pocket: { type: String, default: CASH_POCKET },

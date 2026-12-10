@@ -1,7 +1,7 @@
 /**
  * Where the money of a fund is kept. Every fund has the cash pocket (`CASH_POCKET`); non-cash pockets
  * (petty cash bank account, e-wallet or prepaid card) are added per fund. All pockets share the fund's
- * single COA account: pockets only split the cash book, so the GL balance of the fund stays = pagu.
+ * single COA account: pockets only split the cash book. Posted advances and expenses reduce its GL balance.
  */
 const POCKET_TYPE = {
   CASH: 'CASH',
@@ -139,11 +139,15 @@ const JOURNAL_SOURCE = {
   REIMBURSEMENT: 'PETTY_CASH_REIMBURSEMENT',
   VOUCHER_CORRECTION: 'PETTY_CASH_VOUCHER_CORRECTION',
   POCKET_EVENT: 'PETTY_CASH_POCKET_EVENT',
+  ADVANCE_DISBURSEMENT: 'PETTY_CASH_ADVANCE_DISBURSEMENT',
+  ADVANCE_CASH_SETTLEMENT: 'PETTY_CASH_ADVANCE_CASH_SETTLEMENT',
+  ADVANCE_SETTLEMENT: 'PETTY_CASH_ADVANCE_SETTLEMENT',
   ADVANCE_RECEIVABLE: 'PETTY_CASH_ADVANCE_RECEIVABLE',
 };
 
 /** Default account mapping keys (Settings > Pemetaan Akun) required by this module. */
 const MAPPING_KEY = {
+  ADVANCE: 'petty_cash_advance',
   VARIANCE: 'petty_cash_variance',
   VARIANCE_SHORT: 'petty_cash_variance_short',
   VARIANCE_OVER: 'petty_cash_variance_over',

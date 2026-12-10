@@ -7,6 +7,9 @@ const { PettyCashCashBook } = require('./pettyCashCashBook.model');
 const { PettyCashAuditLog } = require('./pettyCashSupport.model');
 const common = require('./pettyCash.common');
 const calc = require('./pettyCash.calc');
+const { expectedFundGl } = require('./pettyCashAdvance.accounting');
+const { roundMoney } = require('../../utils/money');
+const settingService = require('../setting/setting.service');
 const {
   ADVANCE_OUTSTANDING_STATUSES,
   ADVANCE_STATUS,
@@ -195,8 +198,8 @@ const getAdvanceSummaryByUser = async (site, query) => {
 };
 
 /**
- * Before moving the lock date: vouchers not replenished up to `date` (their expense is not in the general
- * ledger yet) and advances still out, per fund.
+ * Before moving the lock date: vouchers not replenished up to `date` and advances still out, per fund.
+ * Some advance vouchers are already posted; the existing policy still requires every item to be settled.
  * @param {string} date - YYYY-MM-DD
  */
 const getPeriodEndCheck = async (site, date) => {
@@ -270,10 +273,11 @@ const getPeriodEndCheck = async (site, date) => {
 };
 
 /**
- * Integrity check per open fund: GL balance of the fund account equals the pagu, the cached cash balance
+ * Integrity check per open fund: GL reflects posted advances/expenses, the cached cash balance
  * equals the cash book, the pockets add up to it, and the imprest invariant holds.
  */
 const getReconciliation = async (site) => {
+  const precision = await settingService.getDecimalPrecision(site);
   const funds = await PettyCashFund.find({ site, status: { $ne: FUND_STATUS.CLOSED } }).populate(
     common.populateAccount('account')
   );
@@ -282,6 +286,29 @@ const getReconciliation = async (site) => {
   });
   const glById = new Map(accounts.map((a) => [String(a._id), calc.round2(a.amount)]));
   const amounts = await common.fundAmounts(funds.map((f) => f._id));
+  const [postedAdvances, postedVouchers] = await Promise.all([
+    PettyCashAdvance.find({
+      site,
+      fund: { $in: funds.map((f) => f._id) },
+      status: { $in: ADVANCE_OUTSTANDING_STATUSES },
+      disbursementJournal: { $ne: null },
+    }).select('fund amount cashSettledNet'),
+    PettyCashVoucher.find({
+      site,
+      fund: { $in: funds.map((f) => f._id) },
+      status: { $in: PENDING_STATUSES },
+      expenseJournal: { $ne: null },
+    }).select('fund totalAmount'),
+  ]);
+  const postedByFund = new Map(funds.map((fund) => [String(fund._id), { postedAdvanceAmount: 0, postedVoucherAmount: 0 }]));
+  postedAdvances.forEach((advance) => {
+    const posted = postedByFund.get(String(advance.fund));
+    posted.postedAdvanceAmount += calc.advanceOutstanding(advance.amount, advance.cashSettledNet);
+  });
+  postedVouchers.forEach((voucher) => {
+    const posted = postedByFund.get(String(voucher.fund));
+    posted.postedVoucherAmount += voucher.totalAmount;
+  });
   const sums = await PettyCashCashBook.aggregate([
     { $match: { fund: { $in: funds.map((f) => f._id) } } },
     {
@@ -305,11 +332,16 @@ const getReconciliation = async (site) => {
     });
     const pockets = common.pocketsOf(fund);
     const pocketDifference = calc.round2(calc.sumMoney(pockets.map((p) => p.balance)) - fund.cashBalance);
-    return {
+    const expectedGlBalance = expectedFundGl({ ...balances, ...postedByFund.get(key) });
+    const glDifference = calc.round2(glBalance - expectedGlBalance);
+    const result = {
       fund: { id: key, code: fund.code, name: fund.name, account: fund.account },
+      precision,
       pagu: fund.pagu,
       glBalance,
-      glDifference: calc.round2(glBalance - fund.pagu),
+      expectedGlBalance,
+      ...postedByFund.get(key),
+      glDifference,
       cashBalance: fund.cashBalance,
       cashBookBalance: cashBook,
       cashBookDifference: calc.round2(cashBook - fund.cashBalance),
@@ -318,11 +350,22 @@ const getReconciliation = async (site) => {
       pocketDifference,
       isImprestBalanced: balances.isBalanced,
       isOk:
-        calc.round2(glBalance - fund.pagu) === 0 &&
+        glDifference === 0 &&
         calc.round2(cashBook - fund.cashBalance) === 0 &&
         pocketDifference === 0 &&
         balances.isBalanced,
       ...balances,
+    };
+    return {
+      ...Object.fromEntries(
+        Object.entries(result).map(([name, value]) => [
+          name,
+          typeof value === 'number' && !['precision', 'availableCashRatio'].includes(name)
+            ? roundMoney(value, precision)
+            : value,
+        ])
+      ),
+      pockets: pockets.map((pocket) => ({ ...pocket, balance: roundMoney(pocket.balance, precision) })),
     };
   });
 };

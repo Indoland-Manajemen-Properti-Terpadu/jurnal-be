@@ -11,6 +11,7 @@ const logger = require('../../config/logger');
 const { ld } = require('../../utils/lodash');
 const { normalizePrecision, normalizeNegativeFormat } = require('../../utils/money');
 const { UNBILLED_PAYABLE_KEY, isUnbilledPayableAccountChange } = require('./setting.accountMappingGuard');
+const { isAdvanceAccount } = require('../pettyCash/pettyCashAdvance.accounting');
 
 const toObjectId = (value, fieldName = 'id') => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
@@ -273,6 +274,12 @@ const updateAccountMapping = async (mappingId, accountId, siteId) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Account not found');
     }
     await assertPostableAccounts([account.id]);
+    if (mapping.key === 'petty_cash_advance' && !isAdvanceAccount(account)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Uang Muka Karyawan harus memakai akun piutang atau aktiva lancar lainnya yang aktif, bukan akun induk atau kontra'
+      );
+    }
     if (account.category) {
       // For contra accounts the position is reversed
       const effectiveIsDebit = getNormalBalance(account) === NORMAL_BALANCE.DEBIT;
@@ -643,6 +650,13 @@ const DEFAULT_ACCOUNT_MAPPINGS = [
     accountNumber: '8-10002',
   },
   // ---- Kas Kecil ----
+  {
+    key: 'petty_cash_advance',
+    label: 'Uang Muka Karyawan (Kasbon Kas Kecil)',
+    group: 'other',
+    isDebit: true,
+    accountNumber: null,
+  },
   {
     // one account both ways: debit = cash short, credit = cash over. No default: the COA has no such account yet
     key: 'petty_cash_variance',

@@ -1,0 +1,306 @@
+{
+  "ticket": "PRO-153",
+  "createdRequests": [
+    { "index": 0, "id": "af9b8f82-6432-4b80-8da1-e382670230cc", "name": "PRO-153 · Advance Detail — Journal Links" },
+    { "index": 1, "id": "e575f22e-6947-4faf-92a1-7af5ffeb98fc", "name": "PRO-153 · Disburse Advance — Post Uang Muka" },
+    {
+      "index": 2,
+      "id": "23a80b20-f20a-4788-9e0c-f8ae4314c262",
+      "name": "PRO-153 · Custodian Verify — Post Return or Extra"
+    },
+    { "index": 3, "id": "312e4473-043b-4935-92dc-3c8c6df647f8", "name": "PRO-153 · Finance Verify — Post Expense Once" },
+    {
+      "index": 4,
+      "id": "f368d5dd-18dd-4d61-8016-314c10052040",
+      "name": "PRO-153 · Preview Reimbursement — Posted Advance Only"
+    },
+    { "index": 5, "id": "83ab6286-1a31-4fc2-beeb-56510b455a2c", "name": "PRO-153 · Reconciliation — Expected GL" },
+    { "index": 6, "id": "2e98217e-e777-4805-b48d-8126a46fc2d1", "name": "PRO-153 · Configure Advance Account Mapping" }
+  ],
+  "verification": { "requestsReadBack": 15, "allMatch": true, "liveApplicationRun": false },
+  "collection": {
+    "uid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+    "name": "All Features",
+    "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+    "url": "https://go.postman.co/collection/30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c"
+  },
+  "sourceContract": "docs/PETTY_CASH_ADVANCE_JOURNALS.md",
+  "delivery": "Postman MCP request-level updates; saved assertions not executed against a live application",
+  "updates": [
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "95eabf97-d612-4d92-b4eb-7b16ccb59023",
+      "description": "PRO-153 — items[].voucher.expenseJournal menandai biaya yang sudah dijurnal sebelum reimbursement. Tampilkan status biaya sudah dijurnal dari field ini; total voucher tetap diganti penuh. Jangan menganggap belum direimburse berarti belum ada jurnal biaya. Untuk jurnal pengisian, tampilkan journals[] dan journal FUNDING seperti sebelumnya.\n\nUntuk SUBMITTED: data.pendingApprovers[0].roles[].name adalah label approver, data.approvalStage indeks angka, data.canDecide menentukan tombol aksi untuk pengguna saat ini. Untuk DISBURSED: tampilkan semua data.journals[] sebagai tautan jurnal; data.journal lama hanya jurnal FUNDING."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "4cdcaca0-d858-4b79-9fd6-f4f59b5af4ba",
+      "description": "PRO-153 — Jurnal advance langsung. Voucher dengan expenseJournal sudah membukukan beban/PPN saat verifikasi terakhir Finance, sehingga preview TIDAK membuat jurnal VOUCHER untuk voucher tersebut. Nilainya tetap masuk voucherTotal/totalAmount untuk FUNDING Dr Kas Kecil / Cr Bank. Batch campuran tetap memposting VOUCHER untuk voucher lama/direct yang belum dijurnal. expenseBreakdown/taxBreakdown hanya berisi beban/pajak yang akan diposting. Mutasi kantong dan VARIANCE tetap mengikuti aturan sebelumnya.\n\nCatatan kontrak sebelumnya (PRO-153 di atas memperbarui aturan posting advance):\nPreview penggantian: datedJournalPreview[] memisahkan biaya voucher pada tanggal voucher, selisih opname, dan pengisian dana pada tanggal transfer. pendingPocketAdjustment positif = biaya admin kantong yang ikut diganti; negatif = bunga yang mengurangi transfer. Jurnal biaya admin/bunga sudah dibuat saat mutasi dicatat, tidak diposting ulang. voucherIds boleh [] jika ada biaya admin kantong yang perlu diganti. Backend PRO-146 sudah dideploy ke production pada 2 Des 2026; Svelte acc.proapps.id sudah diperbarui. React production masih perlu disesuaikan Rizky."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "91fdecfd-2df4-4145-923d-2def6b036c11",
+      "description": "PRO-153 — Jurnal advance langsung. Tanggal voucher yang sudah memiliki expenseJournal tidak diposting ulang dan tidak perlu dibuka untuk pencairan berikutnya. datedJournalPreview adalah sumber tampilan jurnal; jangan menyusun ulang biaya semua voucher di FE. Tetap gunakan totalAmount sebagai expectedTotalAmount.\n\nCatatan kontrak sebelumnya (PRO-153 di atas memperbarui aturan posting advance):\nPreview sebelum menerima dana; periksa datedJournalPreview, warnings PERIOD_LOCKED, totalAmount, dan changedSinceSubmission. Nilai totalAmount dapat dipakai sebagai expectedTotalAmount saat POST disburse. Tidak mengubah data."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "cac7bf7d-e521-466a-8bca-a45fc5df611b",
+      "description": "PRO-153 — Jurnal advance langsung. Saat menerima dana, hanya voucher TANPA expenseJournal yang memposting beban/PPN. Voucher advance yang sudah dijurnal tetap diganti penuh, tetapi hanya mengisi Kas Kecil (FUNDING), tanpa mengulang biaya. journals[] berisi jurnal yang benar-benar dibuat pada pencairan ini. Atomic dengan status voucher dan buku kas; permission serta Idempotency-Key tetap berlaku.\n\nCatatan kontrak sebelumnya (PRO-153 di atas memperbarui aturan posting advance):\nMencairkan reimbursement yang telah APPROVED. Gunakan total dari disbursement-preview sebagai expectedTotalAmount. BE memposting jurnal VOUCHER pada tanggal masing-masing voucher, VARIANCE bila ada, dan FUNDING pada tanggal pencairan dalam satu transaksi; respons detail menyimpan journals[] (semua ID) serta journal lama (ID FUNDING). Endpoint ini mengubah saldo dan jurnal; jalankan hanya pada data uji yang memang boleh diubah."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "c0a8e8c8-3140-4264-a1b8-7a728176a44b",
+      "description": "PRO-153 — Jurnal advance langsung. Pengajuan bukti belum membuat jurnal beban. Penyerahan advance sebelumnya sudah mencatat Dr Uang Muka / Cr Kas Kecil. Custodian menjurnal uang kembali/tambahan; verifikasi TERAKHIR Finance menjurnal Dr Beban/PPN / Cr Uang Muka, lalu membuat voucher dengan expenseJournal agar reimbursement tidak mengulang biaya. Nol pengeluaran dengan seluruh uang dikembalikan selesai tanpa voucher beban. Advance lama tanpa disbursementJournal diselesaikan Dr Beban/PPN / Cr Kas Kecil, tanpa backfill otomatis.\n\nCatatan kontrak sebelumnya (PRO-153 di atas memperbarui aturan posting advance):\nContoh multipart pertanggungjawaban kasbon. pphDeclaration=NOT_REQUIRED wajib setelah memeriksa tidak ada kewajiban potong PPh; transaksi yang wajib PPh diarahkan ke modul Biaya. receipts/files dikirim bersama form-data. Nomor nota/faktur dikunci lintas voucher kas kecil dan Biaya saat voucher settlement terbentuk pada verifikasi Finance. Backend PRO-146 sudah dideploy ke production pada 2 Des 2026; Svelte acc.proapps.id sudah diperbarui. React production masih perlu disesuaikan Rizky."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "9ec4b670-2def-42d0-880e-2cfed37127d0",
+      "description": "PRO-153 — Jurnal advance langsung. Untuk advance baru yang memiliki disbursementJournal: Dr Piutang Karyawan / Cr akun advanceAccount tersimpan, sekaligus Dr Kas Kecil / Cr Bank untuk pengisian langsung; buku kas tetap IN sebesar outstanding. Advance lama tanpa jurnal penyerahan tetap memakai Dr Piutang Karyawan / Cr Bank. Tidak masuk reimbursement berikutnya. Mapping Piutang Karyawan tetap petty_cash_employee_receivable; mapping uang muka petty_cash_advance.\n\nCatatan kontrak sebelumnya (PRO-153 di atas memperbarui aturan posting advance):\nKeputusan PRO-146: reklas kasbon yang belum dipertanggungjawabkan langsung diisi dari bank. Jurnal Dr Piutang Karyawan/Cr akun bank, buku kas kantong IN sebesar outstanding; pagu pulih saat itu juga dan tidak masuk reimbursement berikutnya. Perlu hak JP-PC-CTL update, kasbon status DISBURSED, mapping Piutang Karyawan, dan rekening bank yang berbeda dari akun dana."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "7ff00841-b783-4c67-a84a-535418530a39",
+      "description": "PRO-153 — Jurnal advance langsung. Group other menambahkan key petty_cash_advance, label Uang Muka Karyawan (Kasbon Kas Kecil), isDebit=true, account=null sampai admin memilih akun. Pilih akun kategori AR/ALL yang aktif, saldo debit, bukan head/kontra/Kas & Bank. Dipakai saat penyerahan kasbon; akun disnapshot pada advance. Perubahan mapping hanya berlaku untuk penyerahan berikutnya. Frontend preview pribadi dan frontend production tim FE memakai kontrak sama.\n\nCatatan kontrak sebelumnya (PRO-153 di atas memperbarui aturan posting advance):\nDaftar seluruh pemetaan akun (account mapping) per grup.\n\nKey `sales_overpayment` (label \"Kelebihan Pembayaran Pelanggan\", group `sales`, sisi kredit / `isDebit: false`) termasuk dalam default. Akun ini dipakai untuk menjurnal kelebihan bayar saat `POST /sale-payments` dengan `amount` lebih besar dari sisa invoice (default 2-40005). Jika belum diisi, pembayaran kelebihan ditolak dengan 400.",
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('PRO-153 advance mapping is available', () => { const d = pm.response.json().data; const m = (d.other || []).find(m => m.key === 'petty_cash_advance'); pm.expect(m).to.be.an('object'); pm.expect(m.isDebit).to.eql(true); pm.collectionVariables.set('pettyCashAdvanceMappingId', m.id || m._id); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "d6b27bd5-aa2e-4993-a197-221fed15f0c7",
+      "description": "PRO-153 — Jurnal advance langsung. Khusus key petty_cash_advance, akun harus AR/ALL yang aktif, bukan head/kontra/Kas & Bank. Mapping boleh kosong, tetapi penyerahan baru ditolak 400 data.errorCode=DEFAULT_ACCOUNT_NOT_CONFIGURED sampai diisi. Akun yang sedang dipakai advance lama tetap diselesaikan pada advanceAccount snapshot, meskipun mapping diubah.\n\nCatatan kontrak sebelumnya (PRO-153 di atas memperbarui aturan posting advance):\nMengubah akun pada satu mapping. Khusus purchase_unbilled_payable, perubahan ke akun lain (termasuk null) menghasilkan 400 jika masih ada akrual penerimaan PO/FPB/BAPP terbuka atau saldo akun lama belum nol. Akun yang sama tetap boleh disimpan. Selesaikan tagihan atau lakukan rekonsiliasi dan migrasi terkontrol sebelum remapping. Respons error: {\"code\":400,\"message\":\"Mapping purchase_unbilled_payable tidak dapat diubah: ...\"}."
+    }
+  ],
+  "creates": [
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "folder": "c1d91e17-7fd9-40cf-8321-9f05cb3261ec",
+      "name": "PRO-153 · Advance Detail — Journal Links",
+      "method": "GET",
+      "url": "{{base_url}}/v1/petty-cash/advances/{{pettyCashAdvanceId}}",
+      "description": "PRO-153 — Jurnal advance langsung. Response advance menyertakan advanceAccount (snapshot ID akun), disbursementJournal, cashSettlementJournals[], dan settlementJournal. Jurnal pertanggungjawaban hanya ada setelah approval terakhir Finance untuk nilai positif; data lama boleh belum memiliki jurnal penyerahan.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.",
+      "headerData": [],
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('advance journal fields', () => { const d = pm.response.json().data; pm.expect(d).to.have.property('disbursementJournal'); pm.expect(d.cashSettlementJournals).to.be.an('array'); pm.expect(d).to.have.property('settlementJournal'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "folder": "c1d91e17-7fd9-40cf-8321-9f05cb3261ec",
+      "name": "PRO-153 · Disburse Advance — Post Uang Muka",
+      "method": "POST",
+      "url": "{{base_url}}/v1/petty-cash/advances/{{pettyCashAdvanceId}}/disburse",
+      "description": "PRO-153 — Jurnal advance langsung. Prasyarat APPROVED; hak JP-PC-CST update dan custodian dana. Wajib mapping petty_cash_advance. Jurnal tanggal penyerahan Dr Uang Muka / Cr Kas Kecil. Akun yang dipakai disimpan di advanceAccount dan jurnal di disbursementJournal. 400 jika mapping kosong, periode terkunci, saldo kurang, atau status salah.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.",
+      "dataMode": "raw",
+      "dataOptions": {
+        "raw": {
+          "language": "json"
+        }
+      },
+      "rawModeData": "{\n  \"pocket\": \"TUNAI\"\n}",
+      "headerData": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "key": "Idempotency-Key",
+          "value": "{{pettyCashDisburseKey}}",
+          "description": "Isi key unik 8-100 karakter. Pertahankan key untuk retry aksi sama; gunakan key baru untuk aksi/tahap berikutnya."
+        }
+      ],
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('disbursement posts a journal', () => { const d = pm.response.json().data; pm.expect(d.status).to.eql('DISBURSED'); pm.expect(d.advanceAccount).to.be.a('string'); pm.expect(d.disbursementJournal).to.be.a('string'); pm.collectionVariables.set('pettyCashAdvanceDisbursementJournalId', d.disbursementJournal); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "folder": "c1d91e17-7fd9-40cf-8321-9f05cb3261ec",
+      "name": "PRO-153 · Custodian Verify — Post Return or Extra",
+      "method": "POST",
+      "url": "{{base_url}}/v1/petty-cash/advances/{{pettyCashAdvanceId}}/custodian-verify",
+      "description": "PRO-153 — Jurnal advance langsung. Prasyarat SETTLEMENT_SUBMITTED; hak JP-PC-CST update. Sisa kembali: Dr Kas Kecil / Cr Uang Muka; tambahan dibayar: Dr Uang Muka / Cr Kas Kecil. Jika selisih nol tidak membuat jurnal. Pengajuan ulang setelah penolakan hanya memposting selisih dari cashSettledNet terdahulu. Legacy tanpa disbursementJournal tetap hanya mutasi buku kas sampai Finance.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.",
+      "dataMode": "raw",
+      "dataOptions": {
+        "raw": {
+          "language": "json"
+        }
+      },
+      "rawModeData": "{\n  \"note\": \"Bukti dan selisih kas sudah diperiksa\",\n  \"pocket\": \"TUNAI\"\n}",
+      "headerData": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "key": "Idempotency-Key",
+          "value": "{{pettyCashCustodianVerifyKey}}",
+          "description": "Isi key unik 8-100 karakter. Pertahankan key untuk retry aksi sama; gunakan key baru untuk aksi/tahap berikutnya."
+        }
+      ],
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('custodian verification keeps journal history', () => { const d = pm.response.json().data; pm.expect(d.status).to.eql('CUSTODIAN_VERIFIED'); pm.expect(d.cashSettlementJournals).to.be.an('array'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "folder": "c1d91e17-7fd9-40cf-8321-9f05cb3261ec",
+      "name": "PRO-153 · Finance Verify — Post Expense Once",
+      "method": "POST",
+      "url": "{{base_url}}/v1/petty-cash/advances/{{pettyCashAdvanceId}}/finance-verify",
+      "description": "PRO-153 — Jurnal advance langsung. Prasyarat CUSTODIAN_VERIFIED; hak JP-PC-APR-AVF update dan approver tahap aktif. Hanya approval terakhir memposting Dr Beban/PPN / Cr Uang Muka pada tanggal transaksi pertanggungjawaban. Voucher PENDING_REIMBURSE menyimpan expenseJournal yang sama dengan settlementJournal. Approval antara tetap CUSTODIAN_VERIFIED, belum ada jurnal. Nilai nihil selesai tanpa voucher/jurnal biaya. Gunakan key baru untuk setiap tahap approval.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.",
+      "dataMode": "raw",
+      "dataOptions": {
+        "raw": {
+          "language": "json"
+        }
+      },
+      "rawModeData": "{\n  \"note\": \"Pertanggungjawaban diverifikasi Finance\"\n}",
+      "headerData": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "key": "Idempotency-Key",
+          "value": "{{pettyCashFinanceVerifyKey}}",
+          "description": "Isi key unik 8-100 karakter. Pertahankan key untuk retry aksi sama; gunakan key baru untuk aksi/tahap berikutnya."
+        }
+      ],
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('only final approval posts positive expenses', () => { const d = pm.response.json().data; pm.expect(['CUSTODIAN_VERIFIED','SETTLED']).to.include(d.status); if (d.status === 'SETTLED' && d.settlement.actualTotal > 0) { pm.expect(d.settlementJournal).to.be.a('string'); pm.expect(d.voucher).to.be.ok; pm.collectionVariables.set('pettyCashVoucherId', d.voucher.id || d.voucher._id || d.voucher); } });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "folder": "c1d91e17-7fd9-40cf-8321-9f05cb3261ec",
+      "name": "PRO-153 · Preview Reimbursement — Posted Advance Only",
+      "method": "POST",
+      "url": "{{base_url}}/v1/petty-cash/reimbursements/preview",
+      "description": "PRO-153 — Jurnal advance langsung. Fixture: pettyCashVoucherId harus voucher dari advance yang baru selesai verifikasi Finance dan sudah memiliki expenseJournal. Tanpa selisih opname hanya FUNDING; dengan selisih boleh VARIANCE. Tidak ada VOUCHER atau beban/PPN ulang. Isi pettyCashJournalDate dengan YYYY-MM-DD pada periode terbuka.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.",
+      "dataMode": "raw",
+      "dataOptions": {
+        "raw": {
+          "language": "json"
+        }
+      },
+      "rawModeData": "{\n  \"fundId\": \"{{pettyCashFundId}}\",\n  \"voucherIds\": [\n    \"{{pettyCashVoucherId}}\"\n  ],\n  \"bankAccountId\": \"{{bankAccountId}}\",\n  \"disbursementDate\": \"{{pettyCashJournalDate}}\"\n}",
+      "headerData": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('posted advance expense and VAT are not repeated', () => { const d = pm.response.json().data; pm.expect(d.isBalanced).to.eql(true); pm.expect(d.expenseBreakdown).to.eql([]); pm.expect(d.taxBreakdown).to.eql([]); pm.expect(d.datedJournalPreview.some(j => j.kind === 'VOUCHER')).to.eql(false); pm.expect(d.datedJournalPreview.some(j => j.kind === 'FUNDING')).to.eql(true); pm.collectionVariables.set('previewTotal', d.totalAmount); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "folder": "c1d91e17-7fd9-40cf-8321-9f05cb3261ec",
+      "name": "PRO-153 · Reconciliation — Expected GL",
+      "method": "GET",
+      "url": "{{base_url}}/v1/petty-cash/reports/reconciliation",
+      "description": "PRO-153 — Jurnal advance langsung. Hak JP-PC read. GL kas kecil boleh berbeda dari pagu: expectedGlBalance = pagu - postedAdvanceAmount - postedVoucherAmount - pendingPocketAdjustment. Gunakan glDifference/isOk dari server, bukan GL minus pagu di FE. Nilai uang mengikuti precision site; integrity tetap memeriksa nilai sebelum pembulatan tampilan.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.",
+      "headerData": [],
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('reconciliation exposes posted items and site precision', () => { const d = pm.response.json().data; pm.expect(d).to.be.an('array'); d.forEach(f => { pm.expect(f.precision).to.be.within(0,4); ['expectedGlBalance','postedAdvanceAmount','postedVoucherAmount','glDifference'].forEach(k => pm.expect(f[k]).to.be.a('number')); }); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "folder": "c1d91e17-7fd9-40cf-8321-9f05cb3261ec",
+      "name": "PRO-153 · Configure Advance Account Mapping",
+      "method": "PUT",
+      "url": "{{base_url}}/v1/settings/account-mappings/{{pettyCashAdvanceMappingId}}",
+      "description": "PRO-153 — Jurnal advance langsung. Pilih akun Uang Muka Karyawan melalui Setting > Account Mapping. Jalankan All Account Mapping untuk menyimpan pettyCashAdvanceMappingId, lalu isi pettyCashAdvanceAccountId dengan akun AR/ALL aktif dan postable. Tidak mengubah akun pada advance yang sudah diserahkan.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.",
+      "dataMode": "raw",
+      "dataOptions": {
+        "raw": {
+          "language": "json"
+        }
+      },
+      "rawModeData": "{\n  \"account\": \"{{pettyCashAdvanceAccountId}}\"\n}",
+      "headerData": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "events": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('advance mapping saved', () => pm.expect(pm.response.json().data.key).to.eql('petty_cash_advance'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

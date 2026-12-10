@@ -4,6 +4,7 @@
  * Models are resolved lazily by name to avoid circular imports.
  */
 const mongoose = require('mongoose');
+const { referenceUpdatePath } = require('./account.referencePaths');
 
 const ACCOUNT_REFERENCES = [
   { model: 'AccountMapping', path: 'account' },
@@ -36,7 +37,15 @@ const ACCOUNT_REFERENCES = [
   { model: 'BankStatement', path: 'account' },
   { model: 'PettyCashFund', path: 'account' },
   { model: 'PettyCashReimbursement', path: 'bankAccount' },
-  { model: 'PettyCashVoucher', path: 'expenseAccount' },
+  { model: 'PettyCashAdvance', path: 'advanceAccount' },
+  {
+    model: 'PettyCashAdvance',
+    arrayPath: 'settlement.lines',
+    path: 'expenseAccount',
+    // settlement is an object, not an array; only its lines use an array filter.
+    updatePath: 'settlement.lines.$[el].expenseAccount',
+  },
+  { model: 'PettyCashVoucher', arrayPath: 'lines', path: 'expenseAccount' },
   { model: 'Expense', path: 'depositAccount' },
   { model: 'Expense', path: 'payableAccount' },
   { model: 'Expense', arrayPath: 'lines', path: 'expenseAccount' },
@@ -72,6 +81,7 @@ const REFERENCE_LABELS = {
   PettyCashFund: 'Kas kecil',
   PettyCashReimbursement: 'Pengisian kas kecil',
   PettyCashVoucher: 'Voucher kas kecil',
+  PettyCashAdvance: 'Kasbon kas kecil',
   Expense: 'Biaya',
   ExpensePayment: 'Pembayaran biaya',
   Budget: 'Anggaran',
@@ -116,6 +126,7 @@ const MODEL_FILES = {
   PettyCashFund: '../pettyCash/pettyCashFund.model',
   PettyCashReimbursement: '../pettyCash/pettyCashReimbursement.model',
   PettyCashVoucher: '../pettyCash/pettyCashVoucher.model',
+  PettyCashAdvance: '../pettyCash/pettyCashAdvance.model',
   Expense: '../expense/expense.model',
   ExpensePayment: '../expense/expensePayment.model',
   Budget: '../budget/budget.model',
@@ -211,18 +222,13 @@ const repointReferences = async (fromId, toId, { session = null, dryRun = false 
   const report = [];
   // sequential: updates run inside one transaction session
   // eslint-disable-next-line no-restricted-syntax
-  for (const { Model, model, path, arrayPath } of getAccountReferences()) {
+  for (const { Model, model, path, arrayPath, updatePath } of getAccountReferences()) {
     const fieldPath = arrayPath ? `${arrayPath}.${path}` : path;
     // eslint-disable-next-line no-await-in-loop
     const count = await Model.countDocuments({ [fieldPath]: from }).session(session);
     if (count > 0) {
       if (!dryRun) {
-        const arrayUpdatePath = arrayPath
-          ? `${arrayPath
-              .split('.')
-              .map((part, index, parts) => `${part}.${index === parts.length - 1 ? '$[el]' : '$[]'}`)
-              .join('.')}.${path}`
-          : path;
+        const arrayUpdatePath = referenceUpdatePath({ path, arrayPath, updatePath });
         const update = { $set: { [arrayUpdatePath]: to } };
         const options = arrayPath ? { session, arrayFilters: [{ [`el.${path}`]: from }] } : { session };
         // eslint-disable-next-line no-await-in-loop

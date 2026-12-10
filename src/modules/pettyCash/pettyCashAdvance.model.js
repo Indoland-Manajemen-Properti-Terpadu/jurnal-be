@@ -60,6 +60,11 @@ const pettyCashAdvanceSchema = mongoose.Schema(
     rejectedReason: { type: String, trim: true, default: null, maxlength: 255 },
     disbursedBy: { type: ObjectId, ref: 'User', default: null },
     disbursedAt: { type: Date, default: null },
+    // Snapshot: subsequent mapping changes must not move the balance of this advance.
+    advanceAccount: { type: ObjectId, ref: 'Account', default: null },
+    disbursementJournal: { type: ObjectId, ref: 'JournalTransaction', default: null },
+    cashSettlementJournals: [{ type: ObjectId, ref: 'JournalTransaction' }],
+    settlementJournal: { type: ObjectId, ref: 'JournalTransaction', default: null },
     // pocket the cash or transfer came from (also where leftover cash goes back by default)
     disbursePocket: { type: String, default: CASH_POCKET },
     // deadline to submit the receipts; the requester is blocked once it passes without a submission

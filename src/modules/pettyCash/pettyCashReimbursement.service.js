@@ -36,7 +36,7 @@ const REIMBURSEMENT_POPULATE = [
   common.populateUser('approvals.by'),
   {
     path: 'items.voucher',
-    select: 'voucherNumber transactionDate beneficiary totalAmount status',
+    select: 'voucherNumber transactionDate beneficiary totalAmount status expenseJournal',
     options: { autopopulate: false },
   },
   { path: 'count', select: 'countNumber countedAt varianceAmount varianceType status', options: { autopopulate: false } },
@@ -104,6 +104,7 @@ const compute = async (
   }
 
   const voucherTotal = calc.sumMoney(vouchers.map((v) => v.totalAmount));
+  const postedVoucherAmount = calc.sumMoney(vouchers.filter((v) => v.expenseJournal).map((v) => v.totalAmount));
   const varianceAmount = balances.unsettledVariance;
   const { pendingPocketAdjustment } = balances;
   const totalAmount = calc.reimbursementTotal(voucherTotal, varianceAmount, pendingPocketAdjustment);
@@ -123,16 +124,18 @@ const compute = async (
   // expenses per account (tax excluded), input VAT per tax purchase account
   const expenseByAccount = new Map();
   const taxByTax = new Map();
-  vouchers.forEach((v) =>
-    v.lines.forEach((line) => {
-      const key = String(line.expenseAccount);
-      expenseByAccount.set(key, calc.round2((expenseByAccount.get(key) || 0) + line.amount));
-      if (line.tax && line.taxAmount > 0) {
-        const taxKey = String(line.tax);
-        taxByTax.set(taxKey, calc.round2((taxByTax.get(taxKey) || 0) + line.taxAmount));
-      }
-    })
-  );
+  vouchers
+    .filter((v) => !v.expenseJournal)
+    .forEach((v) =>
+      v.lines.forEach((line) => {
+        const key = String(line.expenseAccount);
+        expenseByAccount.set(key, calc.round2((expenseByAccount.get(key) || 0) + line.amount));
+        if (line.tax && line.taxAmount > 0) {
+          const taxKey = String(line.tax);
+          taxByTax.set(taxKey, calc.round2((taxByTax.get(taxKey) || 0) + line.taxAmount));
+        }
+      })
+    );
   const taxes = await Tax.find({ _id: { $in: [...taxByTax.keys()].map(common.oid) } })
     .setOptions({ autopopulate: false })
     .session(session || null);
@@ -151,11 +154,13 @@ const compute = async (
     bankAccount: String(bankAccount._id),
     totalAmount,
     pendingPocketAdjustment,
+    postedVoucherAmount,
     fundAccount: String(common.toId(fund.account)),
   });
 
   const journalEntries = calc.datedReimbursementJournals({
     vouchers: vouchers.map((voucher) => ({
+      expenseJournal: voucher.expenseJournal,
       transactionDate: voucher.transactionDate,
       lines: voucher.lines.map((line) => ({
         expenseAccount: String(common.toId(line.expenseAccount)),
@@ -521,7 +526,7 @@ const cancelReimbursement = async (reimbursementId, reason, ctx) => {
 };
 
 /**
- * "Terima dana": atomically post expense/VAT journals on voucher dates and the bank replenishment on the
+ * "Terima dana": atomically post only unposted expense/VAT journals and the bank replenishment on the
  * disbursement date, mark vouchers and variance settled, then update the cash book.
  * @param {Object} body - { disbursementDate, bankAccountId, pocket, expectedTotalAmount }
  *   `expectedTotalAmount` (from `previewDisbursement`): rejected with REIMBURSEMENT_AMOUNT_CHANGED when it no longer matches

@@ -3,7 +3,8 @@ const httpStatus = require('http-status');
 const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const { Account } = require('../account/account.model');
-const { isHeadAccount } = require('../account/account.hierarchy');
+const { isHeadAccount, assertPostableAccounts } = require('../account/account.hierarchy');
+const { isAdvanceAccount } = require('./pettyCashAdvance.accounting');
 const { Tax } = require('../tax/tax.model');
 const { AccountMapping } = require('../setting/setting.model');
 const { User } = require('../../models/user.model');
@@ -327,6 +328,18 @@ const mappedAccount = async (site, key, label, session, fallbackKey = null) => {
   return mapping.account;
 };
 
+/** Validate a mapped/snapshotted advance account before moving money or posting expenses. */
+const assertAdvanceAccount = async (accountId, site, session) => {
+  await assertPostableAccounts([accountId], { session });
+  const [account] = await findAccounts([accountId], site, session);
+  if (!isAdvanceAccount(account)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Akun Uang Muka Karyawan harus akun piutang atau aktiva lancar lainnya yang aktif dan bisa diposting'
+    );
+  }
+};
+
 /**
  * Reject accounts that are not active, postable expense accounts.
  * @param {Array<string>} accountIds
@@ -347,6 +360,35 @@ const assertExpenseAccounts = async (accountIds, site, session) => {
       invalid
     );
   }
+};
+
+/** Resolve expense and input VAT posting accounts at Finance verification, without recalculating receipts. */
+const expensePostingLines = async (lines, site, session) => {
+  await assertExpenseAccounts(
+    lines.map((line) => toId(line.expenseAccount)),
+    site,
+    session
+  );
+  if (lines.some((line) => line.taxAmount > 0 && !line.tax)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'PPN masukan membutuhkan kode pajak');
+  }
+  const taxIds = [...new Set(lines.filter((line) => line.taxAmount > 0).map((line) => String(toId(line.tax))))];
+  const taxes = await Tax.find({ _id: { $in: taxIds.map(oid) }, site })
+    .setOptions({ autopopulate: false })
+    .session(session);
+  const byTax = new Map(taxes.map((tax) => [String(tax._id), toId(tax.purchaseAccount)]));
+  if (taxIds.some((id) => !byTax.get(id))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pajak pertanggungjawaban belum punya akun PPN masukan');
+  }
+  const postingLines = lines.flatMap((line) => [
+    ...(line.amount > 0 ? [{ account: toId(line.expenseAccount), debit: line.amount }] : []),
+    ...(line.taxAmount > 0 ? [{ account: byTax.get(String(toId(line.tax))), debit: line.taxAmount }] : []),
+  ]);
+  await assertPostableAccounts(
+    postingLines.map((line) => line.account),
+    { session }
+  );
+  return postingLines;
 };
 
 /** Only a postable revenue account may receive bank or e-wallet interest. */
@@ -769,6 +811,10 @@ const netByAccount = (lines) => {
  * @returns {Promise<JournalTransaction>}
  */
 const postJournal = async ({ site, date, lines, notes, sourceType, sourceId }, { session, actor }) => {
+  await assertPostableAccounts(
+    lines.map((line) => line.account),
+    { session }
+  );
   const transactionDetail = netByAccount(lines);
   if (!calc.isBalanced(transactionDetail)) {
     throw fail(httpStatus.INTERNAL_SERVER_ERROR, ERROR_CODE.UNBALANCED_JOURNAL, 'Jurnal tidak seimbang');
@@ -841,6 +887,8 @@ module.exports = {
   openFundAccountIds,
   assertBankAccount,
   mappedAccount,
+  assertAdvanceAccount,
+  expensePostingLines,
   assertExpenseAccounts,
   assertIncomeAccount,
   buildExpenseLines,
