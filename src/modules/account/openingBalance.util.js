@@ -10,10 +10,11 @@ const toCents = (value) => Math.round((Number(value) || 0) * 100);
  * to avoid float noise. Any imbalance is returned as `difference` (debit - credit);
  * the caller books it to the opening balance equity account with `balanceWithEquity`.
  * @param {Array<{account: string, debit?: number, credit?: number}>} balances
+ * @param {Object} [options] allowEmpty is reserved for resetting an already published balance
  * @returns {{lines: Array<{account: string, debit?: number, credit?: number}>, totalDebit: number, totalCredit: number, difference: number}}
  */
-const buildOpeningBalanceLines = (balances) => {
-  if (!Array.isArray(balances) || balances.length === 0) {
+const buildOpeningBalanceLines = (balances, { allowEmpty = false } = {}) => {
+  if (!Array.isArray(balances) || (!allowEmpty && balances.length === 0)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Saldo awal tidak boleh kosong');
   }
 
@@ -44,7 +45,7 @@ const buildOpeningBalanceLines = (balances) => {
     lines.push(debit > 0 ? { account: row.account, debit: debit / 100 } : { account: row.account, credit: credit / 100 });
   });
 
-  if (lines.length === 0) {
+  if (!allowEmpty && lines.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Saldo awal tidak boleh kosong');
   }
 

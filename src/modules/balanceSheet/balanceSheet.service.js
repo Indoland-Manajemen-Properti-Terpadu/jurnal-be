@@ -3,6 +3,7 @@ const moment = require('moment');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { JournalTransaction } = require('../journal/journal.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
@@ -13,9 +14,9 @@ const { headPathResolver, buildPeriodLines, buildBalanceSheet } = require('./bal
 const { COMPARE, resolveComparison, defaultStartDate } = require('./balanceSheet.compare');
 
 /** Posted debit and credit of every account up to the cut-off date. */
-const loadTotals = async (siteId, cutoffDate) => {
+const loadTotals = async (siteId, cutoffDate, detailIds) => {
   const rows = await JournalTransactionDetail.aggregate([
-    { $match: { site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } } },
+    { $match: { ...postingFilter(detailIds), site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } } },
     {
       $group: {
         _id: '$account',
@@ -27,8 +28,13 @@ const loadTotals = async (siteId, cutoffDate) => {
   return new Map(rows.map((row) => [String(row._id), { debit: row.debit, credit: row.credit }]));
 };
 
-const countJournals = (siteId, cutoffDate) =>
-  JournalTransaction.countDocuments({ site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } });
+const countJournals = (siteId, cutoffDate, journalIds) =>
+  JournalTransaction.countDocuments({
+    _id: { $nin: journalIds },
+    site: siteId,
+    deleted: false,
+    transactionDate: { $lte: cutoffDate },
+  });
 
 /** Keep the equity profit lines consistent with the income statement at each cut-off. */
 const withProfit = async (period, site, cutoffDate) => {
@@ -93,14 +99,15 @@ module.exports.getBalanceSheet = async ({
     throw new ApiError(httpStatus.BAD_REQUEST, error.message);
   }
 
+  const { detailIds, journalIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
   const [{ precision, negativeFormat }, accounts, categories, totals, journalCount] = await Promise.all([
     settingService.getReportNumberFormat(site),
     Account.find({ site: siteId, deleted: false }, 'accountNumber name category subAccount isArchived')
       .setOptions({ autopopulate: false })
       .lean(),
     CategoryAccount.find({}, 'categoryID name isDebit').setOptions({ autopopulate: false }).lean(),
-    loadTotals(siteId, cutoffDate),
-    countJournals(siteId, cutoffDate),
+    loadTotals(siteId, cutoffDate, detailIds),
+    countJournals(siteId, cutoffDate, journalIds),
   ]);
   accounts.sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber)));
 
@@ -116,8 +123,8 @@ module.exports.getBalanceSheet = async ({
   let compareJournalCount = null;
   if (comparison) {
     const [compareTotals, journals] = await Promise.all([
-      loadTotals(siteId, comparison.endDate),
-      countJournals(siteId, comparison.endDate),
+      loadTotals(siteId, comparison.endDate, detailIds),
+      countJournals(siteId, comparison.endDate, journalIds),
     ]);
     compareLines = linesOf(compareTotals);
     compareJournalCount = journals;

@@ -1,6 +1,7 @@
 const moment = require('moment');
 const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { JournalTransaction } = require('../journal/journal.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
@@ -48,10 +49,11 @@ const loadAccounts = async (siteId) => {
  *   period is the one before closing, the balance sheet needs them to carry last year's profit to retained earnings
  * @returns {Promise<Map<string, {debit: number, credit: number}>>}
  */
-const loadTotals = async ({ siteId, start, end, accountIds, includeClosing = false }) => {
+const loadTotals = async ({ siteId, start, end, accountIds, includeClosing = false, detailIds = [] }) => {
   const rows = await JournalTransactionDetail.aggregate([
     {
       $match: {
+        ...postingFilter(detailIds),
         site: siteId,
         deleted: false,
         account: { $in: accountIds },
@@ -72,7 +74,8 @@ const loadTotals = async ({ siteId, start, end, accountIds, includeClosing = fal
 
 /**
  * How many journals the report was built from, per module (`sourceType`), for the footnote of §5.4. Cancelled journals
- * are left out; their reversal is counted, because its postings are part of the amounts.
+ * are left out; ordinary reversals are counted. Internal opening-balance reversals are excluded
+ * together with the replaced snapshot, consistently with the report amounts.
  * @returns {Promise<{journalCount: number, modules: Object}>}
  */
 const loadJournalStats = async ({ siteId, start, end }) => {
@@ -83,6 +86,7 @@ const loadJournalStats = async ({ siteId, start, end }) => {
         deleted: false,
         transactionDate: { $gte: start, $lte: end },
         status: { $ne: 'VOID' },
+        $nor: [{ transactionType: 'OPENING_BALANCE', status: 'REVERSAL' }],
         transactionType: { $ne: 'CLOSING' },
       },
     },
@@ -163,12 +167,13 @@ module.exports.getProfitLoss = async ({
       .map((headId) => byId.get(headId))
       .filter(Boolean);
 
+  const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
   const ids = reportAccounts.map((a) => a._id);
   const taxNumbers = incomeTaxAccountNumbers();
   const [totalsById, stats, compareTotals, compareStats] = await Promise.all([
-    loadTotals({ siteId, start, end, accountIds: ids }),
+    loadTotals({ siteId, start, end, accountIds: ids, detailIds }),
     loadJournalStats({ siteId, start, end }),
-    compare ? loadTotals({ siteId, start: compare.start, end: compare.end, accountIds: ids }) : null,
+    compare ? loadTotals({ siteId, start: compare.start, end: compare.end, accountIds: ids, detailIds }) : null,
     compare ? loadJournalStats({ siteId, start: compare.start, end: compare.end }) : null,
   ]);
 
@@ -238,12 +243,14 @@ module.exports.getProfitLoss = async ({
 module.exports.getNetProfit = async ({ site, startDate, endDate, includeClosing = false }) => {
   const siteId = new mongoose.Types.ObjectId(site);
   const accounts = await loadAccounts(siteId);
+  const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
   const totalsById = await loadTotals({
     siteId,
     start: startDate ? moment(startDate).startOf('day').toDate() : null,
     end: moment(endDate).endOf('day').toDate(),
     accountIds: accounts.map((a) => a._id),
     includeClosing,
+    detailIds,
   });
   const { summary } = buildProfitLoss({
     accounts,

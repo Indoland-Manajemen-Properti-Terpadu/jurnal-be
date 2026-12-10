@@ -90,3 +90,17 @@ describe('balanceWithEquity', () => {
     expect(balanceWithEquity(lines, 0, 'eq')).toBe(lines);
   });
 });
+
+test('allowEmpty accepts a reset payload but keeps all input protections', () => {
+  expect(buildOpeningBalanceLines([], { allowEmpty: true })).toEqual({
+    lines: [],
+    totalDebit: 0,
+    totalCredit: 0,
+    difference: 0,
+  });
+  expect(buildOpeningBalanceLines([{ account: 'a', debit: 0 }], { allowEmpty: true }).lines).toEqual([]);
+  expect(() => buildOpeningBalanceLines([{ account: 'a', debit: -1 }], { allowEmpty: true })).toThrow(/negatif/);
+  expect(() => buildOpeningBalanceLines([{ account: 'a', debit: 1, credit: 1 }], { allowEmpty: true })).toThrow(
+    /atau kredit/
+  );
+});

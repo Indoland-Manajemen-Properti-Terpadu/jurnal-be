@@ -1,6 +1,8 @@
 const moment = require('moment');
 const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { JournalTransaction } = require('../journal/journal.model');
+const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { Account } = require('../account/account.model');
 const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
 const settingService = require('../setting/setting.service');
@@ -41,9 +43,18 @@ module.exports.getTrialBalance = async ({
     settingService.getReportNumberFormat(site),
   ]);
 
+  const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
   const totalsPipeline = (dateMatch) => [
     // the closing journal of a period zeroes the nominal accounts; the trial balance is the one before closing
-    { $match: { site: siteId, deleted: false, transactionDate: dateMatch, transactionType: { $ne: 'CLOSING' } } },
+    {
+      $match: {
+        ...postingFilter(detailIds),
+        site: siteId,
+        deleted: false,
+        transactionDate: dateMatch,
+        transactionType: { $ne: 'CLOSING' },
+      },
+    },
     {
       $group: {
         _id: '$account',

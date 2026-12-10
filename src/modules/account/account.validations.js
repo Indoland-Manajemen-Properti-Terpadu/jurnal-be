@@ -81,7 +81,6 @@ module.exports.commitCashAccount = {
           credit: Joi.number().min(0).default(0),
         })
       )
-      .min(1)
       .required(),
   }),
 };

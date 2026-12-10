@@ -52,6 +52,7 @@ const {
   resolveImportColumns,
   cellOf,
 } = require('./account.numbering');
+const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
@@ -693,6 +694,7 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
   try {
     const accounts = await Account.find({ _id: { $in: accountIds }, site }).session(session);
     if (accounts.length !== accountIds.length) throw new ApiError(httpStatus.NOT_FOUND, 'Account not found');
+    const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, site, session);
     const allIdsToDelete = accounts.map((account) => String(account._id));
     // Both directions are checked: legacy data may only have headAccount on the child.
     // Sequential DB operations keep the transaction session supported by MongoDB.
@@ -707,7 +709,10 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
         .setOptions({ autopopulate: false })
         .session(session);
       // eslint-disable-next-line no-await-in-loop
-      const hasJournal = await JournalTransactionDetail.findOne({ account: account._id }).session(session);
+      const hasJournal = await JournalTransactionDetail.findOne({
+        account: account._id,
+        ...postingFilter(detailIds),
+      }).session(session);
       const error = accountLifecycleError(
         { name: account.name, isLocked: account.isLocked },
         {
@@ -1354,9 +1359,17 @@ module.exports.resetDraftCashAccount = async (data, site) => {
   return deleteAccountDraft;
 };
 
+/**
+ * Publish or replace opening balances atomically. Empty balances may reset a published snapshot;
+ * its audit records remain, while no empty replacement journal is created.
+ * @param {Object} data balances and conversion period
+ * @param {string} site
+ * @param {string|null} userId
+ * @returns {Promise<Array<Object>>} accounts included in the replacement
+ */
 module.exports.commitCashAccount = async ({ balances, period }, site, userId = null) => {
   // Validate before opening a transaction: unique accounts, non-negative, one side each
-  const { lines: inputLines, difference } = buildOpeningBalanceLines(balances);
+  const { lines: inputLines, difference } = buildOpeningBalanceLines(balances, { allowEmpty: true });
 
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -1364,6 +1377,9 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
     // Check if already published
     const existingDraft = await AccountDraft.findOne({ site, deleted: false }).session(session);
     const isUpdate = !!(existingDraft && existingDraft.publishedDate);
+    if (!isUpdate && inputLines.length === 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Saldo awal tidak boleh kosong');
+    }
 
     await assertOpeningBalanceDate(period, site, session);
 
@@ -1406,34 +1422,56 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
 
     // Keep the debit/credit snapshot on the account; the amount itself is moved by the journal below
     await Account.updateMany({ site }, { $set: { debit: 0, credit: 0 } }, { session });
-    await Account.bulkWrite(
-      lines.map((line) => ({
-        updateOne: {
-          filter: { _id: line.account, site },
-          update: { $set: { debit: line.debit || 0, credit: line.credit || 0 } },
-        },
-      })),
-      { session }
-    );
+    if (lines.length)
+      await Account.bulkWrite(
+        lines.map((line) => ({
+          updateOne: {
+            filter: { _id: line.account, site },
+            update: { $set: { debit: line.debit || 0, credit: line.credit || 0 } },
+          },
+        })),
+        { session }
+      );
 
     // One balanced journal for all accounts
-    await journal.service.createJournalTransaction(
-      {
-        transactionDate: period,
-        transactionType: 'OPENING_BALANCE',
-        isOpeningBalance: true,
-        notes: 'Saldo awal',
-        sourceType: 'OPENING_BALANCE',
-        site,
-        transactionDetail: lines.map((line) => ({
-          ...line,
-          description: 'Opening balance',
+    if (lines.length)
+      await journal.service.createJournalTransaction(
+        {
+          transactionDate: period,
           transactionType: 'OPENING_BALANCE',
-        })),
-      },
-      session,
-      userId
-    );
+          isOpeningBalance: true,
+          notes: 'Saldo awal',
+          sourceType: 'OPENING_BALANCE',
+          site,
+          transactionDetail: lines.map((line) => ({
+            ...line,
+            description: 'Opening balance',
+            transactionType: 'OPENING_BALANCE',
+          })),
+        },
+        session,
+        userId
+      );
+
+    // Unlock only accounts whose entire history consists of replaced opening balances.
+    // Operational journals (including ordinary void/reversal history) still require a lock.
+    const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, site, session);
+    if (detailIds.length) {
+      const affectedIds = await JournalTransactionDetail.distinct('account', {
+        site,
+        _id: { $in: detailIds },
+      }).session(session);
+      const usedIds = await JournalTransactionDetail.distinct('account', {
+        site,
+        account: { $in: affectedIds },
+        ...postingFilter(detailIds),
+      }).session(session);
+      await Account.updateMany(
+        { site, _id: { $in: affectedIds, $nin: usedIds }, amount: 0, debit: 0, credit: 0 },
+        { $set: { isLocked: false } },
+        { session }
+      );
+    }
 
     // Update or create initial balance draft
     let accountDraft = existingDraft;

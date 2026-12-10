@@ -11,7 +11,7 @@ jest.mock('../../../src/modules/setting/setting.model', () => ({ AccountMapping:
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: { find: jest.fn() } }));
 jest.mock('../../../src/modules/pettyCash/pettyCashFund.model', () => ({ PettyCashFund: {} }));
 jest.mock('../../../src/modules/journal', () => ({
-  model: { JournalTransaction: {} },
+  model: { JournalTransaction: { find: jest.fn() } },
   modelDetail: { JournalTransactionDetail: { findOne: jest.fn(), aggregate: jest.fn() } },
 }));
 jest.mock('../../../src/modules/account/account.references', () => ({
@@ -32,6 +32,7 @@ const { Account } = require('../../../src/modules/account/account.model');
 const { AccountDraft } = require('../../../src/modules/account/accountDraft.model');
 const {
   modelDetail: { JournalTransactionDetail },
+  model: { JournalTransaction },
 } = require('../../../src/modules/journal');
 const { findReferencesTo, describeReferences } = require('../../../src/modules/account/account.references');
 const service = require('../../../src/modules/account/account.service');
@@ -57,6 +58,7 @@ beforeEach(() => {
   Account.find.mockReturnValue(query([leaf]));
   Account.findOne.mockReturnValue(query(null));
   AccountDraft.findOne.mockReturnValue(query(null));
+  JournalTransaction.find.mockReturnValue(query([]));
   JournalTransactionDetail.findOne.mockReturnValue(query(null));
   JournalTransactionDetail.aggregate.mockReturnValue(query([]));
   findReferencesTo.mockResolvedValue(new Map());
@@ -124,4 +126,11 @@ test('new duplicate name is rejected by site before create', async () => {
   Account.findOne.mockReturnValue(query({ accountNumber: '1-10001' }));
   await expect(service.createAccount({ name: 'Kas', site: 'demo' })).rejects.toThrow(/sudah dipakai/);
   expect(Account.findOne).toHaveBeenCalledWith(expect.objectContaining({ site: 'demo', deleted: false }));
+});
+
+test('replaced opening history alone no longer blocks deleting an unlocked unused leaf', async () => {
+  JournalTransaction.find.mockReturnValue(query([{ _id: 'old-opening', transactionDetail: ['old', 'reverse'] }]));
+  await service.deleteAccountByIds(['leaf'], 'demo');
+  expect(JournalTransactionDetail.findOne).toHaveBeenCalledWith({ account: 'leaf', _id: { $nin: ['old', 'reverse'] } });
+  expect(session.commitTransaction).toHaveBeenCalled();
 });

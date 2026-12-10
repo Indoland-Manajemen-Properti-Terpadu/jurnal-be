@@ -2,6 +2,8 @@
 const moment = require('moment');
 const mongoose = require('mongoose');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const { JournalTransaction } = require('../journal/journal.model');
+const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { Account } = require('../account/account.model');
 const { isHeadAccount } = require('../account/account.hierarchy');
 const { summarizeAccounts, grandTotals, paginate, buildTransactions } = require('./generalLedger.calc');
@@ -31,6 +33,7 @@ module.exports.getGeneralLedger = async (filter) => {
   const siteId = new mongoose.Types.ObjectId(site);
   const start = moment(startDate).startOf('day').toDate();
   const end = moment(endDate).endOf('day').toDate();
+  const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
 
   // -- Build account filter --
   const accountMatch = { site: siteId, deleted: false };
@@ -50,7 +53,15 @@ module.exports.getGeneralLedger = async (filter) => {
   const round = (value) => roundMoney(value, precision);
 
   if (accounts.length === 0) {
-    return { accounts: [], periodLockInfo: null, startDate, endDate, precision, negativeFormat, ...paginate([], page, limit) };
+    return {
+      accounts: [],
+      periodLockInfo: null,
+      startDate,
+      endDate,
+      precision,
+      negativeFormat,
+      ...paginate([], page, limit),
+    };
   }
 
   // Head accounts are not listed: they have no postings of their own, their sub accounts are listed instead. Every
@@ -63,7 +74,15 @@ module.exports.getGeneralLedger = async (filter) => {
 
   // -- Opening balance (all postings BEFORE startDate) and period totals per account, no rows --
   const totalsPipeline = (dateMatch, withCount) => [
-    { $match: { account: { $in: allMemberIds }, site: siteId, deleted: false, transactionDate: dateMatch } },
+    {
+      $match: {
+        ...postingFilter(detailIds),
+        account: { $in: allMemberIds },
+        site: siteId,
+        deleted: false,
+        transactionDate: dateMatch,
+      },
+    },
     {
       $group: {
         _id: '$account',
@@ -77,7 +96,8 @@ module.exports.getGeneralLedger = async (filter) => {
     JournalTransactionDetail.aggregate(totalsPipeline({ $lt: start }, false)),
     JournalTransactionDetail.aggregate(totalsPipeline({ $gte: start, $lte: end }, true)),
   ]);
-  const toMap = (rows) => new Map(rows.map((r) => [r._id.toString(), { debit: r.debit, credit: r.credit, count: r.count || 0 }]));
+  const toMap = (rows) =>
+    new Map(rows.map((r) => [r._id.toString(), { debit: r.debit, credit: r.credit, count: r.count || 0 }]));
   const openingById = toMap(openingAgg);
   const periodById = toMap(periodAgg);
 
@@ -91,6 +111,7 @@ module.exports.getGeneralLedger = async (filter) => {
     ? await JournalTransactionDetail.aggregate([
         {
           $match: {
+            ...postingFilter(detailIds),
             account: { $in: pageMemberIds },
             site: siteId,
             transactionDate: { $gte: start, $lte: end },
@@ -103,7 +124,10 @@ module.exports.getGeneralLedger = async (filter) => {
             localField: '_id',
             foreignField: 'transactionDetail',
             as: 'journal',
-            pipeline: [{ $match: { deleted: false } }, { $project: { transactionNumber: 1, referenceNumber: 1, notes: 1, transactionDate: 1 } }],
+            pipeline: [
+              { $match: { deleted: false } },
+              { $project: { transactionNumber: 1, referenceNumber: 1, notes: 1, transactionDate: 1 } },
+            ],
           },
         },
         // a posting is never dropped: the totals above count it too
