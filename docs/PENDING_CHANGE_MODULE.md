@@ -19,7 +19,7 @@ Instead of modifying critical financial documents directly, a request creates a 
 - `referenceModel`: The model this change applies to (e.g., `'Sale'`).
 - `referenceId`: The ID of the document in the reference model. For an approved Midtrans withdrawal (`JOURNAL`, `payload.externalId` starts with `midtrans-withdrawal-`), this is the created `JournalTransaction` ID.
 - `notes`: Midtrans withdrawal requests include the gross withdrawal amount (total journal credits) in Rupiah, formatted using the site's `decimalPrecision`. The same note is stored in `payload.notes`.
-- `payload`: A generic JSON object containing the new data.
+- `payload`: A generic JSON object containing the new data. For Midtrans withdrawals, `payload.referenceNumber` contains the withdrawal `order_id` and is copied to the approved journal. Retries with the same `externalId` return the existing PendingChange before checking reference-number uniqueness, including after approval.
 - `status`: `'PENDING'` or `'APPROVED'`.
 - `isAutoApproved`: Boolean, `true` if change was approved automatically.
 - `autoApprovedAt`: Date of automatic approval.

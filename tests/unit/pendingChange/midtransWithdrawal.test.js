@@ -34,7 +34,7 @@ const withdrawal = () => ({
   notes: 'Midtrans withdrawal WD-123',
   payload: {
     externalId: 'midtrans-withdrawal-123',
-    referenceNumber: 'BANK-REFERENCE',
+    referenceNumber: 'WD-123',
     transactionDate: '2026-12-10',
     transactionDetail: [
       { account: 'bank', debit: 990.12, credit: 0 },
@@ -72,6 +72,7 @@ test('stores gross withdrawal amount in both pending and journal notes using the
   expect(result.notes).toBe('Midtrans withdrawal WD-123 | Nominal withdrawal: Rp 1.000,125');
   expect(result.payload.notes).toBe(result.notes);
   expect(result.status).toBe('PENDING');
+  expect(result.payload.referenceNumber).toBe('WD-123');
   expect(result.referenceNumber).toBeUndefined();
   expect(input.notes).toBe('Midtrans withdrawal WD-123');
   expect(input.payload.notes).toBeUndefined();
@@ -99,7 +100,7 @@ test('manual approval saves the actual journal ID to referenceId', async () => {
     API_ACTOR
   );
   expect(result.referenceId).toBe('journal-123');
-  expect(result.payload.referenceNumber).toBe('BANK-REFERENCE');
+  expect(result.payload.referenceNumber).toBe('WD-123');
   expect(result.status).toBe('APPROVED');
   expect(pending.set).toHaveBeenCalledWith('referenceId', 'journal-123');
   expect(pending.save).toHaveBeenCalledTimes(1);
@@ -142,7 +143,7 @@ test('other external journal notes and reference fields retain their existing be
   const result = await service.approvePendingChange('pending-1', 'site-1');
   expect(result.referenceId).toBe('journal-123');
   expect(result.referenceNumber).toBeUndefined();
-  expect(result.payload.referenceNumber).toBe('BANK-REFERENCE');
+  expect(result.payload.referenceNumber).toBe('WD-123');
   expect(mongoose.startSession).not.toHaveBeenCalled();
   expect(journalService.createJournalTransaction).toHaveBeenCalledWith(
     { ...input.payload, site: 'site-1' },

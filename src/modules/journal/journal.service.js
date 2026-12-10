@@ -813,21 +813,6 @@ module.exports.createExternalJournalTransaction = async (data) => {
   }
   await assertPostableAccounts(accountIds);
 
-  const referenceNumber = normalizeReferenceNumber(data.referenceNumber);
-  await assertReferenceNumberAvailable(referenceNumber, data.site);
-
-  // Check transactionNumber uniqueness if provided
-  if (data.transactionNumber) {
-    const existing = await JournalTransaction.findOne({
-      site: data.site,
-      transactionNumber: data.transactionNumber,
-      deleted: false,
-    });
-    if (existing) {
-      throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
-    }
-  }
-
   // eslint-disable-next-line global-require
   const pendingChangeService = require('../pendingChange/pendingChange.service');
   // eslint-disable-next-line global-require
@@ -844,6 +829,21 @@ module.exports.createExternalJournalTransaction = async (data) => {
     });
     if (existingPendingChange) {
       return existingPendingChange;
+    }
+  }
+
+  const referenceNumber = normalizeReferenceNumber(data.referenceNumber);
+  await assertReferenceNumberAvailable(referenceNumber, data.site);
+
+  // Check transactionNumber uniqueness if provided
+  if (data.transactionNumber) {
+    const existing = await JournalTransaction.findOne({
+      site: data.site,
+      transactionNumber: data.transactionNumber,
+      deleted: false,
+    });
+    if (existing) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor transaksi sudah digunakan');
     }
   }
 
