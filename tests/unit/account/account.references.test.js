@@ -84,3 +84,46 @@ test('old vouchers without a document number retain an identifiable fallback', (
     ])
   ).toBe('Voucher kas kecil: "6b0f913dce8cbba710d8ab71"');
 });
+
+test.each([
+  ['PurchaseBill', 'transactionNumber', 'BILL/2026/12/0012', 'Tagihan vendor'],
+  ['PettyCashAdvance', 'advanceNumber', 'PCA/2026/12/0012', 'Kasbon kas kecil'],
+  ['PettyCashReimbursement', 'reimbursementNumber', 'PCR/2026/12/0012', 'Pengisian kas kecil'],
+  ['Sale', 'transactionNumber', 'INV/2026/12/0012', 'Penjualan'],
+  ['SalePayment', 'transactionNumber', 'SP/2026/12/0012', 'Pembayaran penjualan'],
+  ['PurchaseOrder', 'transactionNumber', 'PO/2026/12/0012', 'Purchase order'],
+  ['PurchasePaymentRequest', 'transactionNumber', 'PR/2026/12/0012', 'Payment request pembelian'],
+  ['PurchasePayment', 'transactionNumber', 'PV/2026/12/0012', 'Payment voucher pembelian'],
+  ['PurchaseReturn', 'transactionNumber', 'RET/2026/12/0012', 'Retur pembelian'],
+  ['Expense', 'transactionNumber', 'EXP/2026/12/0012', 'Biaya'],
+  ['AssetReport', 'number', 'BA/2026/12/0012', 'Berita acara aset'],
+])('%s account reference uses its document number rather than ObjectId', async (model, field, value, label) => {
+  const aggregate = jest.fn().mockReturnValue({
+    session: jest
+      .fn()
+      .mockResolvedValue([{ _id: 'account', count: 1, example: { _id: '6b0f913dce8cbba710d8ab71', [field]: value } }]),
+  });
+  mongoose.models = { [model]: { aggregate } };
+  const references = await findReferencesTo(['account']);
+  aggregate.mock.calls.forEach(([pipeline]) => {
+    expect(pipeline[pipeline.length - 1].$group.example.$first[field]).toBe(`$${field}`);
+  });
+  expect(describeReferences(references.get('account'))).toBe(`${label}: "${value}"`);
+});
+
+test('vendor bill uses the internal document number, not the vendor invoice or tax invoice', () => {
+  expect(
+    describeReferences([
+      {
+        model: 'PurchaseBill',
+        count: 1,
+        example: {
+          _id: 'internal-id',
+          transactionNumber: 'BILL/2026/12/0012',
+          vendorInvoiceNumber: 'VENDOR-1',
+          taxInvoiceNumber: 'TAX-1',
+        },
+      },
+    ])
+  ).toBe('Tagihan vendor: "BILL/2026/12/0012"');
+});

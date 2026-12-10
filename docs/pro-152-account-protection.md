@@ -31,3 +31,9 @@ Retest Raga, 10 Desember 2026 (komentar Jira 10505):
 - Agregasi referensi sekarang membawa `voucherNumber`; `referenceDescription` memakainya sebelum fallback ObjectId. Contoh: `Voucher kas kecil: "PCV/2026/12/0012"`. Dokumen lama tanpa nomor tetap memakai ID agar dapat dilacak.
 - 17 tes terkait lulus (referensi, proteksi akun, path referensi), termasuk pengujian nomor voucher dan fallback dokumen lama. Permission check lulus 482 route. ESLint kedua file yang berubah tanpa error (satu warning require dinamis yang sudah ada); lint global melaporkan 49 error/38 warning pada bagian lain.
 - Dokumentasi request daftar/detail akun diperbarui melalui Postman MCP. Tidak ada perubahan bentuk API, permission, data tersimpan, atau frontend. Pengujian ini menggunakan model mock tanpa koneksi DB dev; hasil production setelah deploy masih perlu dikonfirmasi QA.
+
+Follow-up label dokumen, 10 Desember 2026:
+
+- Melengkapi perbaikan voucher: Tagihan Vendor dan dokumen penjualan/pembelian/biaya memakai `transactionNumber`; Kasbon Kas Kecil memakai `advanceNumber`; Pengisian Kas Kecil memakai `reimbursementNumber`; Berita Acara Aset memakai `number`.
+- Nomor tagihan adalah nomor dokumen internal, bukan nomor invoice vendor atau faktur pajak. Nama master tetap dipertahankan. ObjectId hanya cadangan ketika nama/nomor dokumen tidak tersedia.
+- 29 tes terkait lulus (3 suite), termasuk 12 kasus tambahan untuk jenis dokumen terkait dan prioritas nomor tagihan. Permission check lulus 482 route; lint file yang berubah tanpa error. Dokumentasi Postman daftar/detail COA disinkronkan lewat MCP. Hasil label production setelah deploy belum diverifikasi.

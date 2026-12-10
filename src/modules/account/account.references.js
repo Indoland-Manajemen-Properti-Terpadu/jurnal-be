@@ -100,7 +100,17 @@ const describeReferences = (references) =>
         const label = REFERENCE_LABELS[ref.model] || ref.model;
         const item = ref.example;
         if (!item) return label;
-        const name = item.displayName || item.name || item.label || item.key || item.voucherNumber || String(item._id);
+        const name =
+          item.displayName ||
+          item.name ||
+          item.label ||
+          item.key ||
+          item.transactionNumber ||
+          item.voucherNumber ||
+          item.advanceNumber ||
+          item.reimbursementNumber ||
+          item.number ||
+          String(item._id);
         return `${label}: "${name}"${item.isArchived ? ' (diarsipkan)' : ''}${
           ref.count > 1 ? ` dan ${ref.count - 1} lainnya` : ''
         }`;
@@ -182,6 +192,10 @@ const findReferencesTo = async (accountIds, { session = null } = {}) => {
               label: '$label',
               key: '$key',
               voucherNumber: '$voucherNumber',
+              transactionNumber: '$transactionNumber',
+              advanceNumber: '$advanceNumber',
+              reimbursementNumber: '$reimbursementNumber',
+              number: '$number',
               isArchived: model === 'Contact' ? '$deleted' : '$isArchived',
             },
           },
