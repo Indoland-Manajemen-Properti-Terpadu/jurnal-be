@@ -17,7 +17,8 @@ Instead of modifying critical financial documents directly, a request creates a 
 - `site`: The tenant/site ID.
 - `type`: The type of change (e.g., `'FINE'`, `'SALE_PAYMENT'`, `'SALE_ADJUSTMENT'`, `'JOURNAL'`). Defined in `PENDING_CHANGE_TYPE`.
 - `referenceModel`: The model this change applies to (e.g., `'Sale'`).
-- `referenceId`: The ID of the document in the reference model.
+- `referenceId`: The ID of the document in the reference model. For an approved Midtrans withdrawal (`JOURNAL`, `payload.externalId` starts with `midtrans-withdrawal-`), this is the created `JournalTransaction` ID.
+- `notes`: Midtrans withdrawal requests include the gross withdrawal amount (total journal credits) in Rupiah, formatted using the site's `decimalPrecision`. The same note is stored in `payload.notes`.
 - `payload`: A generic JSON object containing the new data.
 - `status`: `'PENDING'` or `'APPROVED'`.
 - `isAutoApproved`: Boolean, `true` if change was approved automatically.

@@ -17,7 +17,13 @@ const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
+const { formatMoney } = require('../../utils/money');
 const { API_ACTOR } = require('../../constant/actor');
+
+const isMidtransWithdrawalChange = (change) =>
+  change.type === PENDING_CHANGE_TYPE.JOURNAL &&
+  typeof change.payload?.externalId === 'string' &&
+  change.payload.externalId.startsWith('midtrans-withdrawal-');
 
 /**
  * Get or create pending change setting for a site
@@ -172,7 +178,17 @@ const getPendingChangesCount = async (siteId, { type, includeAutoApproved = fals
  * @returns {Promise<PendingChange>}
  */
 const createPendingChange = async (data) => {
-  const pendingChange = await PendingChange.create(data);
+  let pendingData = data;
+  if (isMidtransWithdrawalChange(data)) {
+    const precision = await settingService.getDecimalPrecision(data.site);
+    const amount = data.payload.transactionDetail.reduce((sum, line) => sum + (Number(line.credit) || 0), 0);
+    const notes = `${data.notes || data.payload.notes || 'Midtrans withdrawal'} | Nominal withdrawal: Rp ${formatMoney(
+      amount,
+      precision
+    )}`;
+    pendingData = { ...data, notes, payload: { ...data.payload, notes } };
+  }
+  const pendingChange = await PendingChange.create(pendingData);
 
   try {
     const setting = await getPendingChangeSetting(data.site);
@@ -995,7 +1011,7 @@ const _approveJournalChange = async (pendingChange, siteId) => {
   };
 
   const createdJournal = await journalService.createJournalTransaction(journalData, null, API_ACTOR);
-  pendingChange.referenceId = createdJournal._id;
+  pendingChange.set('referenceId', createdJournal._id);
   logger.info(`Journal #${createdJournal.transactionNumber} created on pending change approval (${pendingChange._id})`);
   return createdJournal;
 };
