@@ -177,9 +177,15 @@ userSchema.methods.mergeMenuAccessRolePermissions = function () {
 async function mergePermissionsMiddleware(doc) {
   if (doc) {
     if (Array.isArray(doc)) {
-      // `accessRole` is missing when users are loaded with a projection (e.g. populate with `select`)
-      doc.forEach((d) => d && d.accessRole && (d.mergedPermissions = d.mergeMenuAccessRolePermissions()));
-    } else if (doc?.accessRole) {
+      // Lean query results are plain objects and do not have schema instance methods.
+      doc.forEach(
+        (d) =>
+          d &&
+          d.accessRole &&
+          typeof d.mergeMenuAccessRolePermissions === 'function' &&
+          (d.mergedPermissions = d.mergeMenuAccessRolePermissions())
+      );
+    } else if (doc?.accessRole && typeof doc.mergeMenuAccessRolePermissions === 'function') {
       doc.mergedPermissions = doc.mergeMenuAccessRolePermissions();
     }
   }
