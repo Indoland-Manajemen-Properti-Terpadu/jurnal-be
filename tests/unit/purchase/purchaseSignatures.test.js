@@ -66,6 +66,10 @@ describe('purchase PDF electronic signatures', () => {
       documentStatusLabel: 'Pengadaan ditolak',
       documentWarning: 'Pengadaan pada dokumen ini ditolak',
     });
+    expect(statusOf('PurchasePayment', { status: 'VOID' })).toMatchObject({
+      documentStatus: 'VOID',
+      documentWarning: 'Voucher ini telah dibatalkan',
+    });
   });
 
   test('an older QR without a document id resolves status only for one matching document', async () => {

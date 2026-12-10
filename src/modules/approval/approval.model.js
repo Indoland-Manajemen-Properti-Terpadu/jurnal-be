@@ -23,6 +23,7 @@ const approvalRuleSchema = mongoose.Schema(
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     key: { type: String, enum: Object.keys(APPROVAL_STEPS), required: true },
     levels: { type: [levelSchema], default: [] },
+    enabled: { type: Boolean, default: true },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
   },
   { timestamps: true }

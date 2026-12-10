@@ -55,6 +55,14 @@ module.exports.getPurchasePayments = {
 };
 
 module.exports.getPurchasePayment = idParam;
+module.exports.approvePurchasePayment = {
+  ...idParam,
+  body: Joi.object().keys({ note: Joi.string().trim().max(500).allow('') }),
+};
+module.exports.rejectPurchasePayment = {
+  ...idParam,
+  body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(500).required() }),
+};
 module.exports.uploadAttachments = idParam;
 
 module.exports.payPurchasePayment = {

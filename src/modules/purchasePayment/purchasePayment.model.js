@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
 const { PAYMENT_STATUS } = require('./purchasePayment.constant');
 const { PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
+const { approvalFields } = require('../approval/approval.fields');
+const { approvalNotifyPlugin } = require('../notification/approvalNotify.plugin');
 
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
@@ -41,6 +43,8 @@ const purchasePaymentSchema = mongoose.Schema(
     // transfer reference of the payment
     referenceNumber: { type: String, trim: true, default: '' },
     status: { type: String, enum: Object.values(PAYMENT_STATUS), default: PAYMENT_STATUS.DRAFT },
+    // Existing DRAFT vouchers were issued before PV approval existed; new vouchers must pass the configured flow.
+    approvalRequired: { type: Boolean, default: false },
     journalTransaction: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'JournalTransaction',
@@ -54,8 +58,11 @@ const purchasePaymentSchema = mongoose.Schema(
     // proof of payment (transfer slip)
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     voidReason: { type: String, trim: true },
+    issuedAt: { type: Date },
+    issuedBy: userRef,
     createdBy: userRef,
     updatedBy: userRef,
+    ...approvalFields,
   },
   { timestamps: true }
 );
@@ -79,6 +86,12 @@ purchasePaymentSchema.pre('findOne', function () {
 });
 purchasePaymentSchema.pre('countDocuments', function () {
   this.where({ deleted: false });
+});
+
+purchasePaymentSchema.plugin(approvalNotifyPlugin, {
+  label: 'Payment voucher',
+  numberField: 'transactionNumber',
+  link: (d) => `/purchase/payments/${d.id}`,
 });
 
 const PurchasePayment = mongoose.model('PurchasePayment', purchasePaymentSchema);

@@ -253,6 +253,15 @@ describe('procurement PDF', () => {
 });
 
 describe('payment request PDF', () => {
+  test('omits transfer section when the PR has no linked transfer', () => {
+    const html = buildPaymentRequestHtml({
+      request: { transactionNumber: 'PR/1', kind: 'DP', amount: 100000, fundingTransferRefs: [] },
+      purchaseOrderRef: { transactionNumber: 'PO/1' },
+    });
+    expect(html).toContain('TOTAL PEMBAYARAN');
+    expect(html).not.toContain('ACCOUNT IN · PEMINDAHBUKUAN');
+  });
+
   test('shows the source order of a settlement bill', () => {
     const html = buildPaymentRequestHtml({
       request: {
@@ -270,7 +279,7 @@ describe('payment request PDF', () => {
       ],
     });
     expect(html).toContain('PO/2026/12/0021');
-    expect(html).not.toContain('Beberapa faktur');
+    expect(html).toContain('RINGKASAN DANA DAN TRANSFER');
   });
 
   test('shows the DP source, vendor bank account and requested amount', () => {
@@ -282,6 +291,10 @@ describe('payment request PDF', () => {
         status: 'APPROVED',
         statusLabel: 'Menunggu PV',
         amount: 500000,
+        vendor: 'vendor-1',
+        fundingBalanceAtSubmit: 800000,
+        funding: { account: { accountNumber: '1-100', name: 'Bank' }, balance: 800000 },
+        fundingTransferRefs: [{ transactionNumber: 'TRF/1', amount: 100000 }],
       },
       company,
       vendor: { companyName: 'PT Alfa' },
@@ -293,18 +306,26 @@ describe('payment request PDF', () => {
           bankAccounts: [{ bankName: 'BCA', accountNumber: '123', accountHolder: 'PT Alfa' }],
         },
       ],
-      createdBy: { name: 'Andi' },
+      signatures: [{ caption: 'Diajukan oleh', name: 'Andi' }],
       precision: 0,
     });
     expect(html).toContain('PAYMENT REQUEST');
     expect(html).toContain('PO/2026/12/0001');
-    expect(html).toContain('BCA · 123 · a.n. PT Alfa');
+    expect(html).toContain('123');
     expect(html).toContain('Rp 500.000');
+    expect(html).toContain('TRF/1');
+    expect(html).toContain('Rp 300.000');
     expect(html).toContain('Diajukan oleh');
   });
 });
 
 describe('payment voucher PDF', () => {
+  test('states explicitly when no bank admin fee applies', () => {
+    const html = buildPaymentVoucherHtml({ payment: { totalAmount: 100000, adminFee: 0 } });
+    expect(html).toContain('Tanpa biaya admin bank');
+    expect(html).toContain('Rp 100.000,00');
+  });
+
   test('shows source and target accounts, payment method and signatures', () => {
     const html = buildPaymentVoucherHtml({
       payment: {
@@ -322,20 +343,21 @@ describe('payment voucher PDF', () => {
       rows: [{ description: 'Pembayaran faktur DP FKT/2026/12/0001', amount: 100000 }],
       destinationAccount: { accountNumber: '1-10600', name: 'Bank Operasional' },
       vendorBankAccounts: [{ bankName: 'BCA', accountNumber: '123', accountHolder: 'PT Alfa' }],
-      createdBy: { name: 'Andi' },
-      approvedBy: [{ id: 'u2', name: 'Maya', title: 'Finance' }],
-      paidBy: { name: 'Rudi' },
+      signatures: [
+        { caption: 'Diterbitkan oleh', name: 'Andi' },
+        { caption: 'Disetujui oleh', name: 'Maya' },
+      ],
       precision: 0,
     });
     expect(html).toContain('Pembayaran faktur DP FKT/2026/12/0001');
     expect(html).toContain('Transfer bank');
     expect(html).toContain('1-10600 · Bank Operasional');
-    expect(html).toContain('BCA · 123 · a.n. PT Alfa');
-    expect(html).toContain('Biaya admin');
-    expect(html).toContain('Total keluar rekening');
+    expect(html).toContain('BCA · 123');
+    expect(html).toContain('biaya admin bank');
+    expect(html).toContain('TOTAL KELUAR REKENING');
     expect(html).toContain('Rp 102.500');
     expect(html).toContain('Disetujui oleh');
-    expect(html).toContain('Dibayar oleh');
+    expect(html).not.toContain('Dibayar oleh');
   });
 });
 

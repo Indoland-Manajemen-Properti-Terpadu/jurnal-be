@@ -547,7 +547,12 @@ const submitPaymentRequest = async (requestId, site, userId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Isi jadwal pembayaran dan rekening Dibayarkan dari sebelum mengajukan PR');
   }
   const sourceAccount = await funding.getFundingAccount(doc.depositAccount, site);
-  funding.assertFundingAvailable(sourceAccount, doc.amount, await getDecimalPrecision(site));
+  const fundingAtSubmit = funding.assertFundingAvailable(sourceAccount, doc.amount, await getDecimalPrecision(site));
+  doc.fundingTransfers = await funding.resolveFundingTransfers(
+    (doc.fundingTransfers || []).map((row) => row.journal),
+    doc.depositAccount,
+    site
+  );
   common.assertComplete(
     required.paymentRequestSubmitErrors(doc, { isAdvance: doc.kind === PAYMENT_REQUEST_KIND.DP }),
     'Lengkapi payment request sebelum diajukan'
@@ -577,6 +582,7 @@ const submitPaymentRequest = async (requestId, site, userId) => {
   );
   common.assertComplete(bankErrors, 'Lengkapi rekening vendor sebelum payment request diajukan');
   engine.submitForApproval(doc, await approvalService.getPlanFor(site, APPROVAL_KEY, doc.amount));
+  doc.fundingBalanceAtSubmit = fundingAtSubmit.balance;
   doc.status = PAYMENT_REQUEST_STATUS.PENDING_APPROVAL;
   doc.updatedBy = userId;
   await doc.save();

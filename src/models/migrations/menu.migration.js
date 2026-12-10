@@ -634,13 +634,13 @@ const data = [
     name: 'Payment Voucher',
     parentMenuId: MENU.PURCHASE,
     description:
-      'Pembayaran ke vendor oleh kasir/Finance atas payment request yang sudah disetujui; satu voucher boleh menggabungkan beberapa payment request vendor yang sama. Juga alokasi uang muka dan kredit retur ke faktur.',
+      'Pembayaran ke vendor oleh Finance atas payment request yang sudah disetujui; satu voucher boleh menggabungkan beberapa payment request vendor yang sama. Approval voucher dapat diaktifkan per site di Pengaturan > Alur Persetujuan.',
     actions: {
       create:
-        'Menerbitkan payment voucher dari payment request yang disetujui; mengalokasikan uang muka dan kredit vendor ke faktur.',
+        'Membuat payment voucher dari payment request yang disetujui; menjadi draf bila approval PV aktif. Juga mengalokasikan uang muka dan kredit vendor ke faktur.',
       read: 'Melihat daftar dan detail payment voucher, mencetaknya, dan melihat saldo kredit vendor.',
       update:
-        'Mencatat pembayaran voucher (kas/bank keluar, hutang usaha atau uang muka didebit, dijurnal otomatis) dan mengunggah bukti bayar. Bila pemisahan tugas aktif, pembayar harus orang lain dari penerbit voucher.',
+        'Mengubah PV, mengajukan dan menerbitkannya bila approval PV aktif, mencatat pembayaran, serta mengunggah bukti bayar.',
       delete:
         'Membatalkan (void) payment voucher (jurnalnya dibalik, payment request kembali siap dibayar), kecuali voucher DP yang sudah dibayar; serta membatalkan alokasi kredit ke faktur.',
     },
@@ -726,6 +726,19 @@ const data = [
     actions: {
       read: 'Melihat payment request yang menunggu persetujuan.',
       update: 'Menyetujui atau menolak payment request. Yang ditolak kembali ke Accounting untuk direvisi.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
+    menuId: MENU.PURCHASE_APPROVAL_PV,
+    name: 'Persetujuan Payment Voucher',
+    parentMenuId: MENU.PURCHASE_PAYMENT,
+    description:
+      'Persetujuan voucher pembayaran bila diaktifkan untuk site ini. Tingkat dan peran penyetuju diatur di Pengaturan > Alur Persetujuan.',
+    actions: {
+      read: 'Melihat voucher yang menunggu persetujuan.',
+      update:
+        'Menyetujui atau menolak voucher; penolakan mengembalikan tagihan ke payment request agar voucher baru bisa dibuat.',
     },
     enabled: ['r', 'u'],
   },

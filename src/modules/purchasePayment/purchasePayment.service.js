@@ -5,12 +5,17 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { PurchasePayment } = require('./purchasePayment.model');
-const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL, PAYMENT_VOIDABLE_STATUSES } = require('./purchasePayment.constant');
+const {
+  PAYMENT_STATUS,
+  PAYMENT_STATUS_LABEL,
+  PAYMENT_VOIDABLE_STATUSES,
+  isPayableVoucher,
+} = require('./purchasePayment.constant');
 const { PurchasePaymentRequest } = require('./paymentRequest.model');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
 const { buildPaymentJournalLines } = require('./purchasePayment.journal');
 const { paidAdvanceVoucherBlockReason } = require('../purchaseOrder/purchaseOrder.advanceCancellation.rules');
-const { pendingLines, voucherIdsOf, statusFromVouchers } = require('./paymentRequest.vouchers');
+const { pendingLines, voucherIdsOf, withoutVoucher, statusFromVouchers } = require('./paymentRequest.vouchers');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { BILL_PAYABLE_STATUSES } = require('../purchaseBill/purchaseBill.constant');
@@ -23,6 +28,7 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
+const approvalService = require('../approval/approval.service');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
 const required = require('../purchase/purchase.required');
@@ -101,7 +107,11 @@ const linesOf = async (vouchers, site) => {
   );
 };
 
-const baseView = (doc) => ({ ...doc.toJSON(), statusLabel: PAYMENT_STATUS_LABEL[doc.status] });
+const baseView = (doc, actor) => ({
+  ...doc.toJSON(),
+  statusLabel: doc.status === PAYMENT_STATUS.DRAFT && doc.approvalRequired ? 'Draf' : PAYMENT_STATUS_LABEL[doc.status],
+  ...engine.approvalView(doc, actor),
+});
 
 /** One voucher as the screens need it, with its payment journal (and its reversal when voided after paying). */
 /**
@@ -143,8 +153,8 @@ const retentionNoticesOf = async (doc, site) => {
   });
 };
 
-const toView = async (doc, site) => ({
-  ...baseView(doc),
+const toView = async (doc, site, actor) => ({
+  ...baseView(doc, actor),
   ...(await linesOf([doc], site)).get(String(doc._id)),
   retentionNotices: await retentionNoticesOf(doc, site),
   journals: await journalsOf([{ id: doc.journalTransaction, role: 'PAYMENT', label: 'Pembayaran' }], site),
@@ -243,7 +253,7 @@ const syncRequests = async (requests, userId, session) => {
  * Issue the voucher of one vendor from the lines of the requests that are for that vendor. The lines are marked as held by
  * the voucher; a request is PROCESSED when every line (of every vendor) has a voucher.
  */
-const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, session }) => {
+const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, session, approvalRequired }) => {
   const vendor = await Contact.findOne({ _id: vendorId, site }).session(session);
   common.assertComplete(
     required.voucherIssueErrors(data, vendor),
@@ -274,7 +284,10 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
         referenceNumber: data.referenceNumber,
         tags: data.tags,
         memo: data.memo,
-        status: PAYMENT_STATUS.DRAFT,
+        status: approvalRequired ? PAYMENT_STATUS.DRAFT : PAYMENT_STATUS.ISSUED,
+        approvalRequired,
+        issuedAt: approvalRequired ? null : new Date(),
+        issuedBy: approvalRequired ? null : userId,
         createdBy: userId,
         updatedBy: userId,
       },
@@ -296,7 +309,7 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
     request.paymentVouchers.push(doc._id);
   });
   await syncRequests(involved, userId, session);
-  logger.info('Payment voucher diterbitkan', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
+  logger.info('Payment voucher dibuat', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
   return doc;
 };
 
@@ -306,6 +319,7 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
  */
 const createPurchasePayment = async (data, site, userId) => {
   await assertAccountsExist(data, site);
+  const approvalRequired = await approvalService.isEnabled(site, 'PURCHASE_PAYMENT_VOUCHER');
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -321,7 +335,7 @@ const createPurchasePayment = async (data, site, userId) => {
       }
       [vendorId] = vendors;
     }
-    const doc = await issueVoucherInSession({ vendorId, requests, data, site, userId, session });
+    const doc = await issueVoucherInSession({ vendorId, requests, data, site, userId, session, approvalRequired });
     await session.commitTransaction();
     return doc;
   } catch (error) {
@@ -339,6 +353,7 @@ const createPurchasePayment = async (data, site, userId) => {
  */
 const createPurchasePaymentsByVendor = async (data, site, userId) => {
   await assertAccountsExist(data, site);
+  const approvalRequired = await approvalService.isEnabled(site, 'PURCHASE_PAYMENT_VOUCHER');
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -348,7 +363,7 @@ const createPurchasePaymentsByVendor = async (data, site, userId) => {
     // eslint-disable-next-line no-restricted-syntax
     for (const vendorId of vendors) {
       // eslint-disable-next-line no-await-in-loop
-      docs.push(await issueVoucherInSession({ vendorId, requests, data, site, userId, session }));
+      docs.push(await issueVoucherInSession({ vendorId, requests, data, site, userId, session, approvalRequired }));
     }
     await session.commitTransaction();
     return docs;
@@ -360,7 +375,7 @@ const createPurchasePaymentsByVendor = async (data, site, userId) => {
   }
 };
 
-const getPurchasePayments = async (site, query = {}) => {
+const getPurchasePayments = async (site, query = {}, actor) => {
   const filter = { site };
   if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.vendor) filter.vendor = query.vendor;
@@ -382,7 +397,7 @@ const getPurchasePayments = async (site, query = {}) => {
     autopopulate: true,
   });
   const lines = await linesOf(result.results, site);
-  result.results = result.results.map((doc) => ({ ...baseView(doc), ...lines.get(String(doc._id)) }));
+  result.results = result.results.map((doc) => ({ ...baseView(doc, actor), ...lines.get(String(doc._id)) }));
   return result;
 };
 
@@ -390,7 +405,11 @@ const getPurchasePayments = async (site, query = {}) => {
 const updatePurchasePayment = async (paymentId, data, site, userId) => {
   await assertAccountsExist(data, site);
   const doc = await getPurchasePaymentById(paymentId, site);
-  common.assertStatus(doc, [PAYMENT_STATUS.DRAFT], 'Hanya payment voucher yang belum dibayar yang bisa diubah');
+  common.assertStatus(
+    doc,
+    [PAYMENT_STATUS.DRAFT, PAYMENT_STATUS.ISSUED],
+    'Hanya PV draf atau sudah diterbitkan yang bisa diubah'
+  );
   const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site });
   if ((data.depositAccount === '' || data.depositAccount === null) && requests.some((request) => request.depositAccount)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Rekening sumber dari PR tidak dapat dikosongkan pada PV');
@@ -401,6 +420,80 @@ const updatePurchasePayment = async (paymentId, data, site, userId) => {
   if (data.depositAccount === '') doc.depositAccount = null;
   doc.updatedBy = userId;
   return doc.save();
+};
+
+/** Submit the new PV to the site's Settings > Approval Flow. */
+const submitPurchasePayment = async (paymentId, site, actor) => {
+  const doc = await getPurchasePaymentById(paymentId, site);
+  common.assertStatus(doc, [PAYMENT_STATUS.DRAFT], 'Hanya PV draf yang bisa diajukan');
+  if (!doc.approvalRequired) throw new ApiError(httpStatus.BAD_REQUEST, 'PV lama sudah diterbitkan');
+  if (!(await approvalService.isEnabled(site, 'PURCHASE_PAYMENT_VOUCHER'))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Approval PV tidak aktif untuk site ini; terbitkan PV langsung');
+  }
+  engine.submitForApproval(doc, await approvalService.getPlanFor(site, 'PURCHASE_PAYMENT_VOUCHER', doc.totalAmount));
+  doc.status = PAYMENT_STATUS.PENDING_APPROVAL;
+  doc.updatedBy = actor.id;
+  await doc.save();
+  return doc;
+};
+
+const approvePurchasePayment = async (paymentId, site, actor, note) => {
+  const doc = await getPurchasePaymentById(paymentId, site);
+  common.assertStatus(doc, [PAYMENT_STATUS.PENDING_APPROVAL], 'PV tidak menunggu persetujuan');
+  const final = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
+  if (final) doc.status = PAYMENT_STATUS.APPROVED;
+  doc.updatedBy = actor.id;
+  await doc.save();
+  return doc;
+};
+
+/** Rejected or voided PVs release PR lines so another PV can be created. */
+async function releaseVoucherRequests(doc, site, userId, session) {
+  const requests = await PurchasePaymentRequest.find({ _id: { $in: doc.paymentRequests }, site }).session(session);
+  requests.forEach((request) => {
+    const released = withoutVoucher(request, doc._id);
+    request.items = released.items;
+    request.paymentVouchers = released.paymentVouchers;
+    request.paymentVoucher = released.paymentVoucher;
+  });
+  await syncRequests(requests, userId, session);
+  return requests;
+}
+
+const rejectPurchasePayment = async (paymentId, site, actor, reason) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const doc = await getPurchasePaymentById(paymentId, site, { session });
+    common.assertStatus(doc, [PAYMENT_STATUS.PENDING_APPROVAL], 'PV tidak menunggu persetujuan');
+    engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+    doc.status = PAYMENT_STATUS.REJECTED;
+    doc.updatedBy = actor.id;
+    await doc.save({ session });
+    await releaseVoucherRequests(doc, site, actor.id, session);
+    await session.commitTransaction();
+    return doc;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+const issuePurchasePayment = async (paymentId, site, actor) => {
+  const doc = await getPurchasePaymentById(paymentId, site);
+  if (doc.status === PAYMENT_STATUS.DRAFT && !(await approvalService.isEnabled(site, 'PURCHASE_PAYMENT_VOUCHER'))) {
+    doc.approvalRequired = false;
+  } else {
+    common.assertStatus(doc, [PAYMENT_STATUS.APPROVED], 'PV belum disetujui');
+  }
+  doc.status = PAYMENT_STATUS.ISSUED;
+  doc.issuedAt = new Date();
+  doc.issuedBy = actor.id;
+  doc.updatedBy = actor.id;
+  await doc.save();
+  return doc;
 };
 
 /**
@@ -414,7 +507,9 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
   session.startTransaction();
   try {
     const doc = await getPurchasePaymentById(paymentId, site, { session });
-    common.assertStatus(doc, [PAYMENT_STATUS.DRAFT], 'Payment voucher sudah dibayar atau dibatalkan');
+    if (!isPayableVoucher(doc)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'PV harus disetujui dan diterbitkan sebelum dibayar');
+    }
     engine.assertDifferentUser(
       doc.createdBy,
       actor,
@@ -604,18 +699,7 @@ const voidPurchasePaymentInSession = async (paymentId, reason, site, userId, ses
   doc.voidReason = reason;
   doc.updatedBy = userId;
   await doc.save({ session });
-  // the lines of this voucher are ready to be paid again; the other vouchers of the request stay
-  requests.forEach((request) => {
-    request.items.forEach((item) => {
-      // eslint-disable-next-line no-param-reassign
-      if (sameId(item.voucher, doc._id)) item.voucher = null;
-    });
-    // eslint-disable-next-line no-param-reassign
-    request.paymentVouchers = request.paymentVouchers.filter((v) => !sameId(v, doc._id));
-    // eslint-disable-next-line no-param-reassign
-    if (sameId(request.paymentVoucher, doc._id)) request.paymentVoucher = request.paymentVouchers[0] || null;
-  });
-  await syncRequests(requests, userId, session);
+  await releaseVoucherRequests(doc, site, userId, session);
   await orderService.refreshOrderStatus([...orderIds, ...requests.map((r) => idOf(r.purchaseOrder))], site, session);
 
   return doc;
@@ -653,6 +737,10 @@ module.exports = {
   createPurchasePaymentsByVendor,
   getPurchasePayments,
   updatePurchasePayment,
+  submitPurchasePayment,
+  approvePurchasePayment,
+  rejectPurchasePayment,
+  issuePurchasePayment,
   payPurchasePayment,
   voidPurchasePayment,
   voidPurchasePaymentInSession,

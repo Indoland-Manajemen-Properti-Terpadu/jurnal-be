@@ -118,6 +118,21 @@ const APPROVAL_STEPS = {
       { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
     ],
   },
+  PURCHASE_PAYMENT_VOUCHER: {
+    key: 'PURCHASE_PAYMENT_VOUCHER',
+    feature: 'PURCHASE',
+    label: 'Payment Voucher sebelum diterbitkan',
+    menuId: MENU.PURCHASE_APPROVAL_PV,
+    parentMenuId: MENU.PURCHASE_PAYMENT,
+    supportsAmount: true,
+    includeCustomHolders: false,
+    optional: true,
+    defaultEnabled: false,
+    defaultLevels: [
+      { name: 'Chief Finance', roles: [ACCESS_ROLE_DEFAULT.CHIEF_FINANCE] },
+      { name: 'Building Manager', roles: [ACCESS_ROLE_DEFAULT.BUILDING_MANAGER] },
+    ],
+  },
   ASSET_WRITE_OFF: {
     key: 'ASSET_WRITE_OFF',
     feature: 'ASSET',

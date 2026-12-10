@@ -3,6 +3,7 @@ const { PR_STATUS, PR_STATUS_LABEL, PROCUREMENT_STATUS } = require('../purchaseR
 const { PO_STATUS, orderStatusLabelOf } = require('../purchaseOrder/purchaseOrder.constant');
 const { GR_STATUS, GR_STATUS_LABEL } = require('../goodsReceipt/goodsReceipt.constant');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_STATUS_LABEL } = require('../purchasePayment/paymentRequest.constant');
+const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL } = require('../purchasePayment/purchasePayment.constant');
 
 const statusOf = (model, doc) => {
   if (model === 'PurchaseRequest') {
@@ -53,6 +54,16 @@ const statusOf = (model, doc) => {
       documentWarning: warning,
     };
   }
+  if (model === 'PurchasePayment') {
+    let warning = null;
+    if (doc.status === PAYMENT_STATUS.VOID) warning = 'Voucher ini telah dibatalkan';
+    if (doc.status === PAYMENT_STATUS.REJECTED) warning = 'Voucher ini ditolak';
+    return {
+      documentStatus: doc.status,
+      documentStatusLabel: PAYMENT_STATUS_LABEL[doc.status] || doc.status,
+      documentWarning: warning,
+    };
+  }
   return null;
 };
 
@@ -61,12 +72,14 @@ const modelFromNumber = (number) => {
   if (/^(PO|SPK)\//.test(number)) return 'PurchaseOrder';
   if (/^(FPB|BAPP)\//.test(number)) return 'GoodsReceipt';
   if (/^PR\//.test(number)) return 'PurchasePaymentRequest';
+  if (/^PV\//.test(number)) return 'PurchasePayment';
   return null;
 };
 
 const signatureDocumentStatus = async (document, number) => {
   const model = document && document.model ? document.model : modelFromNumber(number);
-  if (!['PurchaseRequest', 'PurchaseOrder', 'GoodsReceipt', 'PurchasePaymentRequest'].includes(model)) return null;
+  if (!['PurchaseRequest', 'PurchaseOrder', 'GoodsReceipt', 'PurchasePaymentRequest', 'PurchasePayment'].includes(model))
+    return null;
   const Model = mongoose.models[model];
   if (!Model) return null;
   let doc;

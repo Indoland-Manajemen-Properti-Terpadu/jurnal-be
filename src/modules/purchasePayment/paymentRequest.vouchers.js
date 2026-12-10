@@ -57,6 +57,21 @@ const voucherIdsOf = (request) => {
   return [...new Set(ids.filter(Boolean).map(String))];
 };
 
+/** Return a PR with one rejected/voided PV unlinked, preserving other vendors' vouchers. */
+const withoutVoucher = (request, voucherId) => {
+  const same = (value) => value && String(idOf(value)) === String(idOf(voucherId));
+  const paymentVouchers = (request.paymentVouchers || []).filter((id) => !same(id));
+  return {
+    ...request,
+    items: (request.items || []).map((item) => ({
+      ...(typeof item.toObject === 'function' ? item.toObject() : item),
+      voucher: same(item.voucher) ? null : item.voucher,
+    })),
+    paymentVouchers,
+    paymentVoucher: same(request.paymentVoucher) ? paymentVouchers[0] || null : request.paymentVoucher,
+  };
+};
+
 /**
  * Status of an approved request from its vouchers.
  * @param {Object} request - `{ kind, items, paymentVoucher }`
@@ -92,4 +107,12 @@ const vendorTotalsOf = (request) => {
   return [...totals.values()];
 };
 
-module.exports = { pendingLines, vendorsOf, voucherIdsOf, statusFromVouchers, vendorTotalsOf, sourceStageOfBill };
+module.exports = {
+  pendingLines,
+  vendorsOf,
+  voucherIdsOf,
+  withoutVoucher,
+  statusFromVouchers,
+  vendorTotalsOf,
+  sourceStageOfBill,
+};

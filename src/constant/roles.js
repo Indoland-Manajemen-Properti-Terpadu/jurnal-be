@@ -72,6 +72,7 @@ const MENU = {
   PURCHASE_APPROVAL_PROC: 'JP-PURCH-APR-PROC',
   PURCHASE_APPROVAL_BAPP: 'JP-PURCH-APR-BAPP',
   PURCHASE_APPROVAL_PAY: 'JP-PURCH-APR-PAY',
+  PURCHASE_APPROVAL_PV: 'JP-PURCH-APR-PV',
   PURCHASE_APPROVAL_PRICE: 'JP-PURCH-APR-PRICE',
   // releasing the retention of an order after its maintenance period (pays out money held back from the vendor)
   PURCHASE_RETENTION_RELEASE: 'JP-PURCH-RETREL',

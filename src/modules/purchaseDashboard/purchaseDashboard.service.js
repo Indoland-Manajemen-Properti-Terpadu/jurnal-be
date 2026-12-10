@@ -250,7 +250,14 @@ const getActions = async (site, actor, now = new Date(), targetType) => {
       },
     })
   );
-  const vouchers = await lean(PurchasePayment.find({ site, status: PAYMENT_STATUS.DRAFT }));
+  const vouchers = await lean(
+    PurchasePayment.find({
+      site,
+      status: {
+        $in: [PAYMENT_STATUS.DRAFT, PAYMENT_STATUS.PENDING_APPROVAL, PAYMENT_STATUS.APPROVED, PAYMENT_STATUS.ISSUED],
+      },
+    })
+  );
   const names = await vendorNames(site, [...orders, ...receipts, ...bills, ...expenses, ...payRequests, ...vouchers]);
   const vendor = (doc) => names.get(String(doc.vendor)) || '';
   const actorRoleIds = (actor.accessRole || []).map((role) => (role && role._id ? role._id : role)).filter(Boolean);
@@ -466,9 +473,9 @@ const getActions = async (site, actor, now = new Date(), targetType) => {
     if (r.status === PAYMENT_REQUEST_STATUS.APPROVED && can(MENU.PURCHASE_PAYMENT, CREATE)) {
       add({
         key: `fp-${r._id}`,
-        title: 'Terbitkan Payment Voucher',
+        title: 'Buat Payment Voucher',
         subtitle: `${r.transactionNumber} · ${vendor(r)}`,
-        cta: 'Terbitkan',
+        cta: 'Buat',
         target: open('paymentRequest', r),
         since: r.approvedAt || r.transactionDate,
         limit: SLA_DAYS.pv,
@@ -477,15 +484,33 @@ const getActions = async (site, actor, now = new Date(), targetType) => {
     }
   });
   vouchers.forEach((v) => {
-    if (can(MENU.PURCHASE_PAYMENT, UPDATE)) {
+    const canUpdate = can(MENU.PURCHASE_PAYMENT, UPDATE);
+    const waiting = v.status === PAYMENT_STATUS.PENDING_APPROVAL && can(MENU.PURCHASE_APPROVAL_PV, UPDATE) && decides(v);
+    const draft = v.status === PAYMENT_STATUS.DRAFT && v.approvalRequired && canUpdate;
+    const approved = v.status === PAYMENT_STATUS.APPROVED && canUpdate;
+    const payable =
+      (v.status === PAYMENT_STATUS.ISSUED || (v.status === PAYMENT_STATUS.DRAFT && !v.approvalRequired)) && canUpdate;
+    if (waiting || draft || approved || payable) {
+      let title = 'Catat pembayaran';
+      let cta = 'Bayar';
+      if (waiting) {
+        title = `Approval Payment Voucher${progressOf(v)}`;
+        cta = 'Tinjau';
+      } else if (draft) {
+        title = 'Ajukan Payment Voucher';
+        cta = 'Ajukan';
+      } else if (approved) {
+        title = 'Terbitkan Payment Voucher';
+        cta = 'Terbitkan';
+      }
       add({
         key: `pv-${v._id}`,
-        title: 'Catat pembayaran',
+        title,
         subtitle: `${v.transactionNumber} · ${vendor(v)}`,
-        cta: 'Bayar',
+        cta,
         target: open('purchasePayment', v),
-        since: v.transactionDate,
-        limit: SLA_DAYS.pay,
+        since: v.submittedAt || v.transactionDate,
+        limit: payable ? SLA_DAYS.pay : SLA_DAYS.pv,
       });
     }
   });

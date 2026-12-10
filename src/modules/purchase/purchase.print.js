@@ -25,6 +25,8 @@ const { BILL_DISPLAY_STATUS_LABEL } = require('../purchaseBill/purchaseBill.cons
 const { billRemaining, displayStatusOf } = require('../purchaseBill/purchaseBill.calc');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
+const { JournalTransaction } = require('../journal/journal.model');
+const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
 const { sourceStageOfBill } = require('../purchasePayment/paymentRequest.vouchers');
 
@@ -100,9 +102,9 @@ const fileNames = (attachments) =>
   (attachments || []).map((a) => (a && typeof a === 'object' ? a.fileName : '')).filter(Boolean);
 
 /** Render a document built with `purchase.pdfLayout`: A4, its margins, and the page footer. */
-const renderLayoutPdf = async (html, number) => {
+const renderLayoutPdf = async (html, number, options = {}) => {
   try {
-    return await htmlToPdf(html, { margin: PAGE_MARGIN, footerTemplate: pageFooter(number) });
+    return await htmlToPdf(html, { margin: PAGE_MARGIN, footerTemplate: pageFooter(number), ...options });
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
   }
@@ -319,6 +321,37 @@ const printPaymentRequest = async (requestId, site, actor) => {
   const paymentRequestService = require('../purchasePayment/paymentRequest.service');
   const doc = await paymentRequestService.getPaymentRequestById(requestId, site);
   const [view, company] = await Promise.all([paymentRequestService.toView(doc, actor, site), companyOf(site)]);
+  const transferIds = (view.fundingTransferRefs || []).map((row) => row.journal);
+  if (transferIds.length) {
+    const transfers = await JournalTransaction.find({ _id: { $in: transferIds }, site })
+      .setOptions({ autopopulate: false })
+      .select('_id transactionDetail')
+      .lean();
+    const journalOf = new Map(transfers.map((row) => [String(row._id), row]));
+    const details = await JournalTransactionDetail.find({
+      _id: { $in: transfers.flatMap((row) => row.transactionDetail || []) },
+      site,
+      credit: { $gt: 0 },
+    })
+      .setOptions({ autopopulate: false })
+      .select('_id account')
+      .lean();
+    const detailOf = new Map(details.map((row) => [String(row._id), row]));
+    const sourceIds = details.map((row) => row.account).filter(Boolean);
+    const accounts = await Account.find({ _id: { $in: sourceIds }, site })
+      .setOptions({ autopopulate: false })
+      .select('_id accountNumber name')
+      .lean();
+    const accountOf = new Map(accounts.map((row) => [String(row._id), row]));
+    view.fundingTransferRefs = view.fundingTransferRefs.map((row) => {
+      const journal = journalOf.get(String(row.journal));
+      const sourceLine = ((journal && journal.transactionDetail) || [])
+        .map((id) => detailOf.get(String(id)))
+        .find((line) => line && String(line.account) !== String(doc.depositAccount));
+      const source = sourceLine && accountOf.get(String(sourceLine.account));
+      return { ...row, sourceAccount: source ? `${source.accountNumber} · ${source.name}` : null };
+    });
+  }
   const approval = lastApproval(doc);
   const users = await usersOf([doc.createdBy, approval && approval.by, ...approvalActorIds(doc)]);
   const vendor = doc.vendor && typeof doc.vendor === 'object' ? doc.vendor : {};
@@ -350,7 +383,7 @@ const printPaymentRequest = async (requestId, site, actor) => {
     files: fileNames(doc.attachments),
     precision: await settingService.getDecimalPrecision(site),
   });
-  const buffer = await renderLayoutPdf(html, doc.transactionNumber);
+  const buffer = await renderLayoutPdf(html, doc.transactionNumber, { landscape: true });
   return { buffer, filename: `payment-request-${fileSafe(doc.transactionNumber)}.pdf` };
 };
 
@@ -503,7 +536,7 @@ const printPurchasePayment = async (paymentId, site) => {
       amount: item.amount,
     };
   });
-  const [company, destinationAccount, approvalRequests] = await Promise.all([
+  const [company, destinationAccount, approvalRequests, journalRef] = await Promise.all([
     companyOf(site),
     payment.depositAccount
       ? Account.findOne({ _id: payment.depositAccount, site })
@@ -513,33 +546,46 @@ const printPurchasePayment = async (paymentId, site) => {
       : null,
     PurchasePaymentRequest.find({ _id: { $in: payment.paymentRequests }, site })
       .setOptions({ autopopulate: false })
-      .select('approvals approvalPlan')
+      .select('transactionNumber approvals approvalPlan')
       .lean(),
+    payment.journalTransaction
+      ? JournalTransaction.findOne({ _id: payment.journalTransaction, site })
+          .setOptions({ autopopulate: false })
+          .select('transactionNumber')
+          .lean()
+      : null,
   ]);
-  const approverIds = approvalRequests.flatMap((request) => (request.approvals || []).map((entry) => entry.by));
-  const users = await usersOf([payment.createdBy, payment.paidBy, ...approverIds]);
-  const approvers = approvalRequests
-    .map((request) => {
-      const approval = lastApproval(request);
-      const approver = approval && pick(users, approval.by);
-      return approver ? { ...approver, title: approval.title } : null;
-    })
-    .filter(Boolean);
+  const users = await usersOf([payment.createdBy, payment.issuedBy, ...approvalActorIds(payment)]);
+  const issuer = pick(users, payment.issuedBy || payment.createdBy);
+  const signatures = await withSignatureQrs(
+    payment.transactionNumber,
+    [
+      {
+        caption: 'Diterbitkan oleh',
+        action: 'Diterbitkan',
+        name: issuer && issuer.name,
+        title: issuer && issuer.title,
+        at: payment.issuedAt || (!payment.approvalRequired && payment.createdAt),
+      },
+      ...approvalSlots(payment, users),
+    ],
+    { logo: company.logo, document: { model: 'PurchasePayment', id: String(payment._id) } }
+  );
   const vendor = payment.vendor && typeof payment.vendor === 'object' ? payment.vendor : {};
   const html = buildPaymentVoucherHtml({
-    payment: payment.toObject(),
+    payment: { ...payment.toObject(), paymentRequestNumbers: approvalRequests.map((request) => request.transactionNumber) },
     company,
     vendor,
     rows,
     destinationAccount,
     vendorBankAccounts: vendor.bankAccounts || [],
-    createdBy: pick(users, payment.createdBy),
-    approvedBy: approvers,
-    paidBy: pick(users, payment.paidBy),
+    signatures,
+    journalRef,
+    proofFiles: fileNames(payment.attachments),
     precision: await settingService.getDecimalPrecision(site),
   });
   return {
-    buffer: await renderLayoutPdf(html, payment.transactionNumber),
+    buffer: await renderLayoutPdf(html, payment.transactionNumber, { landscape: true }),
     filename: `payment-voucher-${fileSafe(payment.transactionNumber)}.pdf`,
   };
 };

@@ -138,6 +138,7 @@ const noPurchaseApprovals = [
   { menuId: MENU.PURCHASE_APPROVAL_BAPP },
   { menuId: MENU.PURCHASE_APPROVAL_PRICE },
   { menuId: MENU.PURCHASE_APPROVAL_PAY },
+  { menuId: MENU.PURCHASE_APPROVAL_PV },
   { menuId: MENU.PURCHASE_ADVANCE_CANCEL_APPROVAL },
 ];
 
@@ -198,7 +199,7 @@ const dataPermission = [
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.PURCHASE_FPPBJ_VERIFY, delete: tr },
       { menuId: MENU.PURCHASE_RECEIPT, read: tr },
-      { menuId: MENU.PURCHASE_PAYMENT, read: tr },
+      { menuId: MENU.PURCHASE_PAYMENT, create: tr, read: tr, update: tr },
       { menuId: MENU.PURCHASE_ADVANCE_CANCEL, delete: tr },
       ...noPurchaseApprovals,
       // expenses: records, pays and voids them, and reads the report; approving is given by the approval rule

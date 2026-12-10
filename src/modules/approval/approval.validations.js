@@ -18,7 +18,9 @@ module.exports.updateApprovalRule = {
       .valid(...Object.keys(APPROVAL_STEPS))
       .required(),
   }),
-  body: Joi.object().keys({ levels: Joi.array().items(level).min(1).max(5).required() }),
+  body: Joi.object()
+    .keys({ levels: Joi.array().items(level).min(1).max(5), enabled: Joi.boolean() })
+    .or('levels', 'enabled'),
 };
 
 module.exports.getApprovalRules = {

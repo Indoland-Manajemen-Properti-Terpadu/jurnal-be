@@ -1,8 +1,9 @@
 const L = require('../purchase/purchase.pdfLayout');
 const { PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
-const { terbilang } = require('../../utils/terbilang');
 
-/** HTML of a payment request (DP or settlement) as a document for approval and payment. */
+const text = (value) => L.escapeHtml(value == null || value === '' ? '-' : value);
+
+/** Two-page A4 landscape payment request, matching the Finance prototype. */
 const buildPaymentRequestHtml = ({
   request,
   company = {},
@@ -10,114 +11,130 @@ const buildPaymentRequestHtml = ({
   purchaseOrderRef,
   itemRefs = [],
   vendorBankAccounts = [],
-  createdBy,
-  approvedBy,
-  signatures,
-  files = [],
+  signatures = [],
   precision = 2,
 }) => {
   const money = L.moneyOf(precision);
-  const isAdvance = request.kind === PAYMENT_REQUEST_KIND.DP;
-  const banksByVendor = new Map(vendorBankAccounts.map((row) => [String(row.vendor), row]));
-  const orderNumbers = [
-    ...new Set(
-      itemRefs.flatMap((ref) => (ref.purchaseOrderRefs || []).map((order) => order.transactionNumber)).filter(Boolean)
-    ),
-  ];
-  let orderLabel = '';
-  if (orderNumbers.length === 1) [orderLabel] = orderNumbers;
-  if (orderNumbers.length > 1) orderLabel = 'Beberapa pesanan';
-  const requestRows = isAdvance
-    ? `<tr><td class="no">1</td><td>Uang muka ${L.escapeHtml(
-        (purchaseOrderRef && purchaseOrderRef.transactionNumber) || '-'
-      )}</td><td>${L.escapeHtml((purchaseOrderRef && purchaseOrderRef.transactionNumber) || '-')}</td><td>${L.escapeHtml(
-        L.longDate(request.transactionDate)
-      )}</td><td class="r">${L.escapeHtml(money(request.amount))}</td></tr>`
-    : (request.items || [])
-        .map((item, index) => {
-          const ref = itemRefs[index] || {};
-          const bill = ref.bill || {};
-          const vendorRef = banksByVendor.get(String(ref.vendor || item.vendor || ''));
-          const vendorName = vendorRef && vendorRef.vendorName;
-          const stage = ref.sourceStage === 'ADVANCE' ? 'Faktur DP' : 'Faktur';
-          return `<tr><td class="no">${index + 1}</td><td><div class="name">${L.escapeHtml(
-            `${stage} ${bill.transactionNumber || '-'}`
-          )}</div>
-            <div class="spec">Invoice vendor ${L.escapeHtml(bill.vendorInvoiceNumber || '-')} · ${L.escapeHtml(
-            vendorName || vendor.displayName || '-'
-          )}</div></td>
-            <td>${L.escapeHtml(
-              (ref.purchaseOrderRefs || [])
-                .map((order) => order.transactionNumber)
-                .filter(Boolean)
-                .join(', ') || '-'
-            )}</td><td>${L.escapeHtml(L.longDate(request.transactionDate))}</td><td class="r">${L.escapeHtml(
-            money(item.amount)
-          )}</td></tr>`;
-        })
-        .join('');
-  const bankRows = vendorBankAccounts.flatMap((row) => {
-    const accounts = row.bankAccounts || [];
-    if (!accounts.length) return [[row.vendorName || 'Vendor', 'Rekening belum dicatat']];
-    return accounts.map((bank) => [
-      row.vendorName || 'Vendor',
-      [bank.bankName, bank.accountNumber, bank.accountHolder && `a.n. ${bank.accountHolder}`].filter(Boolean).join(' · '),
-    ]);
-  });
-  const sourceTitle = isAdvance
-    ? `Uang muka · ${purchaseOrderRef && purchaseOrderRef.transactionNumber ? purchaseOrderRef.transactionNumber : '-'}`
-    : `${(request.items || []).length} faktur dipilih`;
-
+  const advance = request.kind === PAYMENT_REQUEST_KIND.DP;
+  const transfers = request.fundingTransferRefs || [];
+  const transferAmount = transfers.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+  const account = request.funding && request.funding.account;
+  const snapshot = request.fundingBalanceAtSubmit;
+  const hasSnapshot = snapshot != null;
+  const balance = hasSnapshot ? snapshot : request.funding && request.funding.balance;
+  const vendorRow = (id) => vendorBankAccounts.find((row) => String(row.vendor) === String(id)) || {};
+  const rows = advance
+    ? [
+        {
+          name: vendor.companyName || vendor.displayName,
+          bank: (vendorRow(request.vendor).bankAccounts ||
+            (vendorBankAccounts[0] && vendorBankAccounts[0].bankAccounts) ||
+            [])[0],
+          expense: 'Uang muka',
+          bill: purchaseOrderRef && purchaseOrderRef.transactionNumber,
+          amount: request.amount,
+        },
+      ]
+    : (request.items || []).map((item, index) => {
+        const ref = itemRefs[index] || {};
+        const row = vendorRow(ref.vendor || item.vendor);
+        const bill = ref.bill || {};
+        return {
+          name: row.vendorName || vendor.companyName || vendor.displayName,
+          bank: (row.bankAccounts || [])[0],
+          expense: ref.sourceStage === 'ADVANCE' ? 'Faktur uang muka' : 'Pelunasan faktur',
+          bill: [
+            bill.transactionNumber || bill.vendorInvoiceNumber,
+            (ref.purchaseOrderRefs || [])
+              .map((order) => order.transactionNumber)
+              .filter(Boolean)
+              .join(', '),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          amount: item.amount,
+        };
+      });
+  const tableRows = rows
+    .map(
+      (row, index) => `<tr><td class="no">${index + 1}</td>
+    <td>${text(row.name)}</td><td>${text(row.bank && row.bank.accountNumber)}</td>
+    <td>${text(row.expense)}</td><td>${text(row.bill)}</td><td class="r">${text(money(row.amount))}</td></tr>`
+    )
+    .join('');
+  const transferInfo = transfers.length
+    ? `<div class="funding-block">
+    <div class="cap">ACCOUNT IN · PEMINDAHBUKUAN</div>
+    <div class="funding-pair"><span>Total dana masuk</span><b>${text(money(transferAmount))}</b></div>
+    ${transfers
+      .map(
+        (row) => `<div class="funding-pair"><span>${text(
+          row.sourceAccountNumber
+            ? `${row.sourceAccountNumber} · ${row.sourceAccountName || ''}`
+            : row.sourceAccount || 'Transfer'
+        )} · Jurnal ${text(row.transactionNumber || row.journal)}</span>
+      <b>${text(money(row.amount))}</b></div>${
+          row.sourceBalanceAtSubmit == null
+            ? ''
+            : `<div class="funding-pair"><span>Saldo rekening asal saat pengajuan</span><b>${text(
+                money(row.sourceBalanceAtSubmit)
+              )}</b></div>`
+        }`
+      )
+      .join('')}
+    ${
+      hasSnapshot
+        ? `<div class="funding-pair"><span>Estimasi saldo sebelum transfer terkait</span><b>${text(
+            money(balance - transferAmount)
+          )}</b></div>`
+        : ''
+    }
+  </div>`
+    : '';
   return L.page(`
-  ${L.watermark(L.inactiveWatermark(request.status))}
-  ${L.head({
-    company,
-    companyLines: [company.address, 'Permintaan pembayaran vendor'].filter(Boolean),
-    title: 'PAYMENT REQUEST',
-    number: request.transactionNumber,
-  })}
-  ${L.metaBox([
-    { label: 'Jenis pembayaran', value: isAdvance ? 'Uang muka' : 'Pelunasan faktur' },
-    { label: 'Tanggal pengajuan', value: L.longDate(request.transactionDate) },
-    {
-      label: 'Jadwal bayar',
-      value: request.paymentSchedule ? L.longDate(request.paymentSchedule) : '',
-      empty: 'Belum dicatat',
-    },
-    {
-      label: 'Pesanan',
-      value: (purchaseOrderRef && purchaseOrderRef.transactionNumber) || orderLabel,
-      empty: 'Tanpa pesanan',
-    },
-  ])}
-  ${L.cards(
-    L.card({
-      caption: 'Dibayarkan kepada',
-      title: vendor.companyName || vendor.displayName,
-      rows: [...bankRows, ['NPWP', vendor.npwp]],
-    }),
-    L.card({
-      caption: 'Dasar pembayaran',
-      title: sourceTitle,
-      rows: [
-        ['Catatan', request.memo],
-        ['Berkas', files.length ? files.join(', ') : 'Tidak ada'],
-      ],
-    })
-  )}
-  <table><thead><tr><th class="no">No</th><th>Uraian</th><th>Pesanan</th><th>Tanggal</th><th class="r">Jumlah dibayar</th></tr></thead>
-    <tbody>${requestRows || '<tr><td colspan="5">Tidak ada rincian.</td></tr>'}</tbody>
-  </table>
-  <div class="bottom"><div><div class="cap">Terbilang</div><div class="words">${L.escapeHtml(
-    terbilang(Math.round(request.amount || 0))
-  )}</div></div><div>${L.grand('Total dibayar', money(request.amount))}</div></div>
-  ${L.signatures(
-    signatures || [
-      { caption: 'Diajukan oleh', name: createdBy && createdBy.name, title: createdBy && createdBy.title },
-      { caption: 'Disetujui oleh', name: approvedBy && approvedBy.name, title: approvedBy && approvedBy.title },
-    ],
-    { compact: true }
-  )}
+    <style>
+      .brand-info { max-width: 225mm; }
+      .pr-first { min-height: 175mm; break-after: page; }
+      .pr-second { min-height: 175mm; display: flex; flex-direction: column; }
+      .pr-first table { margin-top: 7mm; }
+      .pr-first th:nth-child(2) { width: 25%; }
+      .pr-first th:nth-child(4) { width: 19%; }
+      .pr-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm; margin-top: 8mm; }
+      .pr-total { padding: 6mm; color: white; background: #123c86; border-radius: 3mm; font-size: 16px; font-weight: bold; }
+      .pr-total small { display: block; font-size: 10px; font-weight: normal; margin-bottom: 3mm; }
+      .funding-block { border: 1px solid #d9e2ec; border-radius: 3mm; padding: 5mm; margin-bottom: 5mm; }
+      .funding-pair { display: flex; justify-content: space-between; gap: 5mm; padding-top: 2mm; }
+      .pr-signatures { margin-top: auto; }
+    </style>
+    ${L.watermark(L.inactiveWatermark(request.status))}
+    <section class="pr-first">
+      ${L.head({ company, title: 'PAYMENT REQUEST', number: request.transactionNumber })}
+      ${L.metaBox([
+        { label: 'Jenis', value: advance ? 'Uang muka' : 'Pelunasan faktur' },
+        { label: 'Tanggal pengajuan', value: L.longDate(request.transactionDate) },
+        { label: 'Jadwal pembayaran', value: request.paymentSchedule && L.longDate(request.paymentSchedule) },
+        { label: 'Sumber pembayaran', value: account && `${account.accountNumber} · ${account.name}` },
+      ])}
+      <table><thead><tr><th class="no">No</th><th>Kontak</th><th>No. Rekening</th>
+        <th>Biaya / Keperluan</th><th>Faktur / Pesanan</th><th class="r">Jumlah</th></tr></thead>
+        <tbody>${tableRows || '<tr><td colspan="6">Belum ada rincian.</td></tr>'}</tbody>
+      </table>
+      ${request.memo ? L.note(request.memo) : ''}
+    </section>
+    <section class="pr-second">
+      <div class="cap">RINGKASAN DANA DAN TRANSFER</div>
+      <div class="pr-summary">
+        <div class="pr-total"><small>TOTAL PEMBAYARAN</small>${text(money(request.amount))}</div>
+        <div>${transferInfo}<div class="funding-block">
+          <div class="cap">ACCOUNT OUT · ${text(account && `${account.accountNumber} ${account.name}`)}</div>
+          <div class="funding-pair"><span>${hasSnapshot ? 'Saldo saat pengajuan' : 'Saldo saat dicetak'}</span>
+            <b>${balance == null ? '-' : text(money(balance))}</b></div>
+          <div class="funding-pair"><span>Proyeksi saldo setelah pembayaran</span>
+            <b>${balance == null ? '-' : text(money(balance - request.amount))}</b></div>
+        </div></div>
+      </div>
+      <div class="pr-signatures">${L.signatures(signatures)}</div>
+    </section>
   `);
 };
 

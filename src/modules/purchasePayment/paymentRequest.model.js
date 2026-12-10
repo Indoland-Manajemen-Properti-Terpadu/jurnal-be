@@ -38,10 +38,15 @@ const paymentRequestSchema = mongoose.Schema(
     // Planned transfer date and the ledger cash/bank account chosen by the requester.
     paymentSchedule: { type: Date, default: null },
     depositAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    // Ledger balance when the PR was submitted, for an auditable PDF summary.
+    fundingBalanceAtSubmit: { type: Number, default: null },
     fundingTransfers: [
       {
         journal: { type: mongoose.Schema.Types.ObjectId, ref: 'JournalTransaction', autopopulate: false },
         amount: { type: Number, min: 0 },
+        sourceAccountNumber: { type: String },
+        sourceAccountName: { type: String },
+        sourceBalanceAtSubmit: { type: Number },
       },
     ],
     // a down payment: the asset account it is posted to when paid, and how much of it bills have used

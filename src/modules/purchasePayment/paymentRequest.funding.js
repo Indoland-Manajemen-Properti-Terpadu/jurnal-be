@@ -81,10 +81,14 @@ const resolveFundingTransfers = async (journalIds = [], sourceAccount, site, ses
       .select('_id account debit credit')
       .session(session)
       .lean(),
-    Account.find({ site, isBankAndCash: true }).setOptions({ autopopulate: false }).select('_id').session(session).lean(),
+    Account.find({ site, isBankAndCash: true })
+      .setOptions({ autopopulate: false })
+      .select('_id accountNumber name amount')
+      .session(session)
+      .lean(),
   ]);
   const detailOf = new Map(details.map((detail) => [idOf(detail), detail]));
-  const bankIds = new Set(banks.map(idOf));
+  const bankOf = new Map(banks.map((bank) => [idOf(bank), bank]));
   return ids.map((journalId) => {
     const journal = journals.find((candidate) => idOf(candidate) === journalId);
     const lines = journal.transactionDetail.map((detailId) => detailOf.get(idOf(detailId))).filter(Boolean);
@@ -92,20 +96,24 @@ const resolveFundingTransfers = async (journalIds = [], sourceAccount, site, ses
       (sum, line) => (idOf(line.account) === idOf(sourceAccount) ? sum + (line.debit || 0) - (line.credit || 0) : sum),
       0
     );
-    const hasBankSource = lines.some(
-      (line) => idOf(line.account) !== idOf(sourceAccount) && bankIds.has(idOf(line.account)) && line.credit > 0
+    const sourceLine = lines.find(
+      (line) => idOf(line.account) !== idOf(sourceAccount) && bankOf.has(idOf(line.account)) && line.credit > 0
     );
-    if (amount <= 0 || !hasBankSource) {
+    if (amount <= 0 || !sourceLine) {
       throw new ApiError(
         httpStatus.BAD_REQUEST,
         `Jurnal ${journal.transactionNumber} bukan transfer masuk ke rekening terpilih`
       );
     }
+    const bankSource = bankOf.get(idOf(sourceLine.account));
     return {
       journal: journal._id,
       amount,
       transactionNumber: journal.transactionNumber,
       transactionDate: journal.transactionDate,
+      sourceAccountNumber: bankSource.accountNumber,
+      sourceAccountName: bankSource.name,
+      sourceBalanceAtSubmit: bankSource.amount,
     };
   });
 };
@@ -162,6 +170,9 @@ const getFundingView = async (request, site) => {
         transactionDate: journal?.transactionDate || null,
         status: journal?.status || null,
         amount: row.amount,
+        sourceAccountNumber: row.sourceAccountNumber || null,
+        sourceAccountName: row.sourceAccountName || null,
+        sourceBalanceAtSubmit: row.sourceBalanceAtSubmit == null ? null : row.sourceBalanceAtSubmit,
       };
     }),
   };

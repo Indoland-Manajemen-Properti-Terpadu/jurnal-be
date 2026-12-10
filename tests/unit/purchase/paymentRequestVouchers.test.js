@@ -2,6 +2,7 @@ const {
   pendingLines,
   vendorsOf,
   voucherIdsOf,
+  withoutVoucher,
   statusFromVouchers,
   vendorTotalsOf,
   sourceStageOfBill,
@@ -84,6 +85,19 @@ describe('source stage of settlement bills', () => {
 });
 
 describe('status from the vouchers', () => {
+  test('rejecting one vendor PV frees only its lines for a replacement PV', () => {
+    const request = multi();
+    request.items = request.items.map((item) => ({ ...item, voucher: item.vendor === 'A' ? 'v1' : 'v2' }));
+    request.paymentVouchers = ['v1', 'v2'];
+    request.paymentVoucher = 'v1';
+    const released = withoutVoucher(request, 'v1');
+    expect(released.items.map((item) => item.voucher)).toEqual([null, null, 'v2']);
+    expect(released.paymentVouchers).toEqual(['v2']);
+    expect(released.paymentVoucher).toBe('v2');
+    expect(statusFromVouchers(released, new Map([['v2', 'PAID']]))).toBe('APPROVED');
+    expect(request.items[0].voucher).toBe('v1');
+  });
+
   test('approved while a vendor has no voucher yet', () => {
     const request = multi();
     request.items[0].voucher = 'v1';

@@ -137,9 +137,9 @@ const ensureRules = async (site, overrides = {}) => {
       const levels = await defaultLevels(site, step, overrides[step.key]);
       try {
         // eslint-disable-next-line no-await-in-loop
-        await ApprovalRule.create({ site, key: step.key, levels });
+        await ApprovalRule.create({ site, key: step.key, levels, enabled: step.defaultEnabled !== false });
         // eslint-disable-next-line no-await-in-loop
-        await syncGrants(site, step, levels);
+        await syncGrants(site, step, step.defaultEnabled === false ? [] : levels);
         logger.info('Aturan approval default dibuat', { site: String(site), key: step.key });
       } catch (error) {
         // another request created it first: the unique index answers with a duplicate key
@@ -203,6 +203,7 @@ const withRoleNames = async (rule) => {
   return {
     id: idOf(rule),
     key: rule.key,
+    enabled: rule.enabled !== false,
     levels: rule.levels.map((l) => ({
       name: l.name,
       mode: l.mode,
@@ -225,16 +226,20 @@ const getApprovalRules = async (site, { feature } = {}) => {
   const rules = await ApprovalRule.find({ site, key: { $in: steps.map((s) => s.key) } }).lean();
   const byKey = new Map(rules.map((r) => [r.key, r]));
   return Promise.all(
-    steps.map(async (step) => ({
-      step: {
-        key: step.key,
-        feature: step.feature,
-        label: step.label,
-        supportsAmount: step.supportsAmount,
-        enabled: step.enabled !== false,
-      },
-      rule: await withRoleNames(byKey.get(step.key)),
-    }))
+    steps.map(async (step) => {
+      const rule = await withRoleNames(byKey.get(step.key));
+      return {
+        step: {
+          key: step.key,
+          feature: step.feature,
+          label: step.label,
+          supportsAmount: step.supportsAmount,
+          enabled: step.optional ? rule.enabled : step.enabled !== false,
+          configurable: step.optional === true,
+        },
+        rule,
+      };
+    })
   );
 };
 
@@ -304,19 +309,34 @@ const updateApprovalRule = async (site, key, body, req) => {
   const step = getStep(key);
   if (!step) throw new ApiError(httpStatus.NOT_FOUND, 'Langkah persetujuan tidak ditemukan');
   await ensureRules(site);
-  const levels = await validateLevels(site, step, body.levels);
-
-  const before = await withRoleNames(await ApprovalRule.findOne({ site, key }).lean());
+  const existing = await ApprovalRule.findOne({ site, key }).lean();
+  if (body.enabled === false && !step.optional) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Alur persetujuan ini wajib aktif');
+  }
+  const levels = body.levels ? await validateLevels(site, step, body.levels) : existing.levels;
+  const enabled = body.enabled === undefined ? existing.enabled !== false : body.enabled;
+  if (!enabled && existing.enabled !== false && step.key === 'PURCHASE_PAYMENT_VOUCHER') {
+    // An existing submission keeps its approval plan; disable only after it has been decided or voided.
+    // eslint-disable-next-line global-require
+    const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
+    if (await PurchasePayment.exists({ site, status: 'PENDING_APPROVAL' })) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        'Selesaikan atau batalkan PV yang menunggu approval sebelum menonaktifkan alur'
+      );
+    }
+  }
+  const before = await withRoleNames(existing);
 
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
     const rule = await ApprovalRule.findOneAndUpdate(
       { site, key },
-      { $set: { levels, updatedBy: req.user && req.user.id } },
+      { $set: { levels, enabled, updatedBy: req.user && req.user.id } },
       { new: true, session }
     );
-    const sync = await syncGrants(site, step, levels, session);
+    const sync = await syncGrants(site, step, enabled ? levels : [], session);
     await session.commitTransaction();
     logger.info('Aturan approval diubah', { site: String(site), key, ...sync, by: req.user && req.user.id });
 
@@ -327,8 +347,8 @@ const updateApprovalRule = async (site, key, body, req) => {
       targetType: 'ApprovalRule',
       targetId: rule.id,
       targetName: key,
-      before: { levels: before.levels },
-      after: { levels: after.levels },
+      before: { levels: before.levels, enabled: before.enabled },
+      after: { levels: after.levels, enabled: after.enabled },
     });
     return after;
   } catch (error) {
@@ -353,6 +373,7 @@ const getPlanFor = async (site, key, amount = 0) => {
   await ensureRules(site);
   if (step.enabled === false) return [];
   const rule = await withRoleNames(await ApprovalRule.findOne({ site, key }).lean());
+  if (step.optional && !rule.enabled) return [];
   const plan = buildPlan(rule.levels, step.supportsAmount ? amount : Number.POSITIVE_INFINITY);
   if (plan.length === 0) {
     throw new ApiError(
@@ -363,6 +384,16 @@ const getPlanFor = async (site, key, amount = 0) => {
   return plan;
 };
 
+/** Whether a site's optional approval step is active; mandatory steps always remain active. */
+const isEnabled = async (site, key) => {
+  const step = getStep(key);
+  if (!step) throw new ApiError(httpStatus.NOT_FOUND, 'Langkah persetujuan tidak ditemukan');
+  if (!step.optional) return step.enabled !== false;
+  await ensureRules(site);
+  const rule = await ApprovalRule.findOne({ site, key }).select('enabled').lean();
+  return rule.enabled !== false;
+};
+
 /** The rights that rules gave to a role, to show them locked in the role matrix. */
 const getGrantsOfRole = async (site, roleId) => {
   const grants = await ApprovalGrant.find({ site, role: roleId }).lean();
@@ -370,7 +401,8 @@ const getGrantsOfRole = async (site, roleId) => {
 };
 
 /** Whether a rule of the site uses the role (a role in use cannot be deleted). */
-const isRoleUsed = async (site, roleId) => !!(await ApprovalRule.exists({ site, 'levels.roles': roleId }));
+const isRoleUsed = async (site, roleId) =>
+  !!(await ApprovalRule.exists({ site, enabled: { $ne: false }, 'levels.roles': roleId }));
 
 /**
  * Add the rights from approval rules to the permissions of the user, for this request. Called after the user is
@@ -406,6 +438,7 @@ module.exports = {
   getSelectableRoles,
   updateApprovalRule,
   getPlanFor,
+  isEnabled,
   getGrantsOfRole,
   isRoleUsed,
   applyApprovalGrants,
