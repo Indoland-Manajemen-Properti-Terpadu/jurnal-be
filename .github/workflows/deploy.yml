@@ -71,4 +71,8 @@ jobs:
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             docker compose -f ${{ env.COMPOSE_FILE }} pull ${{ env.COMPOSE_SERVICES }}
             docker compose -f ${{ env.COMPOSE_FILE }} up -d --no-deps --wait --wait-timeout 180 ${{ env.COMPOSE_SERVICES }}
+            if [ "${{ env.TAG }}" = "production" ]; then
+              docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/default-employee-advance-account.js
+              docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/default-employee-advance-account.js --apply
+            fi
             echo "Deployment ${{ env.TAG }} completed"
