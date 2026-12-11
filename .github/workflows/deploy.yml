@@ -5,6 +5,11 @@ on:
     branches:
       - main-backend
       - staging
+      - dev
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -25,11 +30,18 @@ jobs:
         run: |
           if [[ "${{ github.ref_name }}" == "main-backend" ]]; then
             echo "TAG=production" >> $GITHUB_ENV
-            echo "COMPOSE_SERVICES=backend" >> $GITHUB_ENV
+            echo "DEPLOY_DIR=/opt/jurnal" >> $GITHUB_ENV
+            echo "COMPOSE_FILE=docker-compose.yml" >> $GITHUB_ENV
+          elif [[ "${{ github.ref_name }}" == "dev" ]]; then
+            echo "TAG=dev" >> $GITHUB_ENV
+            echo "DEPLOY_DIR=/opt/jurnal-nonprod/dev" >> $GITHUB_ENV
+            echo "COMPOSE_FILE=compose.json" >> $GITHUB_ENV
           else
             echo "TAG=staging" >> $GITHUB_ENV
-            echo "COMPOSE_SERVICES=backend-staging" >> $GITHUB_ENV
+            echo "DEPLOY_DIR=/opt/jurnal-nonprod/staging" >> $GITHUB_ENV
+            echo "COMPOSE_FILE=compose.json" >> $GITHUB_ENV
           fi
+          echo "COMPOSE_SERVICES=backend" >> $GITHUB_ENV
 
       - name: Log in to Container Registry
         uses: docker/login-action@v3
@@ -55,11 +67,8 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           script: |
             set -e
-            cd /opt/jurnal
+            cd ${{ env.DEPLOY_DIR }}
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-            docker compose pull ${{ env.COMPOSE_SERVICES }}
-            docker compose up -d ${{ env.COMPOSE_SERVICES }}
-            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/default-employee-advance-account.js
-            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/default-employee-advance-account.js --apply
-            docker image prune -f
-            echo "✅ Backend (${{ env.TAG }}) deployed successfully!"
+            docker compose -f ${{ env.COMPOSE_FILE }} pull ${{ env.COMPOSE_SERVICES }}
+            docker compose -f ${{ env.COMPOSE_FILE }} up -d --no-deps --wait --wait-timeout 180 ${{ env.COMPOSE_SERVICES }}
+            echo "Deployment ${{ env.TAG }} completed"
