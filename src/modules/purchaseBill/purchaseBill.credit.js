@@ -220,6 +220,9 @@ const unapplyInSession = async (bill, application, site, userId, session) => {
   }
   // eslint-disable-next-line no-param-reassign
   application.voided = true;
+  // Keep the historical settlement date when a return credit has no journal.
+  // eslint-disable-next-line no-param-reassign
+  application.voidedAt = new Date();
   // eslint-disable-next-line no-param-reassign
   bill.creditAppliedAmount = Math.max(0, round(bill.creditAppliedAmount - application.amount, 2));
   settleBill(bill, userId);

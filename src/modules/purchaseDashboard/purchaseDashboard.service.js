@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const agingReportService = require('../agingReport/agingReport.service');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD, ACCESS_ROLE_DEFAULT } = require('../../constant/roles');
 const { AccessRole } = require('../../models/roleMenus/accessRole.model');
@@ -636,6 +637,11 @@ const getSummary = async (site, actor, now = new Date()) => {
       ),
     ]);
     summary.payables = payablesSummary(bills, now, precision, names);
+    const agingReport = await agingReportService.getReport(site, 'payable', { precision });
+    summary.payables.aging = agingReport.buckets.map(({ key, label }) => ({ key, label, amount: agingReport.totals[key] }));
+    summary.payables.agingAsOf = agingReport.asOf;
+    summary.payables.agingTotal = agingReport.summary.total;
+    summary.payables.futureInvoices = agingReport.futureInvoices;
     summary.purchaseMonth = purchaseMonthSummary(monthlyBills, periods, precision);
     const creditOf = (rows) => ({
       count: sum(rows, (r) => r.count),

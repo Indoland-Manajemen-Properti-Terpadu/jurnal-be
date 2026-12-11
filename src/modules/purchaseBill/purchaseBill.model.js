@@ -175,6 +175,7 @@ const purchaseBillSchema = mongoose.Schema(
             default: null,
           },
           voided: { type: Boolean, default: false },
+          voidedAt: { type: Date },
         },
       ],
       default: [],

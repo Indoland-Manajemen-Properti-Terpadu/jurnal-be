@@ -17,6 +17,28 @@ const allEnabled = ['c', 'r', 'u', 'd'];
  */
 const data = [
   {
+    menuId: MENU.AR_AGING,
+    parentMenuId: MENU.GENLEDGER,
+    name: 'Umur Piutang',
+    description:
+      'Posisi sisa tagihan pelanggan pada tanggal tertentu, dikelompokkan menurut keterlambatan jatuh tempo dan dicocokkan dengan buku besar.',
+    actions: {
+      read: 'Melihat laporan umur piutang, rincian faktur dan jurnal selisih, mencetak, serta mengekspor PDF, Excel, dan CSV.',
+    },
+    enabled: ['r'],
+  },
+  {
+    menuId: MENU.AP_AGING,
+    parentMenuId: MENU.GENLEDGER,
+    name: 'Umur Hutang',
+    description:
+      'Posisi sisa tagihan vendor pada tanggal tertentu, dicocokkan dengan buku besar. Retensi dan barang diterima belum ditagih ditampilkan terpisah.',
+    actions: {
+      read: 'Melihat laporan umur hutang, rincian faktur dan jurnal selisih, mencetak, serta mengekspor PDF, Excel, dan CSV.',
+    },
+    enabled: ['r'],
+  },
+  {
     menuId: MENU.BUDGET,
     name: 'Anggaran',
     description:

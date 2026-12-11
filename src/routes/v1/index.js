@@ -14,6 +14,7 @@ const AccountModule = require('../../modules/account');
 const CatgoryAccountModule = require('../../modules/categoryAccount');
 const AccountingPeriodModule = require('../../modules/accountingPeriod');
 const GeneralLedgerModule = require('../../modules/generalLedger');
+const AgingReportModule = require('../../modules/agingReport');
 const BalanceSheetModule = require('../../modules/balanceSheet');
 const ProfitLossModule = require('../../modules/profitLoss');
 const TrialBalanceModule = require('../../modules/trialBalance');
@@ -147,6 +148,10 @@ const defaultRoutes = [
   {
     path: '/general-ledger',
     route: GeneralLedgerModule.routes,
+  },
+  {
+    path: '/reports',
+    route: AgingReportModule.routes,
   },
   {
     path: '/reports',

@@ -6,6 +6,7 @@ const { SaleReturn } = require('../saleReturn/saleReturn.model');
 const { SaleQuote } = require('../saleQuote/saleQuote.model');
 const { SaleOrder } = require('../saleOrder/saleOrder.model');
 const settingService = require('../setting/setting.service');
+const agingReportService = require('../agingReport/agingReport.service');
 const { buildSaleOverview } = require('./saleOverview.calc');
 
 /** Read one site's documents and build the sales overview at its configured money precision. */
@@ -52,7 +53,14 @@ const getSaleOverview = async (site, asOf = new Date()) => {
   const customerNames = Object.fromEntries(
     contacts.map((contact) => [String(contact._id), contact.companyName || contact.displayName])
   );
-  return buildSaleOverview({ sales, payments, returns, quotes, orders, customerNames, asOf, precision });
+  const report = await agingReportService.getReport(site, 'receivable', { precision });
+  const result = buildSaleOverview({ sales, payments, returns, quotes, orders, customerNames, asOf, precision });
+  return {
+    ...result,
+    aging: Object.fromEntries(report.buckets.map(({ key }) => [key, report.totals[key]])),
+    agingAsOf: report.asOf,
+    futureInvoices: report.futureInvoices,
+  };
 };
 
 module.exports = { getSaleOverview };

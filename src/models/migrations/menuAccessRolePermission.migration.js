@@ -60,12 +60,12 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.REC_CLERK,
     isDefault: true,
     description:
-      'Mengelola penjualan (invoice dan pembayaran), kontak, dan produk. Bisa mengajukan kasbon dan permintaan pembelian.',
+      'Mengelola penjualan (invoice dan pembayaran), laporan umur piutang, kontak, dan produk. Bisa mengajukan kasbon dan permintaan pembelian.',
   },
   {
     name: ACCESS_ROLE_DEFAULT.PAY_CLERK,
     isDefault: true,
-    description: `Menyiapkan dokumen pembelian (verifikasi permintaan, pengadaan, PO/SPK, faktur, payment request, retur), kontak, dan produk. Bisa mengajukan kasbon.
+    description: `Menyiapkan dokumen pembelian (verifikasi permintaan, pengadaan, PO/SPK, faktur, payment request, retur), laporan umur hutang, kontak, dan produk. Bisa mengajukan kasbon.
 • Tidak bisa menyetujui pengadaan, BAPP, atau payment request, tidak bisa melepas retensi, dan tidak bisa membatalkan dokumen pembelian`,
   },
   {
@@ -99,7 +99,7 @@ const dataAccessRole = [
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
     description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
-• Default menyetujui pengadaan, perubahan harga PO/SPK, pembatalan DP, BAPP, dan payment request pembelian (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang
+• Default menyetujui pengadaan, perubahan harga PO/SPK, pembatalan DP, BAPP, dan payment request pembelian (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang termasuk laporan umur per tanggal
 • Default menyetujui biaya sebelum dibukukan (diatur di Pengaturan > Alur Persetujuan) dan melihat laporan biaya
 • Bisa mengajukan kasbon dan permintaan pembelian`,
   },
@@ -240,6 +240,7 @@ const dataPermission = [
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
+      { menuId: MENU.AR_AGING, read: tr },
       advanceRequester,
       purchaseRequester,
     ])
@@ -261,6 +262,7 @@ const dataPermission = [
       { menuId: MENU.STOCK_OPNAME_REVIEW },
       { menuId: MENU.STOCK_OPNAME_APPROVAL },
       ...noPurchaseApprovals,
+      { menuId: MENU.AP_AGING, read: tr },
       advanceRequester,
       purchaseRequester,
     ])
@@ -328,6 +330,8 @@ const dataPermission = [
       { menuId: MENU.PURCHASE, read: tr },
       { menuId: MENU.PURCHASE_REPORT, read: tr },
       { menuId: MENU.SALES_REPORT, read: tr },
+      { menuId: MENU.AR_AGING, read: tr },
+      { menuId: MENU.AP_AGING, read: tr },
       { menuId: MENU.SALES_OVERVIEW, read: tr },
       // reads the expense report; approving expenses is given by the approval rule
       { menuId: MENU.EXPENSE_REPORT, read: tr },

@@ -14,6 +14,7 @@ const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { AccountMapping } = require('../setting/setting.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const settingService = require('../setting/setting.service');
+const agingReportService = require('../agingReport/agingReport.service');
 const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
 const {
@@ -815,7 +816,7 @@ const getOverview = async (site, { asOf } = {}) => {
   const todayBounds = dateBounds();
   const reconciliationBounds = dateBounds(asOf);
   const precision = await settingService.getDecimalPrecision(site);
-  const [summaryRows, creditRows, reconciliation, futureInvoiceRows] = await Promise.all([
+  const [summaryRows, creditRows, reconciliation, futureInvoiceRows, agingReport] = await Promise.all([
     Sale.aggregate([
       { $match: openInvoiceMatch(site) },
       ...customerSummaryStages(todayBounds),
@@ -849,6 +850,7 @@ const getOverview = async (site, { asOf } = {}) => {
       { $match: { ...openInvoiceMatch(site), transactionDate: { $gt: reconciliationBounds.end } } },
       { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$remainingAmount' } } },
     ]),
+    agingReportService.getReport(site, 'receivable', { precision }),
   ]);
 
   const source = aggregateTotal(summaryRows);
@@ -858,7 +860,13 @@ const getOverview = async (site, { asOf } = {}) => {
   const forwardAdjustment = round(reconciliation.invoiceBalance - currentInvoiceBalance);
   const futureInvoiceAmount = round(futureInvoiceRows[0]?.amount);
   const aging = Object.fromEntries(
-    RECEIVABLE_BUCKETS.map(({ key }) => [key, { amount: round(source[`${key}Amount`]), count: source[`${key}Count`] || 0 }])
+    RECEIVABLE_BUCKETS.map(({ key }) => [
+      key,
+      {
+        amount: agingReport.totals[key],
+        count: agingReport.invoices.filter((invoice) => invoice.agingBucket === key).length,
+      },
+    ])
   );
   return {
     asOf: todayBounds.asOf,
@@ -867,8 +875,8 @@ const getOverview = async (site, { asOf } = {}) => {
       total: { amount: currentInvoiceBalance, count: source.invoiceCount || 0 },
       customerCount: source.customerCount || 0,
       overdue: {
-        amount: round(source.overdueAmount),
-        count: source.overdueCount || 0,
+        amount: agingReport.summary.overdue.amount,
+        count: agingReport.summary.overdue.count,
         oldestDays: source.maxDaysOverdue || 0,
       },
       dueInSevenDays: {
@@ -881,6 +889,8 @@ const getOverview = async (site, { asOf } = {}) => {
       },
     },
     aging,
+    agingAsOf: agingReport.asOf,
+    futureInvoices: agingReport.futureInvoices,
     reconciliation: {
       ...reconciliation,
       forward: {

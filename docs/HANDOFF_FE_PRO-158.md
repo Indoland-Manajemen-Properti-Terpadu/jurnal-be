@@ -1,0 +1,89 @@
+# Handoff FE — PRO-158: Umur Piutang dan Umur Hutang
+
+Tanggal: 11 Desember 2026. Tiket: https://proapps1.atlassian.net/browse/PRO-158.
+Backend disiapkan pada branch utama `main-backend`. Implementasi ini adalah kontrak BE dan export server; pemasangan halaman FE serta UAT deployment tetap dikerjakan oleh pemilik masing-masing FE.
+
+## Dua penerima yang berbeda
+
+| Penerima | Aplikasi | Pekerjaan integrasi |
+| --- | --- | --- |
+| Pemilik FE pribadi | Repo lokal `/Users/user/Projects/Indoland/accounting`, Svelte | Tambahkan halaman laporan dan API client sesuai pola Svelte lokal; jangan menganggap path React prototipe tersedia di sini. |
+| Rizky Dwi Santoso | FE production yang dikelola Rizky | Integrasikan kontrak yang sama ke FE production; gunakan prototipe lampiran tiket sebagai acuan UX, sesuaikan struktur repo production. |
+
+File FE lokal yang relevan dari inspeksi: `src/lib/stores/permissions.ts`, `src/lib/components/layout/Sidebar.svelte`, `src/routes/(app)/reports/balance-sheet/+page.svelte`, dan `src/routes/(app)/purchase/reports/payables/+page.svelte`. Repo lokal belum diubah atau dipush oleh pekerjaan BE ini. Path `src/pages/LaporanKeuangan/AgingReport.jsx` dan `src/lib/aging.js` pada PDF adalah acuan prototipe React, bukan bukti struktur FE production.
+
+## Endpoint
+
+Base path `/v1/reports`:
+
+| Laporan | GET JSON | Permission read |
+| --- | --- | --- |
+| Umur Piutang | `/receivable-aging` | `JP-GL-AR-AGING` |
+| Umur Hutang | `/payable-aging` | `JP-GL-AP-AGING` |
+
+Tambahkan suffix `/export/pdf`, `/export/xlsx`, `/export/csv`, atau `/print` pada masing-masing endpoint. Download memakai `Content-Disposition: attachment`; print mengembalikan PDF inline. Ambil sebagai blob dengan bearer yang sama; `window.open` tanpa bearer tidak cukup. Backend menyediakan PDF A4 landscape (ringkasan dan lampiran per faktur), Excel dua sheet, CSV datar per faktur.
+
+Auth dan site mengikuti user login. Token `x-api-token` eksternal tidak diperluas. Untuk kedua FE, batasi menu, halaman, fetch dan tombol dengan `$can(menuId, 'read')` atau ekuivalen permission store production. Hak baru sudah ada di katalog Roles dengan deskripsi bahasa Indonesia. Default: Super Admin dan Accountant kedua laporan, Receivable Clerk piutang, Payable Clerk hutang, Chief Finance kedua laporan. Role custom perlu diberi read oleh admin. Jalankan seed/migrasi menu melalui alur deployment biasa, lalu refresh permissions/login; jangan menambah bypass permission.
+
+Query (semua opsional):
+
+| Parameter | Nilai |
+| --- | --- |
+| `asOf` | `YYYY-MM-DD`, default hari ini Asia/Jakarta, tidak boleh masa depan |
+| `groupBy` | `party` (default), `invoice`, `unit` (piutang saja) |
+| `search` | Pencarian literal nama/kode kontak atau nomor faktur, maksimal 200 karakter |
+| `partyId` | ID kontak untuk menyaring pelanggan/vendor |
+
+Contoh: `GET /v1/reports/receivable-aging?asOf=2026-09-30&groupBy=party`.
+400: filter/tanggal tidak valid atau volume melewati batas aman; 401: belum login; 403: tidak punya read. Jangan menyajikan 403 sebagai data kosong.
+
+## Membaca respons
+
+Envelope `{ code: 200, message, data }`. Semua angka uang mengikuti `data.precision` (0–4). Gunakan total dari server; jangan menjumlahkan invoice yang sudah dibulatkan di FE.
+
+- `kind`, `asOf`, `precision`, `groupBy`, `buckets`: metadata laporan.
+- `summary.total`, `summary.invoiceCount`, `summary.partyCount`, `summary.overdue.{amount,count}`, `summary.over90.{amount,count,percent}`: empat kartu dan jumlah faktur.
+- `rows[]`: `{id,name,party,invoiceCount,current,days1to30,days31to60,days61to90,over90,total,invoices[]}`. Sudah diurut total menurun.
+- `invoices[]`: daftar datar hasil filter. Tiap invoice memuat `id`, `documentType` (`sale`, `purchaseBill`, `expense`), `transactionNumber`, `referenceNumber`, `transactionDate`, `dueDate`, `party`, `unit`, `daysPastDue`, `agingBucket`, `originalAmount`, `paidAmount`, `returnedAmount`, `creditAppliedAmount`, `remainingAmount`.
+- `totals` dan `percentages`: lima kolom umur + `total`; percentages dalam skala 0–100. Total nol menghasilkan 0%, bukan NaN.
+- `reconciliation`: `scope='site'`, `invoiceBalance`, `ledgerBalance`, `difference=invoiceBalance-ledgerBalance`, `status=MATCHED|DIFFERENCE`, `accounts[]`, `journals[]`, `ledgerUrl`.
+- `outsideAging[]` pada hutang: retensi dan barang diterima belum ditagih, terpisah dari totals/aging. Retensi yang sudah dilepas ke akun hutang dagang mengikuti faktur pelepasan retensi.
+- `futureInvoices.{count,amount,message}`: faktur setelah tanggal laporan yang belum masuk umur; total meja kerja saat ini dapat tetap mencakupnya.
+- `warnings[]`: informasi kualitas data legacy; tampilkan. Selisih buku besar dan peringatan jangan ditutupi atau diubah menjadi cocok.
+
+Kelompok BE sudah dipakai bersama laporan, kartu umur Piutang Usaha, ringkasan penjualan, dan ringkasan pembelian. Kunci prototipe `d30/d60/d90/old` dipetakan menjadi `days1to30/days31to60/days61to90/over90`. Hari jatuh tempo masih `current`. Tidak perlu rumus umur kedua di FE.
+
+`reconciliation` selalu seluruh site, sedangkan summary, rows dan totals mengikuti search/partyId. Tulis label “Cek buku besar seluruh site”; jangan membandingkan total hasil pencarian dengan saldo penuh. `journals` berisi jurnal di luar dokumen yang berhasil diidentifikasi, dengan URL API detail. Daftar itu tidak otomatis membuktikan semua selisih hanya jurnal manual; kredit tersisa, legacy yang tidak lengkap, dan posting historis juga dapat menyisakan perbedaan. `ledgerUrl` membuka buku besar pada hari laporan, dengan saldo awal kumulatifnya. Tautan detail jurnal/buku besar tetap memerlukan hak General Ledger; hide/disable link jika user tidak memilikinya.
+
+Unit hanya tersedia dari kontak bertipe `Unit`; pelanggan tanpa data unit masuk “Tanpa unit”. Belum ada relasi tower/unit terpisah pada pelanggan di schema BE. Jangan mengarang tower/unit dari nama.
+
+## Checklist implementasi kedua FE
+
+1. Daftarkan dua laporan di Pusat Laporan Keuangan dan pencarian katalog. Tambahkan permission ke store FE dan guard masing-masing halaman, bukan memakai permission Neraca.
+2. Buat filter satu tanggal Jakarta (jangan `toISOString().slice(0,10)` untuk hari lokal), kelompok, pencarian, serta empat kartu. Batasi date picker sampai hari ini.
+3. Render matrix, baris Total dan % dari total. Gunakan `rows[].invoices` untuk expand; link invoice berdasarkan `documentType`, kontak berdasarkan `party.id`.
+4. Positif format sesuai precision site, negatif dalam kurung/merah, nol sebagai “-”. Angka rata kanan. Tabel ponsel horizontal scroll dengan kolom nama sticky.
+5. Render status rekonsiliasi hijau/merah dan daftar jurnal yang tersedia. Selalu tampilkan pesan jika ada warnings. AP tampilkan `outsideAging` di bawah total; tautkan retensi ke halaman Retensi bila tersedia.
+6. Tambahkan tautan “Lihat laporan” pada kartu umur meja kerja dengan `asOf=hari ini`, serta tautan balik “Tagih dari Piutang Usaha” / “Ajukan bayar dari Hutang Usaha”. Total kerja AR tetap mencakup faktur masa depan; kartu umur tidak, gunakan `futureInvoices` sebagai keterangannya.
+7. Download server memakai filter yang sama. Jangan melakukan export dari baris layar yang terpotong pagination client.
+8. Jalankan lint/build FE masing-masing, uji permission/no-permission, kosong, negatif, precision 0/4, tanggal lampau, search, expand, ponsel, PDF/Excel/CSV dan print. Cek hari ini dengan kartu umur; periksa Jan–Nov 2026 menggunakan data deployment sebelum menutup tiket.
+
+## Catatan akuntansi untuk integrator
+
+Default seed backend accounts_payable adalah **2-20200**, berbeda dari akun prototipe **2-10200**. Laporan membaca mapping site, akun yang benar-benar disimpan pada faktur/biaya dan kontak, serta akun legacy 2-10200 dan keluarga 2-10000 beserta turunannya. Retensi 2-10160 dan barang diterima belum ditagih 2-10150 dikeluarkan dari umur. Tidak ada mapping site yang diubah oleh laporan ini. Akun aktual produksi tetap harus dikonfirmasi lewat `reconciliation.accounts`, bukan diasumsikan dari prototipe.
+
+Saldo historis memakai tanggal jurnal, termasuk tanggal jurnal pembalik. Alur void BE saat ini dapat membalik pada tanggal jurnal asal, sehingga laporan mengikuti efek pembukuan yang mundur itu, bukan timestamp tombol void. AP pembayaran memakai jurnal PV, bukan tanggal PR atau waktu administrasi paidAt. Denda dan penyesuaian AR memakai jurnal bertanggal agar tidak tertarik ke masa lampau.
+
+Retur AP yang menyisakan kredit vendor tetap melekat sebagai sisa negatif di faktur sumber sampai di-refund atau dipindahkan. `returnedAmount` adalah retur net setelah refund per tanggal; `creditAppliedAmount` dapat negatif pada faktur sumber ketika kreditnya dipindah ke faktur lain, sehingga jumlah invoice tetap cocok dengan jurnal tanpa menghitung kredit dua kali.
+
+Alokasi kredit AP baru menyimpan `voidedAt`; aplikasi lama tanpa tanggal/jurnal pembatalan ditandai warning. Tidak ada migrasi massal atau perubahan saldo tersimpan. Pembacaan dokumen historis juga mencakup data soft-delete agar status saat ini tidak menghapus sejarah.
+
+## Artefak dan verifikasi
+
+- Kontrak rinci: `docs/PRO-158-AGING-API.md`.
+- Postman All Features: https://go.postman.co/collection/30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c ; folder **PRO-158 · Laporan umur piutang dan hutang** (14 request, assertion tersimpan, dua contoh sintetis). Contoh akun AP di SaaS menggunakan kode DEMO, bukan mapping internal.
+- Salinan collection: `postman/pro158-aging.postman_collection.json`; bukti ID sinkronisasi: `postman/pro158-mcp-sync.json`.
+- Contoh PDF/Excel/CSV sintetis untuk kedua laporan: `docs/examples/pro158/`. PDF dirender dan diperiksa visual, mencakup 30 invoice dan precision 4.
+- Laporan cek serta batas verifikasi: `docs/PRO-158-VERIFICATION.md`.
+
+Backend belum diverifikasi terhadap API atau data produksi. Hasil rekonsiliasi fixture tidak boleh ditulis sebagai hasil saldo site produksi. Tidak ada perubahan atau publish FE production dalam pekerjaan ini.

@@ -1,0 +1,24 @@
+const Joi = require('joi');
+const { objectId } = require('../../validations/custom.validation');
+const { reportBounds } = require('./agingReport.calc');
+
+const asOf = Joi.string().custom((value, helpers) => {
+  try {
+    reportBounds(value);
+    return value;
+  } catch (error) {
+    return helpers.message(error.message);
+  }
+});
+const fields = (unit) => ({
+  asOf,
+  groupBy: Joi.string()
+    .valid(...(unit ? ['party', 'invoice', 'unit'] : ['party', 'invoice']))
+    .default('party'),
+  search: Joi.string().trim().max(200).allow('').default(''),
+  partyId: Joi.string().custom(objectId),
+});
+module.exports = {
+  receivable: { query: Joi.object().keys(fields(true)) },
+  payable: { query: Joi.object().keys(fields(false)) },
+};

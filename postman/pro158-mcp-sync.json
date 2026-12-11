@@ -1,0 +1,134 @@
+{
+  "ticket": "PRO-158",
+  "updatedDate": "2026-12-11",
+  "delivery": "Postman MCP request-level writes; read-back verified",
+  "collection": {
+    "uid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+    "name": "All Features",
+    "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+    "folderId": "e17291c8-b2cf-4e8b-8283-6576485858a6",
+    "url": "https://go.postman.co/collection/30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c"
+  },
+  "requests": [
+    {
+      "id": "eabeb0ad-befa-4d02-a81e-f2b546b441cc",
+      "name": "PRO-158 · Umur piutang · Laporan per tanggal",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 6
+    },
+    {
+      "id": "57128bfc-41e6-4e26-ace6-131a34bf4553",
+      "name": "PRO-158 · Umur piutang · pdf",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging/export/pdf?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "0f7bf9f2-4c93-4ec2-8199-f7130bb55c2c",
+      "name": "PRO-158 · Umur piutang · xlsx",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging/export/xlsx?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "998f2405-b426-43d1-adce-376e3e9de1d5",
+      "name": "PRO-158 · Umur piutang · csv",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging/export/csv?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "8539b35d-c8e7-461e-a12e-566163034c4b",
+      "name": "PRO-158 · Umur piutang · print",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging/print?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "2079a0fb-d918-433f-b083-705ae63ac5af",
+      "name": "PRO-158 · Umur hutang · Laporan per tanggal",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/payable-aging?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 6
+    },
+    {
+      "id": "da141b90-39e0-462d-9f83-8c1b6849bcc3",
+      "name": "PRO-158 · Umur hutang · pdf",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/payable-aging/export/pdf?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "2e48087d-7043-4064-898f-fb9029fa9fc3",
+      "name": "PRO-158 · Umur hutang · xlsx",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/payable-aging/export/xlsx?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "e93c14a9-8a5e-4cf9-85f7-54c839677502",
+      "name": "PRO-158 · Umur hutang · csv",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/payable-aging/export/csv?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "72d6d05e-f063-48fb-b3c6-314d41e4a56c",
+      "name": "PRO-158 · Umur hutang · print",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/payable-aging/print?asOf=2026-09-30&groupBy=party",
+      "assertionCount": 3
+    },
+    {
+      "id": "562b594b-f793-4cc4-a27e-e45aca0a4e1b",
+      "name": "PRO-158 · Tanggal masa depan ditolak",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging?asOf=2999-12-31",
+      "assertionCount": 1
+    },
+    {
+      "id": "c48761e1-4c0a-4678-9181-342ab28d4320",
+      "name": "PRO-158 · Tanpa login ditolak",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging",
+      "assertionCount": 1
+    },
+    {
+      "id": "8c493622-6346-47ff-b5be-2dae1b7cca84",
+      "name": "PRO-158 · Kelompok unit piutang",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging?asOf=2026-09-30&groupBy=unit",
+      "assertionCount": 6
+    },
+    {
+      "id": "7b461dc1-b0fa-4149-b00c-6aad18cab25f",
+      "name": "PRO-158 · Pencarian literal dan rekonsiliasi penuh",
+      "method": "GET",
+      "url": "{{base_url}}/v1/reports/receivable-aging?asOf=2026-09-30&search=QA-NO-MATCH-PRO158",
+      "assertionCount": 6
+    }
+  ],
+  "examples": {
+    "count": 2,
+    "synthetic": true,
+    "payableCloudExampleUsesDemoAccountCodes": true
+  },
+  "verification": {
+    "focusedTestsPassed": 99,
+    "permissionRoutesChecked": 497,
+    "changedFileLint": "passed",
+    "liveApplicationRequestsExecuted": false
+  },
+  "localArtifacts": [
+    "docs/PRO-158-AGING-API.md",
+    "docs/HANDOFF_FE_PRO-158.md",
+    "docs/PRO-158-VERIFICATION.md",
+    "postman/pro158-aging.postman_collection.json"
+  ],
+  "frontend": {
+    "localRepositoryModified": false,
+    "productionOwner": "Rizky Dwi Santoso",
+    "productionIntegrationPending": true
+  }
+}
