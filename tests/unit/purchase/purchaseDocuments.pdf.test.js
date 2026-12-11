@@ -259,6 +259,7 @@ describe('payment request PDF', () => {
       purchaseOrderRef: { transactionNumber: 'PO/1' },
     });
     expect(html).toContain('TOTAL PEMBAYARAN');
+    expect(html).toContain('<title>Payment Request PR/1</title>');
     expect(html).not.toContain('ACCOUNT IN · PEMINDAHBUKUAN');
   });
 
@@ -321,7 +322,8 @@ describe('payment request PDF', () => {
 
 describe('payment voucher PDF', () => {
   test('states explicitly when no bank admin fee applies', () => {
-    const html = buildPaymentVoucherHtml({ payment: { totalAmount: 100000, adminFee: 0 } });
+    const html = buildPaymentVoucherHtml({ payment: { transactionNumber: 'PV/1', totalAmount: 100000, adminFee: 0 } });
+    expect(html).toContain('<title>Payment Voucher PV/1</title>');
     expect(html).toContain('Tanpa biaya admin bank');
     expect(html).toContain('Rp 100.000,00');
   });

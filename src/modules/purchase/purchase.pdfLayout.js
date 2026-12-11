@@ -238,8 +238,10 @@ const signatures = (people, { compact = false } = {}) =>
     .join('')}</div>`;
 
 /** The whole HTML document around the body. */
-const page = (body) => `<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><style>${STYLES}</style></head><body>
+const page = (body, title = '') => `<!doctype html>
+<html lang="id"><head><meta charset="utf-8">${
+  title ? `<title>${escapeHtml(title)}</title>` : ''
+}<style>${STYLES}</style></head><body>
 ${body}
 </body></html>`;
 

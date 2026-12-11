@@ -91,7 +91,8 @@ const buildPaymentRequestHtml = ({
     }
   </div>`
     : '';
-  return L.page(`
+  return L.page(
+    `
     <style>
       .brand-info { max-width: 225mm; }
       .pr-first { min-height: 175mm; break-after: page; }
@@ -135,7 +136,9 @@ const buildPaymentRequestHtml = ({
       </div>
       <div class="pr-signatures">${L.signatures(signatures)}</div>
     </section>
-  `);
+  `,
+    `Payment Request ${request.transactionNumber || ''}`
+  );
 };
 
 module.exports = { buildPaymentRequestHtml };

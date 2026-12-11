@@ -21,7 +21,8 @@ const buildPaymentVoucherHtml = ({
   const fee = Number(payment.adminFee || 0);
   const out = Number(payment.totalAmount || 0) + fee;
   const paid = payment.status === PAYMENT_STATUS.PAID;
-  return L.page(`
+  return L.page(
+    `
     <style>
       .brand-info { max-width: 225mm; }
       .pv-first { min-height: 175mm; break-after: page; }
@@ -95,7 +96,9 @@ const buildPaymentVoucherHtml = ({
       </div>
       <div class="pv-signatures">${L.signatures(signatures)}</div>
     </section>
-  `);
+  `,
+    `Payment Voucher ${payment.transactionNumber || ''}`
+  );
 };
 
 module.exports = { buildPaymentVoucherHtml };
