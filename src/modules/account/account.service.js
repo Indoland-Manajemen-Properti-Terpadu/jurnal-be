@@ -468,7 +468,7 @@ const assertUniqueAccountName = async (value, site, excludeId = null, session = 
 
 /**
  * Update account by id.
- * - `headAccountId` moves the account (with its sub accounts) under another account (or detaches it with `null`); the
+ * - `headAccountId` moves the account (with its sub accounts) under another account (omitted or `null` detaches it); the
  *   target becomes a head through `assertValidHead`. The account itself never becomes a head here. A locked account
  *   accepts this change.
  * @param {ObjectId} accountId
@@ -477,7 +477,7 @@ const assertUniqueAccountName = async (value, site, excludeId = null, session = 
  * @returns {Promise<Account>}
  */
 module.exports.updateAccountById = async (accountId, updateBody, site) => {
-  const { headAccountId, ...fields } = updateBody;
+  const { headAccountId = null, ...fields } = updateBody;
 
   await runInTransaction(null, async (session) => {
     const account = await Account.findOne({ _id: accountId, site }).session(session);
@@ -550,9 +550,7 @@ module.exports.updateAccountById = async (accountId, updateBody, site) => {
       await account.save({ session });
     }
 
-    if (headAccountId !== undefined) {
-      await moveUnderHead(account, headAccountId, site, session);
-    }
+    await moveUnderHead(account, headAccountId, site, session);
   });
 
   return Account.findOne({ _id: accountId, site });

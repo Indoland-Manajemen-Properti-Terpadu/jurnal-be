@@ -40,8 +40,8 @@ module.exports.updateAccount = {
     isAllUser: Joi.boolean(),
     allowedUsers: Joi.array().items(Joi.string().custom(objectId)),
     allowedRoles: Joi.array().items(Joi.string().custom(objectId)),
-    // move under a head account (null detaches it). An account can become a sub account, never a head account.
-    headAccountId: Joi.string().custom(objectId).allow(null),
+    // Omitted or null detaches from the current head; send its id to keep it. Sub accounts stay attached.
+    headAccountId: Joi.string().custom(objectId).allow(null).default(null),
     type: Joi.string().allow('', null),
   }),
 };

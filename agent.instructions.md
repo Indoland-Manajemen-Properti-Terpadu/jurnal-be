@@ -208,6 +208,7 @@ schema.pre('findOne', function () {
 - `allowedRoles` — daftar role ID yang dapat mengakses akun (jika `isAllUser = false`)
 - `level` — `'master'` (akun induk atau mandiri) atau `'sub'` (sub-akun). Diturunkan dari hierarki, bukan input klien
 - `defaultTax` — pajak default akun (referensi ke setting Tax), tidak boleh diisi pada head account. Menggantikan `taxType`
+- Update `PATCH /v1/accounts/:accountId`: `headAccountId` yang tidak dikirim atau bernilai `null` melepas akun dari induknya. Untuk mempertahankan induk saat mengedit field lain, FE wajib mengirim ID induk saat ini. Sub akun milik akun yang diedit tetap ikut akun tersebut; melepas dari induk tidak menghapus anak-anaknya.
 
 ### Aturan Bisnis Account:
 - Akun **ter-lock** (`isLocked: true`) tidak dapat di-update, di-delete, atau di-archive
