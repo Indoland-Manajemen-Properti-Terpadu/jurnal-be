@@ -16,7 +16,11 @@ const validate = (schema) => async (req, res, next) => {
     return next();
   } catch (error) {
     const errorMessage = error.details.map((details) => details.message).join(', ');
-    return next(new ApiError(httpStatus.BAD_REQUEST, errorMessage));
+    const errorData = error.details.map((details) => ({
+      field: details.context.key,
+      message: details.message,
+    }));
+    return next(new ApiError(httpStatus.BAD_REQUEST, errorMessage, errorData));
   }
 };
 

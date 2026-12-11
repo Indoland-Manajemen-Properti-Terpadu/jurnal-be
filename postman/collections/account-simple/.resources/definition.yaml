@@ -1,0 +1,7 @@
+$kind: collection
+name: Jurnal BE - Pilihan Akun Produk
+description: 'Gunakan base_url dan accessToken dari environment. GET /v1/accounts/simple memerlukan login dan hak baca Buku Besar (GENLEDGER). type=receivable memilih kategori AR untuk sellingInfo.accountReceivable; akun arsip, head, dan dana kas kecil terbuka dikecualikan secara default. Tidak mengubah data.'
+auth:
+  type: bearer
+  credentials:
+    token: '{{accessToken}}'

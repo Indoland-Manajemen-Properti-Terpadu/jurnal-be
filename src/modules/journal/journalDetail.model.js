@@ -10,7 +10,7 @@ const journalTransactionDetailSchema = mongoose.Schema(
     },
     transactionType: {
       type: String,
-      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE'],
+      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE', 'CLOSING'],
       trim: true,
       default: 'DEFAULT',
     },
@@ -30,16 +30,18 @@ const journalTransactionDetailSchema = mongoose.Schema(
       type: Number,
       trim: true,
     },
-    isOpeningBalance: {
-      type: Boolean,
+    balance: {
+      type: Number,
+      default: 0,
       trim: true,
+    },
+    isReconciled: {
+      type: Boolean,
       default: false,
     },
-    reconciled: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'BankStatement',
-      autopopulate: false,
-      default: null,
+    isOpeningBalance: {
+      type: Boolean,
+      default: false,
     },
     site: {
       type: mongoose.Schema.Types.ObjectId,
@@ -51,6 +53,9 @@ const journalTransactionDetailSchema = mongoose.Schema(
     timestamps: true,
   }
 );
+
+journalTransactionDetailSchema.index({ site: 1, account: 1, transactionDate: 1, deleted: 1 });
+journalTransactionDetailSchema.index({ site: 1, deleted: 1, transactionDate: 1 });
 
 // add plugin that converts mongoose to json
 journalTransactionDetailSchema.plugin(toJSON);

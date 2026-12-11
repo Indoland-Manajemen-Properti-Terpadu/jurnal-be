@@ -1,0 +1,15 @@
+$kind: http-request
+description: Piutang, faktur terbuka yang belum tercatat berhasil dikirim lewat email (jumlah dan sisa nominal), umur piutang, pelanggan, alur, antrean tindakan, kas, kredit retur, penjualan bulanan, dan konversi penawaran. Hanya data site dari token.
+url: "{{base_url}}/v1/sales/overview"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP 200 dan format API', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().code).to.eql(200); });
+      const data = pm.response.json().data;
+      pm.test('Hak ringkasan dan presisi tersedia', () => { pm.expect(data.precision).to.be.within(0, 4); pm.expect(data.receivables.amount).to.be.a('number'); pm.expect(data.workflow).to.be.an('object'); });
+      pm.test('Faktur belum dikirim memiliki jumlah dan nominal', () => { pm.expect(data.unsentInvoices.count).to.be.a('number'); pm.expect(data.unsentInvoices.amount).to.be.a('number'); pm.expect(data.unsentInvoices.count).to.be.at.most(data.receivables.count); });
+      pm.test('Piutang cocok dengan umur piutang', () => { const a = data.aging; const sum = a.current + a.days1to30 + a.days31to60 + a.days61to90 + a.over90; pm.expect(Math.abs(sum - data.receivables.amount)).to.be.below(5 * Math.pow(10, -data.precision) + 0.000001); });
+      pm.test('Konversi penawaran termasuk kedaluwarsa', () => { const q = data.quotes; const decided = q.accepted + q.rejected + q.expired; pm.expect(q.conversionRate).to.eql(decided ? Math.round(q.accepted / decided * 100) : 0); });
+    language: text/javascript
+order: 1000

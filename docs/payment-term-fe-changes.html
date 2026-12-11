@@ -1,0 +1,93 @@
+<title>Perubahan API Termin Pembayaran</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{--bg:#fbfbfa;--fg:#1c2024;--muted:#5d6670;--line:#dfe2e5;--panel:#f1f3f4;--accent:#0b6e5c;--ok:#1a7f4b;--warn:#a8590a;--code:#eceff1;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181b;--fg:#e6e9eb;--muted:#9aa4ac;--line:#2b3238;--panel:#1c2125;--accent:#4cc3a8;--ok:#5fcf93;--warn:#e5a35a;--code:#232a2f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14181b;--fg:#e6e9eb;--muted:#9aa4ac;--line:#2b3238;--panel:#1c2125;--accent:#4cc3a8;--ok:#5fcf93;--warn:#e5a35a;--code:#232a2f;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.6;padding-block:32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:36px;min-width:0}
+h1{font-size:26px;line-height:1.2;margin:0 0 6px;text-wrap:balance}
+h2{font-size:19px;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 10px}
+.meta{color:var(--muted);font-size:13px}
+section{display:flex;flex-direction:column;gap:10px;min-width:0}
+code{font-family:var(--mono);font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{font-family:var(--mono);font-size:12.5px;background:var(--code);padding:12px 14px;border-radius:6px;overflow-x:auto;margin:0}
+pre code{background:none;padding:0}
+.tag{display:inline-block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);margin-right:6px}
+.tag.new{color:var(--ok);border-color:var(--ok)}.tag.chg{color:var(--warn);border-color:var(--warn)}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.note{background:var(--panel);border-left:3px solid var(--accent);padding:10px 14px;border-radius:0 6px 6px 0;font-size:14px}
+ul{margin:0;padding-left:20px}li{margin-bottom:4px}
+</style>
+
+<main>
+<header>
+  <h1>Perubahan API Termin Pembayaran (PRO-96)</h1>
+  <p class="meta">Tindak lanjut report FE, 20 Nov 2026. Semua perubahan kompatibel ke belakang: tanpa parameter baru, respons lama tidak berubah. Belum dirilis.</p>
+</header>
+
+<section>
+  <h2><span class="tag chg">Berubah</span>1. Simpan dokumen penjualan menolak termin nonaktif</h2>
+  <p>Berlaku di: <code>POST /v1/sales</code>, <code>PUT /v1/sales/:id</code>, <code>POST/PUT /v1/sale-quotes</code>, <code>POST/PUT /v1/sale-orders</code>.</p>
+  <ul>
+    <li><b>Dokumen baru</b>: <code>paymentTerm</code> nonaktif ditolak.</li>
+    <li><b>Edit dokumen lama</b>: hanya termin yang <i>baru dipilih</i> yang dicek. Jika <code>paymentTerm</code> sama dengan yang sudah tersimpan di dokumen, tetap boleh disimpan walau termin itu sekarang nonaktif.</li>
+    <li>Termin tidak ditemukan / bukan milik site: tetap 400 seperti sebelumnya.</li>
+  </ul>
+  <pre><code>HTTP 400
+{ "code": 400, "message": "Syarat pembayaran sudah nonaktif, pilih syarat pembayaran lain" }</code></pre>
+  <p class="note">Saran FE: form dokumen lama tetap boleh menampilkan termin nonaktif yang tersimpan (ambil dari detail dokumen), tapi daftar pilihan baru hanya dari <code>/options</code>.</p>
+</section>
+
+<section>
+  <h2><span class="tag new">Baru</span>2. Teks jatuh tempo mengikuti konteks Penjualan</h2>
+  <p><code>GET /v1/payment-terms/options</code> (dan <code>/v1/settings/payment-terms/options</code>) menerima query baru <code>context=sale</code>.</p>
+  <div class="tbl"><table>
+    <tr><th>Request</th><th><code>summary.dueLabel</code></th></tr>
+    <tr><td>tanpa <code>context</code> (seperti sekarang)</td><td><code>30 hari dari faktur vendor</code></td></tr>
+    <tr><td><code>context=sale</code></td><td><code>30 hari dari tanggal faktur</code></td></tr>
+    <tr><td>termin tanpa tenggat</td><td><code>Tanpa tenggat</code> (sama di semua konteks)</td></tr>
+  </table></div>
+  <p>Dasar tanggal untuk Penjualan selalu tanggal faktur, jadi <code>dueBasis</code> tidak dipakai di konteks ini. Halaman Settings > Termin tetap memakai teks lama (mengikuti <code>dueBasis</code>).</p>
+</section>
+
+<section>
+  <h2><span class="tag new">Baru</span>3. Opsi untuk Penjualan disaring oleh BE</h2>
+  <p>Keputusan: disaring di BE lewat <code>context=sale</code>, supaya aturannya satu tempat dan tidak ada salinan di FE. Dengan <code>context=sale</code>, <code>/options</code> hanya mengembalikan termin sederhana:</p>
+  <ul>
+    <li>tanpa uang muka (<code>advanceType</code> = <code>none</code>),</li>
+    <li>sekali tagih (<code>billingSplit</code> = <code>single</code>),</li>
+    <li>tanpa retensi (<code>hasRetention</code> bukan true).</li>
+  </ul>
+  <p>Termin lama yang field mekanismenya kosong dianggap sederhana. Penjualan belum punya alur uang muka, termin bertahap, atau retensi, jadi termin seperti "Uji FE Termin Proyek" tidak muncul.</p>
+  <pre><code>GET /v1/payment-terms/options?context=sale
+→ hanya termin aktif, sederhana; summary.dueLabel berbunyi "... dari tanggal faktur"</code></pre>
+  <div class="tbl"><table>
+    <tr><th>Query</th><th>Nilai</th><th>Catatan</th></tr>
+    <tr><td><code>context</code></td><td><code>sale</code></td><td>Opsional. Nilai lain ditolak 400.</td></tr>
+    <tr><td><code>appliesTo</code></td><td><code>goods | service | both</code></td><td>Tidak berubah. Tidak perlu dikirim untuk Penjualan; BE tidak menyaring Penjualan berdasarkan <code>appliesTo</code>.</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>Yang perlu FE ubah</h2>
+  <ul>
+    <li>Dropdown Penjualan (faktur, penawaran, pesanan): panggil <code>/v1/payment-terms/options?context=sale</code>.</li>
+    <li>Tampilkan pesan error 400 simpan di form (teks sudah bahasa Indonesia).</li>
+    <li>Tidak ada field respons baru. Parameter <code>is_active</code> di <code>GET /v1/payment-terms</code> tetap tidak ada (filter yang ada: <code>isActive</code>, camelCase).</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Belum / tidak dikerjakan</h2>
+  <ul>
+    <li>Faktur yang memakai termin non-sederhana (mis. dari data lama) tidak ditolak BE saat disimpan. Penyaringan hanya di daftar opsi.</li>
+    <li>Diuji unit (teks label, filter) dan lint. Belum dites ke endpoint hidup.</li>
+  </ul>
+</section>
+</main>

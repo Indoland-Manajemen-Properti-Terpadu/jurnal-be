@@ -65,9 +65,17 @@ const updateUserSite = {
       email: Joi.string().email(),
       password: Joi.string().custom(password),
       name: Joi.string(),
+      isActive: Joi.boolean(),
       accessRole: Joi.array().items(Joi.custom(objectId).external(modelValidate(AccessRole, '_id'))),
     })
     .min(1),
+};
+
+const changeMyPassword = {
+  body: Joi.object().keys({
+    currentPassword: Joi.string().required(),
+    newPassword: Joi.string().required().custom(password),
+  }),
 };
 
 const deleteUser = {
@@ -77,6 +85,7 @@ const deleteUser = {
 };
 
 module.exports = {
+  changeMyPassword,
   createUser,
   createUserSite,
   updateUserSite,

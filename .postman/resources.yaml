@@ -1,0 +1,10 @@
+cloudResources:
+  collections:
+    ../postman/collections/sales-overview: 30956136-2453a295-0019-47dc-8274-b4788b9f418d
+  globals:
+    ../postman/globals/workspace.globals.yaml: d7fac156-7bac-4784-86d3-64e6b40f51ba
+workspace:
+  id: 7b83344e-a6b2-472d-802b-c928a3912300
+localResources:
+  collections:
+    - ../postman/collections/account-simple

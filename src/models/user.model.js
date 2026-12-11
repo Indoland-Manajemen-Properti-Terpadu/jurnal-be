@@ -55,14 +55,38 @@ const userSchema = mongoose.Schema(
         autopopulate: true,
       },
     ],
+    // inactive users cannot log in or use existing tokens (undefined counts as active)
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
     isEmailVerified: {
       type: Boolean,
       default: false,
+    },
+    external_user_id: {
+      type: String,
+      trim: true,
+    },
+    // ID of the site in the external OAuth provider, mirrored from the user
+    // record returned by the provider.  Enables quick cross-reference without
+    // a separate Site lookup.
+    external_site_id: {
+      type: String,
+      trim: true,
     },
   },
   {
     timestamps: true,
   }
+);
+
+// Ensure each external OAuth user is linked at most once per tenant/site.
+// Must be a partial index: `sparse` does not help on a compound index (`site` is always set), so
+// every local user without `external_user_id` would collide as `{ external_user_id: null, site }`.
+userSchema.index(
+  { external_user_id: 1, site: 1 },
+  { unique: true, partialFilterExpression: { external_user_id: { $type: 'string' } } }
 );
 
 // add plugin that converts mongoose to json
@@ -153,8 +177,15 @@ userSchema.methods.mergeMenuAccessRolePermissions = function () {
 async function mergePermissionsMiddleware(doc) {
   if (doc) {
     if (Array.isArray(doc)) {
-      doc.forEach((d) => (d.mergedPermissions = d.mergeMenuAccessRolePermissions()));
-    } else {
+      // Lean query results are plain objects and do not have schema instance methods.
+      doc.forEach(
+        (d) =>
+          d &&
+          d.accessRole &&
+          typeof d.mergeMenuAccessRolePermissions === 'function' &&
+          (d.mergedPermissions = d.mergeMenuAccessRolePermissions())
+      );
+    } else if (doc?.accessRole && typeof doc.mergeMenuAccessRolePermissions === 'function') {
       doc.mergedPermissions = doc.mergeMenuAccessRolePermissions();
     }
   }

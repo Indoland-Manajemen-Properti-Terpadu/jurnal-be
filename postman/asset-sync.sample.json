@@ -1,0 +1,139 @@
+{
+  "full": false,
+  "assets": [
+    {
+      "externalId": "test-it-001",
+      "code": "LPT/001/JKT/2026",
+      "name": "Laptop Dell Latitude 5440",
+      "categoryCode": "IT",
+      "categoryName": "Perangkat IT",
+      "acquisitionDate": "2026-01-15",
+      "acquisitionCost": 18500000,
+      "notes": "Laptop kerja tim finance. RAM 16 GB, SSD 512 GB, Windows 11 Pro.",
+      "brand": "Dell",
+      "modelType": "Latitude 5440",
+      "serialNumber": "DL5440-8H2K91",
+      "warrantyUntil": "2029-01-15",
+      "condition": "new",
+      "location": "Tower A - Lantai 3 - Ruang Finance",
+      "vendor": {
+        "name": "PT Mitra Komputindo Perkasa",
+        "phone": "021-5551234",
+        "email": "sales@mitrakomputindo.example.id",
+        "address": "Jl. Mangga Dua Raya No. 12, Jakarta Utara 14430"
+      },
+      "photos": [
+        "/storage/assets/photos/laptop-dell-5440-depan.jpg",
+        "https://placehold.co/800x600/png?text=Laptop+Dell+5440+Samping",
+        "https://placehold.co/800x600/png?text=Laptop+Dell+5440+Label+Serial"
+      ]
+    },
+    {
+      "externalId": "test-it-002",
+      "code": "LPT/002/JKT/2026",
+      "name": "MacBook Pro 14 inci M4",
+      "categoryCode": "IT",
+      "categoryName": "Perangkat IT",
+      "acquisitionDate": "2026-02-03",
+      "acquisitionCost": 32750000,
+      "notes": "Laptop untuk tim pengembang. Chip M4 Pro, RAM 24 GB, SSD 1 TB.",
+      "brand": "Apple",
+      "modelType": "MacBook Pro 14 (M4 Pro)",
+      "serialNumber": "C02ZK4M7Q6L9",
+      "warrantyUntil": "2027-02-03",
+      "condition": "refurbished",
+      "location": "Tower A - Lantai 5 - Ruang Developer",
+      "vendor": {
+        "name": "iBox Indonesia (PT Apple Retail Mitra)",
+        "phone": "021-5557788",
+        "email": "corporate@ibox.example.id",
+        "address": "Plaza Indonesia Lt. 1, Jl. M.H. Thamrin Kav. 28-30, Jakarta Pusat 10350"
+      },
+      "photos": [
+        "https://placehold.co/800x600/png?text=MacBook+Pro+14+Terbuka",
+        "https://placehold.co/800x600/png?text=MacBook+Pro+14+Tertutup"
+      ]
+    },
+    {
+      "externalId": "test-it-003",
+      "code": "SW/001/JKT/2026",
+      "name": "Claude Team Premium (Lisensi 12 Bulan)",
+      "categoryCode": "SW",
+      "categoryName": "Software & Lisensi",
+      "acquisitionDate": "2026-03-01",
+      "acquisitionCost": 24000000,
+      "notes": "Langganan Claude untuk 5 seat tim engineering, berlaku 12 bulan. Dikapitalisasi sebagai lisensi software.",
+      "brand": "Anthropic",
+      "modelType": "Claude Team Premium (5 seat)",
+      "serialNumber": "ORG-CLD-2026-0305",
+      "warrantyUntil": "2027-03-01",
+      "condition": "new",
+      "location": "Cloud (claude.ai) - dikelola tim IT",
+      "vendor": {
+        "name": "Anthropic, PBC",
+        "phone": "+1-415-555-0142",
+        "email": "billing@anthropic.example.com",
+        "address": "548 Market St, San Francisco, CA 94104, USA"
+      },
+      "photos": [
+        "https://placehold.co/800x600/png?text=Claude+Team+Dashboard",
+        "https://placehold.co/800x600/png?text=Claude+Team+Invoice"
+      ]
+    },
+    {
+      "externalId": "test-it-004",
+      "code": "SRV/001/JKT/2026",
+      "name": "Server Dell PowerEdge R760",
+      "categoryCode": "IT",
+      "categoryName": "Perangkat IT",
+      "acquisitionDate": "2026-03-20",
+      "acquisitionCost": 245000000,
+      "notes": "Server aplikasi akuntansi. 2x Xeon Silver 4410Y, RAM 128 GB, 4x SSD 1.92 TB RAID 10.",
+      "brand": "Dell",
+      "modelType": "PowerEdge R760",
+      "serialNumber": "SVCTAG-7XK2P93",
+      "warrantyUntil": "2031-03-20",
+      "condition": "new",
+      "location": "Tower B - Basement - Ruang Server Rak 04",
+      "vendor": {
+        "name": "PT Datacomm Solusi Infrastruktur",
+        "phone": "021-5559090",
+        "email": "enterprise@datacomm-si.example.id",
+        "address": "Gedung Cyber 2 Lt. 8, Jl. H.R. Rasuna Said Blok X-5, Jakarta Selatan 12950"
+      },
+      "photos": [
+        "/storage/assets/photos/server-r760-rack.jpg",
+        "https://placehold.co/800x600/png?text=PowerEdge+R760+Belakang",
+        "https://placehold.co/800x600/png?text=PowerEdge+R760+Service+Tag",
+        "https://placehold.co/800x600/png?text=PowerEdge+R760+Rak+04",
+        "https://placehold.co/800x600/png?text=PowerEdge+R760+Berita+Acara"
+      ]
+    },
+    {
+      "externalId": "test-it-005",
+      "code": "NET/001/JKT/2026",
+      "name": "Switch Cisco Catalyst 9200L 48 Port",
+      "categoryCode": "IT",
+      "categoryName": "Perangkat IT",
+      "acquisitionDate": "2026-04-08",
+      "acquisitionCost": 42300000,
+      "notes": "Core switch lantai 3, 48 port PoE+, uplink 4x10G.",
+      "brand": "Cisco",
+      "modelType": "Catalyst C9200L-48P-4X",
+      "serialNumber": "FCW2614L0AB",
+      "warrantyUntil": "2029-04-08",
+      "condition": "second",
+      "location": "Tower A - Lantai 3 - Ruang Panel Jaringan",
+      "vendor": {
+        "name": "PT Jaringan Nusantara Teknik",
+        "phone": "021-5553030",
+        "email": "order@jarnustek.example.id",
+        "address": "Ruko Glodok Plaza Blok C-17, Jl. Pinangsia Raya, Jakarta Barat 11110"
+      },
+      "photos": [
+        "https://placehold.co/800x600/png?text=Cisco+Catalyst+9200L+Depan",
+        "https://placehold.co/800x600/png?text=Cisco+Catalyst+9200L+Rak"
+      ]
+    }
+  ]
+}

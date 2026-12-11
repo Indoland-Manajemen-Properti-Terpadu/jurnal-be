@@ -2,13 +2,23 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const siteValidation = require('../../validations/site.validation');
 const siteController = require('../../controllers/site.controller');
-const auth = require('../../middlewares/auth');
+const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 
 const router = express.Router();
 
-router.route('/').post(validate(siteValidation.createSite), siteController.createSite);
-router.route('/:siteId').get(auth(), siteController.getSiteById);
-router.route('/get/by-token').get(auth(), siteController.getSiteByToken);
+router.use(apiTokenAuth({ requireSite: false }));
+
+router
+  .route('/')
+  .post(validate(siteValidation.createSite), siteController.createSite)
+  .get(validate(siteValidation.getSites), siteController.getSites);
+
+router
+  .route('/:siteId')
+  .get(siteController.getSiteById)
+  .delete(validate(siteValidation.deleteSite), siteController.deleteSite);
+
+router.route('/get/by-token').get(siteController.getSiteByToken);
 
 module.exports = router;
 
@@ -26,8 +36,6 @@ module.exports = router;
  *     summary: Create a site
  *     description: Only admins can create other users.
  *     tags: [Site]
- *     security:
- *       - bearerAuth: []
  *     requestBody:
  *       required: true
  *       content:

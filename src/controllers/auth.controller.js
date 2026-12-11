@@ -6,6 +6,7 @@ const {
   tokenService,
   // emailService
 } = require('../services');
+const ApiResponse = require('../utils/ApiResponse');
 
 const register = catchAsync(async (req, res) => {
   const user = await userService.createUser(req.body);
@@ -20,6 +21,13 @@ const login = catchAsync(async (req, res) => {
   res.send({ user, tokens });
 });
 
+const oauthExchange = catchAsync(async (req, res) => {
+  const { code } = req.body;
+  const user = await authService.oauthLoginWithCode({ code });
+  const tokens = await tokenService.generateAuthTokens(user);
+  res.send({ user, tokens });
+});
+
 const logout = catchAsync(async (req, res) => {
   await authService.logout(req.body.refreshToken);
   res.status(httpStatus.NO_CONTENT).send();
@@ -27,7 +35,7 @@ const logout = catchAsync(async (req, res) => {
 
 const refreshTokens = catchAsync(async (req, res) => {
   const tokens = await authService.refreshAuth(req.body.refreshToken);
-  res.send({ tokens });
+  return ApiResponse.success(res, httpStatus.OK, 'Tokens refreshed successfully', tokens);
 });
 
 const forgotPassword = catchAsync(async (req, res) => {
@@ -55,6 +63,7 @@ const verifyEmail = catchAsync(async (req, res) => {
 module.exports = {
   register,
   login,
+  oauthExchange,
   logout,
   refreshTokens,
   forgotPassword,

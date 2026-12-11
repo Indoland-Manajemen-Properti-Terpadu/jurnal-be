@@ -3,11 +3,14 @@ const validate = require('../../middlewares/validate');
 const authValidation = require('../../validations/auth.validation');
 const authController = require('../../controllers/auth.controller');
 const auth = require('../../middlewares/auth');
+const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 
 const router = express.Router();
 
-router.post('/register', validate(authValidation.register), authController.register);
+// registration is not public: only trusted server-to-server callers (API token + IP allowlist)
+router.post('/register', apiTokenAuth({ requireSite: false }), validate(authValidation.register), authController.register);
 router.post('/login', validate(authValidation.login), authController.login);
+router.post('/oauth/exchange', validate(authValidation.oauthExchange), authController.oauthExchange);
 router.post('/logout', validate(authValidation.logout), authController.logout);
 router.post('/refresh-tokens', validate(authValidation.refreshTokens), authController.refreshTokens);
 router.post('/forgot-password', validate(authValidation.forgotPassword), authController.forgotPassword);

@@ -1,0 +1,25 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/v1/accounts/simple?type=receivable'
+queryParams:
+  type: receivable
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('HTTP 200 dan format API', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().code).to.eql(200);
+        pm.expect(pm.response.json().data).to.be.an('array');
+      });
+      pm.test('Setiap pilihan dapat diposting dan punya saldo normal', () => {
+        pm.response.json().data.forEach(account => {
+          pm.expect(account.id).to.be.a('string');
+          pm.expect(account.name).to.be.a('string');
+          pm.expect(account.accountNumber).to.be.a('string');
+          pm.expect(account.isHead).to.eql(false);
+          pm.expect(account.isPostable).to.eql(true);
+          pm.expect(account.normalBalance).to.be.oneOf(['debit', 'credit']);
+        });
+      });
+order: 1000

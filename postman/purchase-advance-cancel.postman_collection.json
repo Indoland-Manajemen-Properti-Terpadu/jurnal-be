@@ -1,0 +1,44 @@
+{
+  "info": {
+    "name": "Pembatalan DP Pembelian PO/SPK",
+    "description": "Batalkan satu payment request DP berdasarkan PO/SPK hanya sebelum dijadikan faktur dan sebelum dibayar. Voucher khusus DP yang masih draf ikut di-void. Ditolak jika PO/SPK pernah memiliki faktur, DP pernah dibayar, DP sudah dipakai pada faktur, atau voucher berisi pembayaran lain. Memerlukan hak delete pada JP-PURCH-DP-CAN.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Batalkan DP berdasarkan PO/SPK",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"reason\": \"DP tidak jadi dibayarkan\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/purchase-orders/{{poId}}/advances/{{dpRequestId}}/cancel",
+        "description": "Respons 200 berisi purchaseOrder, paymentRequest dengan status CANCELLED, dan paymentVoucher draf dengan status VOID bila ada. DP yang sudah menjadi faktur, pernah dibayar, atau dibatalkan sebelumnya ditolak dengan 400."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('DP dibatalkan', function () {",
+              "  pm.response.to.have.status(200);",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(data.paymentRequest.status).to.eql('CANCELLED');",
+              "  if (data.paymentVoucher) pm.expect(data.paymentVoucher.status).to.eql('VOID');",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/v1" },
+    { "key": "poId", "value": "" },
+    { "key": "dpRequestId", "value": "" }
+  ]
+}

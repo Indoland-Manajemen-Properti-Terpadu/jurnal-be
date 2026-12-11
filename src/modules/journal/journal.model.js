@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
+const { TRANSACTION_TYPES } = require('./journal.constant');
 
 const journalTransactionSchema = mongoose.Schema(
   {
@@ -7,15 +8,36 @@ const journalTransactionSchema = mongoose.Schema(
       type: Number,
       trim: true,
     },
+    // custom transaction number typed by the user (e.g. "QA-JRNL-001"); null = only the auto number
+    referenceNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
     transactionDate: {
       type: Date,
       trim: true,
     },
     transactionType: {
       type: String,
-      enum: ['DEFAULT', 'OPENING_BALANCE', 'EXPENSE'],
+      enum: TRANSACTION_TYPES,
       trim: true,
       default: 'DEFAULT',
+    },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'VOID', 'REVERSAL'],
+      default: 'ACTIVE',
+    },
+    reversedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      default: null,
+    },
+    reverses: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JournalTransaction',
+      default: null,
     },
     transactionDetail: [
       {
@@ -32,9 +54,37 @@ const journalTransactionSchema = mongoose.Schema(
         trim: true,
       },
     ],
+    tags: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Tag',
+        autopopulate: true,
+      },
+    ],
     notes: {
       type: String,
       trim: true,
+    },
+    // module that created this journal automatically (e.g. `PETTY_CASH_REIMBURSEMENT`); null = manual journal
+    sourceType: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    sourceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+    // idempotency key sent by an external app (e.g. proapps asset sync); null = journal not created externally
+    externalId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    importInfo: {
+      performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      performedByName: String,
+      importedAt: Date,
     },
     site: {
       type: mongoose.Schema.Types.ObjectId,
@@ -42,16 +92,42 @@ const journalTransactionSchema = mongoose.Schema(
       required: true,
       autopopulate: true,
     },
-    bankStatement: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'BankStatement',
-      autopopulate: true,
-    },
   },
   {
     timestamps: true,
   }
 );
+
+journalTransactionSchema.index({ transactionDetail: 1 });
+journalTransactionSchema.index(
+  { site: 1, externalId: 1 },
+  { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } }
+);
+
+// a custom number is unique per site, ignoring case; soft-deleted journals free their number
+journalTransactionSchema.index(
+  { site: 1, referenceNumber: 1 },
+  {
+    unique: true,
+    collation: { locale: 'en', strength: 2 },
+    partialFilterExpression: { referenceNumber: { $type: 'string' }, deleted: false },
+  }
+);
+
+const journalTransactionSequenceSchema = mongoose.Schema({
+  site: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Site',
+    required: true,
+  },
+  sequence: {
+    type: Number,
+    required: true,
+    min: 0,
+  },
+});
+
+journalTransactionSequenceSchema.index({ site: 1 }, { unique: true });
 
 // add plugin that converts mongoose to json
 journalTransactionSchema.plugin(paginate);
@@ -65,5 +141,11 @@ journalTransactionSchema.plugin(mongooseDelete, {
  * @typedef JournalTransaction
  */
 const JournalTransaction = mongoose.model('JournalTransaction', journalTransactionSchema);
+const JournalTransactionSequence = mongoose.model('JournalTransactionSequence', journalTransactionSequenceSchema);
 
-module.exports = { JournalTransaction, journalTransactionSchema };
+module.exports = {
+  JournalTransaction,
+  journalTransactionSchema,
+  JournalTransactionSequence,
+  journalTransactionSequenceSchema,
+};

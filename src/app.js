@@ -17,6 +17,11 @@ const ApiError = require('./utils/ApiError');
 
 const app = express();
 
+// make `req.ip` reflect the real client IP when running behind reverse proxies
+if (config.trustProxy !== undefined) {
+  app.set('trust proxy', config.trustProxy);
+}
+
 if (config.env !== 'test') {
   app.use(morgan.successHandler);
   app.use(morgan.errorHandler);
@@ -30,7 +35,7 @@ app.use(express.json());
 
 // parse urlencoded request body
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static('uploads'));
+app.use('/uploads', express.static('uploads'));
 
 // sanitize request data
 app.use(xss());
@@ -40,8 +45,10 @@ app.use(mongoSanitize());
 app.use(compression());
 
 // enable cors
-app.use(cors());
-app.options('*', cors());
+// Content-Disposition carries the export file name; browsers hide it from scripts unless exposed
+const corsOptions = { exposedHeaders: ['Content-Disposition'] };
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // jwt authentication
 app.use(passport.initialize());

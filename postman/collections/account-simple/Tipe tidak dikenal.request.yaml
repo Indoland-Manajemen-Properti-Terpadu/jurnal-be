@@ -1,0 +1,13 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/v1/accounts/simple?type=unknown'
+queryParams:
+  type: unknown
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Tipe tidak dikenal tetap ditolak', () => {
+        pm.response.to.have.status(400);
+      });
+order: 2000

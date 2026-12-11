@@ -1,0 +1,76 @@
+{
+  "full": false,
+  "assets": [
+    {
+      "externalId": "test-vendor-001",
+      "code": "ACP/001/JKT/2026",
+      "name": "AC Split 2 PK Daikin",
+      "categoryCode": "MEP",
+      "categoryName": "Mekanikal Elektrikal",
+      "acquisitionDate": "2026-03-10",
+      "acquisitionCost": 9750000,
+      "notes": "AC ruang rapat lantai 2. Freon R32, inverter.",
+      "brand": "Daikin",
+      "modelType": "FTKC50",
+      "serialNumber": "DK-FTKC50-77A31",
+      "warrantyUntil": "2029-03-10",
+      "condition": "new",
+      "location": "Tower B - Lantai 2 - Ruang Rapat",
+      "vendor": {
+        "name": "CV Sejuk Abadi Teknik",
+        "phone": "081234567890",
+        "email": "cs@sejukabadi.example.id",
+        "address": "Jl. Cideng Barat No. 8, Jakarta Pusat 10150"
+      },
+      "photos": [
+        "https://placehold.co/800x600/png?text=AC+Daikin+2PK"
+      ]
+    },
+    {
+      "externalId": "test-vendor-002",
+      "code": "ACP/002/JKT/2026",
+      "name": "AC Split 1 PK Daikin",
+      "categoryCode": "MEP",
+      "categoryName": "Mekanikal Elektrikal",
+      "acquisitionDate": "2026-03-10",
+      "acquisitionCost": 5200000,
+      "notes": "AC ruang security. Dibeli bersamaan dengan AC ruang rapat.",
+      "brand": "Daikin",
+      "modelType": "FTKC25",
+      "serialNumber": "DK-FTKC25-55B02",
+      "warrantyUntil": "2029-03-10",
+      "condition": "new",
+      "location": "Tower B - Lantai 1 - Pos Security",
+      "vendor": {
+        "name": "cv sejuk abadi teknik",
+        "phone": "081234567890",
+        "email": "cs@sejukabadi.example.id",
+        "address": "Jl. Cideng Barat No. 8, Jakarta Pusat 10150"
+      },
+      "photos": []
+    },
+    {
+      "externalId": "test-vendor-003",
+      "code": "FRN/001/JKT/2026",
+      "name": "Meja Kerja Direksi",
+      "categoryCode": "FUR",
+      "categoryName": "Furnitur",
+      "acquisitionDate": "2026-03-18",
+      "acquisitionCost": 4300000,
+      "notes": "Meja kayu jati 160x80 cm.",
+      "brand": "Jati Makmur",
+      "modelType": "Meja Direksi 160x80",
+      "serialNumber": "JM-MD-0318",
+      "warrantyUntil": "2026-03-18",
+      "condition": "new",
+      "location": "Tower A - Lantai 8 - Ruang Direksi",
+      "vendor": {
+        "name": "Toko Jati Makmur",
+        "phone": "081398765432",
+        "email": "order@tokojatimakmur.example.id",
+        "address": "Jl. Raya Bogor Km 30, Depok 16951"
+      },
+      "photos": []
+    }
+  ]
+}

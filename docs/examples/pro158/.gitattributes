@@ -1,0 +1,3 @@
+# Preserve exported binary samples byte-for-byte despite the repository's global text rule.
+*.pdf binary
+*.xlsx binary
