@@ -92,7 +92,11 @@ const buildBillJournalLines = ({ items, accounts, amounts, description }) => {
       item.isInventory && accrual > 0 ? 'penyesuaian harga persediaan' : 'beban/persediaan'
     );
     post(accounts.accrual, accrual, 'hutang belum ditagih');
-    post(item.taxAccount, item.taxAmount || 0, 'PPN masukan');
+    if (item.taxAccounts && item.taxAccounts.length) {
+      item.taxAccounts.forEach(({ account, amount }) => post(account, amount, 'pajak pembelian'));
+    } else {
+      post(item.taxAccount, item.taxAmount || 0, 'pajak pembelian');
+    }
   });
   post(accounts.payable, -amounts.finalAmount, 'hutang usaha');
   post(accounts.discount, -expensedDiscount, 'diskon pembelian');

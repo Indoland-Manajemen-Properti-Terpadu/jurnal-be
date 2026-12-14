@@ -64,6 +64,7 @@ const taxLabelOf = (taxRates = []) => {
   const rates = [...new Set(taxRates.filter((r) => r > 0))];
   return rates.length === 1 ? `PPN ${rates[0]}%` : 'PPN';
 };
+const { taxRowsOf } = require('../purchase/purchase.taxDisplay');
 
 /**
  * @param {Object} data
@@ -98,6 +99,12 @@ const buildPurchaseOrderHtml = ({
   const docLabel = isService ? 'SPK' : 'PO';
   const items = commercialItemsOf(order, precision);
   const dpp = (order.subtotal || 0) - (order.discountAmount || 0);
+  const savedTaxRows = taxRowsOf(order.items, money);
+  const hasCustomDpp = (order.items || []).some((item) =>
+    (item.taxDetails || []).some((detail) => Number(detail.dppNumerator || 1) !== Number(detail.dppDenominator || 1))
+  );
+  const taxTotalRows = savedTaxRows.length ? savedTaxRows : [];
+  if (!taxTotalRows.length && order.taxAmount) taxTotalRows.push([taxLabelOf(taxRates), money(order.taxAmount)]);
   const companyName = company.name || 'Perusahaan';
   const snapshot = order.termSnapshot;
   const retentionAmount =
@@ -155,8 +162,8 @@ const buildPurchaseOrderHtml = ({
           ['Diskon', `- ${money(order.discountAmount)}`],
         ]
       : []),
-    ['DPP', money(dpp)],
-    ...(order.taxAmount > 0 ? [[taxLabelOf(taxRates), money(order.taxAmount)]] : []),
+    [hasCustomDpp ? 'Nilai setelah diskon' : 'DPP', money(dpp)],
+    ...taxTotalRows,
     ...(order.freightAmount > 0 ? [['Ongkos kirim', money(order.freightAmount)]] : []),
   ];
   const terms = [...TERMS[isService ? 'service' : 'goods'], `Faktur pajak atas nama dan NPWP ${companyName}.`];

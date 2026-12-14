@@ -47,6 +47,20 @@ const billItemSchema = mongoose.Schema({
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
   unitPrice: { type: Number, required: true, min: 0 },
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
+  taxes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true }],
+  taxDetails: [
+    {
+      _id: false,
+      tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: false },
+      account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+      rate: Number,
+      dppNumerator: Number,
+      dppDenominator: Number,
+      dppAmount: Number,
+      impact: { type: String, enum: ['add', 'deduct'] },
+      amount: Number,
+    },
+  ],
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
   // share of the freight (ongkir) of the bill, in proportion to the base of the line after discount

@@ -3,10 +3,31 @@ const idOf = (value) => value && (value._id || (typeof value.toHexString === 'fu
 const uniqueIds = (values) => [...new Set(values.map(idOf).filter(Boolean).map(String))];
 
 const applyTaxRates = (items, taxes) => {
-  const rateOf = new Map(taxes.map((tax) => [String(tax._id), tax.rate]));
+  const taxOf = new Map(taxes.map((tax) => [String(tax._id), tax]));
   return items.map((item) => {
     const tax = idOf(item.tax) || null;
-    return { ...item, tax, taxRate: tax ? rateOf.get(String(tax)) : 0 };
+    let ids = [];
+    if (item.taxes && item.taxes.length) ids = item.taxes.map(idOf);
+    else if (tax) ids = [tax];
+    let { taxRules } = item;
+    if (!taxRules || !taxRules.length) {
+      taxRules = ids
+        .map((id) => {
+          const setting = taxOf.get(String(id));
+          return (
+            setting && {
+              tax: id,
+              account: idOf(setting.purchaseAccount),
+              rate: setting.rate,
+              dppNumerator: setting.dppNumerator || 1,
+              dppDenominator: setting.dppDenominator || 1,
+              impact: setting.purchaseImpact || 'add',
+            }
+          );
+        })
+        .filter(Boolean);
+    }
+    return { ...item, tax, taxes: ids, taxRules, taxRate: tax ? taxRules[0]?.rate || 0 : 0 };
   });
 };
 

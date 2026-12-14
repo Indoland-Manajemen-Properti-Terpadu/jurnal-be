@@ -322,6 +322,14 @@ const createFromProcurement = async (request, site, userId, session) => {
         unit: idOf(item.unit),
         unitPrice: rules.priceOfLine(line),
         tax: idOf(line.tax),
+        taxes: (line.taxes || []).map(idOf),
+        taxRules: (line.taxRules || []).map((rule) => ({
+          tax: idOf(rule.tax),
+          rate: rule.rate,
+          dppNumerator: rule.dppNumerator,
+          dppDenominator: rule.dppDenominator,
+          impact: rule.impact,
+        })),
       },
       snapshot,
       { startDate: today, precision }

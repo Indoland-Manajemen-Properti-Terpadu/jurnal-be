@@ -148,7 +148,19 @@ const cancelAdvancePlan = async (orderId, reason, site, userId, { actor = null, 
       throw new ApiError(httpStatus.BAD_REQUEST, error.message);
     }
     const linesWithTax = await common.withTaxRates(
-      lines.map((item) => ({ ...item, tax: idOf(item.tax) })),
+      lines.map((item) => ({
+        ...item,
+        tax: idOf(item.tax),
+        taxes: (item.taxes || []).map(idOf),
+        taxRules: (item.taxDetails || []).map((detail) => ({
+          tax: idOf(detail.tax),
+          account: idOf(detail.account),
+          rate: detail.rate,
+          dppNumerator: detail.dppNumerator,
+          dppDenominator: detail.dppDenominator,
+          impact: detail.impact,
+        })),
+      })),
       site
     );
     const priced = calculatePurchaseTotals(
@@ -179,7 +191,7 @@ const cancelAdvancePlan = async (orderId, reason, site, userId, { actor = null, 
       originalTermSnapshot,
       originalItems,
     };
-    order.items = priced.items.map(({ taxRate, retentionAmount, ...item }) => item);
+    order.items = priced.items.map(({ taxRate, taxRules, retentionAmount, ...item }) => item);
     order.paymentTerm = null;
     order.termSnapshot = withoutAdvanceTerm(originalTermSnapshot);
     order.advanceAmount = 0;

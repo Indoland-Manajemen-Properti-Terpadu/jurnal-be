@@ -136,15 +136,27 @@ const taxRatesOf = async (doc, site) => {
     ...new Set(
       (doc.procurement.quotes || []).flatMap((q) =>
         q.lines
-          .map((l) => idOf(l.tax))
+          .flatMap((l) => [l.tax, ...(l.taxes || [])].map(idOf))
           .filter(Boolean)
           .map(String)
       )
     ),
   ];
   const taxes = ids.length ? await Tax.find({ _id: { $in: ids }, site }).setOptions({ autopopulate: false }) : [];
-  const rateOf = new Map(taxes.map((t) => [String(t._id), t.rate]));
-  return (tax) => rateOf.get(String(idOf(tax))) || 0;
+  const rateOf = new Map(
+    taxes.map((t) => [
+      String(t._id),
+      {
+        tax: t._id,
+        account: idOf(t.purchaseAccount),
+        rate: t.rate,
+        dppNumerator: t.dppNumerator || 1,
+        dppDenominator: t.dppDenominator || 1,
+        impact: t.purchaseImpact || 'add',
+      },
+    ])
+  );
+  return (tax) => rateOf.get(String(idOf(tax))) || { rate: 0, impact: 'add' };
 };
 
 /**
@@ -617,6 +629,10 @@ const buildQuotes = async (doc, quotes, site) => {
       }
       lineItems.add(String(line.requestItem));
       if (line.tax) taxIds.add(String(line.tax));
+      (line.taxes || []).forEach((tax) => taxIds.add(String(tax)));
+      if (line.tax && line.taxes && line.taxes.length) {
+        throw new ApiError(httpStatus.BAD_REQUEST, `${label}: gunakan taxes saja untuk beberapa pajak`);
+      }
     });
 
     let termSnapshot = null;
@@ -654,7 +670,12 @@ const buildQuotes = async (doc, quotes, site) => {
       ...fields,
       paymentTerm: q.paymentTerm || null,
       termSnapshot,
-      lines: q.lines.map((l) => ({ ...l, tax: l.tax || null, finalPrice: vendorChanged ? null : l.finalPrice ?? null })),
+      lines: q.lines.map((l) => ({
+        ...l,
+        tax: l.tax || null,
+        taxes: l.taxes || [],
+        finalPrice: vendorChanged ? null : l.finalPrice ?? null,
+      })),
       ...(vendorChanged ? { scores: undefined } : {}),
     };
     if (rules.isRejectedVendor(doc.procurement, q.vendor)) {
@@ -665,10 +686,26 @@ const buildQuotes = async (doc, quotes, site) => {
     }
     result.push(candidate);
   }
-  if (taxIds.size > 0) {
-    const found = await Tax.countDocuments({ _id: { $in: [...taxIds] }, site });
-    if (found !== taxIds.size) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada pajak yang tidak ditemukan');
-  }
+  const taxes =
+    taxIds.size > 0 ? await Tax.find({ _id: { $in: [...taxIds] }, site }).setOptions({ autopopulate: false }) : [];
+  if (taxes.length !== taxIds.size) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada pajak yang tidak ditemukan');
+  const taxOf = new Map(taxes.map((tax) => [String(tax._id), tax]));
+  result.forEach((quote) =>
+    quote.lines.forEach((line) => {
+      const ids = line.taxes && line.taxes.length ? line.taxes : [line.tax].filter(Boolean);
+      // eslint-disable-next-line no-param-reassign
+      line.taxRules = ids.map((id) => {
+        const tax = taxOf.get(String(id));
+        return {
+          tax: tax._id,
+          rate: tax.rate,
+          dppNumerator: tax.dppNumerator || 1,
+          dppDenominator: tax.dppDenominator || 1,
+          impact: tax.purchaseImpact || 'add',
+        };
+      });
+    })
+  );
   return result;
 };
 

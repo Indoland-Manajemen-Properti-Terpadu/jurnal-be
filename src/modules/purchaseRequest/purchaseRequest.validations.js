@@ -103,6 +103,7 @@ const quote = Joi.object().keys({
         finalPrice: Joi.number().min(0).allow(null),
         specification: text(1000),
         tax: id.allow(null),
+        taxes: Joi.array().items(id).unique().max(10),
       })
     )
     .required(),
