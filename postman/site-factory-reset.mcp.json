@@ -1,0 +1,56 @@
+{
+  "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+  "note": "Updated via MCP. Illustrative examples; no reset executed against dev/production database.",
+  "request": {
+    "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+    "requestId": "94c4eace-2daa-45dc-81fb-19e2c53014fa",
+    "name": "Reset penuh site ke kondisi awal (superadmin only)",
+    "method": "POST",
+    "url": "{{base_url}}/v1/dev/reset-data",
+    "dataMode": "raw",
+    "rawModeData": "{\n  \"confirmation\": \"RESET SITE\"\n}",
+    "dataOptions": {
+      "raw": {
+        "language": "json"
+      }
+    },
+    "headerData": [
+      {
+        "key": "Content-Type",
+        "value": "application/json"
+      }
+    ],
+    "description": "RESET PENUH SITE (development only), berbeda dari DELETE /v1/settings/transactions. Khusus bearer user.role=superadmin; permission JP-SETT-SITE-RESET/delete. Site selalu dari user login. Menghapus seluruh transaksi dan master (COA, kontak, produk, profil perusahaan, approval, metode/termin pembayaran, settings, gudang, tax, mapping, dll), USER LAIN DAN ROLE CUSTOM, lalu membuat ulang COA dan master bawaan memakai initializer create-site yang sama. Identitas site, superadmin pelaksana/token login, katalog global/role default, serta audit keamanan/reset dipertahankan. Tidak menyentuh site lain. Body wajib confirmation=RESET SITE; RESET TRANSACTIONS ditolak. Default dilewati: set allowSiteReset=true hanya jika site uji memang boleh dikosongkan. Operasi delete/seed/audit atomik; seed gagal membatalkan reset. 200 ringkasan mode SITE/defaultsCreated, 400 payload/query invalid, 401 belum login, 403 bukan superadmin/API token, 404 site tidak ada, 409 role default hilang/role dipakai site lain. Route hanya mounted pada NODE_ENV=development sebagaimana sebelumnya. Tidak ada reset DB nyata saat implementasi. Detail docs/SITE_FACTORY_RESET.md.",
+    "events": [
+      {
+        "listen": "prerequest",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "if (pm.variables.get('allowSiteReset') !== 'true') {",
+            "  console.warn('Reset penuh dilewati. Set allowSiteReset=true hanya pada site uji yang datanya boleh dihapus seluruhnya.');",
+            "  pm.execution.skipRequest();",
+            "}"
+          ]
+        }
+      },
+      {
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Reset penuh berhasil', () => pm.response.to.have.status(200));",
+            "pm.test('Respons reset penuh', () => {",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.code).to.eql(200);",
+            "  pm.expect(body.data.mode).to.eql('SITE');",
+            "  pm.expect(body.data.defaultsCreated).to.eql(true);",
+            "  pm.expect(body.data.deletedCounts).to.be.an('object');",
+            "  pm.expect(body.data.site).to.match(/^[a-f0-9]{24}$/i);",
+            "});"
+          ]
+        }
+      }
+    ]
+  }
+}

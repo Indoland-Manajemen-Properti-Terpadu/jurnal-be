@@ -60,17 +60,22 @@ const assertSuperadmin = (user) => {
   }
 };
 
-const getResetSite = (user, confirmation) => {
+const getAuthenticatedSite = (user) => {
   assertSuperadmin(user);
-  if (confirmation !== RESET_CONFIRMATION) {
-    throw new ApiError(httpStatus.BAD_REQUEST, `Ketik ${RESET_CONFIRMATION} untuk mengonfirmasi reset transaksi`);
-  }
   const { site } = user;
   const value = typeof site?.toHexString === 'function' ? site.toHexString() : site?._id || site?.id || site;
   if (!value || !/^[a-f\d]{24}$/i.test(String(value))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Site user tidak valid');
   }
   return String(value);
+};
+
+const getResetSite = (user, confirmation) => {
+  assertSuperadmin(user);
+  if (confirmation !== RESET_CONFIRMATION) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Ketik ${RESET_CONFIRMATION} untuk mengonfirmasi reset transaksi`);
+  }
+  return getAuthenticatedSite(user);
 };
 
 const buildDeletePlan = (site) => [
@@ -81,4 +86,11 @@ const buildDeletePlan = (site) => [
   { collection: 'assetreportcounters', filter: { _id: { $regex: `^${site}:` } } },
 ];
 
-module.exports = { RESET_CONFIRMATION, TRANSACTION_COLLECTIONS, assertSuperadmin, getResetSite, buildDeletePlan };
+module.exports = {
+  RESET_CONFIRMATION,
+  TRANSACTION_COLLECTIONS,
+  assertSuperadmin,
+  getAuthenticatedSite,
+  getResetSite,
+  buildDeletePlan,
+};

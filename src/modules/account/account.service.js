@@ -4,6 +4,7 @@ const moment = require('moment');
 const XLSX = require('xlsx');
 const { pick } = require('lodash');
 const { default: mongoose } = require('mongoose');
+const mapSequential = require('../../utils/mapSequential');
 
 const { Account } = require('./account.model');
 const { canUserAccessAccount } = require('./account.access');
@@ -1144,37 +1145,33 @@ module.exports.migrateAccount = async (site, session = null) => {
   try {
     const subAccounts = accountList.filter((account) => account.level === 'sub');
 
-    const newSubAccounts = await Promise.all(
-      subAccounts.map(async (account) => ({
-        ...account,
-        site,
-        category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
-      }))
-    );
+    const newSubAccounts = await mapSequential(subAccounts, async (account) => ({
+      ...account,
+      site,
+      category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
+    }));
 
     await Account.create(newSubAccounts, { session, ordered: true });
 
     const masterAccounts = accountList.filter((account) => account.level === 'master');
 
-    const newMasterAccounts = await Promise.all(
-      masterAccounts.map(async (account) => {
-        const masterSubAccounts = newSubAccounts.filter((sub) => sub.parentAccountNumber === account.accountNumber);
+    const newMasterAccounts = await mapSequential(masterAccounts, async (account) => {
+      const masterSubAccounts = newSubAccounts.filter((sub) => sub.parentAccountNumber === account.accountNumber);
 
-        const subAccountData = await Account.find({
-          accountNumber: { $in: masterSubAccounts.map((sub) => sub.accountNumber) },
-          site,
-        })
-          .session(session)
-          .lean();
-
-        return {
-          ...account,
-          site,
-          category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
-          subAccount: subAccountData.map((sub) => sub._id),
-        };
+      const subAccountData = await Account.find({
+        accountNumber: { $in: masterSubAccounts.map((sub) => sub.accountNumber) },
+        site,
       })
-    );
+        .session(session)
+        .lean();
+
+      return {
+        ...account,
+        site,
+        category: (await categoryAccountService.findByCategoryID(account.categoryId)).id,
+        subAccount: subAccountData.map((sub) => sub._id),
+      };
+    });
 
     await Account.create(newMasterAccounts, { session, ordered: true });
 
