@@ -71,6 +71,9 @@ jobs:
               sleep 10
             done
             docker compose up -d ${{ env.COMPOSE_SERVICES }}
+            # Target only reset menus/default Super Admin; never rerun the broad role migration.
+            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/sync-reset-permissions.js
+            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/sync-reset-permissions.js --apply
             docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/default-employee-advance-account.js
             docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/default-employee-advance-account.js --apply
             # Do not prune images here: shared-host pulls may still be using their leases.
