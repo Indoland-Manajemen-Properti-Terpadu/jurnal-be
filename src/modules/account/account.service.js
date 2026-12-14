@@ -291,8 +291,6 @@ const ACCOUNT_NUMBER_TAKEN = (accountNumber) => `Nomor akun ${accountNumber} sud
  * @param {ClientSession} [session]
  */
 const assertNumberMatchesCategory = async (accountNumber, category, session = null) => {
-  const formatError = accountNumber && accountImportNumberError(accountNumber);
-  if (formatError) throw new ApiError(httpStatus.BAD_REQUEST, formatError);
   if (!accountNumber || !category) return;
   const doc =
     category.categoryID !== undefined

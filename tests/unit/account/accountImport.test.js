@@ -322,15 +322,12 @@ test('accepts the 255-character name boundary and legacy compact codes without t
   expect(part(preview, 'correctData')[0].name).toHaveLength(255);
 });
 
-test.each(['createAccount', 'updateAccount'])('%s uses the same code and name bounds as preview', (operation) => {
+test.each(['createAccount', 'updateAccount'])('%s uses the same name bounds as preview', (operation) => {
   const schema = accountValidation[operation].body;
   const payload = { name: 'a'.repeat(255), accountNumber: '1-19702' };
   expect(schema.validate(payload).error).toBeUndefined();
   expect(schema.validate({ ...payload, name: 'a'.repeat(256) }).error.message).toContain('255');
   expect(schema.validate({ ...payload, name: 'a'.repeat(300) }).error.message).toContain('255');
-  expect(schema.validate({ ...payload, accountNumber: '1-1' }).error.message).toContain('X-XXXXX');
-  expect(schema.validate({ ...payload, accountNumber: '1-19702 ' }).error.message).toContain('tanpa spasi');
-  expect(schema.validate({ ...payload, accountNumber: '1101' }).error).toBeUndefined();
 });
 
 test('mixed valid and invalid rows retain row messages but cannot get commit approval', async () => {
