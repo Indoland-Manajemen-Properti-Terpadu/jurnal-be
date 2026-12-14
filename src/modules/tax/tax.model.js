@@ -13,6 +13,7 @@ const taxSchema = mongoose.Schema(
     rate: { type: Number, required: true, min: 0, max: 100 },
     dppNumerator: { type: Number, min: 1, default: 1 },
     dppDenominator: { type: Number, min: 1, default: 1 },
+    purchaseImpact: { type: String, enum: ['add', 'deduct'], default: 'add' },
     isActive: { type: Boolean, default: true },
     description: { type: String, trim: true, default: null },
     salesAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: true, default: null },

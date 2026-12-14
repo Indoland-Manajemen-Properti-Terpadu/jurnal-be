@@ -31,6 +31,17 @@ const quoteLineSchema = mongoose.Schema(
     finalPrice: { type: Number, min: 0, default: null },
     specification: { type: String, trim: true, default: '' },
     tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
+    taxes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true }],
+    taxRules: [
+      {
+        _id: false,
+        tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: false },
+        rate: Number,
+        dppNumerator: Number,
+        dppDenominator: Number,
+        impact: { type: String, enum: ['add', 'deduct'] },
+      },
+    ],
   },
   { _id: false }
 );

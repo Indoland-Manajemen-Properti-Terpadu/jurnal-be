@@ -46,12 +46,23 @@ const calculateReturn = (bill, lines, precision = 2) => {
           proportionalAmount(value, billItem.quantity, before, precision),
         precision
       );
+    const taxDetails = (billItem.taxDetails || []).map((detail) => ({
+      tax: detail.tax,
+      account: detail.account,
+      amount: part(detail.amount || 0),
+    }));
     return {
       billItem: billItem._id,
       quantity: line.quantity,
       amount: part(billItem.amount),
       discountAmount: part(billItem.discountAmount || 0),
-      taxAmount: part(billItem.taxAmount || 0),
+      taxAmount: taxDetails.length
+        ? round(
+            taxDetails.reduce((total, detail) => total + detail.amount, 0),
+            precision
+          )
+        : part(billItem.taxAmount || 0),
+      taxDetails,
     };
   });
 

@@ -268,7 +268,17 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
   });
   const priced = await common.priceDocument(
     {
-      items: order.items.map((item) => item.toObject()),
+      items: order.items.map((item) => ({
+        ...item.toObject(),
+        taxRules: (item.taxDetails || []).map((detail) => ({
+          tax: detail.tax,
+          account: detail.account,
+          rate: detail.rate,
+          dppNumerator: detail.dppNumerator,
+          dppDenominator: detail.dppDenominator,
+          impact: detail.impact,
+        })),
+      })),
       isPriceIncludeTax: order.isPriceIncludeTax,
       discountType: order.discountType,
       discountValue: order.discountValue,

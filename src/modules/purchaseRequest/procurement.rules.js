@@ -87,7 +87,13 @@ const quoteTotals = (items, quote, taxRateOf = () => 0, precision = 2) => {
     .map(({ item, line }) => ({
       quantity: Number(item.quantity),
       unitPrice: priceOfLine(line),
-      taxRate: line.tax ? Number(taxRateOf(line.tax)) || 0 : 0,
+      taxRules:
+        line.taxRules && line.taxRules.length
+          ? line.taxRules
+          : (line.taxes && line.taxes.length ? line.taxes : [line.tax].filter(Boolean)).map((tax) => {
+              const setting = taxRateOf(tax);
+              return typeof setting === 'number' ? { tax: idOf(tax), rate: setting, impact: 'add' } : setting;
+            }),
     }));
   const totals = calculatePurchaseTotals(
     {
@@ -99,11 +105,26 @@ const quoteTotals = (items, quote, taxRateOf = () => 0, precision = 2) => {
     precision
   );
   const shippingAmount = round(Number(quote.shippingAmount) || 0, precision);
+  const taxDetails = [
+    ...totals.items
+      .reduce((result, item) => {
+        item.taxDetails.forEach((detail) => {
+          const key = `${idOf(detail.tax)}:${detail.impact}`;
+          const current = result.get(key) || { ...detail, dppAmount: 0, amount: 0 };
+          current.dppAmount = round(current.dppAmount + detail.dppAmount, precision);
+          current.amount = round(current.amount + detail.amount, precision);
+          result.set(key, current);
+        });
+        return result;
+      }, new Map())
+      .values(),
+  ];
   return {
     complete: isQuoteComplete(items, quote),
     subtotal: totals.subtotal,
     discountAmount: totals.discountAmount,
     taxAmount: totals.taxAmount,
+    taxDetails,
     shippingAmount,
     total: round(totals.total + shippingAmount, precision),
   };
@@ -201,6 +222,14 @@ const quoteSnapshot = (quote) => ({
     finalPrice: line.finalPrice == null ? null : Number(line.finalPrice),
     specification: line.specification || '',
     tax: idOf(line.tax),
+    taxes: (line.taxes || []).map(idOf),
+    taxRules: (line.taxRules || []).map((rule) => ({
+      tax: idOf(rule.tax),
+      rate: rule.rate,
+      dppNumerator: rule.dppNumerator,
+      dppDenominator: rule.dppDenominator,
+      impact: rule.impact,
+    })),
   })),
   scores: stableValue(quote.scores),
 });

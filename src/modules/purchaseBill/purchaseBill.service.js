@@ -420,6 +420,15 @@ const buildLines = (source, request, docs) => {
         // The only editable monetary value here is derived from the ordered quantity.
         unitPrice: poItem.unitPrice,
         tax: idOf(poItem.tax),
+        taxes: (poItem.taxes || []).map(idOf),
+        taxRules: (poItem.taxDetails || []).map((detail) => ({
+          tax: idOf(detail.tax),
+          account: idOf(detail.account),
+          rate: detail.rate,
+          dppNumerator: detail.dppNumerator,
+          dppDenominator: detail.dppDenominator,
+          impact: detail.impact,
+        })),
         retentionAmount: retentionOfLine(poItem, quantity),
       };
     }
@@ -463,6 +472,15 @@ const buildLines = (source, request, docs) => {
         // Never accept client supplied price or tax for an order backed bill.
         unitPrice: poItem.unitPrice,
         tax: idOf(poItem.tax),
+        taxes: (poItem.taxes || []).map(idOf),
+        taxRules: (poItem.taxDetails || []).map((detail) => ({
+          tax: idOf(detail.tax),
+          account: idOf(detail.account),
+          rate: detail.rate,
+          dppNumerator: detail.dppNumerator,
+          dppDenominator: detail.dppDenominator,
+          impact: detail.impact,
+        })),
         retentionAmount: retentionOfLine(poItem, quantity),
       };
     }
@@ -876,6 +894,7 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
     expenseAccount: itemAccounts[index].expenseAccount,
     isInventory: itemAccounts[index].isInventory,
     taxAccount: itemAccounts[index].taxAccount,
+    taxAccounts: itemAccounts[index].taxAccounts,
     amount: item.amount,
     discountAmount: item.discountAmount,
     freightAmount: item.freightAmount || 0,
@@ -1142,6 +1161,8 @@ const priceOf = (poItem, rateOf) =>
         purchaseOrderItem: poItem._id,
         unitPrice: poItem.unitPrice,
         tax: idOf(poItem.tax),
+        taxes: (poItem.taxes || []).map(idOf),
+        taxDetails: poItem.taxDetails || [],
         taxRate: rateOf(poItem.tax),
         discountPerUnit: poItem.quantity > 0 ? (poItem.discountAmount || 0) / poItem.quantity : 0,
         schedule: poItem.schedule,
@@ -1389,6 +1410,8 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
           quantity: i.quantity,
           unitPrice: i.unitPrice,
           tax: idOf(i.tax),
+          taxes: (i.taxes || []).map(idOf),
+          taxDetails: i.taxDetails || [],
         }));
     const docs = await loadDocuments([...current, ...request], site, session);
     holdBilled(current, docs, -1);

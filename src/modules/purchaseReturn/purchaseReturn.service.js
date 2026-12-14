@@ -245,6 +245,7 @@ const postPurchaseReturn = async (returnId, site, actor) => {
         product: idOf(billItem.product),
         account: idOf(billItem.account),
         tax: idOf(billItem.tax),
+        taxDetails: line.taxDetails,
         taxAmount: line.taxAmount,
       };
     });
@@ -324,6 +325,7 @@ const postPurchaseReturn = async (returnId, site, actor) => {
         items: fields.items.map((line, index) => ({
           expenseAccount: itemAccounts[index].expenseAccount,
           taxAccount: itemAccounts[index].taxAccount,
+          taxAccounts: itemAccounts[index].taxAccounts,
           amount: line.amount,
           discountAmount: line.discountAmount,
           taxAmount: line.taxAmount,
