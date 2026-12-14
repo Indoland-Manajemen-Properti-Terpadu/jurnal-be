@@ -1,6 +1,6 @@
 # Reset penuh site ke kondisi awal
 
-`POST /v1/dev/reset-data` khusus bearer user `role: superadmin` pada site user login.
+`POST /v1/dev/reset-data` khusus bearer Super Admin bawaan site (`accessRole.isDefault=true`, nama `Super Admin`) atau user legacy `role: superadmin` pada site user login.
 Route terdaftar pada `NODE_ENV=development` atau saat server mengaktifkan `ENABLE_SITE_RESET=true`.
 Flag ini default `false`; deployment dev boleh mengaktifkannya sambil tetap memakai `NODE_ENV=production`.
 Flag hanya membuka router reset yang tetap dilindungi autentikasi, role superadmin, permission, dan konfirmasi.
@@ -71,3 +71,23 @@ jika variabel `allowSiteReset` bukan string `true`. Set `allowSiteReset=true` pa
 Postman yang aktif, gunakan bearer token superadmin, dan body `{"confirmation":"RESET SITE"}`.
 Variabel ini tidak mengaktifkan route di server; server dev harus mengaktifkan `ENABLE_SITE_RESET=true`.
 Jika route sudah terpasang, permintaan tanpa token mengembalikan 401 (bukan 404).
+
+## Koreksi akses Super Admin (14 Desember 2026)
+
+Super Admin yang dibuat oleh `createSite` memakai `role: user` dengan role akses bawaan
+`isDefault: true`, nama `Super Admin`. Guard reset mengikuti helper identitas yang sudah
+dipakai pengelolaan hak akses; tidak mengubah role user menjadi superadmin global.
+Permission menu tetap wajib. Role custom dengan nama sama dan API token tetap ditolak.
+Saat reset penuh, keanggotaan role bawaan dan status aktif actor diperiksa ulang dalam
+transaksi, sehingga pencabutan role menggagalkan seluruh reset.
+
+Deploy menjalankan `node scripts/sync-reset-permissions.js` (dry-run) lalu `--apply`.
+Skrip hanya menyinkronkan kedua katalog menu reset dan hak delete default Super Admin,
+tanpa bergantung pada MIGRATION_VERSION atau menjalankan migration role secara menyeluruh.
+Permission bersama tidak diubah; role lain dan user tidak disentuh. Apply atomik dan
+idempotent. Dry-run tidak mengimpor model sehingga tidak memicu index/migration otomatis.
+
+Verifikasi lokal: 78 test pada delapan suite reset/seed/permissionRights lulus,
+pemeriksa permission lulus 497 route default dan 498 saat ENABLE_SITE_RESET=true,
+ESLint file perubahan dan sintaks workflow lulus. Tes menggunakan data tiruan/HTTP lokal;
+tidak menjalankan reset pada database dev. Postman MCP diperbarui dengan kontrak akses ini.
