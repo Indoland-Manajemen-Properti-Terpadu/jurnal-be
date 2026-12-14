@@ -2,6 +2,7 @@
 const ExcelJS = require('exceljs');
 const { MAX_ACCOUNT_DEPTH } = require('./account.hierarchy');
 const { expectedNumberPrefix } = require('./account.numbering');
+const { MAX_ACCOUNT_NAME_LENGTH } = require('./account.constant');
 
 const HEADER_ROW = 5;
 const SHEET_NAME = 'Account Template';
@@ -101,10 +102,14 @@ const createTemplateWorkbook = (categories = []) => {
     ['Field Name', 'Input Rule', 'Example Value'],
     [
       'Account Number',
-      'Wajib. Nomor akun baru, unik pada site dan di file. Awalan angka harus sesuai kategori pada Category Reference.',
+      'Wajib. Format X-XXXXX (contoh 1-19001) atau kode angka lama 4-50 digit, tanpa spasi. Unik pada site dan file. Awalan sesuai Category Reference.',
       '1-19001',
     ],
-    ['Account Name', 'Wajib. Nama akun baru, unik pada site dan di file (huruf besar/kecil dianggap sama).', 'Kas Proyek'],
+    [
+      'Account Name',
+      `Wajib. Maksimal ${MAX_ACCOUNT_NAME_LENGTH} karakter. Unik pada site dan file (huruf besar/kecil dianggap sama).`,
+      'Kas Proyek',
+    ],
     [
       'Category ID',
       'Wajib. Pilih kode dari Category Reference. Kategori menentukan awalan nomor dan saldo normal akun.',

@@ -58,6 +58,7 @@ const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
 const { createTemplateWorkbook, SHEET_NAME, MAX_IMPORT_ROWS } = require('./account.importTemplate');
+const { MAX_ACCOUNT_NAME_LENGTH } = require('./account.constant');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 const { JournalTransaction } = journal.model;
@@ -290,6 +291,8 @@ const ACCOUNT_NUMBER_TAKEN = (accountNumber) => `Nomor akun ${accountNumber} sud
  * @param {ClientSession} [session]
  */
 const assertNumberMatchesCategory = async (accountNumber, category, session = null) => {
+  const formatError = accountNumber && accountImportNumberError(accountNumber);
+  if (formatError) throw new ApiError(httpStatus.BAD_REQUEST, formatError);
   if (!accountNumber || !category) return;
   const doc =
     category.categoryID !== undefined
@@ -449,6 +452,8 @@ const assertMappingsStayValid = async (account, { isContra, category }, site, se
 const assertUniqueAccountName = async (value, site, excludeId = null, session = null) => {
   const name = String(value || '').trim();
   if (!name) throw new ApiError(httpStatus.BAD_REQUEST, 'Nama akun wajib diisi');
+  if (name.length > MAX_ACCOUNT_NAME_LENGTH)
+    throw new ApiError(httpStatus.BAD_REQUEST, `Nama akun maksimal ${MAX_ACCOUNT_NAME_LENGTH} karakter`);
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const duplicate = await Account.findOne({
     site,
@@ -834,7 +839,7 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       .map((row, i) => ({
         id: i,
         rowNumber: headerIndex + i + 2,
-        accountNumber: cellText(cellOf(row, columns, 'accountNumber')),
+        accountNumber: String(cellOf(row, columns, 'accountNumber') ?? ''),
         name: cellText(cellOf(row, columns, 'name')),
         categoryID: cellText(cellOf(row, columns, 'categoryID')),
         isContraText: cellText(cellOf(row, columns, 'isContraText')),
@@ -935,6 +940,8 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       else if (numberCount.get(item.accountNumber) > 1) fail('accountNumber', 'Account number is duplicated in the file');
 
       if (!item.name) fail('name', 'Account name is required');
+      else if (item.name.length > MAX_ACCOUNT_NAME_LENGTH)
+        fail('name', `Nama akun maksimal ${MAX_ACCOUNT_NAME_LENGTH} karakter`);
       else if (dbNames.has(item.name.toLowerCase())) fail('name', 'Account name has been registered');
       else if (nameCount.get(item.name.toLowerCase()) > 1) fail('name', 'Account name is duplicated in the file');
 
@@ -1965,6 +1972,23 @@ module.exports.downloadImportTemplate = async () => {
   return createTemplateWorkbook(categories).xlsx.writeBuffer();
 };
 
+/** Read-only reset preflight, scoped to the same site used by the reset transaction. */
+module.exports.getAccountResetStatus = async (site, session = null) => {
+  if (!site) throw new ApiError(httpStatus.BAD_REQUEST, 'Site ID is required');
+  const filter = { site, deleted: false };
+  const header = await JournalTransaction.findOne(filter).setOptions({ autopopulate: false }).select('_id').session(session);
+  const detail = header
+    ? null
+    : await JournalTransactionDetail.findOne(filter).setOptions({ autopopulate: false }).select('_id').session(session);
+  const canReset = !header && !detail;
+  return {
+    canReset,
+    reason: canReset
+      ? null
+      : 'Site ini sudah memiliki transaksi jurnal. Atur ulang akun hanya tersedia sebelum ada transaksi jurnal.',
+  };
+};
+
 /**
  * Reset all accounts to default accounts from migration data
  * - Only allowed if no journal transactions exist
@@ -1977,15 +2001,9 @@ module.exports.resetAccount = async (site) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
-    // Check if there are any journal transactions
-    const hasJournalTransactions = await JournalTransactionDetail.findOne().session(session);
-
-    if (hasJournalTransactions) {
-      throw new ApiError(
-        httpStatus.BAD_REQUEST,
-        'Tidak dapat mereset akun karena sudah ada transaksi jurnal. Hapus semua transaksi terlebih dahulu.'
-      );
-    }
+    // Recheck even after a successful preflight; a different site's journal must never block this reset.
+    const status = await module.exports.getAccountResetStatus(site, session);
+    if (!status.canReset) throw new ApiError(httpStatus.BAD_REQUEST, status.reason);
 
     // Get all existing accounts for the site
     const existingAccounts = await Account.find({ site, deleted: false }).session(session).lean();
