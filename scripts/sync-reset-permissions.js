@@ -21,7 +21,7 @@ const main = async () => {
     } else {
       report = await syncResetPermissions(mongoose.connection.db, null);
     }
-    logger.info('Reset permissions sync', report);
+    logger.info(`Reset permissions sync: ${JSON.stringify(report)}`);
   } finally {
     if (session) await session.endSession();
     await mongoose.disconnect();
