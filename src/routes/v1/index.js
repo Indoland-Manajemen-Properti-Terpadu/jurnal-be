@@ -305,10 +305,6 @@ const devRoutes = [
     path: '/docs',
     route: docsRoute,
   },
-  {
-    path: '/dev',
-    route: devRoute,
-  },
 ];
 
 defaultRoutes.forEach((route) => {
@@ -320,6 +316,11 @@ if (config.env === 'development') {
   devRoutes.forEach((route) => {
     router.use(route.path, route.route);
   });
+}
+
+// Deployed dev runs Node in production mode; expose only this guarded router by explicit opt-in.
+if (config.env === 'development' || config.enableSiteReset) {
+  router.use('/dev', devRoute);
 }
 
 module.exports = router;

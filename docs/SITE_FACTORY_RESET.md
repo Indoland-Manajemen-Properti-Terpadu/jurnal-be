@@ -1,7 +1,10 @@
 # Reset penuh site ke kondisi awal
 
 `POST /v1/dev/reset-data` khusus bearer user `role: superadmin` pada site user login.
-Route ini tetap hanya terdaftar pada `NODE_ENV=development` seperti sebelumnya.
+Route terdaftar pada `NODE_ENV=development` atau saat server mengaktifkan `ENABLE_SITE_RESET=true`.
+Flag ini default `false`; deployment dev boleh mengaktifkannya sambil tetap memakai `NODE_ENV=production`.
+Flag hanya membuka router reset yang tetap dilindungi autentikasi, role superadmin, permission, dan konfirmasi.
+Swagger/docs tidak ikut dibuka. Jangan aktifkan flag di production.
 Permission terpisah: `JP-SETT-SITE-RESET`, hak `delete`.
 
 ```json
@@ -60,3 +63,11 @@ Basis: `origin/main-backend` pada `9ac7d3f`.
 Tes memakai data tiruan terisolasi dan HTTP lokal. Tidak menjalankan reset ke database
 nyata dev/produksi; rollback MongoDB nyata belum diuji. Operasi reset memerlukan replica set
 atau cluster MongoDB yang mendukung transaksi, tanpa fallback penghapusan parsial.
+
+## Jika Postman tidak mengirim request
+
+Request reset penuh memiliki pre-request script yang memanggil `pm.execution.skipRequest()`
+jika variabel `allowSiteReset` bukan string `true`. Set `allowSiteReset=true` pada environment
+Postman yang aktif, gunakan bearer token superadmin, dan body `{"confirmation":"RESET SITE"}`.
+Variabel ini tidak mengaktifkan route di server; server dev harus mengaktifkan `ENABLE_SITE_RESET=true`.
+Jika route sudah terpasang, permintaan tanpa token mengembalikan 401 (bukan 404).
