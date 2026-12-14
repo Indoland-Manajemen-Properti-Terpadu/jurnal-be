@@ -72,13 +72,16 @@ const resetSite = async (user, confirmation) => {
         const result = await db.collection(collection).deleteMany(filter, { session });
         deletedCounts[collection] = result.deletedCount;
       }
-      const actor = await db
-        .collection('users')
-        .updateOne(
-          { _id: performedBy, site, role: 'superadmin', isActive: { $ne: false } },
-          { $set: { accessRole: [defaultRole._id], updatedAt: new Date() } },
-          { session }
-        );
+      const actor = await db.collection('users').updateOne(
+        {
+          _id: performedBy,
+          site,
+          isActive: { $ne: false },
+          $or: [{ role: 'superadmin' }, { accessRole: defaultRole._id }],
+        },
+        { $set: { accessRole: [defaultRole._id], updatedAt: new Date() } },
+        { session }
+      );
       if (!actor.matchedCount)
         throw new ApiError(httpStatus.FORBIDDEN, 'Superadmin pelaksana tidak lagi aktif pada site ini');
       await accountService.migrateAccount(site, session);

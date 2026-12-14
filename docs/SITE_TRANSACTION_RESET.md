@@ -1,6 +1,6 @@
 # Reset transaksi site
 
-`DELETE /v1/settings/transactions` dengan bearer token user ber-role `superadmin`.
+`DELETE /v1/settings/transactions` dengan bearer token Super Admin bawaan site (`accessRole.isDefault=true`, nama `Super Admin`) atau user legacy `role: superadmin`.
 Permission: `JP-SETT-RESET`, hak `delete`. Hak menu saja tidak cukup bagi role lain.
 `x-api-token` tidak diperbolehkan. Site selalu berasal dari `req.user.site` yang dibaca oleh autentikasi,
 bukan dari body, query, URL, atau header site.
@@ -11,7 +11,7 @@ bukan dari body, query, URL, atau header site.
 
 Body wajib dan tidak menerima field lain. Query harus kosong. Frontend menampilkan nama site aktif,
 peringatan penghapusan permanen, daftar data yang dipertahankan, dan input konfirmasi tersebut.
-Tombol hanya tampil bila role user `superadmin` dan `$can('JP-SETT-RESET', 'd')`.
+Tombol hanya tampil bila user Super Admin bawaan site atau legacy `superadmin`, serta `$can('JP-SETT-RESET', 'd')`.
 Setelah sukses, kosongkan cache data transaksi dan notifikasi, lalu muat ulang halaman.
 
 Respons `200`: `{ "code": 200, "message": "Data transaksi site berhasil direset", "data":

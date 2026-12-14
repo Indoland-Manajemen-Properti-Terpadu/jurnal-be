@@ -1,5 +1,6 @@
 const httpStatus = require('http-status');
 const ApiError = require('../../utils/ApiError');
+const { isUnrestricted } = require('../../utils/permissionRights');
 
 const RESET_CONFIRMATION = 'RESET TRANSACTIONS';
 
@@ -55,7 +56,7 @@ const TRANSACTION_COLLECTIONS = [
 ];
 
 const assertSuperadmin = (user) => {
-  if (!user || user.isApiToken || user.role !== 'superadmin') {
+  if (!user || user.isApiToken || !isUnrestricted(user)) {
     throw new ApiError(httpStatus.FORBIDDEN, 'Reset transaksi hanya dapat dilakukan oleh superadmin');
   }
 };

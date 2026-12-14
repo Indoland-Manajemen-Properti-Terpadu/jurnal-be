@@ -65,6 +65,36 @@ describe.each([false, true])('reset route (factory=%s)', (factory) => {
     expect((await invoke(appFor(user), factory).send({ confirmation: confirmationFor(factory) })).status).toBe(403);
     expect(serviceFor(factory)).not.toHaveBeenCalled();
   });
+  test('accepts the real default site Super Admin with reset delete permission', async () => {
+    const user = {
+      role: 'user',
+      site: SITE,
+      accessRole: [{ isDefault: true, name: 'Super Admin' }],
+      mergedPermissions: [
+        { menu: { menuId: factory ? MENU.SETTING_SITE_RESET : MENU.SETTING_TRANSACTION_RESET }, delete: true },
+      ],
+    };
+    expect((await invoke(appFor(user), factory).send({ confirmation: confirmationFor(factory) })).status).toBe(200);
+    expect(serviceFor(factory)).toHaveBeenCalledWith(user, confirmationFor(factory));
+  });
+  test('still requires menu permission for default site Super Admin', async () => {
+    const user = { role: 'user', accessRole: [{ isDefault: true, name: 'Super Admin' }] };
+    const result = await invoke(appFor(user), factory).send({ confirmation: confirmationFor(factory) });
+    expect(result.status).toBe(403);
+    expect(result.body.message).toBe('Forbidden Access Role');
+    expect(serviceFor(factory)).not.toHaveBeenCalled();
+  });
+  test('refuses a custom role named Super Admin even with reset delete permission', async () => {
+    const user = {
+      role: 'user',
+      accessRole: [{ isDefault: false, name: 'Super Admin' }],
+      mergedPermissions: [
+        { menu: { menuId: factory ? MENU.SETTING_SITE_RESET : MENU.SETTING_TRANSACTION_RESET }, delete: true },
+      ],
+    };
+    expect((await invoke(appFor(user), factory).send({ confirmation: confirmationFor(factory) })).status).toBe(403);
+    expect(serviceFor(factory)).not.toHaveBeenCalled();
+  });
   test('refuses API principals even if marked superadmin', async () => {
     expect(
       (

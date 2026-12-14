@@ -40,13 +40,14 @@ let aborted;
 const same = (a, b) => String(a) === String(b);
 const matches = (row, filter) =>
   Object.entries(filter).every(([key, value]) => {
+    if (key === '$or') return value.some((part) => matches(row, part));
     const actual = row[key];
     if (value && value.$regex) return String(actual).startsWith(value.$regex.slice(1));
     if (value && value.$ne !== undefined) return !same(actual, value.$ne);
     if (value && value.$in) return [].concat(actual || []).some((item) => value.$in.some((allowed) => same(item, allowed)));
     if (value && value.$nin)
       return ![].concat(actual || []).some((item) => value.$nin.some((excluded) => same(item, excluded)));
-    return same(actual, value);
+    return [].concat(actual || []).some((item) => same(item, value));
   });
 const data = (name) => rows[name] || [];
 
@@ -223,7 +224,7 @@ test.each(['RESET TRANSACTIONS', '', undefined])(
   }
 );
 
-test('refuses non-superadmin even if assigned a Super Admin access role', async () => {
+test('refuses unpopulated role IDs without trusted default role metadata', async () => {
   await expect(resetSite({ ...actor, role: 'user', accessRole: ['default'] }, 'RESET SITE')).rejects.toMatchObject({
     statusCode: 403,
   });
@@ -236,3 +237,27 @@ test('repeated factory reset replaces defaults rather than accumulating them', a
   expect(rows.accounts.filter((item) => item.site === SITE)).toHaveLength(1);
   expect(rows.products.filter((item) => item.site === SITE)).toHaveLength(1);
 });
+
+test('accepts the default site Super Admin without changing their legacy role field', async () => {
+  rows.users[0].role = 'user';
+  rows.users[0].accessRole = ['default', 'custom-a'];
+  const user = { ...actor, role: 'user', accessRole: [rows.accessroles[0]] };
+  await expect(resetSite(user, 'RESET SITE')).resolves.toMatchObject({ mode: 'SITE' });
+  expect(rows.users[0]).toMatchObject({ role: 'user', accessRole: ['default'] });
+  expect(committed).toBe(true);
+});
+
+test.each(['revoked', 'inactive', 'wrong-default-role'])(
+  'rolls back when the authenticated default Super Admin is now %s',
+  async (reason) => {
+    const user = { ...actor, role: 'user', accessRole: [{ isDefault: true, name: 'Super Admin' }] };
+    rows.users[0].role = 'user';
+    rows.users[0].accessRole = reason === 'wrong-default-role' ? ['different-default'] : ['default'];
+    if (reason === 'revoked') rows.users[0].accessRole = ['custom-a'];
+    if (reason === 'inactive') rows.users[0].isActive = false;
+    const snapshot = JSON.parse(JSON.stringify(rows));
+    await expect(resetSite(user, 'RESET SITE')).rejects.toMatchObject({ statusCode: 403 });
+    expect(rows).toEqual(snapshot);
+    expect(accountService.migrateAccount).not.toHaveBeenCalled();
+  }
+);
