@@ -208,6 +208,40 @@ describe('bill PDF', () => {
     expect(html).toContain('Tanpa PO');
     expect(html).toContain('PP/2026/11/0001 · Dibayar · Rp 1.010.100');
   });
+
+  test('an expense PDF names additive and deductible taxes on each line and in totals', () => {
+    const html = buildBillHtml({
+      bill: {
+        ...bill,
+        type: 'biaya',
+        items: [
+          {
+            description: 'Jasa kantor',
+            quantity: 1,
+            unitPrice: 10000,
+            amount: 10000,
+            tax: { name: 'PPN 11%' },
+            taxAmount: 1100,
+            expenseWithholdingTax: { name: 'PPh 23' },
+            expenseWithholdingAmount: 200,
+          },
+        ],
+        subtotal: 10000,
+        taxAmount: 1100,
+        withholdingAmount: 200,
+        finalAmount: 10900,
+        total: 11100,
+        returnedAmount: 0,
+        creditAppliedAmount: 0,
+      },
+      remaining: 10900,
+      precision: 0,
+    });
+    expect(html).toContain('BIAYA');
+    expect(html).toContain('PPN 11% +Rp 1.100');
+    expect(html).toContain('PPh 23 -Rp 200');
+    expect(html).not.toContain('PPh dipotong');
+  });
 });
 
 describe('procurement PDF', () => {

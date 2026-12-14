@@ -17,7 +17,7 @@ const buildOrderEmail = ({ order, customerName, precision, message }) => {
     subject: `Pesanan ${order.transactionNumber}`,
     text: `Yth. ${customerName || 'Pelanggan'},
 
-Terlampir pesanan ${order.transactionNumber} sebesar Rp ${formatMoney(order.total, precision)}${target}.
+Terlampir pesanan ${order.transactionNumber} sebesar Rp ${formatMoney(order.finalAmount ?? order.total, precision)}${target}.
 ${note ? `\n${note}\n` : ''}
 Terima kasih.`,
   };

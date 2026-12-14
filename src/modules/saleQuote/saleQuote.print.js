@@ -44,17 +44,23 @@ const buildQuoteDocument = (quote, precision) => {
     ],
     rows: quote.items.map((item, index) => [
       String(index + 1),
-      (item.product && item.product.name) || item.description || '-',
+      `${(item.product && item.product.name) || item.description || '-'}${
+        (item.taxBreakdown || []).length ? ` · ${item.taxBreakdown.map((tax) => tax.name).join(', ')}` : ''
+      }`,
       String(item.quantity),
       money(item.unitPrice),
-      money(item.taxAmount),
+      (item.taxBreakdown || []).length
+        ? item.taxBreakdown.map((tax) => `${tax.effect === 'deduct' ? '-' : '+'}${money(tax.amount)}`).join(', ')
+        : money(item.taxAmount),
       money(item.amount),
     ]),
     totals: [
       ['Subtotal', money(quote.subtotal)],
       ['Diskon', money(quote.discountAmount)],
-      ['Pajak', money(quote.taxAmount)],
-      ['Total', money(quote.total)],
+      ...((quote.taxBreakdown || []).length
+        ? quote.taxBreakdown.map((tax) => [tax.name, money(tax.effect === 'deduct' ? -tax.amount : tax.amount)])
+        : [['Pajak', money(quote.taxAmount)]]),
+      ['Total', money(quote.finalAmount ?? quote.total)],
     ],
     // the internal memo is not for the customer: only the terms and the message printed on the quote
     memo: [quote.terms && `Syarat: ${quote.terms}`, quote.message].filter(Boolean).join(' | '),

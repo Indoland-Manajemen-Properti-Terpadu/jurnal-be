@@ -103,10 +103,10 @@ const summarize = (rows, now = new Date()) => {
     else if (status === QUOTE_STATUS.ACCEPTED) counts.accepted += 1;
     else counts.finished += 1;
     if (status === QUOTE_STATUS.SENT) {
-      awaiting.amount += row.total;
+      awaiting.amount += row.finalAmount ?? row.total;
       awaiting.count += 1;
     } else if (status === QUOTE_STATUS.ACCEPTED) {
-      accepted.amount += row.total;
+      accepted.amount += row.finalAmount ?? row.total;
       accepted.count += 1;
       finished += 1;
     } else if (status === QUOTE_STATUS.REJECTED || status === 'EXPIRED') {
@@ -124,17 +124,24 @@ const summarize = (rows, now = new Date()) => {
  * @returns {{items: Array, subtotal: number, discountAmount: number, taxAmount: number, total: number}}
  */
 const priceQuote = (data, precision) => {
-  const { items, subtotal, discountAmount, taxAmount, total } = computeSaleTotals({ ...data, precision });
+  const { items, subtotal, discountAmount, taxAmount, withholdingAmount, finalAmount, taxBreakdown, total } =
+    computeSaleTotals({ ...data, precision });
   return {
     items: data.items.map((item, index) => ({
       ...item,
+      ...(Array.isArray(item.taxes) && { taxes: item.taxes.map((tax) => tax.id) }),
       amount: items[index].amount,
       discountAmount: items[index].discountAmount,
       taxAmount: items[index].taxAmount,
+      withholdingAmount: items[index].withholdingAmount,
+      ...(items[index].taxBreakdown && { taxBreakdown: items[index].taxBreakdown }),
     })),
     subtotal,
     discountAmount,
     taxAmount,
+    withholdingAmount,
+    finalAmount,
+    taxBreakdown,
     total,
   };
 };

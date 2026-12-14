@@ -7,6 +7,7 @@ const { Tag } = require('../tag/tag.model');
 const { Product } = require('../product/product.model');
 const { assertActivePaymentTerm } = require('../paymentTerm/paymentTerm.guard');
 const { priceQuote, isCustomerContact, resolveDiscount, startOfJakartaDay } = require('../saleQuote/saleQuote.logic');
+const { rateSaleItems } = require('./sale.taxes');
 
 /**
  * Helpers shared by the pre-invoice sale documents (quote, order): they carry the same customer, items,
@@ -49,7 +50,13 @@ const assertLiveProducts = async (items, site) => {
 const priceDocument = async (data, site, precision) => {
   await assertLiveProducts(data.items, site);
   await common.assertItemReferences(data.items, site);
-  const rated = (await common.withTaxRates(data.items, site)).map((i) => ({ ...i, taxRate: (i.taxRate || 0) / 100 }));
+  const legacyRated = await common.withTaxRates(data.items, site);
+  const configured = await rateSaleItems(data.items, site);
+  const rated = legacyRated.map((item, index) => ({
+    ...item,
+    taxRate: (item.taxRate || 0) / 100,
+    ...(configured && Array.isArray(configured[index].taxes) && { taxes: configured[index].taxes }),
+  }));
   const { items, ...totals } = priceQuote({ ...data, items: rated }, precision);
   // `taxRate` was only needed for the calculation
   return { items: items.map(({ taxRate, ...item }) => item), ...totals };
@@ -66,6 +73,7 @@ const storedItems = (doc) =>
     quantity: i.quantity,
     unitPrice: i.unitPrice,
     tax: idOf(i.tax),
+    ...(Array.isArray(i.taxes) && i.taxes.length > 0 && { taxes: i.taxes.map(idOf) }),
   }));
 
 /** `to` may not fall on an earlier Jakarta day than `from`. @throws {ApiError} 400 with `message` */

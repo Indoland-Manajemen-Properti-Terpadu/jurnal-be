@@ -12,6 +12,7 @@ const orderItem = Joi.object().keys({
   quantity: Joi.number().min(0.01).required(),
   unitPrice: Joi.number().min(0).required(),
   tax: Joi.string().custom(objectId).allow('', null),
+  taxes: Joi.array().items(Joi.string().custom(objectId)).unique(),
 });
 
 const fields = {
@@ -77,6 +78,7 @@ module.exports.getSaleOrders = {
       .items(Joi.string().valid(...Object.values(ORDER_STATUS)))
       .single(),
     tab: Joi.string().valid('running', 'finished', 'cancelled'),
+    actionable: Joi.boolean(),
     customer: Joi.string().custom(objectId),
     startDate: Joi.date(),
     endDate: Joi.date(),

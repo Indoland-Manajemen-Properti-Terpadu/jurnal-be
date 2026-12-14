@@ -69,7 +69,9 @@ const computeSaleTotals = ({
   const fromUnits = (units) => round(units / unit, precision);
 
   const amounts = items.map((item) => {
-    const rate = item.taxRate || 0;
+    const rate = Array.isArray(item.taxes)
+      ? item.taxes.filter((tax) => tax.effect === 'add').reduce((sum, tax) => sum + tax.rate, 0)
+      : item.taxRate || 0;
     const gross = Number(item.quantity) * Number(item.unitPrice);
     const base = isPriceIncludeTax && rate > 0 ? gross / (1 + rate) : gross;
     return toUnits(base);
@@ -87,7 +89,22 @@ const computeSaleTotals = ({
 
   // PPN is charged on the DPP after discount
   const dpps = amounts.map((a, i) => a - discounts[i]);
-  const taxes = dpps.map((dpp, i) => Math.round(dpp * (items[i].taxRate || 0)));
+  const taxDetails = dpps.map((dpp, i) =>
+    Array.isArray(items[i].taxes)
+      ? items[i].taxes.map((tax) => ({
+          tax: tax.id,
+          name: tax.name,
+          rate: tax.rate,
+          effect: tax.effect,
+          amount: Math.round(dpp * tax.rate),
+        }))
+      : []
+  );
+  const taxes = dpps.map((dpp, i) =>
+    Array.isArray(items[i].taxes)
+      ? taxDetails[i].filter((tax) => tax.effect === 'add').reduce((sum, tax) => sum + tax.amount, 0)
+      : Math.round(dpp * (items[i].taxRate || 0))
+  );
   const tax = taxes.reduce((acc, t) => acc + t, 0);
   const dppTotal = subtotal - discount;
   const total = dppTotal + tax;
@@ -99,7 +116,19 @@ const computeSaleTotals = ({
   } else if (withholdingType === DISCOUNT_TYPE.NOMINAL && withholdingValue > 0) {
     withholding = Math.min(toUnits(withholdingValue), total);
   }
-  const withholdings = allocate(withholding, dppTotal > 0 ? dpps : dpps.map((dpp, i) => dpp + taxes[i]));
+  const legacyWithholdings = allocate(withholding, dppTotal > 0 ? dpps : dpps.map((dpp, i) => dpp + taxes[i]));
+  const withholdings = taxDetails.map(
+    (details, i) =>
+      legacyWithholdings[i] +
+      details.filter((detail) => detail.effect === 'deduct').reduce((sum, detail) => sum + detail.amount, 0)
+  );
+  const totalWithholding = withholdings.reduce((sum, amount) => sum + amount, 0);
+  const breakdown = taxDetails.flat().reduce((rows, detail) => {
+    const current = rows.find((row) => String(row.tax) === String(detail.tax));
+    if (current) current.amount += detail.amount;
+    else rows.push({ ...detail });
+    return rows;
+  }, []);
 
   return {
     items: amounts.map((amount, i) => ({
@@ -107,13 +136,17 @@ const computeSaleTotals = ({
       discountAmount: fromUnits(discounts[i]),
       taxAmount: fromUnits(taxes[i]),
       withholdingAmount: fromUnits(withholdings[i]),
+      ...(Array.isArray(items[i].taxes) && {
+        taxBreakdown: taxDetails[i].map((detail) => ({ ...detail, amount: fromUnits(detail.amount) })),
+      }),
     })),
     subtotal: fromUnits(subtotal),
     discountAmount: fromUnits(discount),
     taxAmount: fromUnits(tax),
     total: fromUnits(total),
-    withholdingAmount: fromUnits(withholding),
-    finalAmount: fromUnits(total - withholding),
+    withholdingAmount: fromUnits(totalWithholding),
+    taxBreakdown: breakdown.map((detail) => ({ ...detail, amount: fromUnits(detail.amount) })),
+    finalAmount: fromUnits(total - totalWithholding),
   };
 };
 
@@ -147,9 +180,32 @@ const buildSaleItemJournalLines = ({ item, accounts, label }) => {
   };
   add(accounts.receivable, 'piutang usaha', receivable, 0, 'Auto Journal AR for');
   add(accounts.discount, 'diskon penjualan', discount, 0, 'Auto Journal Discount for');
-  add(accounts.withholding, 'PPh dipotong pelanggan', withholding, 0, 'Auto Journal Withholding for');
+  const details = item.taxBreakdown || [];
+  const lineWithholding = details
+    .filter((detail) => detail.effect === 'deduct')
+    .reduce((sum, detail) => sum + detail.amount, 0);
+  add(
+    accounts.withholding,
+    'PPh dipotong pelanggan',
+    round(withholding - lineWithholding, 6),
+    0,
+    'Auto Journal Withholding for'
+  );
   add(accounts.revenue, 'pendapatan penjualan', 0, amount, 'Auto Journal Sales for');
-  add(accounts.tax, 'hutang pajak penjualan', 0, tax, 'Auto Journal Tax for');
+  if (details.length) {
+    details.forEach((detail) => {
+      const account = accounts.lineTaxes && accounts.lineTaxes.get(String(detail.tax));
+      add(
+        account,
+        `pajak ${detail.name}`,
+        detail.effect === 'deduct' ? detail.amount : 0,
+        detail.effect === 'add' ? detail.amount : 0,
+        `Auto Journal ${detail.name} for`
+      );
+    });
+  } else {
+    add(accounts.tax, 'hutang pajak penjualan', 0, tax, 'Auto Journal Tax for');
+  }
 
   const debit = lines.reduce((sum, l) => sum + l.debit, 0);
   const credit = lines.reduce((sum, l) => sum + l.credit, 0);

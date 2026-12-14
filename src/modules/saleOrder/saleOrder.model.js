@@ -9,7 +9,12 @@ const orderItemSchema = mongoose.Schema({
   quantity: { type: Number, required: true, min: 0.01 },
   unitPrice: { type: Number, required: true, min: 0 },
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
+  taxes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true }],
+  taxBreakdown: [
+    { _id: false, tax: mongoose.Schema.Types.ObjectId, name: String, rate: Number, effect: String, amount: Number },
+  ],
   taxAmount: { type: Number, default: 0 },
+  withholdingAmount: { type: Number, default: 0 },
   // base amount before the document discount and without tax
   amount: { type: Number, required: true, min: 0 },
   // share of the document discount
@@ -42,6 +47,11 @@ const saleOrderSchema = mongoose.Schema(
     discountValue: { type: Number, default: 0, min: 0 },
     discountAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
+    withholdingAmount: { type: Number, default: 0 },
+    finalAmount: { type: Number, default: 0 },
+    taxBreakdown: [
+      { _id: false, tax: mongoose.Schema.Types.ObjectId, name: String, rate: Number, effect: String, amount: Number },
+    ],
     total: { type: Number, default: 0 },
     status: { type: String, enum: Object.values(ORDER_STATUS), default: ORDER_STATUS.DRAFT },
     terms: { type: String, trim: true, default: '' },

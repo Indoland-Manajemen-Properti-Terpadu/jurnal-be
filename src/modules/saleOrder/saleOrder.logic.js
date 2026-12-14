@@ -70,7 +70,7 @@ const summarize = (rows) => {
   const counts = { running: 0, finished: 0, cancelled: 0 };
   const add = (bucket, row) => {
     // eslint-disable-next-line no-param-reassign
-    bucket.amount += row.total;
+    bucket.amount += row.finalAmount ?? row.total;
     // eslint-disable-next-line no-param-reassign
     bucket.count += 1;
   };
@@ -173,7 +173,7 @@ const buildInvoiceList = (order, saleRows) => {
   return {
     invoices,
     invoicedAmount: roundMoney(invoiced, order.precision),
-    remainingAmount: roundMoney(Math.max(0, (order.total || 0) - invoiced), order.precision),
+    remainingAmount: roundMoney(Math.max(0, (order.finalAmount ?? order.total ?? 0) - invoiced), order.precision),
   };
 };
 

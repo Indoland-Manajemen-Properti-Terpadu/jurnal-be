@@ -218,13 +218,14 @@ const getSaleOrders = async (site, query = {}) => {
   const narrowing = [];
   if (query.tab) narrowing.push(tabFilter(query.tab));
   if (query.status) narrowing.push({ status: { $in: [].concat(query.status) } });
+  if (query.actionable) narrowing.push({ status: { $in: [ORDER_STATUS.CONFIRMED, ORDER_STATUS.PARTIALLY_INVOICED] } });
   const filter = narrowing.length > 0 ? { $and: [base, ...narrowing] } : base;
 
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
   const [page, allMatching, precision] = await Promise.all([
     SaleOrder.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
-    SaleOrder.find(base, 'status total').lean(),
+    SaleOrder.find(base, 'status total finalAmount').lean(),
     settingService.getDecimalPrecision(site),
   ]);
   return {
