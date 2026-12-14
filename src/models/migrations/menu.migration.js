@@ -894,6 +894,31 @@ const data = [
     enabled: ['r', 'u'],
   },
   {
+    menuId: MENU.CASH_ADVANCE,
+    name: 'Cash Advance',
+    parentMenuId: MENU.EXPENSE,
+    description:
+      'Pengajuan uang muka operasional, pencairan melalui PR/PV, settlement biaya terverifikasi, pengembalian saldo, dan penutupan setelah saldo serta hutang karyawan selesai.',
+    actions: {
+      create: 'Membuat, mengajukan, dan mengelola Cash Advance sendiri serta membuat PR pencairan atau penggantian.',
+      read: 'Melihat dokumen, saldo, status jatuh tempo, refund, dan jejak audit.',
+      update: 'Memverifikasi Cash Advance sendiri, mencatat pengembalian dana, atau menutup setelah seluruh saldo selesai.',
+      delete: 'Membatalkan Cash Advance sebelum pencairan.',
+    },
+    enabled: allEnabled,
+  },
+  {
+    menuId: MENU.CASH_ADVANCE_APPROVAL,
+    name: 'Verifikasi Cash Advance',
+    parentMenuId: MENU.EXPENSE,
+    description: 'Hak Building Manager untuk menyetujui atau mengembalikan pengajuan Cash Advance.',
+    actions: {
+      read: 'Melihat Cash Advance yang menunggu verifikasi.',
+      update: 'Menyetujui atau mengembalikan pengajuan dengan alasan.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.EXPENSE,
     name: 'Biaya',
     description:

@@ -40,6 +40,8 @@ const { getDecimalPrecision } = require('../setting/setting.service');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { paymentStagesForLines, paymentStagesForOrder, mergePaymentStages } = require('../purchase/paymentStage');
 const funding = require('./paymentRequest.funding');
+const { CashAdvance } = require('../cashAdvance/cashAdvance.model');
+const cashAdvanceCalc = require('../cashAdvance/cashAdvance.calc');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
@@ -491,6 +493,9 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
   session.startTransaction();
   try {
     const doc = await getPaymentRequestById(requestId, site, { session });
+    if ([PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(doc.kind)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'PR Cash Advance dikelola dari dokumen Cash Advance; batalkan lalu buat ulang bila perlu');
+    }
     common.assertStatus(doc, PAYMENT_REQUEST_EDITABLE_STATUSES, 'Hanya payment request draf atau ditolak yang bisa diubah');
     const prepared = await prepare(
       doc.kind,
@@ -552,24 +557,55 @@ const submitPaymentRequest = async (requestId, site, userId) => {
     required.paymentRequestSubmitErrors(doc, { isAdvance: doc.kind === PAYMENT_REQUEST_KIND.DP }),
     'Lengkapi payment request sebelum diajukan'
   );
-  await prepare(
-    doc.kind,
-    {
-      purchaseOrder: doc.purchaseOrder,
-      amount: doc.amount,
-      items: doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
-      vendors: vendorsOf(doc),
-    },
-    site,
-    doc._id
-  );
+  const directCashAdvance = [PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(doc.kind);
+  if (directCashAdvance) {
+    const advance = await CashAdvance.findOne({ _id: idOf(doc.cashAdvance), site });
+    if (!advance || !sameId(advance.beneficiary, doc.vendor)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Cash Advance atau penerima PR tidak sesuai');
+    }
+    if (doc.kind === PAYMENT_REQUEST_KIND.CASH_ADVANCE) {
+      if (advance.status !== 'APPROVED' || !advance.payoutRequests.some((id) => sameId(id, doc._id)) || round(doc.amount, 2) !== round(advance.approvedAmount, 2)) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'PR pencairan tidak lagi sesuai dengan Cash Advance yang disetujui');
+      }
+    } else {
+      const { reimbursementOutstanding } = cashAdvanceCalc.balancesOf(advance);
+      const competing = await PurchasePaymentRequest.find({
+        site,
+        cashAdvance: advance._id,
+        kind: PAYMENT_REQUEST_KIND.REIMBURSEMENT,
+        status: { $in: PAYMENT_REQUEST_AMOUNT_HOLD_STATUSES },
+        _id: { $ne: doc._id },
+      }).setOptions({ autopopulate: false });
+      const reserved = competing.reduce((sum, request) => sum + Number(request.amount || 0), 0);
+      if (round(doc.amount, 2) > round(reimbursementOutstanding - reserved, 2)) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Nilai PR melebihi hutang karyawan yang belum dicadangkan');
+      }
+      if (![ 'DISBURSED', 'SETTLING' ].includes(advance.status) || !advance.reimbursementRequests.some((id) => sameId(id, doc._id))) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'PR penggantian tidak lagi sesuai dengan Cash Advance');
+      }
+    }
+    await common.assertAccountInSite(doc.advanceAccount, site);
+    await assertPostableAccounts([doc.advanceAccount]);
+  } else {
+    await prepare(
+      doc.kind,
+      {
+        purchaseOrder: doc.purchaseOrder,
+        amount: doc.amount,
+        items: doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
+        vendors: vendorsOf(doc),
+      },
+      site,
+      doc._id
+    );
+  }
   const vendorIds = vendorsOf(doc);
   const vendorDocs = await Contact.find({ _id: { $in: vendorIds }, site })
     .setOptions({ autopopulate: false })
     .select('displayName bankAccounts')
     .lean();
   const vendorOf = new Map(vendorDocs.map((vendor) => [String(vendor._id), vendor]));
-  const bankErrors = vendorIds.flatMap((id) =>
+  const bankErrors = directCashAdvance ? [] : vendorIds.flatMap((id) =>
     required.vendorBankErrors(vendorOf.get(id)).map((error) => ({
       ...error,
       message: `${vendorOf.get(id)?.displayName || 'Vendor'}: ${error.message}`,

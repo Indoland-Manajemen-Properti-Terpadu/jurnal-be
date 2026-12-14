@@ -17,6 +17,7 @@ const paymentTermMigration = require('./paymentTerm.migration');
 const depositMonthlyAccountMigration = require('./depositMonthlyAccount.migration');
 const paymentMethodMigration = require('./paymentMethod.migration');
 const accountMappingMigration = require('./accountMapping.migration');
+const cashAdvanceAccountsMigration = require('./cashAdvanceAccounts.migration');
 const approvalRuleMigration = require('./approvalRule.migration');
 const pettyCashApprovalDocsMigration = require('./pettyCashApprovalDocs.migration');
 const productMasterMigration = require('./productMaster.migration');
@@ -53,6 +54,7 @@ const startMigration = validate(async () => {
   // the Deposit Monthly payment method and account mapping point at this account
   await depositMonthlyAccountMigration.migrate();
   await paymentMethodMigration.migrate();
+  await cashAdvanceAccountsMigration.migrate();
   await accountMappingMigration.migrate();
   await productMasterMigration.migrate();
   await saleAdjustedAmountMigration.migrate();

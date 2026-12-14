@@ -30,6 +30,7 @@ const paymentRequestSchema = mongoose.Schema(
     vendors: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Contact', autopopulate: false }],
     // a down payment: the order it is for
     purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+    cashAdvance: { type: mongoose.Schema.Types.ObjectId, ref: 'CashAdvance', autopopulate: false, default: null },
     // a settlement: the bills it pays, of one or more vendors
     items: { type: [requestItemSchema], default: [] },
     amount: { type: Number, required: true, min: 0.01 },

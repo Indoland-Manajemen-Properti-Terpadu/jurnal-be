@@ -126,6 +126,7 @@ const setCRUD =
 
 // every staff role may request a cash advance (kasbon); approving and paying it out are separate menus
 const advanceRequester = { menuId: MENU.PETTY_CASH_ADVANCE, ...allTrue };
+const cashAdvanceRequester = { menuId: MENU.CASH_ADVANCE, ...allTrue };
 
 // every staff role may request a purchase (FPPBJ) and sees its own requests; verifying them is a separate menu
 const purchaseRequester = { menuId: MENU.PURCHASE_FPPBJ, ...allTrue };
@@ -153,6 +154,8 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH, parentMenuId: MENU.PETTY_CASH, ...allTrue },
       { menuId: MENU.PURCHASE, parentMenuId: MENU.PURCHASE, ...allTrue },
       { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.CASH_ADVANCE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.CASH_ADVANCE_APPROVAL, read: tr },
       { menuId: MENU.BUDGET, create: tr, read: tr, update: tr },
       { menuId: MENU.BUDGET_APPROVAL, read: tr, update: tr },
       // approving an expense sits under Biaya, whose rights it does not inherit from the others: Super Admin gets it itself
@@ -203,6 +206,8 @@ const dataPermission = [
       ...noPurchaseApprovals,
       // expenses: records, pays and voids them, and reads the report; approving is given by the approval rule
       { menuId: MENU.EXPENSE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.CASH_ADVANCE, parentMenuId: MENU.EXPENSE, ...allTrue },
+      { menuId: MENU.CASH_ADVANCE_APPROVAL, read: tr, update: tr },
       { menuId: MENU.EXPENSE_APPROVAL },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr },
       { menuId: MENU.ASSET_WRITE_OFF, delete: tr },
@@ -222,6 +227,7 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_DISBURSE, ...allTrue },
       { menuId: MENU.PURCHASE_PAYMENT, ...allTrue },
       { menuId: MENU.PURCHASE_PAYMENT_REQUEST, read: tr },
+      { menuId: MENU.CASH_ADVANCE, read: tr },
       // the cashier pays expenses recorded as pay later
       { menuId: MENU.EXPENSE, read: tr },
       { menuId: MENU.EXPENSE_PAYMENT, ...allTrue },
@@ -238,6 +244,7 @@ const dataPermission = [
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       advanceRequester,
+      cashAdvanceRequester,
       purchaseRequester,
     ])
   ),
@@ -259,6 +266,7 @@ const dataPermission = [
       { menuId: MENU.STOCK_OPNAME_APPROVAL },
       ...noPurchaseApprovals,
       advanceRequester,
+      cashAdvanceRequester,
       purchaseRequester,
     ])
   ),
@@ -273,10 +281,12 @@ const dataPermission = [
       { menuId: MENU.PETTY_CASH_CUSTODIAN, ...allTrue },
       // records expenses and sees their payments; paying and voiding stay with the cashier and accounting
       { menuId: MENU.EXPENSE, create: tr, read: tr, update: tr },
+      { menuId: MENU.CASH_ADVANCE, create: tr, read: tr, update: tr, delete: tr },
       { menuId: MENU.EXPENSE_PAYMENT, read: tr },
       { menuId: MENU.EXPENSE_APPROVAL },
       { menuId: MENU.EXPENSE_REPORT },
       advanceRequester,
+      cashAdvanceRequester,
       purchaseRequester,
     ])
   ),
@@ -299,12 +309,14 @@ const dataPermission = [
     ])
   ),
   // 8 - Production (no feature yet)
-  menuMigration.data.map(setCRUD([advanceRequester, purchaseRequester])),
+  menuMigration.data.map(setCRUD([advanceRequester, cashAdvanceRequester, purchaseRequester])),
   // 9 - Building Manager (approves petty cash and, by the rules of Alur Persetujuan, procurement, BAPP and payment
   // requests)
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.PETTY_CASH, read: tr },
+      { menuId: MENU.CASH_ADVANCE, read: tr },
+      { menuId: MENU.CASH_ADVANCE_APPROVAL, read: tr, update: tr },
       { menuId: MENU.PURCHASE, read: tr },
       // approves the stock opname: sees it with its books and values, then approves or rejects
       { menuId: MENU.STOCK_OPNAME, read: tr },
@@ -315,6 +327,7 @@ const dataPermission = [
       // sees the value of stock without managing warehouses
       { menuId: MENU.STOCK_VALUE, read: tr },
       advanceRequester,
+      cashAdvanceRequester,
       purchaseRequester,
     ])
   ),
@@ -329,6 +342,7 @@ const dataPermission = [
       // reads the expense report; approving expenses is given by the approval rule
       { menuId: MENU.EXPENSE_REPORT, read: tr },
       advanceRequester,
+      cashAdvanceRequester,
       purchaseRequester,
     ])
   ),

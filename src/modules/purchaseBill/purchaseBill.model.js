@@ -110,6 +110,11 @@ const purchaseBillSchema = mongoose.Schema(
     department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', autopopulate: false, default: null },
     expenseStage: { type: String, enum: [...Object.values(EXPENSE_STAGE), null], default: null },
     paidDirect: { type: paidDirectSchema, default: null },
+    cashAdvance: { type: mongoose.Schema.Types.ObjectId, ref: 'CashAdvance', autopopulate: false, default: null },
+    cashAdvanceAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    cashAdvanceUsedAmount: { type: Number, default: 0, min: 0 },
+    employeePayableAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    employeePayableAmount: { type: Number, default: 0, min: 0 },
     expenseReturnNote: { type: String, trim: true, default: '' },
     expenseLog: { type: [expenseLogSchema], default: [] },
     ...approvalFields,
@@ -220,6 +225,7 @@ purchaseBillSchema.index({ site: 1, type: 1, expenseStage: 1, bookedAt: -1 });
 purchaseBillSchema.index({ site: 1, status: 1, dueDate: 1 });
 purchaseBillSchema.index({ site: 1, vendor: 1 });
 purchaseBillSchema.index({ site: 1, kind: 1, 'retentionRelease.purchaseOrder': 1 });
+purchaseBillSchema.index({ site: 1, cashAdvance: 1, expenseStage: 1 });
 purchaseBillSchema.index({ site: 1, purchaseOrders: 1 });
 purchaseBillSchema.index({ site: 1, 'items.purchaseOrder': 1 });
 purchaseBillSchema.index({ site: 1, goodsReceipts: 1 });

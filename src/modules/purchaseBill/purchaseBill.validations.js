@@ -220,6 +220,7 @@ const expenseDraftFields = {
       account: id.required(),
     })
     .allow(null),
+  cashAdvance: id.allow('', null),
   lines: Joi.array().items(expenseLine).min(1).required(),
   pphType: Joi.string()
     .valid(...Object.keys(EXPENSE_PPH))

@@ -335,6 +335,23 @@ const batchUpdateAccountMappings = async (mappings, siteId) => {
 
 // Default accounts must be postable: never a head account (an account that has sub accounts in the default COA).
 const DEFAULT_ACCOUNT_MAPPINGS = [
+  // These company-specific accounts are configured separately from purchase advances and trade payables.
+  {
+    key: 'operational_advance',
+    label: 'Uang Muka Operasional',
+    group: 'other',
+    isDebit: true,
+    accountNumber: '1-10410',
+    accountName: 'Uang Muka Operasional',
+  },
+  {
+    key: 'employee_payable',
+    label: 'Hutang Karyawan',
+    group: 'ar_ap',
+    isDebit: false,
+    accountNumber: '2-20201',
+    accountName: 'Hutang Karyawan',
+  },
   // stock opname: the account of a difference follows its reason (Settings > Persediaan > Akun selisih opname)
   { key: 'opname_rusak', label: 'Selisih opname: Rusak', group: 'inventory', isDebit: true, accountNumber: '6-60006' },
   {

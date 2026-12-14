@@ -1,0 +1,23 @@
+const CASH_ADVANCE_STATUS = {
+  DRAFT: 'DRAFT',
+  PENDING_VERIFICATION: 'PENDING_VERIFICATION',
+  RETURNED: 'RETURNED',
+  APPROVED: 'APPROVED',
+  DISBURSED: 'DISBURSED',
+  SETTLING: 'SETTLING',
+  CLOSED: 'CLOSED',
+  CANCELLED: 'CANCELLED',
+};
+
+const CASH_ADVANCE_STATUS_LABEL = {
+  DRAFT: 'Draf',
+  PENDING_VERIFICATION: 'Menunggu verifikasi',
+  RETURNED: 'Dikembalikan',
+  APPROVED: 'Disetujui',
+  DISBURSED: 'Sudah dicairkan',
+  SETTLING: 'Dalam penyelesaian',
+  CLOSED: 'Selesai',
+  CANCELLED: 'Dibatalkan',
+};
+
+module.exports = { CASH_ADVANCE_STATUS, CASH_ADVANCE_STATUS_LABEL };

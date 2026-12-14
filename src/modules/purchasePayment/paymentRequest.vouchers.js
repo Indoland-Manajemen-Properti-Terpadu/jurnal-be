@@ -29,6 +29,11 @@ const pendingLines = (request) => {
       ? []
       : [{ vendor: idOf(request.vendor), amount: request.amount, purchaseOrder: idOf(request.purchaseOrder), dp: true }];
   }
+  if ([PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(request.kind)) {
+    return request.paymentVoucher
+      ? []
+      : [{ vendor: idOf(request.vendor), amount: request.amount, cashAdvance: idOf(request.cashAdvance), direct: true }];
+  }
   return (request.items || [])
     .filter((item) => !item.voucher)
     .map((item) => ({
@@ -51,7 +56,7 @@ const vendorsOf = (request) => {
 /** Ids of the vouchers that hold lines of the request. */
 const voucherIdsOf = (request) => {
   const ids =
-    request.kind === PAYMENT_REQUEST_KIND.DP
+    [PAYMENT_REQUEST_KIND.DP, PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(request.kind)
       ? [idOf(request.paymentVoucher)]
       : (request.items || []).map((i) => idOf(i.voucher));
   return [...new Set(ids.filter(Boolean).map(String))];
@@ -86,7 +91,7 @@ const vendorTotalsOf = (request) => {
     if (!voucher) row.voucher = null;
     totals.set(key, row);
   };
-  if (request.kind === PAYMENT_REQUEST_KIND.DP)
+  if ([PAYMENT_REQUEST_KIND.DP, PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(request.kind))
     add(idOf(request.vendor), request.amount, idOf(request.paymentVoucher), false);
   else (request.items || []).forEach((i) => add(idOf(i.vendor) || idOf(request.vendor), i.amount, idOf(i.voucher), true));
   return [...totals.values()];

@@ -54,6 +54,7 @@ const ApprovalModule = require('../../modules/approval');
 const pendingChangeRoute = require('../../modules/pendingChange/pendingChange.routes');
 const BackupModule = require('../../modules/backup');
 const PettyCashModule = require('../../modules/pettyCash');
+const CashAdvanceModule = require('../../modules/cashAdvance');
 const NotificationModule = require('../../modules/notification');
 const sidebarBadgeRoute = require('../../modules/sidebarBadge/sidebarBadge.routes');
 
@@ -285,6 +286,10 @@ const defaultRoutes = [
   {
     path: '/petty-cash',
     route: PettyCashModule.routes,
+  },
+  {
+    path: '/cash-advances',
+    route: CashAdvanceModule.routes,
   },
   {
     path: '/',

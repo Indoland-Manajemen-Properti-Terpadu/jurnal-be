@@ -24,6 +24,7 @@ const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const engine = require('../approval/approval.engine');
 const journalService = require('../journal/journal.service');
+const cashAdvanceService = require('../cashAdvance/cashAdvance.service');
 const common = require('../purchase/purchase.common');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
@@ -198,6 +199,8 @@ const itemsOf = (requests, vendorId) =>
       .map((line) =>
         line.dp
           ? { paymentRequest: request._id, kind: request.kind, purchaseOrder: line.purchaseOrder, amount: line.amount }
+          : line.direct
+            ? { paymentRequest: request._id, kind: request.kind, cashAdvance: line.cashAdvance, amount: line.amount }
           : { paymentRequest: request._id, kind: request.kind, bill: line.bill, amount: line.amount }
       )
   );
@@ -245,11 +248,12 @@ const syncRequests = async (requests, userId, session) => {
  */
 const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, session }) => {
   const vendor = await Contact.findOne({ _id: vendorId, site }).session(session);
+  const items = itemsOf(requests, vendorId);
+  const allDirect = items.length > 0 && items.every((item) => [PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(item.kind));
   common.assertComplete(
-    required.voucherIssueErrors(data, vendor),
+    required.voucherIssueErrors(data, vendor).filter((error) => !allDirect || error.field !== 'vendor.bankAccounts'),
     `Payment voucher belum bisa diterbitkan${vendor ? ` (${vendor.displayName})` : ''}`
   );
-  const items = itemsOf(requests, vendorId);
   if (items.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada tagihan vendor ini yang siap dibayar');
   const involved = requests.filter((r) => items.some((i) => String(i.paymentRequest) === String(r._id)));
   const depositAccount = paymentSourceOf(involved, data.depositAccount);
@@ -478,17 +482,19 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       'payment voucher'
     );
     const vendor = await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
-    const fallbackPayable =
-      idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
-      (await common.getMappedAccount(site, 'accounts_payable'));
+    const hasBillItems = doc.items.some((item) => item.bill);
+    const fallbackPayable = hasBillItems
+      ? idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) || (await common.getMappedAccount(site, 'accounts_payable'))
+      : null;
 
+    const directKinds = [PAYMENT_REQUEST_KIND.DP, PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT];
     const payables = doc.items.map((item) =>
-      item.kind === PAYMENT_REQUEST_KIND.DP
+      directKinds.includes(item.kind)
         ? { account: idOf(requestOf.get(String(item.paymentRequest)).advanceAccount), amount: item.amount }
         : { account: idOf(billOf.get(String(idOf(item.bill))).payableAccount) || fallbackPayable, amount: item.amount }
     );
-    const allAdvance = doc.items.every((i) => i.kind === PAYMENT_REQUEST_KIND.DP);
-    const description = `${allAdvance ? 'Uang muka pembelian' : 'Pembayaran pembelian'} ${doc.transactionNumber} - ${
+    const allAdvance = doc.items.every((i) => [PAYMENT_REQUEST_KIND.DP, PAYMENT_REQUEST_KIND.CASH_ADVANCE].includes(i.kind));
+    const description = `${doc.items.some((i) => i.kind === PAYMENT_REQUEST_KIND.CASH_ADVANCE) ? 'Pencairan Cash Advance' : allAdvance ? 'Uang muka pembelian' : 'Pembayaran pembelian'} ${doc.transactionNumber} - ${
       vendor.companyName || vendor.displayName || ''
     }`.trim();
     let transactionDetail;
@@ -526,6 +532,18 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       bill.updatedBy = actor.id;
       // eslint-disable-next-line no-await-in-loop
       await bill.save({ session });
+    }
+    // Cash Advance counters move atomically with the PV journal, so a retry cannot duplicate a payout.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const item of doc.items.filter((i) => [PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(i.kind))) {
+      const request = requestOf.get(String(item.paymentRequest));
+      if (item.kind === PAYMENT_REQUEST_KIND.CASH_ADVANCE) {
+        // eslint-disable-next-line no-await-in-loop
+        await cashAdvanceService.recordPayoutPaid({ advanceId: idOf(request.cashAdvance), amount: item.amount, requestId: request._id, actor, session, site });
+      } else {
+        // eslint-disable-next-line no-await-in-loop
+        await cashAdvanceService.recordReimbursementPaid({ advanceId: idOf(request.cashAdvance), amount: item.amount, requestId: request._id, actor, session, site });
+      }
     }
     const paidAt = new Date();
 
@@ -597,6 +615,21 @@ const voidPurchasePaymentInSession = async (paymentId, reason, site, userId, ses
       bill.updatedBy = userId;
       // eslint-disable-next-line no-await-in-loop
       await bill.save({ session });
+    }
+    // A paid Cash Advance PV can be voided only before any of its funds have been used or refunded.
+    // eslint-disable-next-line no-restricted-syntax
+    for (const item of doc.items.filter((i) => [PAYMENT_REQUEST_KIND.CASH_ADVANCE, PAYMENT_REQUEST_KIND.REIMBURSEMENT].includes(i.kind))) {
+      const request = requests.find((r) => sameId(r._id, item.paymentRequest));
+      // eslint-disable-next-line no-await-in-loop
+      await cashAdvanceService.recordVoucherVoided({
+        advanceId: idOf(request.cashAdvance),
+        amount: item.amount,
+        requestId: request._id,
+        actor: userId,
+        session,
+        site,
+        kind: item.kind,
+      });
     }
     orderIds = bills.flatMap((b) => b.purchaseOrders);
   }

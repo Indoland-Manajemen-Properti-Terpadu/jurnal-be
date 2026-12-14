@@ -40,6 +40,9 @@ const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const settingService = require('../setting/setting.service');
 const evidence = require('../pettyCash/pettyCashEvidence.service');
+const { CashAdvance } = require('../cashAdvance/cashAdvance.model');
+const cashAdvanceCalc = require('../cashAdvance/cashAdvance.calc');
+const cashAdvanceService = require('../cashAdvance/cashAdvance.service');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 const CATEGORY_BY_ID = new Map(EXPENSE_CATEGORIES.map((category) => [category.id, category]));
@@ -276,8 +279,23 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
   if (moment.tz(transactionDate, APP_TIMEZONE).isAfter(moment.tz(APP_TIMEZONE), 'day')) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal tagihan tidak boleh melewati hari ini');
   }
-  const payLater = data.paidDirect ? false : data.payLater !== false;
-  if (!payLater && !data.paidDirect) {
+  if (data.cashAdvance && data.paidDirect) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Sumber Cash Advance dan pembayaran langsung tidak dapat dipilih bersamaan');
+  }
+  let cashAdvance = null;
+  if (data.cashAdvance) {
+    cashAdvance = await CashAdvance.findOne({
+      _id: data.cashAdvance,
+      site,
+      requester: actorId,
+      status: { $in: ['DISBURSED', 'SETTLING'] },
+    }).session(session);
+    if (!cashAdvance || cashAdvanceCalc.balancesOf(cashAdvance).cashOutstanding <= 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pilih Cash Advance milik sendiri yang sudah dicairkan dan masih memiliki saldo');
+    }
+  }
+  const payLater = data.cashAdvance ? false : data.paidDirect ? false : data.payLater !== false;
+  if (!payLater && !data.paidDirect && !data.cashAdvance) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Sumber dan rekening pembayaran langsung wajib ditentukan');
   }
   const items = buildExpenseItems(data.lines);
@@ -352,6 +370,11 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     remainingAmount: totals.finalAmount,
     status: BILL_STATUS.DRAFT,
     payableAccount: null,
+    cashAdvance: cashAdvance ? cashAdvance._id : null,
+    cashAdvanceAccount: null,
+    cashAdvanceUsedAmount: 0,
+    employeePayableAccount: null,
+    employeePayableAmount: 0,
     memo: data.memo || '',
     tags,
     updatedBy: actorId,
@@ -571,12 +594,24 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       });
       return doc;
     }
-    const vendor = doc.paidDirect ? null : await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
-    const payableAccountId = await resolveExpensePayableAccountId(
-      Boolean(doc.paidDirect),
-      idOf(vendor && vendor.mappingAccount && vendor.mappingAccount.apAccount),
-      () => common.getMappedAccount(site, 'accounts_payable')
-    );
+    const cashAdvanceSettlement = doc.cashAdvance
+      ? await cashAdvanceService.settleExpenseInSession({
+          advanceId: idOf(doc.cashAdvance),
+          expenseId: doc._id,
+          amount: totals.finalAmount,
+          site,
+          actor,
+          session,
+        })
+      : null;
+    const vendor = doc.paidDirect || cashAdvanceSettlement ? null : await Contact.findOne({ _id: idOf(doc.vendor), site }).session(session);
+    const payableAccountId = cashAdvanceSettlement
+      ? cashAdvanceSettlement.employeePayable || cashAdvanceSettlement.operationalAdvance
+      : await resolveExpensePayableAccountId(
+          Boolean(doc.paidDirect),
+          idOf(vendor && vendor.mappingAccount && vendor.mappingAccount.apAccount),
+          () => common.getMappedAccount(site, 'accounts_payable')
+        );
     const payableAccount = payableAccountId ? await accountById(payableAccountId, site, session) : null;
     if (!doc.paidDirect && !payableAccount) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Akun Hutang Usaha pada pemetaan tidak tersedia');
@@ -605,6 +640,10 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       withholdingTaxCode: totals.withholdingTaxCode,
       withholdingAccount: withholdingAccount ? withholdingAccount._id : null,
       payableAccount: doc.paidDirect ? doc.paidDirect.account : payableAccount._id,
+      cashAdvanceAccount: cashAdvanceSettlement ? cashAdvanceSettlement.operationalAdvance : null,
+      cashAdvanceUsedAmount: cashAdvanceSettlement ? cashAdvanceSettlement.amountUsed : 0,
+      employeePayableAccount: cashAdvanceSettlement ? cashAdvanceSettlement.employeePayable : null,
+      employeePayableAmount: cashAdvanceSettlement ? cashAdvanceSettlement.reimbursement : 0,
       finalAmount: totals.finalAmount,
       dueDate: doc.paidDirect ? doc.paidDirect.date : doc.dueDate,
       taxInvoiceNumber: legacyConfig ? String(data.taxInvoiceNumber || '').trim() : doc.taxInvoiceNumber,
@@ -682,6 +721,8 @@ const assertExpenseAccounts = async (doc, site, session) => {
         ...doc.items.map((item) => idOf(item.expenseTaxAccount)),
         idOf(doc.withholdingAccount),
         idOf(doc.payableAccount),
+        idOf(doc.cashAdvanceAccount),
+        idOf(doc.employeePayableAccount),
       ].filter(Boolean),
     },
     deleted: false,
@@ -694,6 +735,8 @@ const assertExpenseAccounts = async (doc, site, session) => {
     ...doc.items.filter((item) => item.expensePpn).map((item) => idOf(item.expenseTaxAccount)),
     idOf(doc.withholdingAccount),
     idOf(doc.payableAccount),
+    idOf(doc.cashAdvanceAccount),
+    idOf(doc.employeePayableAccount),
   ].filter(Boolean);
   if (required.some((id) => !byId.has(String(id)))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Akun biaya, pajak, hutang, atau rekening sumber tidak tersedia');
@@ -726,7 +769,12 @@ postExpense = async (doc, site, actor, session) => {
     post(item.expenseTaxAccount, item.taxAmount, true, 'PPN masukan');
   });
   post(doc.withholdingAccount, doc.withholdingAmount, false, 'hutang PPh');
-  post(doc.payableAccount, doc.finalAmount, false, doc.paidDirect ? 'rekening sumber' : 'hutang usaha');
+  if (doc.cashAdvance) {
+    post(doc.cashAdvanceAccount, doc.cashAdvanceUsedAmount, false, 'uang muka operasional');
+    post(doc.employeePayableAccount, doc.employeePayableAmount, false, 'hutang karyawan');
+  } else {
+    post(doc.payableAccount, doc.finalAmount, false, doc.paidDirect ? 'rekening sumber' : 'hutang usaha');
+  }
   const transactionDetail = [...net.values()].map((line) => ({
     account: line.account,
     description: `Biaya ${doc.transactionNumber}`,
@@ -754,9 +802,11 @@ postExpense = async (doc, site, actor, session) => {
   );
   Object.assign(doc, {
     journalTransaction: journal._id,
-    status: doc.paidDirect ? BILL_STATUS.PAID : BILL_STATUS.VERIFIED,
-    paidAmount: doc.paidDirect ? doc.finalAmount : 0,
-    remainingAmount: doc.paidDirect ? 0 : doc.finalAmount,
+    // The receipt is fully settled with the advance plus any employee-paid shortfall. The employee payable is tracked
+    // separately on CashAdvance, so this expense must not enter the vendor AP/PR flow a second time.
+    status: doc.paidDirect || doc.cashAdvance ? BILL_STATUS.PAID : BILL_STATUS.VERIFIED,
+    paidAmount: doc.paidDirect || doc.cashAdvance ? doc.finalAmount : 0,
+    remainingAmount: doc.paidDirect || doc.cashAdvance ? 0 : doc.finalAmount,
     verifiedAt: doc.verifiedAt || new Date(),
     verifiedBy: doc.verifiedBy || actor.id,
     bookedAt: new Date(),
@@ -833,7 +883,7 @@ const voidExpense = async (expenseId, reason, site, actor) => {
     if (doc.paidDirect) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Biaya yang dibayar langsung tidak bisa dibatalkan setelah dibukukan');
     }
-    if (toNumber(doc.paidAmount) > 0) {
+    if (!doc.cashAdvance && toNumber(doc.paidAmount) > 0) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Batalkan payment voucher biaya terlebih dahulu');
     }
     // eslint-disable-next-line global-require
@@ -865,6 +915,15 @@ const voidExpense = async (expenseId, reason, site, actor) => {
     }
     if (doc.creditApplications.some((application) => !application.voided && application.source !== 'ADVANCE')) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Biaya masih memakai kredit retur. Batalkan alokasi itu terlebih dahulu');
+    }
+    if (doc.cashAdvance) {
+      await cashAdvanceService.reverseExpenseInSession({
+        advanceId: idOf(doc.cashAdvance),
+        expense: doc,
+        site,
+        actor,
+        session,
+      });
     }
     const reversalDate = new Date();
     await common.assertPeriodOpen(reversalDate, site);
@@ -953,14 +1012,19 @@ const expenseStatusLabel = (doc) => {
 };
 
 const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {}) => {
-  const [users, departments, paymentRequestRefs] = await Promise.all([
+  const [users, departments, paymentRequestRefs, cashAdvances] = await Promise.all([
     eventUsers(docs),
     Department.find({ _id: { $in: docs.map((doc) => idOf(doc.department)).filter(Boolean) }, site })
       .setOptions({ autopopulate: false })
       .select('name')
       .lean(),
     detailed ? Promise.resolve(null) : purchaseBillService.paymentRequestRefsOf(docs, site),
+    CashAdvance.find({ _id: { $in: docs.map((doc) => idOf(doc.cashAdvance)).filter(Boolean) }, site })
+      .setOptions({ autopopulate: false })
+      .select('transactionNumber')
+      .lean(),
   ]);
+  const cashAdvanceById = new Map(cashAdvances.map((advance) => [String(advance._id), advance]));
   const departmentNames = new Map(departments.map((department) => [String(department._id), department.name]));
   const accountIds = docs
     .flatMap((doc) => [
@@ -1047,6 +1111,14 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
               account: accountByIdMap.get(String(idOf(doc.paidDirect.account))) || null,
             }
           : null,
+        cashAdvance: doc.cashAdvance
+          ? {
+              id: String(idOf(doc.cashAdvance)),
+              name: cashAdvanceById.get(String(idOf(doc.cashAdvance)))?.transactionNumber || '',
+            }
+          : null,
+        cashAdvanceUsedAmount: Number(doc.cashAdvanceUsedAmount || 0),
+        employeePayableAmount: Number(doc.employeePayableAmount || 0),
         items: (base.items || []).map((item, index) => {
           const source = doc.items[index];
           const category = CATEGORY_BY_ID.get(source && source.expenseCategory);

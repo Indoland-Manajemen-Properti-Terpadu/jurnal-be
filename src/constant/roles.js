@@ -105,6 +105,8 @@ const MENU = {
   EXPENSE_APPROVAL: 'JP-EXP-APR',
   // expense report per category and period
   EXPENSE_REPORT: 'JP-EXP-RPT',
+  CASH_ADVANCE: 'JP-EXP-CA',
+  CASH_ADVANCE_APPROVAL: 'JP-EXP-CA-APR',
   BUDGET: 'JP-BUDGET',
   BUDGET_APPROVAL: 'JP-BUDGET-APR',
 };

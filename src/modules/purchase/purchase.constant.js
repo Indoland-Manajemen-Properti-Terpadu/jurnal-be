@@ -10,6 +10,7 @@ const PURCHASE_NUMBER_TYPES = [
   'bill',
   'paymentRequest',
   'paymentVoucher',
+  'cashAdvance',
   'purchaseReturn',
 ];
 
@@ -37,6 +38,7 @@ const DEFAULT_NUMBER_PREFIX = {
   bill: 'FKT',
   paymentRequest: 'PR',
   paymentVoucher: 'PV',
+  cashAdvance: 'CA',
   purchaseReturn: 'RB',
   stockTransfer: 'PDH',
   stockOpname: 'SO',
@@ -54,6 +56,7 @@ const JOURNAL_SOURCE = {
   BILL: 'PURCHASE_BILL',
   BILL_VARIANCE_RECLASSIFICATION: 'PURCHASE_BILL_VARIANCE_RECLASSIFICATION',
   PAYMENT: 'PURCHASE_PAYMENT',
+  CASH_ADVANCE: 'CASH_ADVANCE',
 };
 
 module.exports = {

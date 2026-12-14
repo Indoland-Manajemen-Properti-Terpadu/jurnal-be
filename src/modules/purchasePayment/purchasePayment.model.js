@@ -17,6 +17,7 @@ const paymentItemSchema = mongoose.Schema(
     kind: { type: String, enum: Object.values(PAYMENT_REQUEST_KIND), required: true },
     bill: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseBill', autopopulate: false, default: null },
     purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+    cashAdvance: { type: mongoose.Schema.Types.ObjectId, ref: 'CashAdvance', autopopulate: false, default: null },
     amount: { type: Number, required: true, min: 0.01 },
   },
   { _id: false }

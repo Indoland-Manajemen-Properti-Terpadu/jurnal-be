@@ -474,6 +474,21 @@
     "parentAccountNumber": "1-10400"
   },
   {
+    "type": "Aktiva Lancar Lainnya",
+    "isLocked": false,
+    "accountNumber": "1-10410",
+    "name": "Uang Muka Operasional",
+    "categoryId": "ALL",
+    "isAllUser": true,
+    "tax": 0,
+    "level": "sub",
+    "debit": 0,
+    "credit": 0,
+    "desc": "Aktiva Lancar Lainnya",
+    "isBankAndCash": false,
+    "parentAccountNumber": "1-10400"
+  },
+  {
     "type": "Aktiva Tetap",
     "isLocked": false,
     "accountNumber": "1-20000",
