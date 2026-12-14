@@ -32,6 +32,17 @@ const saleItemSchema = mongoose.Schema(
       autopopulate: true,
       default: null,
     },
+    taxes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true }],
+    taxBreakdown: [
+      {
+        _id: false,
+        tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },
+        name: String,
+        rate: Number,
+        effect: { type: String, enum: ['add', 'deduct'] },
+        amount: Number,
+      },
+    ],
     taxAmount: {
       type: Number,
       default: 0,
@@ -192,6 +203,16 @@ const saleSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    taxBreakdown: [
+      {
+        _id: false,
+        tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },
+        name: String,
+        rate: Number,
+        effect: { type: String, enum: ['add', 'deduct'] },
+        amount: Number,
+      },
+    ],
     total: {
       type: Number,
       required: true,

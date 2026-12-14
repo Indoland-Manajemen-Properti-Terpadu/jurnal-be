@@ -46,6 +46,7 @@ module.exports.getSaleReturns = {
     search: Joi.string().trim().allow(''),
     status: Joi.string().valid(...Object.values(RETURN_STATUS)),
     tab: Joi.string().valid('draft', 'issued', 'completed', 'cancelled'),
+    actionable: Joi.boolean(),
     customer: Joi.string().custom(objectId),
     sale: Joi.string().custom(objectId),
     startDate: Joi.date(),

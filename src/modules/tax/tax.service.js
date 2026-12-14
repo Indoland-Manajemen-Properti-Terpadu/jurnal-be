@@ -77,6 +77,7 @@ const ensureTax = async (siteId, { rate, name }) => {
   const tax = await Tax.create({
     site,
     name: name || `PPN ${rate}%`,
+    taxType: 'ppn',
     rate,
     description: 'Dibuat otomatis oleh integrasi proapps (invoice sewa)',
     salesAccount,

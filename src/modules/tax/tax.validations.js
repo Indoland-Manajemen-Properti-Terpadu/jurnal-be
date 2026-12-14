@@ -4,7 +4,11 @@ const { objectId } = require('../../validations/custom.validation');
 module.exports.createTax = {
   body: Joi.object().keys({
     name: Joi.string().trim().required(),
+    taxType: Joi.string().valid('ppn', 'other').required(),
     rate: Joi.number().min(0).max(100).required(),
+    dppNumerator: Joi.number().positive().default(1),
+    dppDenominator: Joi.number().positive().default(1),
+    isActive: Joi.boolean(),
     description: Joi.string().trim().allow('', null),
     salesAccount: Joi.string().custom(objectId).allow('', null),
     purchaseAccount: Joi.string().custom(objectId).allow('', null),
@@ -17,7 +21,11 @@ module.exports.updateTax = {
   }),
   body: Joi.object().keys({
     name: Joi.string().trim(),
+    taxType: Joi.string().valid('ppn', 'other'),
     rate: Joi.number().min(0).max(100),
+    dppNumerator: Joi.number().positive(),
+    dppDenominator: Joi.number().positive(),
+    isActive: Joi.boolean(),
     description: Joi.string().trim().allow('', null),
     salesAccount: Joi.string().custom(objectId).allow('', null),
     purchaseAccount: Joi.string().custom(objectId).allow('', null),
