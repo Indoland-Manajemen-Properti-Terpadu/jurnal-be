@@ -59,6 +59,7 @@ const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
 const { createTemplateWorkbook, SHEET_NAME, MAX_IMPORT_ROWS } = require('./account.importTemplate');
 const { MAX_ACCOUNT_NAME_LENGTH } = require('./account.constant');
+const { readAccountWorkbook } = require('./account.importFile');
 
 const { JournalTransactionDetail } = journal.modelDetail;
 const { JournalTransaction } = journal.model;
@@ -803,7 +804,7 @@ const parseYesNo = (value) => {
  * Preview an account import. Every rule of `createAccount` is checked here so the commit step does not fail halfway:
  * unique number and name, category, contra flag, default tax and the head account (same category, no journals, at most
  * MAX_ACCOUNT_DEPTH levels, no cycle between rows).
- * @param {Object} file uploaded xlsx
+ * @param {Object} file uploaded Excel or UTF-8 CSV
  * @param {ObjectId} site
  * @returns {Promise<Array>} [{totalData}, {correctData}, {wrongData}, {wrongMessages}]
  */
@@ -813,11 +814,10 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
   }
 
   try {
-    if (!/\.(xlsx|xls)$/i.test(file.originalname || '')) throw new ApiError(400, 'Gunakan file Excel (.xlsx/.xls).');
     const bytes = readFile(file.path);
     const fileFingerprint = fingerprint(bytes);
     await importBatchService.assertAvailable('ACCOUNT', site, fileFingerprint);
-    const workbook = XLSX.read(bytes, { type: 'buffer' });
+    const workbook = readAccountWorkbook(file.originalname, bytes);
     const sheet = workbook.Sheets[SHEET_NAME] || workbook.Sheets[workbook.SheetNames[0]];
     if (!sheet || !sheet['!ref'] || XLSX.utils.decode_range(sheet['!ref']).e.r > MAX_IMPORT_ROWS + 10) {
       throw new ApiError(400, 'File harus berisi data akun, maksimal 5000 baris.');

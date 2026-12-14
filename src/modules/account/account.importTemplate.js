@@ -133,6 +133,11 @@ const createTemplateWorkbook = (categories = []) => {
     ],
     ['Saldo awal', 'Saldo awal tidak diimport di sini. Gunakan menu Saldo Awal.', ''],
     [
+      'CSV',
+      'CSV UTF-8 juga diterima, dengan pemisah koma atau titik koma. Gunakan header yang sama pada baris pertama. Preview dan commit memakai file asli yang sama beserta previewToken. Seluruh baris harus valid.',
+      'Account Number,Account Name,Category ID',
+    ],
+    [
       'Cara mengisi',
       'Lembar Account Template sengaja kosong. Isi mulai baris 6. Salin format baris jika memerlukan lebih dari 100 baris. Gunakan nilai, bukan rumus Excel. Contoh di bawah tidak ikut diimport.',
       '',

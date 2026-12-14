@@ -348,11 +348,85 @@ test('mixed valid and invalid rows retain row messages but cannot get commit app
   expect(service.createAccount).not.toHaveBeenCalled();
 });
 
-test('CSV stays outside the Excel COA contract', async () => {
-  await expect(service.importAccount({ ...file, originalname: 'akun.csv' }, 'site-a', 'actor')).rejects.toThrow(
-    'Gunakan file Excel'
-  );
-  expect(service.createAccount).not.toHaveBeenCalled();
+describe('COA CSV import', () => {
+  const csvFile = { ...file, originalname: 'akun.csv', mimetype: 'text/csv' };
+  const csv = (source) => readFile.mockReturnValue(Buffer.from(source, 'utf8'));
+
+  test.each([',', ';'])('previews and commits a %s-delimited UTF-8 CSV with BOM and quoted text', async (delimiter) => {
+    csv(
+      `\uFEFFAccount Number${delimiter}Account Name${delimiter}Category ID\r\n1-19001${delimiter}"Kas, proyek; café"${delimiter}KB\r\n`
+    );
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    expect(part(preview, 'summary')).toMatchObject({ canImport: true, validRows: 1, previewToken: expect.any(String) });
+    expect(part(preview, 'correctData')[0]).toMatchObject({
+      accountNumber: '1-19001',
+      name: 'Kas, proyek; café',
+      rowNumber: 2,
+    });
+    await service.confirmImportAccount(undefined, 'site-a', {
+      file: csvFile,
+      previewToken: part(preview, 'summary').previewToken,
+      performedBy: 'actor',
+    });
+    expect(service.createAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ accountNumber: '1-19001', name: 'Kas, proyek; café' }),
+      session
+    );
+    expect(session.commitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  test('matches reordered headers and preserves blank-row positions and compact codes', async () => {
+    csv('Nama Akun,Kode Kategori,Kode Akun\n\nKas proyek,KB,1101\n');
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    expect(part(preview, 'correctData')[0]).toMatchObject({ accountNumber: '1101', rowNumber: 3 });
+    expect(part(preview, 'summary')).toMatchObject({ totalRows: 1, canImport: true });
+  });
+
+  test('keeps validation and all-or-nothing preview for CSV', async () => {
+    csv(
+      'Account Number,Account Name,Category ID\n1-19001,Kas valid,KB\n1-1,Kas salah,KB\n1-19002 ,Kas spasi,KB\n1-19003,,KB\n'
+    );
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    expect(part(preview, 'summary')).toMatchObject({ validRows: 1, invalidRows: 3, canImport: false, previewToken: null });
+    expect(part(preview, 'wrongMessages').flat().join(' ')).toContain('Row 3,');
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
+
+  test('rejects a changed CSV after preview without creating accounts', async () => {
+    csv('Account Number,Account Name,Category ID\n1-19001,Kas awal,KB\n');
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    csv('Account Number,Account Name,Category ID\n1-19001,Kas diubah,KB\n');
+    await expect(
+      service.confirmImportAccount(undefined, 'site-a', {
+        file: csvFile,
+        previewToken: part(preview, 'summary').previewToken,
+        performedBy: 'actor',
+      })
+    ).rejects.toThrow('Pratinjau tidak valid');
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
+
+  test('rejects invalid UTF-8 rather than silently changing an account name', async () => {
+    readFile.mockReturnValue(
+      Buffer.concat([
+        Buffer.from('Account Number,Account Name,Category ID\n1-19001,Kas '),
+        Buffer.from([0xff]),
+        Buffer.from(',KB\n'),
+      ])
+    );
+    await expect(service.importAccount(csvFile, 'site-a', 'actor')).rejects.toThrow('CSV UTF-8');
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    'Account Number,Account Name,Category ID\n1-19001,"unclosed,KB',
+    'Nomor,Nama,Kategori\n1-19001,Kas,KB\n',
+    'Account Number,Account Name,Category ID\n',
+  ])('rejects malformed, wrong-header or empty CSV', async (source) => {
+    csv(source);
+    await expect(service.importAccount(csvFile, 'site-a', 'actor')).rejects.toMatchObject({ statusCode: 400 });
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
 });
 
 describe('account reset preflight', () => {
