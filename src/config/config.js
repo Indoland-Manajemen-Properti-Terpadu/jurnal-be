@@ -8,6 +8,7 @@ const envVarsSchema = Joi.object()
   .keys({
     NODE_ENV: Joi.string().valid('production', 'development', 'test').required(),
     PORT: Joi.number().default(3000),
+    ENABLE_SITE_RESET: Joi.boolean().default(false).description('explicitly expose the superadmin site reset router'),
     MONGODB_URL: Joi.string().required().description('Mongo DB url'),
     MONGODB_DEBUG: Joi.boolean().default(false),
     JWT_SECRET: Joi.string().required().description('JWT secret key'),
@@ -60,6 +61,7 @@ if (error) {
 
 module.exports = {
   env: envVars.NODE_ENV,
+  enableSiteReset: envVars.ENABLE_SITE_RESET,
   // the stack shows server paths: only when asked for AND in development, so a copied .env cannot leak it
   exposeErrorStack: envVars.NODE_ENV === 'development' && envVars.EXPOSE_ERROR_STACK,
   port: envVars.PORT,
