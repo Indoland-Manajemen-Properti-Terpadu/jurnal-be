@@ -82,6 +82,7 @@ router
   .patch(accessMiddleware(validate(accountValidation.updateAccount), accountController.updateAccount).update);
 
 // Reset account to default
+router.route('/reset/status').get(accessMiddleware(accountController.getAccountResetStatus).read);
 router
   .route('/reset')
   .post(accessMiddleware(validate(accountValidation.resetAccount), accountController.resetAccount).create);

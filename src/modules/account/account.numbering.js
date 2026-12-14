@@ -104,11 +104,11 @@ const resolveImportColumns = (headerRow) => {
  */
 const cellOf = (row, columns, key) => (columns[key] === undefined ? '' : row[columns[key]]);
 
-/** Numeric COA codes may use dashes (1-10001) or the existing compact form (110001). */
+/** COA codes use X-XXXXX; legacy compact numeric codes remain supported. Do not silently trim codes. */
 const accountImportNumberError = (number) => {
-  const text = String(number || '').trim();
-  return text.length > 50 || !text.split('-').every((part) => /^\d+$/.test(part))
-    ? 'Format nomor akun tidak valid. Gunakan kode angka, misalnya 1-10001.'
+  const text = String(number || '');
+  return !/^\d-\d{5}$/.test(text) && !/^\d{4,50}$/.test(text)
+    ? 'Format nomor akun tidak valid. Gunakan X-XXXXX (contoh 1-10001) atau kode angka lama 4-50 digit, tanpa spasi.'
     : null;
 };
 
