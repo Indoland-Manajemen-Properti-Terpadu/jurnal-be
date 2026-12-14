@@ -74,7 +74,18 @@ jobs:
               install -d -m 700 "$DOCKER_CONFIG"
             fi
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-            docker compose -f ${{ env.COMPOSE_FILE }} pull ${{ env.COMPOSE_SERVICES }}
+            # A cleanup in another deploy can remove an in-flight containerd pull lease.
+            # Retry the pull before replacing any container; never continue with a stale image.
+            pull_attempt=1
+            until docker compose -f ${{ env.COMPOSE_FILE }} pull ${{ env.COMPOSE_SERVICES }}; do
+              if [ "$pull_attempt" -ge 3 ]; then
+                echo "Backend image pull failed after $pull_attempt attempts" >&2
+                exit 1
+              fi
+              echo "Backend image pull failed; retrying in 10 seconds (attempt $pull_attempt/3)" >&2
+              pull_attempt=$((pull_attempt + 1))
+              sleep 10
+            done
             docker compose -f ${{ env.COMPOSE_FILE }} up -d --no-deps --wait --wait-timeout 180 ${{ env.COMPOSE_SERVICES }}
             if [ "${{ env.TAG }}" = "production" ]; then
               docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/default-employee-advance-account.js
