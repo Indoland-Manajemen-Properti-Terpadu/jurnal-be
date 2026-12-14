@@ -154,6 +154,12 @@ describe('invoices of an order', () => {
     expect(buildInvoiceList({ ...order, total: 4000 }, rows).remainingAmount).toBe(0);
   });
 
+  test('uses the net order amount when line tax is deducted', () => {
+    expect(buildInvoiceList({ ...order, finalAmount: 4750, invoices: [order.invoices[0]] }, rows).remainingAmount).toBe(
+      3250
+    );
+  });
+
   test('an order without invoices has all of its value left', () => {
     expect(buildInvoiceList({ total: 5000, precision: 2 }, [])).toEqual({
       invoices: [],

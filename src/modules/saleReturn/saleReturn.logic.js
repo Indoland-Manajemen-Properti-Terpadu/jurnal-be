@@ -50,6 +50,13 @@ const calculateReturn = (sale, lines, precision = 2) => {
       discountAmount: part(saleItem.discountAmount),
       taxAmount: part(saleItem.taxAmount),
       withholdingAmount: part(saleItem.withholdingAmount),
+      taxBreakdown: (saleItem.taxBreakdown || []).map((detail) => ({
+        tax: detail.tax,
+        name: detail.name,
+        rate: detail.rate,
+        effect: detail.effect,
+        amount: part(detail.amount),
+      })),
     };
   });
 
@@ -62,6 +69,14 @@ const calculateReturn = (sale, lines, precision = 2) => {
   const discountAmount = sum('discountAmount');
   const taxAmount = sum('taxAmount');
   const withholdingAmount = sum('withholdingAmount');
+  const taxBreakdown = items
+    .flatMap((item) => item.taxBreakdown)
+    .reduce((rows, detail) => {
+      const existing = rows.find((row) => String(row.tax) === String(detail.tax));
+      if (existing) existing.amount = round(existing.amount + detail.amount, precision);
+      else rows.push({ ...detail });
+      return rows;
+    }, []);
   const net = round(amount - discountAmount, precision);
 
   return {
@@ -71,6 +86,7 @@ const calculateReturn = (sale, lines, precision = 2) => {
     net,
     taxAmount,
     withholdingAmount,
+    taxBreakdown,
     finalAmount: round(net + taxAmount - withholdingAmount, precision),
   };
 };

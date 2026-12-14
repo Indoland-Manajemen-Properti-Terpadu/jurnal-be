@@ -56,6 +56,23 @@ describe('calculateReturn', () => {
     expect(r.finalAmount).toBe(244.75);
   });
 
+  test('a partial return reverses every configured tax proportionally', () => {
+    const line = item({
+      amount: 400,
+      discountAmount: 0,
+      taxAmount: 44,
+      withholdingAmount: 8,
+      taxBreakdown: [
+        { tax: 'vat', name: 'PPN 11%', effect: 'add', rate: 0.11, amount: 44 },
+        { tax: 'withheld', name: 'PPh 23', effect: 'deduct', rate: 0.02, amount: 8 },
+      ],
+    });
+    const result = calculateReturn({ items: [line] }, [{ saleItem: 'i1', quantity: 1 }]);
+    expect(result.items[0].taxBreakdown.map((tax) => tax.amount)).toEqual([11, 2]);
+    expect(result.taxBreakdown.map((tax) => tax.amount)).toEqual([11, 2]);
+    expect(result.finalAmount).toBe(109);
+  });
+
   test('returns in parts add up to the invoice line exactly', () => {
     const line = { quantity: 3, amount: 100, discountAmount: 10, taxAmount: 9.9, withholdingAmount: 2 };
     const first = calculateReturn({ items: [item({ ...line })] }, [{ saleItem: 'i1', quantity: 1 }]);

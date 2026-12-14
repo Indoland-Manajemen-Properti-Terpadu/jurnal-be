@@ -42,15 +42,23 @@ const resolveExpensePayableAccountId = async (paidDirect, vendorAccountId, getMa
   return vendorAccountId || getMappedAccount();
 };
 
-/** Calculate costs from the supplier's gross values; VAT-inclusive lines use the approved 11% rule. */
+/** Calculate each expense line from its configured VAT and withholding tax rates. */
 const calculateExpense = ({ lines, pphType = 'none' }, precision = 2) => {
-  const pph = EXPENSE_PPH[pphType];
-  if (!pph) throw new Error('Jenis PPh tidak dikenal');
+  const legacyPph = EXPENSE_PPH[pphType];
+  if (!legacyPph) throw new Error('Jenis PPh tidak dikenal');
   const pricedLines = lines.map((line) => {
     const gross = roundMoney(line.gross, precision);
-    const amount = line.ppn ? roundMoney(gross / 1.11, precision) : gross;
-    const taxAmount = line.ppn ? roundMoney((amount * 11) / 100, precision) : 0;
-    return { ...line, gross, amount, taxAmount };
+    let ppnRate = 0;
+    if (Number.isFinite(Number(line.ppnRate))) {
+      ppnRate = Number(line.ppnRate);
+    } else if (line.ppn) {
+      ppnRate = 11;
+    }
+    const pphRate = Number.isFinite(Number(line.pphRate)) ? Number(line.pphRate) : legacyPph.rate;
+    const amount = ppnRate > 0 ? roundMoney(gross / (1 + ppnRate / 100), precision) : gross;
+    const taxAmount = ppnRate > 0 ? roundMoney(gross - amount, precision) : 0;
+    const withholdingAmount = roundMoney((amount * pphRate) / 100, precision);
+    return { ...line, gross, amount, taxAmount, ppnRate, pphRate, withholdingAmount };
   });
   const sum = (values) =>
     roundMoney(
@@ -60,16 +68,31 @@ const calculateExpense = ({ lines, pphType = 'none' }, precision = 2) => {
   const subtotal = sum(pricedLines.map((line) => line.amount));
   const taxAmount = sum(pricedLines.map((line) => line.taxAmount));
   const total = sum([subtotal, taxAmount]);
-  const withholdingAmount = roundMoney((subtotal * pph.rate) / 100, precision);
+  const withholdingAmount = sum(pricedLines.map((line) => line.withholdingAmount));
+  const withholdingRates = [...new Set(pricedLines.filter((line) => line.pphRate > 0).map((line) => line.pphRate))];
+  const withholdingCodes = [
+    ...new Set(
+      pricedLines
+        .filter((line) => line.pphRate > 0)
+        .map((line) => line.pphTaxCode || legacyPph.taxCode)
+        .filter(Boolean)
+    ),
+  ];
+  let withholdingValue = 0;
+  if (withholdingRates.length === 1) {
+    [withholdingValue] = withholdingRates;
+  } else if (withholdingRates.length > 1) {
+    withholdingValue = null;
+  }
   return {
     lines: pricedLines,
     subtotal,
     taxAmount,
     total,
-    withholdingType: pph.rate ? 'percentage' : null,
-    withholdingValue: pph.rate,
+    withholdingType: withholdingAmount ? 'percentage' : null,
+    withholdingValue,
     withholdingAmount,
-    withholdingTaxCode: pph.taxCode,
+    withholdingTaxCode: withholdingCodes.join(', '),
     finalAmount: roundMoney(total - withholdingAmount, precision),
   };
 };
@@ -80,8 +103,14 @@ const applyExpensePricing = (items, pricedLines) =>
     return {
       ...item,
       account: line.expenseAccount,
-      expensePpn: line.ppn,
+      expensePpn: Boolean(line.ppn),
       expenseTaxAccount: line.expenseTaxAccount,
+      ...(Object.prototype.hasOwnProperty.call(line, 'ppnTaxId') && { tax: line.ppnTaxId || null }),
+      ...(Object.prototype.hasOwnProperty.call(line, 'pphTaxId') && {
+        expenseWithholdingTax: line.pphTaxId || null,
+        expenseWithholdingAccount: line.expenseWithholdingAccount || null,
+        expenseWithholdingAmount: line.withholdingAmount || 0,
+      }),
       amount: line.amount,
       unitPrice: line.amount,
       taxAmount: line.taxAmount,

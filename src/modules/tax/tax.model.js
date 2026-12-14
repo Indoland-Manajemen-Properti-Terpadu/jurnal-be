@@ -7,7 +7,13 @@ const taxSchema = mongoose.Schema(
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: true },
     taxCode: { type: String, unique: true },
     name: { type: String, required: true, trim: true },
+    // No schema default: legacy records without a saved type are classified by their name until edited.
+    // Keep `pph` readable for older records; new settings use `ppn` or `other`.
+    taxType: { type: String, enum: ['ppn', 'other', 'pph'] },
     rate: { type: Number, required: true, min: 0, max: 100 },
+    dppNumerator: { type: Number, min: 1, default: 1 },
+    dppDenominator: { type: Number, min: 1, default: 1 },
+    isActive: { type: Boolean, default: true },
     description: { type: String, trim: true, default: null },
     salesAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: true, default: null },
     purchaseAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: true, default: null },

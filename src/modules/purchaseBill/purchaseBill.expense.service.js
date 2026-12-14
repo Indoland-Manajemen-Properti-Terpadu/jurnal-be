@@ -5,6 +5,8 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { roundMoney } = require('../../utils/money');
 const { PurchaseBill } = require('./purchaseBill.model');
+const { Tax } = require('../tax/tax.model');
+const { taxTypeForExpense, effectiveTaxRate } = require('../tax/tax.type');
 const { Tag } = require('../tag/tag.model');
 const {
   BILL_STATUS,
@@ -129,6 +131,9 @@ const buildExpenseItems = (items) => {
       expenseGross: gross,
       expensePpn: false,
       expenseTaxAccount: null,
+      expenseWithholdingTax: null,
+      expenseWithholdingAccount: null,
+      expenseWithholdingAmount: 0,
       description,
       quantity: 1,
       unit: null,
@@ -194,22 +199,69 @@ const expensePphType = (doc) => {
   return 'none';
 };
 
-const priceExpenseLines = async (lines, pphType, site, session) => {
-  const precision = await settingService.getDecimalPrecision(site);
-  const hasPpn = lines.some((line) => line.ppn);
-  const ppnAccount = hasPpn ? await accountByNumber(EXPENSE_PPN_ACCOUNT_NUMBER, site, session) : null;
-  if (hasPpn && !ppnAccount) {
-    throw new ApiError(httpStatus.BAD_REQUEST, `Akun PPN Masukan ${EXPENSE_PPN_ACCOUNT_NUMBER} tidak tersedia`);
+const configuredExpenseTax = async (taxId, expectedType, site, session) => {
+  if (!taxId) return null;
+  const query = Tax.findOne({ _id: taxId, site, deleted: false }).setOptions({ autopopulate: false });
+  const tax = await (session ? query.session(session) : query);
+  if (!tax) throw new ApiError(httpStatus.BAD_REQUEST, 'Pajak tidak ditemukan untuk site ini');
+  if (tax.isActive === false) throw new ApiError(httpStatus.BAD_REQUEST, `Pajak ${tax.name} tidak aktif`);
+  if (taxTypeForExpense(tax) !== expectedType) {
+    const typeLabel = expectedType === 'other' ? 'Lainnya' : expectedType.toUpperCase();
+    throw new ApiError(httpStatus.BAD_REQUEST, `Pilih pajak bertipe ${typeLabel} untuk kolom ini`);
   }
-  if (ppnAccount) await assertReferenceAccount(ppnAccount, site, session);
+  const mappingKey = expectedType === 'ppn' ? 'purchase_tax' : 'purchase_withholding_payable';
+  const mapped = tax.purchaseAccount ? null : await settingService.getAccountMappingByKey(site, mappingKey);
+  const accountId = idOf(tax.purchaseAccount || mapped?.account);
+  if (!accountId) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      `Akun pembelian untuk ${tax.name} belum diatur di Pengaturan Pajak atau Pemetaan Akun`
+    );
+  }
+  const account = await accountById(accountId, site, session);
+  await assertReferenceAccount(account, site, session);
+  return {
+    _id: tax._id,
+    name: tax.name,
+    rate: tax.rate,
+    dppNumerator: tax.dppNumerator,
+    dppDenominator: tax.dppDenominator,
+    purchaseAccount: account._id,
+  };
+};
 
+const priceExpenseLines = async (lines, pphType = 'none', site, session) => {
+  const precision = await settingService.getDecimalPrecision(site);
   const pricedInput = await Promise.all(
     lines.map(async (line) => {
       const account = await assertExpenseAccount(line.account, site, session);
+      const ppnTax = await configuredExpenseTax(line.ppnTaxId, 'ppn', site, session);
+      const pphTax = await configuredExpenseTax(line.pphTaxId, 'other', site, session);
+      let ppnRate = 0;
+      if (ppnTax) ppnRate = effectiveTaxRate(ppnTax);
+      else if (line.ppn) ppnRate = 11;
+      let expenseTaxAccount = ppnTax ? idOf(ppnTax.purchaseAccount) : null;
+      if (!ppnTax && line.ppn) {
+        const legacyPpnAccount = await accountByNumber(EXPENSE_PPN_ACCOUNT_NUMBER, site, session);
+        if (!legacyPpnAccount) {
+          throw new ApiError(httpStatus.BAD_REQUEST, `Akun PPN Masukan ${EXPENSE_PPN_ACCOUNT_NUMBER} tidak tersedia`);
+        }
+        await assertReferenceAccount(legacyPpnAccount, site, session);
+        expenseTaxAccount = legacyPpnAccount._id;
+      }
+      const expenseWithholdingAccount = pphTax ? idOf(pphTax.purchaseAccount) : null;
       return {
         ...line,
         expenseAccount: account._id,
-        expenseTaxAccount: line.ppn && ppnAccount ? ppnAccount._id : null,
+        ppn: Boolean(ppnTax || line.ppn),
+        ppnTaxId: ppnTax ? ppnTax._id : null,
+        ppnRate,
+        ppnTaxCode: ppnTax ? ppnTax.name : '',
+        expenseTaxAccount,
+        pphTaxId: pphTax ? pphTax._id : null,
+        pphRate: pphTax ? effectiveTaxRate(pphTax) : undefined,
+        pphTaxCode: pphTax ? pphTax.name : '',
+        expenseWithholdingAccount,
       };
     })
   );
@@ -288,6 +340,8 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
       description: items[index].description,
       gross: items[index].expenseGross,
       ppn: line.ppn,
+      ppnTaxId: line.ppnTax || null,
+      pphTaxId: line.pphTax || null,
       account: line.account,
     })),
     data.pphType,
@@ -433,7 +487,8 @@ const assertReadyToSubmit = (doc) => {
         !item.description ||
         !(item.expenseGross > 0) ||
         !item.account ||
-        (item.expensePpn && !item.expenseTaxAccount)
+        (item.expensePpn && !item.expenseTaxAccount) ||
+        (item.expenseWithholdingTax && !item.expenseWithholdingAccount)
     )
   ) {
     throw new ApiError(
@@ -513,10 +568,32 @@ const previewExpenseVerification = async (expenseId, data, site) => {
 /** Preview an expense draft with the same server-owned VAT and withholding rules used for posting. */
 const previewExpenseDraft = async (data, site) => {
   const precision = await settingService.getDecimalPrecision(site);
-  const lines = data.lines.map((line) => ({ gross: line.gross, ppn: line.ppn }));
-  const totals = calculateExpense({ lines, pphType: data.pphType }, precision);
+  const lines = await Promise.all(
+    data.lines.map(async (line) => {
+      const ppnTax = await configuredExpenseTax(line.ppnTax, 'ppn', site);
+      const pphTax = await configuredExpenseTax(line.pphTax, 'other', site);
+      let ppnRate = 0;
+      if (ppnTax) ppnRate = effectiveTaxRate(ppnTax);
+      else if (line.ppn) ppnRate = 11;
+      return {
+        gross: line.gross,
+        ppn: Boolean(ppnTax || line.ppn),
+        ppnRate,
+        ppnTaxCode: ppnTax ? ppnTax.name : '',
+        pphRate: pphTax ? effectiveTaxRate(pphTax) : undefined,
+        pphTaxCode: pphTax ? pphTax.name : '',
+        pphTaxId: pphTax ? pphTax._id : null,
+      };
+    })
+  );
+  const totals = calculateExpense({ lines, pphType: data.pphType || 'none' }, precision);
   return {
-    lines: totals.lines.map(({ gross, amount, taxAmount }) => ({ gross, amount, taxAmount })),
+    lines: totals.lines.map(({ gross, amount, taxAmount, withholdingAmount }) => ({
+      gross,
+      amount,
+      taxAmount,
+      withholdingAmount,
+    })),
     subtotal: totals.subtotal,
     taxAmount: totals.taxAmount,
     total: totals.total,
@@ -556,7 +633,17 @@ const verifyExpense = async (expenseId, data, site, actor) => {
       );
     }
     const pphType = legacyConfig ? data.pphType || 'none' : expensePphType(doc);
-    const { totals, withholdingAccount } = await priceExpenseLines(pricingLines, pphType, site, session);
+    const selectedTaxes = doc.items.some((item) => item.tax || item.expenseWithholdingTax);
+    const resolvedPricingLines = pricingLines.map((line, index) => {
+      const item = doc.items[index];
+      return {
+        ...line,
+        ppnTaxId: idOf(item.tax),
+        pphTaxId: idOf(item.expenseWithholdingTax),
+        pphRate: selectedTaxes ? undefined : line.pphRate,
+      };
+    });
+    const { totals, withholdingAccount } = await priceExpenseLines(resolvedPricingLines, pphType, site, session);
     const verificationComplete = approvalEngine.recordApproval(doc, actor, data.note, { segregation });
     addEvent(doc, 'VERIFIED', actor, data.note, decision.role.name);
     if (!verificationComplete) {
@@ -589,9 +676,13 @@ const verifyExpense = async (expenseId, data, site, actor) => {
         account: line.expenseAccount,
         expensePpn: line.ppn,
         expenseTaxAccount: line.expenseTaxAccount,
+        ...(Object.prototype.hasOwnProperty.call(line, 'ppnTaxId') && { tax: line.ppnTaxId || null }),
+        expenseWithholdingTax: line.pphTaxId || null,
+        expenseWithholdingAccount: line.expenseWithholdingAccount || null,
+        expenseWithholdingAmount: line.withholdingAmount || 0,
         amount: line.amount,
         unitPrice: line.amount,
-        tax: null,
+        tax: line.ppnTaxId || null,
         taxAmount: line.taxAmount,
       });
     });
@@ -680,6 +771,7 @@ const assertExpenseAccounts = async (doc, site, session) => {
       $in: [
         ...doc.items.map((item) => idOf(item.account)),
         ...doc.items.map((item) => idOf(item.expenseTaxAccount)),
+        ...doc.items.map((item) => idOf(item.expenseWithholdingAccount)),
         idOf(doc.withholdingAccount),
         idOf(doc.payableAccount),
       ].filter(Boolean),
@@ -692,6 +784,9 @@ const assertExpenseAccounts = async (doc, site, session) => {
   const required = [
     ...doc.items.map((item) => idOf(item.account)),
     ...doc.items.filter((item) => item.expensePpn).map((item) => idOf(item.expenseTaxAccount)),
+    ...doc.items
+      .filter((item) => toNumber(item.expenseWithholdingAmount) > 0)
+      .map((item) => idOf(item.expenseWithholdingAccount)),
     idOf(doc.withholdingAccount),
     idOf(doc.payableAccount),
   ].filter(Boolean);
@@ -724,8 +819,13 @@ postExpense = async (doc, site, actor, session) => {
   doc.items.forEach((item) => {
     post(item.account, item.amount, true, 'beban');
     post(item.expenseTaxAccount, item.taxAmount, true, 'PPN masukan');
+    if (item.expenseWithholdingTax) {
+      post(item.expenseWithholdingAccount, item.expenseWithholdingAmount, false, 'hutang PPh');
+    }
   });
-  post(doc.withholdingAccount, doc.withholdingAmount, false, 'hutang PPh');
+  if (!doc.items.some((item) => item.expenseWithholdingTax)) {
+    post(doc.withholdingAccount, doc.withholdingAmount, false, 'hutang PPh');
+  }
   post(doc.payableAccount, doc.finalAmount, false, doc.paidDirect ? 'rekening sumber' : 'hutang usaha');
   const transactionDetail = [...net.values()].map((line) => ({
     account: line.account,
@@ -965,7 +1065,11 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
   const accountIds = docs
     .flatMap((doc) => [
       idOf(doc.paidDirect && doc.paidDirect.account),
-      ...doc.items.flatMap((item) => [idOf(item.account), idOf(item.expenseTaxAccount)]),
+      ...doc.items.flatMap((item) => [
+        idOf(item.account),
+        idOf(item.expenseTaxAccount),
+        idOf(item.expenseWithholdingAccount),
+      ]),
     ])
     .filter(Boolean);
   const accounts = accountIds.length
@@ -1058,6 +1162,7 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
             expensePpn: Boolean(source && source.expensePpn),
             account: accountByIdMap.get(String(idOf(source && source.account))) || null,
             expenseTaxAccount: accountByIdMap.get(String(idOf(source && source.expenseTaxAccount))) || null,
+            expenseWithholdingAccount: accountByIdMap.get(String(idOf(source && source.expenseWithholdingAccount))) || null,
           };
         }),
         createdByInfo: users.get(String(idOf(doc.createdBy))) || null,

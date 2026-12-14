@@ -41,6 +41,20 @@ describe('order PDF content', () => {
   test('amounts follow the precision', () => {
     expect(buildOrderDocument(order, 0).totals.find(([label]) => label === 'Total')[1]).not.toContain(',00');
   });
+
+  test('shows both taxes and the net order amount', () => {
+    const taxed = {
+      ...order,
+      finalAmount: 1085000,
+      taxBreakdown: [
+        { name: 'PPN 11%', effect: 'add', amount: 110000 },
+        { name: 'PPh 23', effect: 'deduct', amount: 25000 },
+      ],
+    };
+    const printed = buildOrderDocument(taxed, 2);
+    expect(printed.totals).toContainEqual(['PPh 23', '-25.000,00']);
+    expect(printed.totals).toContainEqual(['Total', '1.085.000,00']);
+  });
 });
 
 describe('order email', () => {
