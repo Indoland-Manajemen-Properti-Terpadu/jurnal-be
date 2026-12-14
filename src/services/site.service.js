@@ -11,6 +11,8 @@ const { Contact } = require('../modules/contact/contact.model');
 const { Sale } = require('../modules/sale/sale.model');
 const ApiError = require('../utils/ApiError');
 const logger = require('../config/logger');
+const mapSequential = require('../utils/mapSequential');
+const { assertPostableAccounts } = require('../modules/account/account.hierarchy');
 const accountService = require('../modules/account/account.service');
 const settingService = require('../modules/setting/setting.service');
 
@@ -137,23 +139,21 @@ const createDefaultUnits = async (siteId, session = null) => {
     unitMap[u.name] = u._id;
   });
 
-  await Promise.all(
-    defaultUnits.map(async (uDef) => {
-      if (!unitMap[uDef.name]) {
-        const [createdUnit] = await Unit.create(
-          [
-            {
-              site: siteId,
-              name: uDef.name,
-              description: uDef.description,
-            },
-          ],
-          session ? { session } : {}
-        );
-        unitMap[uDef.name] = createdUnit._id;
-      }
-    })
-  );
+  await mapSequential(defaultUnits, async (uDef) => {
+    if (!unitMap[uDef.name]) {
+      const [createdUnit] = await Unit.create(
+        [
+          {
+            site: siteId,
+            name: uDef.name,
+            description: uDef.description,
+          },
+        ],
+        session ? { session } : {}
+      );
+      unitMap[uDef.name] = createdUnit._id;
+    }
+  });
 
   return unitMap;
 };
@@ -177,24 +177,22 @@ const createDefaultProducts = async (siteId, session = null) => {
     categoryMap[cat.name] = cat._id;
   });
 
-  await Promise.all(
-    categoryNames.map(async (catName) => {
-      if (!categoryMap[catName]) {
-        const [createdCat] = await ProductCategory.create(
-          [
-            {
-              site: siteId,
-              name: catName,
-              description: `Kategori untuk ${catName}`,
-              isActive: true,
-            },
-          ],
-          session ? { session } : {}
-        );
-        categoryMap[catName] = createdCat._id;
-      }
-    })
-  );
+  await mapSequential(categoryNames, async (catName) => {
+    if (!categoryMap[catName]) {
+      const [createdCat] = await ProductCategory.create(
+        [
+          {
+            site: siteId,
+            name: catName,
+            description: `Kategori untuk ${catName}`,
+            isActive: true,
+          },
+        ],
+        session ? { session } : {}
+      );
+      categoryMap[catName] = createdCat._id;
+    }
+  });
 
   const productAccountCodes = [
     ...new Set(
@@ -214,47 +212,49 @@ const createDefaultProducts = async (siteId, session = null) => {
     accQuery = accQuery.session(session);
   }
   const accounts = await accQuery;
+  await assertPostableAccounts(
+    accounts.map((account) => account._id),
+    { session }
+  );
 
   const accountMap = new Map();
   accounts.forEach((acc) => {
     accountMap.set(acc.accountNumber, acc._id);
   });
 
-  await Promise.all(
-    defaultProducts.map(async (prod) => {
-      let query = Product.findOne({ site: siteId, external_code: prod.external_code });
-      if (session) {
-        query = query.session(session);
-      }
-      const existing = await query;
-      const unitId = prod.unit ? unitMap[prod.unit] || null : null;
+  await mapSequential(defaultProducts, async (prod) => {
+    let query = Product.findOne({ site: siteId, external_code: prod.external_code });
+    if (session) {
+      query = query.session(session);
+    }
+    const existing = await query;
+    const unitId = prod.unit ? unitMap[prod.unit] || null : null;
 
-      if (!existing) {
-        await Product.create(
-          [
-            {
-              site: siteId,
-              productCategory: categoryMap[prod.category],
-              unit: unitId,
-              name: prod.name,
-              external_code: prod.external_code,
-              productType: 'service', // produk bawaan (utilitas, IPL, cicilan) adalah jasa
-              sellingInfo: {
-                isSold: true,
-                unitPrice: prod.price !== undefined ? prod.price : 0,
-                salesAccount: prod.salesAccountCode ? accountMap.get(prod.salesAccountCode) || null : null,
-                accountReceivable: prod.accountReceivableCode ? accountMap.get(prod.accountReceivableCode) || null : null,
-              },
+    if (!existing) {
+      await Product.create(
+        [
+          {
+            site: siteId,
+            productCategory: categoryMap[prod.category],
+            unit: unitId,
+            name: prod.name,
+            external_code: prod.external_code,
+            productType: 'service', // produk bawaan (utilitas, IPL, cicilan) adalah jasa
+            sellingInfo: {
+              isSold: true,
+              unitPrice: prod.price !== undefined ? prod.price : 0,
+              salesAccount: prod.salesAccountCode ? accountMap.get(prod.salesAccountCode) || null : null,
+              accountReceivable: prod.accountReceivableCode ? accountMap.get(prod.accountReceivableCode) || null : null,
             },
-          ],
-          session ? { session } : {}
-        );
-      } else if (!existing.unit && unitId) {
-        existing.unit = unitId;
-        await existing.save(session ? { session } : {});
-      }
-    })
-  );
+          },
+        ],
+        session ? { session } : {}
+      );
+    } else if (!existing.unit && unitId) {
+      existing.unit = unitId;
+      await existing.save(session ? { session } : {});
+    }
+  });
 };
 
 const createDefaultPaymentMethods = async (siteId, session = null) => {
@@ -276,50 +276,52 @@ const createDefaultPaymentMethods = async (siteId, session = null) => {
     accQuery = accQuery.session(session);
   }
   const accounts = await accQuery;
+  await assertPostableAccounts(
+    accounts.map((account) => account._id),
+    { session }
+  );
 
   const accountMap = new Map();
   accounts.forEach((acc) => {
     accountMap.set(acc.accountNumber, acc._id);
   });
 
-  await Promise.all(
-    defaultPaymentMethods.map(async (pm) => {
-      let query = PaymentMethod.findOne({ site: siteId, external_id: pm.external_id });
-      if (session) {
-        query = query.session(session);
+  await mapSequential(defaultPaymentMethods, async (pm) => {
+    let query = PaymentMethod.findOne({ site: siteId, external_id: pm.external_id });
+    if (session) {
+      query = query.session(session);
+    }
+    const existing = await query;
+    if (!existing) {
+      await PaymentMethod.create(
+        [
+          {
+            site: siteId,
+            name: pm.name,
+            external_id: pm.external_id,
+            adminFee: pm.adminFee,
+            isDefault: pm.isDefault,
+            defaultAccount: pm.defaultAccountCode ? accountMap.get(pm.defaultAccountCode) || null : null,
+            feeAccount: pm.feeAccountCode ? accountMap.get(pm.feeAccountCode) || null : null,
+          },
+        ],
+        session ? { session } : {}
+      );
+    } else {
+      let updated = false;
+      if (!existing.defaultAccount && pm.defaultAccountCode) {
+        existing.defaultAccount = accountMap.get(pm.defaultAccountCode) || null;
+        updated = true;
       }
-      const existing = await query;
-      if (!existing) {
-        await PaymentMethod.create(
-          [
-            {
-              site: siteId,
-              name: pm.name,
-              external_id: pm.external_id,
-              adminFee: pm.adminFee,
-              isDefault: pm.isDefault,
-              defaultAccount: pm.defaultAccountCode ? accountMap.get(pm.defaultAccountCode) || null : null,
-              feeAccount: pm.feeAccountCode ? accountMap.get(pm.feeAccountCode) || null : null,
-            },
-          ],
-          session ? { session } : {}
-        );
-      } else {
-        let updated = false;
-        if (!existing.defaultAccount && pm.defaultAccountCode) {
-          existing.defaultAccount = accountMap.get(pm.defaultAccountCode) || null;
-          updated = true;
-        }
-        if (!existing.feeAccount && pm.feeAccountCode) {
-          existing.feeAccount = accountMap.get(pm.feeAccountCode) || null;
-          updated = true;
-        }
-        if (updated) {
-          await existing.save(session ? { session } : {});
-        }
+      if (!existing.feeAccount && pm.feeAccountCode) {
+        existing.feeAccount = accountMap.get(pm.feeAccountCode) || null;
+        updated = true;
       }
-    })
-  );
+      if (updated) {
+        await existing.save(session ? { session } : {});
+      }
+    }
+  });
 };
 
 const initSiteDefaults = async (siteId, session = null) => {

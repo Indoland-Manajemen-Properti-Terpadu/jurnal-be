@@ -36,8 +36,7 @@ serta pengaturan pending changes. Format penomoran dipertahankan dan currentNumb
 ke startNumber. Media/file master dipertahankan; tidak ada penghapusan file fisik bersama.
 Receipt import akun dipertahankan karena akun tetap ada. Riwayat reset disimpan untuk audit.
 
-`POST /v1/dev/reset-data` dipertahankan sebagai alias kompatibilitas dengan guard, body, dan
-semantik yang sama; tidak lagi menghapus atau membuat ulang master data.
+`POST /v1/dev/reset-data` adalah reset **penuh** yang terpisah: menghapus master serta user lain/role custom dan membuat ulang default site. Memerlukan permission `JP-SETT-SITE-RESET` dan konfirmasi `RESET SITE`. Detail: [SITE_FACTORY_RESET.md](SITE_FACTORY_RESET.md).
 
 Pengujian memakai data tiruan terisolasi, tidak menjalankan reset terhadap DB dev/produksi.
 

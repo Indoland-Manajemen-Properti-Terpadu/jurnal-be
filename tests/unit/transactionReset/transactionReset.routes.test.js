@@ -4,6 +4,7 @@ jest.mock('../../../src/middlewares/auth', () => () => (req, res, next) => {
   return next();
 });
 jest.mock('../../../src/modules/transactionReset/transactionReset.service', () => ({ resetTransactions: jest.fn() }));
+jest.mock('../../../src/modules/siteReset/siteReset.service', () => ({ resetSite: jest.fn() }));
 jest.mock(
   '../../../src/modules/setting/setting.controller',
   () => new Proxy({}, { get: () => (req, res) => res.sendStatus(200) })
@@ -11,6 +12,7 @@ jest.mock(
 const express = require('express');
 const request = require('supertest');
 const service = require('../../../src/modules/transactionReset/transactionReset.service');
+const factoryService = require('../../../src/modules/siteReset/siteReset.service');
 const settingRoutes = require('../../../src/modules/setting/setting.routes');
 const devRoutes = require('../../../src/routes/v1/dev.route');
 const { MENU } = require('../../../src/constant/roles');
@@ -31,54 +33,74 @@ const appFor = (user) => {
   app.use((error, req, res, next) => res.status(error.statusCode || 500).json({ message: error.message }));
   return app;
 };
-const invoke = (app, legacy) =>
-  legacy ? request(app).post('/v1/dev/reset-data') : request(app).delete('/v1/settings/transactions');
+const confirmationFor = (factory) => (factory ? 'RESET SITE' : 'RESET TRANSACTIONS');
+const serviceFor = (factory) => (factory ? factoryService.resetSite : service.resetTransactions);
+const invoke = (app, factory) =>
+  factory ? request(app).post('/v1/dev/reset-data') : request(app).delete('/v1/settings/transactions');
 
 beforeEach(() => {
   jest.clearAllMocks();
   service.resetTransactions.mockResolvedValue({ site: SITE, deletedCounts: {}, accountsReset: 2, numberFormatsReset: 1 });
+  factoryService.resetSite.mockResolvedValue({ site: SITE, mode: 'SITE', deletedCounts: {}, defaultsCreated: true });
 });
 
-describe.each([false, true])('reset route (legacy=%s)', (legacy) => {
-  test('requires login', async () => {
-    expect((await invoke(appFor(null), legacy).send({ confirmation: 'RESET TRANSACTIONS' })).status).toBe(401);
+describe.each([false, true])('reset route (factory=%s)', (factory) => {
+  test('refuses the other reset confirmation to avoid accidentally changing scope', async () => {
+    const result = await invoke(appFor({ role: 'superadmin' }), factory).send({ confirmation: confirmationFor(!factory) });
+    expect(result.status).toBe(400);
     expect(service.resetTransactions).not.toHaveBeenCalled();
+    expect(factoryService.resetSite).not.toHaveBeenCalled();
+  });
+  test('requires login', async () => {
+    expect((await invoke(appFor(null), factory).send({ confirmation: confirmationFor(factory) })).status).toBe(401);
+    expect(serviceFor(factory)).not.toHaveBeenCalled();
   });
   test('refuses admin even with delete permission', async () => {
-    const user = { role: 'admin', mergedPermissions: [{ menu: { menuId: MENU.SETTING_TRANSACTION_RESET }, delete: true }] };
-    expect((await invoke(appFor(user), legacy).send({ confirmation: 'RESET TRANSACTIONS' })).status).toBe(403);
-    expect(service.resetTransactions).not.toHaveBeenCalled();
+    const user = {
+      role: 'admin',
+      mergedPermissions: [
+        { menu: { menuId: factory ? MENU.SETTING_SITE_RESET : MENU.SETTING_TRANSACTION_RESET }, delete: true },
+      ],
+    };
+    expect((await invoke(appFor(user), factory).send({ confirmation: confirmationFor(factory) })).status).toBe(403);
+    expect(serviceFor(factory)).not.toHaveBeenCalled();
   });
   test('refuses API principals even if marked superadmin', async () => {
     expect(
-      (await invoke(appFor({ role: 'superadmin', isApiToken: true }), legacy).send({ confirmation: 'RESET TRANSACTIONS' }))
-        .status
+      (
+        await invoke(appFor({ role: 'superadmin', isApiToken: true }), factory).send({
+          confirmation: confirmationFor(factory),
+        })
+      ).status
     ).toBe(403);
-    expect(service.resetTransactions).not.toHaveBeenCalled();
+    expect(serviceFor(factory)).not.toHaveBeenCalled();
   });
   test.each([{}, { confirmation: 'yes' }, { confirmation: 'RESET TRANSACTIONS', site: 'another-site' }])(
     'rejects invalid body %j',
     async (body) => {
-      expect((await invoke(appFor({ role: 'superadmin' }), legacy).send(body)).status).toBe(400);
-      expect(service.resetTransactions).not.toHaveBeenCalled();
+      expect((await invoke(appFor({ role: 'superadmin' }), factory).send(body)).status).toBe(400);
+      expect(serviceFor(factory)).not.toHaveBeenCalled();
     }
   );
   test('rejects a site override in the query', async () => {
     expect(
       (
-        await invoke(appFor({ role: 'superadmin' }), legacy)
+        await invoke(appFor({ role: 'superadmin' }), factory)
           .query({ site: 'another' })
-          .send({ confirmation: 'RESET TRANSACTIONS' })
+          .send({ confirmation: confirmationFor(factory) })
       ).status
     ).toBe(400);
-    expect(service.resetTransactions).not.toHaveBeenCalled();
+    expect(serviceFor(factory)).not.toHaveBeenCalled();
   });
   test('passes only the authenticated user and confirmation to the service', async () => {
     const user = { role: 'superadmin', site: { _id: SITE } };
-    const result = await invoke(appFor(user), legacy).send({ confirmation: 'RESET TRANSACTIONS' });
+    const result = await invoke(appFor(user), factory).send({ confirmation: confirmationFor(factory) });
     expect(result.status).toBe(200);
-    expect(result.body).toMatchObject({ code: 200, data: { site: SITE, accountsReset: 2 } });
-    expect(service.resetTransactions).toHaveBeenCalledWith(user, 'RESET TRANSACTIONS');
+    expect(result.body).toMatchObject({ code: 200, data: { site: SITE } });
+    const expected = factory ? { mode: 'SITE', defaultsCreated: true } : { accountsReset: 2 };
+    expect(result.body.data).toMatchObject(expected);
+    expect(serviceFor(factory)).toHaveBeenCalledWith(user, confirmationFor(factory));
+    expect(factory ? service.resetTransactions : factoryService.resetSite).not.toHaveBeenCalled();
   });
 });
 
@@ -88,3 +110,9 @@ test.each([SITE, { _id: SITE }, { id: SITE }, { toHexString: () => SITE, id: Buf
     expect(getResetSite({ role: 'superadmin', site }, 'RESET TRANSACTIONS')).toBe(SITE);
   }
 );
+
+test('development factory reset declares its own delete permission', () => {
+  const { route } = devRoutes.stack.find((layer) => layer.route?.path === '/reset-data');
+  const guards = route.stack.map((layer) => layer.handle.menuAccess).filter(Boolean);
+  expect(guards).toEqual([{ menuIds: [MENU.SETTING_SITE_RESET], method: 'delete' }]);
+});

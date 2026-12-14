@@ -2,7 +2,7 @@
   "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
   "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
   "collectionUrl": "https://go.postman.co/collection/30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
-  "note": "Updated through Postman MCP; examples are illustrative, no live reset was executed. Request-level mutation preserves unrelated content.",
+  "note": "Transaction-only endpoint. Full POST /v1/dev/reset-data is documented separately in site-factory-reset.mcp.json. No live reset executed.",
   "requests": [
     {
       "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
@@ -54,56 +54,6 @@
       "method": "DELETE",
       "url": "{{base_url}}/v1/settings/transactions",
       "description": "PENGHAPUSAN PERMANEN seluruh transaksi site user login. Hanya bearer user.role=superadmin; permission JP-SETT-RESET/delete. Site tidak boleh dikirim dari client. Ketik confirmation persis RESET TRANSACTIONS. Default dilewati dalam runner: set allowTransactionReset=true hanya pada site uji yang datanya boleh dihapus. Master data (COA saldo nol, kontak, produk, company profile, approval flow, payment methods, users, roles, permissions, setting) tetap ada. Transaksi pembelian/penjualan/biaya/jurnal/pending changes/aset/anggaran/saldo awal/kas kecil/stok/rekonsiliasi/tutup buku/notifikasi dan counter transaksi dihapus dalam satu transaksi DB; ada audit reset. 200 ringkasan jumlah; 400 body/query invalid; 401 belum login; 403 bukan superadmin/API token; 404 site tidak ada. Tidak dijalankan ke DB dev/produksi saat implementasi. Detail: docs/SITE_TRANSACTION_RESET.md."
-    },
-    {
-      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
-      "dataMode": "raw",
-      "rawModeData": "{\n  \"confirmation\": \"RESET TRANSACTIONS\"\n}",
-      "dataOptions": {
-        "raw": {
-          "language": "json"
-        }
-      },
-      "headerData": [
-        {
-          "key": "Content-Type",
-          "value": "application/json"
-        }
-      ],
-      "events": [
-        {
-          "listen": "prerequest",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "if (pm.variables.get('allowTransactionReset') !== 'true') {",
-              "  console.warn('Reset dilewati. Set allowTransactionReset=true hanya pada site uji yang datanya boleh dihapus.');",
-              "  pm.execution.skipRequest();",
-              "}"
-            ]
-          }
-        },
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Reset berhasil', () => pm.response.to.have.status(200));",
-              "pm.test('Respons reset memuat ringkasan site', () => {",
-              "  const json = pm.response.json();",
-              "  pm.expect(json.code).to.eql(200);",
-              "  pm.expect(json.data.site).to.match(/^[a-f0-9]{24}$/i);",
-              "  pm.expect(json.data.deletedCounts).to.be.an('object');",
-              "  pm.expect(json.data.accountsReset).to.be.a('number');",
-              "  pm.expect(json.data.numberFormatsReset).to.be.a('number');",
-              "});"
-            ]
-          }
-        }
-      ],
-      "requestId": "94c4eace-2daa-45dc-81fb-19e2c53014fa",
-      "method": "POST",
-      "url": "{{base_url}}/v1/dev/reset-data"
     }
   ]
 }
