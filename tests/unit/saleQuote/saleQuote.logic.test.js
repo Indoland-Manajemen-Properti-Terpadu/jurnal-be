@@ -119,6 +119,11 @@ describe('saleQuote.logic', () => {
       expect(s.awaiting).toEqual({ amount: 100, count: 1 });
     });
 
+    test('uses the net quote amount after a line tax deduction', () => {
+      const s = summarize([{ ...row(QUOTE_STATUS.SENT, 1110), finalAmount: 1085 }], now);
+      expect(s.awaiting).toEqual({ amount: 1085, count: 1 });
+    });
+
     test('conversion is 0.5 for 1 accepted and 1 rejected', () => {
       const s = summarize([row(QUOTE_STATUS.ACCEPTED, 300), row(QUOTE_STATUS.REJECTED, 200)], now);
       expect(s.conversionRate).toBe(0.5);

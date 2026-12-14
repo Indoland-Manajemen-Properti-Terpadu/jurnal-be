@@ -96,10 +96,21 @@ const generateInvoiceHtml = (sale, { siteName, customer } = {}) => {
         <td>
           <div class="prod">${escapeHtml(item.product ? item.product.name : '-')}</div>
           ${item.description ? `<div class="desc">${escapeHtml(item.description)}</div>` : ''}
+          ${
+            (item.taxBreakdown || []).length
+              ? `<div class="desc">${item.taxBreakdown.map((detail) => escapeHtml(detail.name)).join(' · ')}</div>`
+              : ''
+          }
         </td>
         <td class="r">${formatNumber(item.quantity)}</td>
         <td class="r">${formatNumber(item.unitPrice)}</td>
-        <td class="r">${formatNumber(item.taxAmount)}</td>
+        <td class="r">${
+          (item.taxBreakdown || []).length
+            ? item.taxBreakdown
+                .map((detail) => `${detail.effect === 'deduct' ? '−' : '+'}${formatNumber(detail.amount)}`)
+                .join('<br>')
+            : formatNumber(item.taxAmount)
+        }</td>
         <td class="r"><b>${formatNumber(item.amount)}</b></td>
       </tr>`
     )
@@ -185,11 +196,21 @@ const generateInvoiceHtml = (sale, { siteName, customer } = {}) => {
     <div class="totals">
       <div class="row"><span>Subtotal</span><b>${formatRupiah(sale.subtotal)}</b></div>
       ${sale.discountAmount ? `<div class="row"><span>Diskon</span><b>- ${formatRupiah(sale.discountAmount)}</b></div>` : ''}
-      <div class="row"><span>PPN</span><b>${formatRupiah(sale.taxAmount)}</b></div>
       ${
-        sale.withholdingAmount
-          ? `<div class="row"><span>Pemotongan</span><b>- ${formatRupiah(sale.withholdingAmount)}</b></div>`
-          : ''
+        (sale.taxBreakdown || []).length
+          ? sale.taxBreakdown
+              .map(
+                (detail) =>
+                  `<div class="row"><span>${escapeHtml(detail.name)}</span><b>${
+                    detail.effect === 'deduct' ? '−' : '+'
+                  } ${formatRupiah(detail.amount)}</b></div>`
+              )
+              .join('')
+          : `<div class="row"><span>PPN</span><b>${formatRupiah(sale.taxAmount)}</b></div>${
+              sale.withholdingAmount
+                ? `<div class="row"><span>Pemotongan</span><b>− ${formatRupiah(sale.withholdingAmount)}</b></div>`
+                : ''
+            }`
       }
       <div class="grand"><span>Total Akhir</span><span class="amt">${formatRupiah(sale.finalAmount)}</span></div>
       ${

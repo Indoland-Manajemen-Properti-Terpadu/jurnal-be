@@ -71,7 +71,11 @@ describe('tax.rules', () => {
 
   describe('isSuggestedTaxCategory', () => {
     it('maps every dropdown type to a tax field', () => {
-      expect(TAX_ACCOUNT_TYPES).toEqual({ tax_sales: 'salesAccount', tax_purchase: 'purchaseAccount' });
+      expect(TAX_ACCOUNT_TYPES).toEqual({
+        tax_sales: 'salesAccount',
+        tax_purchase: 'purchaseAccount',
+        tax_withholding_purchase: 'withholdingPurchaseAccount',
+      });
     });
 
     it('suggests liabilities for sales tax and assets for purchase tax', () => {
@@ -79,6 +83,8 @@ describe('tax.rules', () => {
       expect(isSuggestedTaxCategory('tax_sales', 'ALL')).toBe(false);
       expect(isSuggestedTaxCategory('tax_purchase', 'ALL')).toBe(true);
       expect(isSuggestedTaxCategory('tax_purchase', 'BOP')).toBe(false);
+      expect(isSuggestedTaxCategory('tax_withholding_purchase', 'AP')).toBe(true);
+      expect(isSuggestedTaxCategory('tax_withholding_purchase', 'ALL')).toBe(false);
     });
 
     it('is false for an unknown type or a missing category', () => {

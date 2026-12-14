@@ -22,6 +22,7 @@ const FORBIDDEN_TAX_ACCOUNT_CATEGORIES = {
 const SUGGESTED_TAX_ACCOUNT_CATEGORIES = {
   salesAccount: ['KLL', 'AP'],
   purchaseAccount: ['ALL', 'ALN'],
+  withholdingPurchaseAccount: ['AP'],
 };
 
 /**
@@ -31,6 +32,7 @@ const SUGGESTED_TAX_ACCOUNT_CATEGORIES = {
 const TAX_ACCOUNT_TYPES = {
   tax_sales: 'salesAccount',
   tax_purchase: 'purchaseAccount',
+  tax_withholding_purchase: 'withholdingPurchaseAccount',
 };
 
 /**

@@ -36,9 +36,10 @@ const buildQuoteEmail = ({ quote, customerName, precision, message }) => {
     subject: `Penawaran ${quote.transactionNumber}`,
     text: `Yth. ${customerName || 'Pelanggan'},
 
-Terlampir penawaran ${quote.transactionNumber} sebesar Rp ${formatMoney(quote.total, precision)}, berlaku sampai ${moment
-      .tz(quote.validUntil, APP_TIMEZONE)
-      .format('DD/MM/YYYY')}.
+Terlampir penawaran ${quote.transactionNumber} sebesar Rp ${formatMoney(
+      quote.finalAmount ?? quote.total,
+      precision
+    )}, berlaku sampai ${moment.tz(quote.validUntil, APP_TIMEZONE).format('DD/MM/YYYY')}.
 ${note ? `\n${note}\n` : ''}
 Terima kasih.`,
   };

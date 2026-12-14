@@ -13,6 +13,9 @@ const returnItemSchema = mongoose.Schema({
   discountAmount: { type: Number, default: 0 },
   taxAmount: { type: Number, default: 0 },
   withholdingAmount: { type: Number, default: 0 },
+  taxBreakdown: [
+    { _id: false, tax: mongoose.Schema.Types.ObjectId, name: String, rate: Number, effect: String, amount: Number },
+  ],
 });
 
 const saleReturnSchema = mongoose.Schema(
@@ -34,6 +37,9 @@ const saleReturnSchema = mongoose.Schema(
     net: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     withholdingAmount: { type: Number, default: 0 },
+    taxBreakdown: [
+      { _id: false, tax: mongoose.Schema.Types.ObjectId, name: String, rate: Number, effect: String, amount: Number },
+    ],
     // the receivable the return reverses (credit note amount)
     finalAmount: { type: Number, default: 0 },
     // part taken off the invoice itself; the rest is credit with the customer

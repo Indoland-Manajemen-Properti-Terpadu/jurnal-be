@@ -122,6 +122,7 @@ module.exports.getSimpleAccounts = {
         ...Object.keys(PRODUCT_ACCOUNT_RULES),
         'tax_sales',
         'tax_purchase',
+        'tax_withholding_purchase',
         ...Object.keys(ASSET_ACCOUNT_CATEGORIES)
       )
       .allow(''),
