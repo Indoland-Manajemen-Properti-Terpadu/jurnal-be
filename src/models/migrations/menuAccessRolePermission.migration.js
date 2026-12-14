@@ -33,7 +33,7 @@ const dataAccessRole = [
 • Mengundang user baru dan memberi role
 • Melihat dan mengubah semua data transaksi
 • Mengubah pengaturan aplikasi
-• Mereset permanen seluruh transaksi site (hanya user ber-role superadmin)`,
+• Mereset permanen seluruh transaksi atau mengembalikan site ke kondisi awal (hanya user ber-role superadmin)`,
   },
   {
     name: ACCESS_ROLE_DEFAULT.ADMIN,
@@ -170,6 +170,7 @@ const dataPermission = [
     setCRUD([
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
       { menuId: MENU.SETTING_TRANSACTION_RESET },
+      { menuId: MENU.SETTING_SITE_RESET },
       // managing sites is for the platform owner, not for the admin of a single site
       { menuId: MENU.SETTING_SITE },
       purchaseRequester,
@@ -381,6 +382,7 @@ const syncCustomRoles = async (menus) => {
             menu.parentMenuId &&
             ![
               MENU.SETTING_TRANSACTION_RESET,
+              MENU.SETTING_SITE_RESET,
               MENU.PURCHASE_APPROVAL_REORDER,
               MENU.PURCHASE_APPROVAL_PRICE,
               MENU.PURCHASE_ADVANCE_CANCEL,

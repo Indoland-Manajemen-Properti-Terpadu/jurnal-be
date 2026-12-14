@@ -4,6 +4,7 @@ const { toJSON } = require('../../models/plugins');
 // Reset receipts survive future resets, like RBAC audit logs. They contain counts, never deleted payloads.
 const transactionResetLogSchema = new mongoose.Schema(
   {
+    mode: { type: String, enum: ['TRANSACTIONS', 'SITE'], default: 'TRANSACTIONS' },
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true },
     performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     deletedCounts: { type: Map, of: Number, required: true },
