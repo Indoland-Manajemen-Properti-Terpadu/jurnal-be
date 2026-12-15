@@ -1,0 +1,22 @@
+$kind: http-request
+name: Site reset is exposed and requires login
+method: POST
+url: '{{base_url}}/v1/dev/reset-data'
+order: 1000
+auth:
+  type: noauth
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Reset route is available and protected', () => pm.response.to.have.status(401));
+      pm.test('Authentication error does not expose a stack trace', () => {
+        const body = pm.response.json();
+        pm.expect(body.code).to.eql(401);
+        pm.expect(body).not.to.have.property('stack');
+      });

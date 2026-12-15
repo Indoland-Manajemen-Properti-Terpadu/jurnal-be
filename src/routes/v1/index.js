@@ -318,7 +318,7 @@ if (config.env === 'development') {
   });
 }
 
-// Deployed dev runs Node in production mode; expose only this guarded router by explicit opt-in.
+// Deployed dev/staging run Node in production mode; expose only this guarded router by explicit opt-in.
 if (config.env === 'development' || config.enableSiteReset) {
   router.use('/dev', devRoute);
 }
