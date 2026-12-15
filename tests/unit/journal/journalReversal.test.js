@@ -55,3 +55,11 @@ describe('journal.reversal', () => {
     expect(reversalTypeFixes(original, reversal)).toEqual([]);
   });
 });
+
+test('preserves explicit equity classification when reversing debit and credit', () => {
+  const [line] = buildReversalDetails(
+    [{ account: 'capital', description: 'Setoran', credit: 55, equityMovement: 'capital_contribution' }],
+    1
+  );
+  expect(line).toMatchObject({ equityMovement: 'capital_contribution', debit: 55, credit: 0 });
+});

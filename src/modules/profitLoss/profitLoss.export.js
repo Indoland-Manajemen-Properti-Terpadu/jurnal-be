@@ -7,17 +7,25 @@ const moment = require('moment');
 const ExcelJS = require('exceljs');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
-const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { PDF_COLOR } = require('../../constant/pdf');
 const {
   formatSignedMoney,
   excelSignedMoneyFormat,
   roundMoney,
+  normalizePrecision,
   normalizeNegativeFormat,
   NEGATIVE_FORMAT,
 } = require('../../utils/money');
 const { buildStatementRows, STATEMENT_ROW, longDay } = require('./profitLoss.calc');
+
+const { fundLayout } = require('./profitLoss.funds');
 
 const TITLE = 'Laba Rugi';
 const ZERO = '–';
@@ -31,7 +39,8 @@ const escapeHtml = (value) =>
     .replace(/'/g, '&#39;');
 
 /** Footnote of §5.6, naming how many journals the report was built from and how a negative amount is written. */
-const footnoteOf = (statement, negativeFormat) => {
+const footnoteOf = (statement, negativeFormat, lang) => {
+  if (lang === 'en') return `Based on ${statement.journal_count} journal entries for ${statement.label}.`;
   const sign = normalizeNegativeFormat(negativeFormat) === NEGATIVE_FORMAT.MINUS ? 'bertanda minus' : 'dalam kurung';
   return `Dihitung dari ${statement.journal_count} jurnal antara ${longDay(statement.from)} dan ${longDay(
     statement.to
@@ -39,25 +48,52 @@ const footnoteOf = (statement, negativeFormat) => {
 };
 
 /** Rows, columns and heading lines of one export, from the statement of the report. */
-const layoutOf = (report, { mode = 'rinci', hideZero = true } = {}) => {
+const layoutOf = (report, { mode = 'rinci', hideZero = true, fund = 'total' } = {}) => {
   const { current: statement, compare } = report.statement;
-  const rows = buildStatementRows({ statement, compare, mode, hideZero });
-  const period = `${longDay(statement.from)} s.d. ${longDay(statement.to)}`;
+  if (report.funds)
+    return {
+      ...fundLayout(report, { mode, hideZero, fund }),
+      statement,
+      compare,
+      precision: report.precision,
+      negativeFormat: report.negativeFormat,
+      footnote: footnoteOf(statement, report.negativeFormat, report.lang),
+    };
+  const english = report.lang === 'en';
+  const translated = {
+    pendapatan: 'Operating revenue',
+    hpp: 'Cost of goods sold',
+    beban: 'Operating expenses',
+    lainMasuk: 'Other income',
+    lainKeluar: 'Other expenses',
+    pajak: 'Income tax expense',
+    laba_kotor: 'Gross profit',
+    laba_operasional: 'Operating profit',
+    laba_sebelum_pajak: 'Profit before income tax',
+    laba_bersih: 'Net profit after tax',
+  };
+  const rows = buildStatementRows({ statement, compare, mode, hideZero }).map((row) => {
+    if (!english || row.type === STATEMENT_ROW.ACCOUNT || !translated[row.key]) return row;
+    const label = translated[row.key];
+    return { ...row, label: row.type === STATEMENT_ROW.TOTAL ? `Total ${label.toLowerCase()}` : label };
+  });
+  const columns = english ? ['Code', 'Account', statement.label] : ['Kode', 'Akun', statement.label];
+  if (compare) columns.push(compare.label, english ? 'Change' : 'Perubahan', '%');
+  const period = english ? statement.label : `${longDay(statement.from)} s.d. ${longDay(statement.to)}`;
+  let comparisonLabel = period;
+  if (compare)
+    comparisonLabel = english
+      ? `${period} compared with ${compare.label}`
+      : `${period} dibandingkan ${longDay(compare.from)} s.d. ${longDay(compare.to)}`;
   return {
     statement,
     compare,
     rows,
     precision: report.precision,
     negativeFormat: report.negativeFormat,
-    columns: compare
-      ? ['Kode', 'Akun', statement.label, compare.label, 'Perubahan', '%']
-      : ['Kode', 'Akun', statement.label],
-    heading: [
-      report.companyName || '',
-      TITLE,
-      compare ? `${period} dibandingkan ${longDay(compare.from)} s.d. ${longDay(compare.to)}` : period,
-    ],
-    footnote: footnoteOf(statement, report.negativeFormat),
+    columns,
+    heading: [report.companyName || '', english ? 'Income Statement' : TITLE, compare ? comparisonLabel : period],
+    footnote: footnoteOf(statement, report.negativeFormat, report.lang),
   };
 };
 
@@ -80,6 +116,7 @@ const displayPercent = (value, negativeFormat) => {
 
 /** The cells of a row after Kode and Akun, as text. */
 const amountCells = (row, { precision, negativeFormat, compare }) => {
+  if (row.amounts) return row.amounts.map((value) => display(value, precision, negativeFormat));
   const cells = [display(row.amount, precision, negativeFormat)];
   if (!compare) return cells;
   return [
@@ -91,9 +128,9 @@ const amountCells = (row, { precision, negativeFormat, compare }) => {
 };
 
 const fileName = (report, ext) =>
-  `laba-rugi-${moment(report.statement.current.from).format('YYYY-MM-DD')}_${moment(report.statement.current.to).format(
+  `${report.funds ? 'penghasilan-komprehensif' : 'laba-rugi'}-${moment(report.statement.current.from).format(
     'YYYY-MM-DD'
-  )}.${ext}`;
+  )}_${moment(report.statement.current.to).format('YYYY-MM-DD')}.${ext}`;
 
 const toHtml = (report, options) => {
   const layout = layoutOf(report, options);
@@ -105,7 +142,11 @@ const toHtml = (report, options) => {
       }
       const cells = amountCells(row, layout);
       const code = row.type === STATEMENT_ROW.ACCOUNT ? row.code : '';
-      return `<tr class="${row.type}"><td>${escapeHtml(code)}</td><td>${escapeHtml(row.label)}</td>${cells
+      const description =
+        row.type === STATEMENT_ROW.ACCOUNT
+          ? `<td>${escapeHtml(code)}</td><td>${escapeHtml(row.label)}</td>`
+          : `<td colspan="2">${escapeHtml(row.label)}</td>`;
+      return `<tr class="${row.type}">${description}${cells
         .map((cell) => `<td class="right${/^[(-]/.test(cell) ? ' minus' : ''}">${escapeHtml(cell)}</td>`)
         .join('')}</tr>`;
     })
@@ -124,7 +165,7 @@ const toHtml = (report, options) => {
   tr.grand td { font-weight: bold; background: ${PDF_COLOR}; color: #fff; }
   tr.grand td.minus { color: #ffb3a7; }
   .note { margin-top: 10px; font-size: 9px; color: #555; }
-</style></head><body>
+${REPORT_PDF_THEME_STYLES}</style></head><body>
 ${reportPdfHeaderHtml(company, title, period)}
 <div class="content">
 <table><thead><tr>${layout.columns
@@ -137,15 +178,24 @@ ${reportPdfHeaderHtml(company, title, period)}
 
 /** @returns {Promise<Buffer>} A4 portrait, the table header repeated on every page, "Halaman x dari y" in the footer */
 const toPdf = (report, options) =>
-  htmlToPdf(toHtml(report, options), reportPdfOptions(report.companyName, TITLE, layoutOf(report, options).heading[2]));
+  htmlToPdf(
+    toHtml(report, options),
+    reportPdfOptions(report.companyName, layoutOf(report, options).heading[1], layoutOf(report, options).heading[2])
+  );
 
 /** @returns {Promise<Buffer>} */
 const toXlsx = async (report, options) => {
   const layout = layoutOf(report, options);
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet(TITLE, { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }] });
+  const sheet = workbook.addWorksheet(layout.heading[1].slice(0, 31), {
+    views: [{ state: 'frozen', ySplit: 5, showGridLines: false }],
+  });
   const lastColumn = layout.columns.length;
-  sheet.columns = [{ width: 14 }, { width: 48 }, ...layout.columns.slice(2).map(() => ({ width: 19 }))];
+  sheet.columns = [
+    { width: 14 },
+    { width: 48 },
+    ...layout.columns.slice(2).map((label) => ({ width: Math.max(19, label.length + 3) })),
+  ];
   const colors = { brand: 'FF14327A', header: 'FF244496', section: 'FFDBE5F8', group: 'FFF1F5FD', white: 'FFFFFFFF' };
   const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
   const band = (value, font, color, height) => {
@@ -189,7 +239,7 @@ const toXlsx = async (report, options) => {
     }
 
     const amounts = [row.amount, row.compare, row.change];
-    const values = layout.compare ? amounts : amounts.slice(0, 1);
+    const values = row.amounts || (layout.compare ? amounts : amounts.slice(0, 1));
     const rowValues = [row.type === STATEMENT_ROW.ACCOUNT ? safeCsvCell(row.code) : '', safeCsvCell(row.label)];
     values.forEach((value) =>
       rowValues.push(value === null || value === undefined ? '' : roundMoney(value, layout.precision))
@@ -231,11 +281,15 @@ const toCsv = (report, options) => {
     layout.columns.map(safeCsvCell),
     ...layout.rows.map((row) => {
       const amounts = row.type === STATEMENT_ROW.SECTION ? [] : [row.amount, row.compare, row.change];
-      const cells = layout.compare ? amounts : amounts.slice(0, 1);
+      const cells = row.amounts || (layout.compare ? amounts : amounts.slice(0, 1));
       return [
         row.type === STATEMENT_ROW.ACCOUNT ? safeCsvCell(row.code) : '',
         safeCsvCell(row.label),
-        ...cells.map((value) => (value === null || value === undefined ? '' : roundMoney(value, layout.precision))),
+        ...cells.map((value) =>
+          value === null || value === undefined
+            ? ''
+            : roundMoney(value, layout.precision).toFixed(normalizePrecision(layout.precision))
+        ),
         ...(layout.compare && row.type !== STATEMENT_ROW.SECTION
           ? [row.percent === null ? '' : Math.round(row.percent * 1000) / 10]
           : []),

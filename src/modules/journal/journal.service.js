@@ -29,17 +29,10 @@ const { Asset } = require('../asset/asset.model');
 const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constant');
 const { buildAssetInfo } = require('../asset/asset.info');
 const { withLiveVendor } = require('../asset/asset.vendor');
-const {
-  normalizeReferenceNumber,
-  MESSAGES: JOURNAL_RULE_MESSAGES,
-} = require('./journal.rules');
+const { normalizeReferenceNumber, MESSAGES: JOURNAL_RULE_MESSAGES } = require('./journal.rules');
 const { buildReversalDetails } = require('./journal.reversal');
 const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
-const {
-  assertPostableAccounts,
-  buildAccountTree,
-  getDescendantIds,
-} = require('../account/account.hierarchy');
+const { assertPostableAccounts, buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
 const isPettyCashJournal = (journal) => String(journal.sourceType || '').startsWith(PETTY_CASH_SOURCE_PREFIX);
@@ -66,8 +59,7 @@ const VOID_BLOCK_REASON = {
     'Jurnal ini dibuat oleh modul Pembelian dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) tagihan atau payment voucher yang bersangkutan di menu Pembelian.',
   SALE_RETURN:
     'Jurnal ini dibuat oleh retur penjualan dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) returnya di menu Retur Penjualan.',
-  SALE:
-    'Jurnal ini dibuat oleh faktur penjualan dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) fakturnya di menu Penjualan.',
+  SALE: 'Jurnal ini dibuat oleh faktur penjualan dan tidak bisa dibatalkan dari menu jurnal. Batalkan (void) fakturnya di menu Penjualan.',
   SALE_PAYMENT:
     'Jurnal ini dibuat oleh pembayaran penjualan dan tidak bisa dibatalkan dari menu jurnal. Hapus pembayarannya di menu Penjualan.',
   API_CREATED:
@@ -104,10 +96,17 @@ const getVoidability = async (journals, site, performedBy = null) => {
   const detailIds = journals.flatMap((j) => (j.transactionDetail || []).map((d) => String(d.id || d._id || d)));
 
   const [details, apiLogs, periods] = await Promise.all([
-    JournalTransactionDetail.find({ _id: { $in: detailIds } }, { account: 1, isReconciled: 1 }, { autopopulate: false }).lean(),
+    JournalTransactionDetail.find(
+      { _id: { $in: detailIds } },
+      { account: 1, isReconciled: 1 },
+      { autopopulate: false }
+    ).lean(),
     performedBy === API_ACTOR
       ? []
-      : JournalAuditLog.find({ journal: { $in: journalIds }, action: 'CREATE', performedBy: API_ACTOR }, { journal: 1 }).lean(),
+      : JournalAuditLog.find(
+          { journal: { $in: journalIds }, action: 'CREATE', performedBy: API_ACTOR },
+          { journal: 1 }
+        ).lean(),
     AccountingPeriod.find({ site, isActive: true, deleted: false }, { startDate: 1, endDate: 1 }).lean(),
   ]);
   const reconciledIds = new Set(details.filter((d) => d.isReconciled).map((d) => String(d._id)));
@@ -133,7 +132,11 @@ const getVoidability = async (journals, site, performedBy = null) => {
       else if (apiJournalIds.has(id)) reason = VOID_BLOCK_REASON.API_CREATED;
       else if ((journal.transactionDetail || []).some((d) => reconciledIds.has(String(d.id || d._id || d))))
         reason = VOID_BLOCK_REASON.RECONCILED;
-      else if ((journal.transactionDetail || []).some((d) => pettyCashAccountIds.has(accountByDetail.get(String(d.id || d._id || d)))))
+      else if (
+        (journal.transactionDetail || []).some((d) =>
+          pettyCashAccountIds.has(accountByDetail.get(String(d.id || d._id || d)))
+        )
+      )
         reason = VOID_BLOCK_REASON.PETTY_CASH_ACCOUNT;
       else if (periods.some((p) => p.startDate <= date && p.endDate >= date)) reason = VOID_BLOCK_REASON.PERIOD_LOCKED;
       return [id, { canVoid: !reason, voidBlockedReason: reason }];
@@ -166,10 +169,14 @@ module.exports.getVoidability = getVoidability;
  */
 const attachAssetInfo = async (journals) => {
   const assetSources = Object.values(ASSET_JOURNAL_SOURCE);
-  const ids = [...new Set(journals.filter((j) => assetSources.includes(j.sourceType) && j.sourceId).map((j) => String(j.sourceId)))];
+  const ids = [
+    ...new Set(journals.filter((j) => assetSources.includes(j.sourceType) && j.sourceId).map((j) => String(j.sourceId))),
+  ];
   if (ids.length === 0) return journals;
 
-  const assets = await Asset.find({ _id: { $in: ids } }, {}, { autopopulate: false }).select('-schedule').lean();
+  const assets = await Asset.find({ _id: { $in: ids } }, {}, { autopopulate: false })
+    .select('-schedule')
+    .lean();
   await withLiveVendor(assets);
   const infoById = new Map(assets.map((asset) => [String(asset._id), buildAssetInfo(asset)]));
   return journals.map((journal) => {
@@ -228,10 +235,18 @@ const resolveJournalFilter = async (site, filters = {}) => {
   if (search) {
     const keyword = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
     const byAccount = searchAccounts
-      ? await Account.find({ site, $or: [{ name: keyword }, { accountNumber: keyword }] }, { _id: 1 }, { autopopulate: false }).distinct('_id')
+      ? await Account.find(
+          { site, $or: [{ name: keyword }, { accountNumber: keyword }] },
+          { _id: 1 },
+          { autopopulate: false }
+        ).distinct('_id')
       : [];
     searchDetailIds = await JournalTransactionDetail.find(
-      { site, deleted: false, $or: [{ description: keyword }, ...(byAccount.length ? [{ account: { $in: byAccount } }] : [])] },
+      {
+        site,
+        deleted: false,
+        $or: [{ description: keyword }, ...(byAccount.length ? [{ account: { $in: byAccount } }] : [])],
+      },
       { _id: 1 },
       { autopopulate: false }
     ).distinct('_id');
@@ -258,8 +273,12 @@ const attachJournalDetails = async (journals) => {
       String(d._id),
       {
         id: String(d._id),
-        account: d.account ? { id: String(d.account._id), accountNumber: d.account.accountNumber, name: d.account.name } : null,
+        account: d.account
+          ? { id: String(d.account._id), accountNumber: d.account.accountNumber, name: d.account.name }
+          : null,
         description: d.description,
+        equityMovement: d.equityMovement,
+        isRestricted: d.isRestricted === true,
         debit: d.debit || 0,
         credit: d.credit || 0,
       },
@@ -320,15 +339,21 @@ const EXPORT_MAX_JOURNALS_PDF = 2000;
  * @param {String} [params.format] - named in the message when the cap is exceeded, e.g. 'PDF'
  * @returns {Promise<Array>}
  */
-module.exports.getAllJournalTransactions = async ({ site, filters = {}, sortBy, maxJournals = EXPORT_MAX_JOURNALS, format }) => {
+module.exports.getAllJournalTransactions = async ({
+  site,
+  filters = {},
+  sortBy,
+  maxJournals = EXPORT_MAX_JOURNALS,
+  format,
+}) => {
   const filter = await resolveJournalFilter(site, filters);
   const total = await JournalTransaction.countDocuments({ ...filter, deleted: false });
   if (total > maxJournals) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
-      `Jumlah jurnal (${total}) melebihi batas export${format ? ` ${format}` : ''} ${maxJournals}. Persempit filter, mis. rentang tanggal${
-        format === 'PDF' ? ', atau gunakan export Excel/CSV' : ''
-      }.`
+      `Jumlah jurnal (${total}) melebihi batas export${
+        format ? ` ${format}` : ''
+      } ${maxJournals}. Persempit filter, mis. rentang tanggal${format === 'PDF' ? ', atau gunakan export Excel/CSV' : ''}.`
     );
   }
 
@@ -359,9 +384,9 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
 
   const transactionDateRange = options.transactionDate
     ? {
-      $gte: moment(options.transactionDate).startOf('day').toDate(),
-      $lte: moment(options.transactionDate).endOf('day').toDate(),
-    }
+        $gte: moment(options.transactionDate).startOf('day').toDate(),
+        $lte: moment(options.transactionDate).endOf('day').toDate(),
+      }
     : null;
 
   const detailFilter = {
@@ -371,7 +396,7 @@ module.exports.getJournalTransactionByAccount = async (filter, options = {}, per
     ...(transactionDateRange ? { transactionDate: transactionDateRange } : {}),
   };
 
-  const detailDocs = await JournalTransactionDetail.find(detailFilter, {}, { autopopulate: false })
+  const detailDocs = await JournalTransactionDetail.find(detailFilter, {}, { autopopulate: false });
   // .populate({
   //   path: 'account',
   //   match: { _id: accountId },
@@ -452,7 +477,11 @@ const REFERENCE_NUMBER_COLLATION = { locale: 'en', strength: 2 };
  */
 const assertReferenceNumberAvailable = async (referenceNumber, site, session = null) => {
   if (!referenceNumber) return;
-  const existing = await JournalTransaction.findOne({ site, referenceNumber, deleted: false }, { _id: 1 }, { autopopulate: false })
+  const existing = await JournalTransaction.findOne(
+    { site, referenceNumber, deleted: false },
+    { _id: 1 },
+    { autopopulate: false }
+  )
     .collation(REFERENCE_NUMBER_COLLATION)
     .session(session)
     .lean();
@@ -521,7 +550,11 @@ module.exports.createJournalTransaction = async (data, session = null, performed
   }
   let attachments = [];
   if (data.attachments && data.attachments.length > 0) {
-    if (mongoose.Types.ObjectId.isValid(data.attachments[0]) || typeof data.attachments[0] === 'string' || data.attachments[0]._id) {
+    if (
+      mongoose.Types.ObjectId.isValid(data.attachments[0]) ||
+      typeof data.attachments[0] === 'string' ||
+      data.attachments[0]._id
+    ) {
       attachments = data.attachments.map((a) => (a._id ? a : { _id: a }));
     } else {
       attachments = await MediasModule.service.uploadFiles(data.attachments, data.site);
@@ -546,6 +579,20 @@ module.exports.createJournalTransaction = async (data, session = null, performed
 
   if (data.transactionDetail.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Transaction detail tidak boleh kosong');
+  }
+  const tagged = data.transactionDetail.filter((d) => d.equityMovement);
+  if (tagged.length) {
+    const classified = await Account.find(
+      { _id: { $in: tagged.map((d) => d.account) }, site: data.site, deleted: false },
+      '_id category'
+    )
+      .session(session)
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+      .lean();
+    const validIds = new Set(classified.filter((a) => a.category?.categoryID === 'EKU').map((a) => String(a._id)));
+    if (tagged.some((d) => !validIds.has(String(d.account))))
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Jenis perubahan modal hanya dapat dipilih pada akun ekuitas');
   }
   await assertNoPettyCashAccount(data, session);
   // head accounts only group their sub accounts; a reversal may still touch an old posting on one
@@ -649,13 +696,17 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     const createLog = await JournalAuditLog.findOne({
       journal: journalId,
       action: 'CREATE',
-      performedBy: API_ACTOR
+      performedBy: API_ACTOR,
     }).session(session);
     if (createLog && performedBy !== API_ACTOR) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.API_CREATED);
     }
 
-    const snapshot = { transactionNumber: journal.transactionNumber, transactionDate: journal.transactionDate, site: journal.site };
+    const snapshot = {
+      transactionNumber: journal.transactionNumber,
+      transactionDate: journal.transactionDate,
+      site: journal.site,
+    };
     const jouralDetails = await JournalTransactionDetail.find({ _id: { $in: journal.transactionDetail } }).session(session);
 
     // Pengecekan Rekonsiliasi Bank
@@ -679,7 +730,9 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     };
 
     // Buat Jurnal Pembalik
-    const reversalJournal = await this.createJournalTransaction(reversalData, session, performedBy, { allowHeadForReversal: true });
+    const reversalJournal = await this.createJournalTransaction(reversalData, session, performedBy, {
+      allowHeadForReversal: true,
+    });
     reversalJournal.status = 'REVERSAL';
     reversalJournal.reverses = journal._id;
     await reversalJournal.save({ session });
@@ -763,8 +816,9 @@ module.exports.getJournalTransactionByAccountReconcile = async (filter, options)
         .value();
       obj.credit = ld.chain(obj.transactionDetail).map('credit').sum().value() || 0;
       obj.debit = ld.chain(obj.transactionDetail).map('debit').sum().value() || 0;
-      obj.balance = obj.transactionDetail.length > 0 && obj.transactionDetail[0].balance ? obj.transactionDetail[0].balance : 0;
-      
+      obj.balance =
+        obj.transactionDetail.length > 0 && obj.transactionDetail[0].balance ? obj.transactionDetail[0].balance : 0;
+
       return obj;
     })
     .value();

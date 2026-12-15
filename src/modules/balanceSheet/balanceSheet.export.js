@@ -5,7 +5,12 @@
 const ExcelJS = require('exceljs');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
-const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { formatSignedMoney, excelSignedMoneyFormat } = require('../../utils/money');
@@ -81,7 +86,7 @@ const toHtml = (report, companyName) => {
   tr.grand td { background: ${PDF_COLOR}; color: #fff; font-weight: bold; font-size: 13px; border-bottom: 3px solid #1e4096; }
   tr.blank td { border: none; padding: 5px; }
   .note { color: #5b6473; font-style: italic; font-size: 10px; margin-top: 10px; }
-</style></head><body>
+${REPORT_PDF_THEME_STYLES}</style></head><body>
 ${reportPdfHeaderHtml(companyName || '', 'Neraca', periodLabel(report))}
 <div class="content">
 <table><thead><tr><th>Kode</th><th>Akun</th>${head}</tr></thead><tbody>${body}</tbody></table>

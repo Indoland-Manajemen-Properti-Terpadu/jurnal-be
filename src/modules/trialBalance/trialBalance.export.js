@@ -6,7 +6,12 @@
 const ExcelJS = require('exceljs');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
-const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { excelSignedMoneyFormat, roundMoney } = require('../../utils/money');
@@ -112,14 +117,14 @@ const toHtml = (report, options) => {
   thead th { background: ${PDF_COLOR}; color: #fff; padding: 4px 6px; text-align: left; }
   thead th.center { text-align: center; border-bottom: 1px solid rgba(255,255,255,.4); }
   th.right { text-align: right; }
-  td { padding: 3px 4px; border-bottom: 1px solid #eee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  td { padding: 3px 4px; border-bottom: 1px solid #eee; white-space: normal; overflow-wrap: anywhere; }
   .pair { border-left: 1px solid #c9d3e8; }
   .right { text-align: right; } .note { color: #777; font-size: 8px; }
   tr.category td { font-weight: bold; background: #eef2fa; }
   tr.total td { font-weight: bold; background: #f5f7fc; }
   tr.grand td { font-weight: bold; background: ${PDF_COLOR}; color: #fff; }
   .foot { margin-top: 10px; font-size: 8px; color: #555; }
-</style></head><body>
+${REPORT_PDF_THEME_STYLES}</style></head><body>
 ${reportPdfHeaderHtml(company, title, period)}
 <div class="content">
 <table><colgroup><col style="width:10%"><col style="width:25%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:10.8%"><col style="width:11%"></colgroup><thead><tr><th rowspan="2">Kode</th><th rowspan="2">Akun</th>${groups}</tr><tr>${sides}</tr></thead><tbody>${body}</tbody></table>
@@ -128,9 +133,13 @@ ${reportPdfHeaderHtml(company, title, period)}
 </body></html>`;
 };
 
-/** @returns {Promise<Buffer>} A4 portrait with the table head repeated on every page. */
+/** @returns {Promise<Buffer>} A4 landscape with the table head repeated on every page. */
 const toPdf = (report, options) =>
-  htmlToPdf(toHtml(report, options), reportPdfOptions(report.companyName, TITLE, layoutOf(report, options).heading[2]));
+  htmlToPdf(toHtml(report, options), {
+    ...reportPdfOptions(report.companyName, TITLE, layoutOf(report, options).heading[2]),
+    landscape: true,
+    continuationHeader: null,
+  });
 
 /** @returns {Promise<Buffer>} */
 const toXlsx = async (report, options) => {

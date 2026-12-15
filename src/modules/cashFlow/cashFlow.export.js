@@ -1,6 +1,12 @@
 const moment = require('moment');
 const XLSX = require('xlsx');
 const { stringify } = require('csv');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { formatSignedMoney, formatSheetMoney } = require('../../utils/money');
@@ -48,11 +54,11 @@ const sheetRows = (report) => {
 };
 
 const toHtml = (report, companyName) => {
-  const [title, company, period, currency] = headerLines(report, companyName);
+  const [title, , period, currency] = headerLines(report, companyName);
   const body = sheetRows(report)
     .map(
       (row) =>
-        `<tr class="${row.kind}"><td>${escapeHtml(row.name)}</td><td class="right">${
+        `<tr class="${row.kind}"><td>${escapeHtml(row.name)}</td><td class="right ${row.amount < 0 ? 'minus' : ''}">${
           row.amount === null ? '' : formatSignedMoney(row.amount, report.precision, report.negativeFormat)
         }</td></tr>`
     )
@@ -67,16 +73,19 @@ const toHtml = (report, companyName) => {
   tr.section td { font-weight: bold; background: #f0f4fc; }
   tr.subtotal td { font-weight: bold; }
   tr.total td { font-weight: bold; background: #e3eaf8; }
-</style></head><body>
-<div class="head"><b>${escapeHtml(title)}</b><br>${escapeHtml(company)}<br>${escapeHtml(period)}<br>${escapeHtml(
-    currency
-  )}</div>
-<table><thead><tr><th>Keterangan</th><th class="right">Jumlah</th></tr></thead><tbody>${body}</tbody></table>
+${REPORT_PDF_HEADER_STYLES}
+${REPORT_PDF_THEME_STYLES}</style></head><body>
+${reportPdfHeaderHtml(companyName, title, period)}<div class="content"><p>${escapeHtml(currency)}</p>
+<table><thead><tr><th>Keterangan</th><th class="right">Jumlah</th></tr></thead><tbody>${body}</tbody></table></div>
 </body></html>`;
 };
 
 /** @returns {Promise<Buffer>} */
-const toPdf = (report, companyName) => htmlToPdf(toHtml(report, companyName), { format: 'A4', margin: '10mm' });
+const toPdf = (report, companyName) =>
+  htmlToPdf(
+    toHtml(report, companyName),
+    reportPdfOptions(companyName, 'Laporan Arus Kas', headerLines(report, companyName)[2])
+  );
 
 const tableRows = (report) => sheetRows(report).map((row) => [row.name, row.amount === null ? '' : row.amount]);
 

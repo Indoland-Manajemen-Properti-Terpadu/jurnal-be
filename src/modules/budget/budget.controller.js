@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const { getReportCompany } = require('../../utils/reportCompany');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const ApiError = require('../../utils/ApiError');
@@ -78,7 +79,7 @@ module.exports.export = catchAsync(async (req, res) => {
   if (mode === 'ytd') report.rows = report.rows.filter((row) => row.month <= Number(month));
   const { format } = req.params;
   let output;
-  if (format === 'pdf') output = await exporter.toPdf(report);
+  if (format === 'pdf') output = await exporter.toPdf(report, await getReportCompany(req.site));
   else if (format === 'xlsx') output = await exporter.toXlsx(report);
   else output = exporter.toCsv(report);
   const types = {

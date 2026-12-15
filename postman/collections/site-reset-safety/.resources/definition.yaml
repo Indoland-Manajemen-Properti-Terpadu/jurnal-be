@@ -1,0 +1,7 @@
+$kind: collection
+name: Site reset exposure safety
+description: Non-destructive reset-route and docs exposure checks for deployed nonproduction backends.
+auth:
+  type: noauth
+variables:
+  base_url: 'https://amnvn-api.proapps.id'

@@ -1,10 +1,10 @@
 # Reset penuh site ke kondisi awal
 
 `POST /v1/dev/reset-data` khusus bearer Super Admin bawaan site (`accessRole.isDefault=true`, nama `Super Admin`) atau user legacy `role: superadmin` pada site user login.
-Route terdaftar pada `NODE_ENV=development` atau saat server mengaktifkan `ENABLE_SITE_RESET=true`.
-Flag ini default `false`; deployment dev boleh mengaktifkannya sambil tetap memakai `NODE_ENV=production`.
-Flag hanya membuka router reset yang tetap dilindungi autentikasi, role superadmin, permission, dan konfirmasi.
-Swagger/docs tidak ikut dibuka. Jangan aktifkan flag di production.
+Route terdaftar pada `NODE_ENV=development` atau saat `ENABLE_SITE_RESET=true`.
+Dev dan staging yang berjalan dengan `NODE_ENV=production` mengaktifkan flag ini pada
+`backend.env` masing-masing. Default flag `false`; docs/Swagger tetap tertutup dalam
+mode production. Route reset tetap mewajibkan autentikasi, Super Admin, hak menu dan konfirmasi.
 Permission terpisah: `JP-SETT-SITE-RESET`, hak `delete`.
 
 ```json
@@ -87,7 +87,28 @@ tanpa bergantung pada MIGRATION_VERSION atau menjalankan migration role secara m
 Permission bersama tidak diubah; role lain dan user tidak disentuh. Apply atomik dan
 idempotent. Dry-run tidak mengimpor model sehingga tidak memicu index/migration otomatis.
 
-Verifikasi lokal: 78 test pada delapan suite reset/seed/permissionRights lulus,
+Verifikasi lokal pada branch dev: 78 test pada delapan suite reset/seed/permissionRights lulus,
 pemeriksa permission lulus 497 route default dan 498 saat ENABLE_SITE_RESET=true,
 ESLint file perubahan dan sintaks workflow lulus. Tes menggunakan data tiruan/HTTP lokal;
 tidak menjalankan reset pada database dev. Postman MCP diperbarui dengan kontrak akses ini.
+
+## Route staging (14 Desember 2026)
+
+404 pada staging terjadi karena dukungan flag exposure sebelumnya baru berada pada
+branch dev. Staging kini memakai dukungan flag yang sama; `ENABLE_SITE_RESET=true`
+di `/opt/jurnal-nonprod/staging/backend.env` tetap berlaku setelah deployment berikutnya.
+Mode Node tetap production. Konfigurasi environment/compose dicadangkan sebelum diubah.
+Healthcheck staging memakai GET `/v1/users/me` dengan status 401 agar tidak terkena
+rate limiter login. Proses deploy hanya mengganti backend, tanpa me-recreate MongoDB.
+
+Verifikasi ulang tanpa menghapus data:
+
+```sh
+/Users/user/.local/bin/postman collection lint postman/collections/site-reset-safety
+/Users/user/.local/bin/postman collection run postman/collections/site-reset-safety --no-report-events
+```
+
+Collection ini hanya mengirim POST tanpa token DAN tanpa confirmation (harus 401)
+serta GET docs (harus 404). Untuk dev, override `--env-var base_url=https://rgnvn-api.proapps.id`.
+Tes lokal exposure mencakup flag nonaktif/aktif pada mode production dan test,
+mode development, serta penolakan nilai flag invalid. Tidak menggunakan database dev/staging.

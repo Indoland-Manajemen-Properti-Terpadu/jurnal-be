@@ -3,7 +3,12 @@ const moment = require('moment');
 const { stringify } = require('csv');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { formatDateId } = require('../../utils/formatDateId');
-const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { formatSignedMoney, excelSignedMoneyFormat, roundMoney } = require('../../utils/money');
 const { PDF_COLOR } = require('../../constant/pdf');
@@ -110,9 +115,9 @@ const toHtml = (data, startDate, endDate, companyName) => {
   tr.opening td { color: #7b8798; font-size: 9px; }
   tr.closing td { background: #f1f5fd; font-weight: bold; color: ${PDF_COLOR}; }
   .note { margin-top: 10px; color: #5b6473; font-size: 8px; font-style: italic; }
-</style></head><body>
+${REPORT_PDF_THEME_STYLES}</style></head><body>
 ${reportPdfHeaderHtml(companyName || '', TITLE, periodLabel(startDate, endDate))}
-<div class="content"><table><thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Keterangan</th><th>Debit</th><th>Kredit</th><th>Saldo</th></tr></thead>
+<div class="content"><table><colgroup><col style="width:12%"><col style="width:10%"><col style="width:36%"><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup><thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Keterangan</th><th>Debit</th><th>Kredit</th><th>Saldo</th></tr></thead>
 <tbody>${rows.join('')}</tbody></table><p class="note">${escapeHtml(footerNote(data, startDate, endDate))}</p></div>
 </body></html>`;
 };

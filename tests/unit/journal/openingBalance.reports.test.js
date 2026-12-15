@@ -10,7 +10,7 @@ jest.mock('../../../src/modules/journal/journal.model', () => ({
   JournalTransaction: { find: jest.fn(), aggregate: jest.fn() },
 }));
 jest.mock('../../../src/modules/journal/journalDetail.model', () => ({
-  JournalTransactionDetail: { aggregate: jest.fn() },
+  JournalTransactionDetail: { aggregate: jest.fn(), find: jest.fn() },
 }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: { find: jest.fn() } }));
 jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({ CategoryAccount: { find: jest.fn() } }));
@@ -19,6 +19,9 @@ jest.mock('../../../src/modules/accountingPeriod/accountingPeriod.model', () => 
 }));
 jest.mock('../../../src/modules/setting/setting.service', () => ({ getReportNumberFormat: jest.fn() }));
 jest.mock('../../../src/config/config', () => ({}));
+jest.mock('../../../src/modules/companyProfile/companyProfile.model', () => ({
+  CompanyProfile: { findOne: () => ({ lean: async () => ({ is_profit: true }) }) },
+}));
 
 const { JournalTransaction } = require('../../../src/modules/journal/journal.model');
 const { JournalTransactionDetail } = require('../../../src/modules/journal/journalDetail.model');
@@ -158,6 +161,8 @@ beforeEach(() => {
   JournalTransaction.find.mockImplementation((filter) => query(journals.filter((row) => matches(row, filter))));
   JournalTransaction.aggregate.mockImplementation((pipeline) => aggregate(journals, pipeline));
   JournalTransactionDetail.aggregate.mockImplementation((pipeline) => aggregate(details, pipeline));
+  // This opening-balance fixture contains only cash, equity and receivable accounts, with no nominal postings.
+  JournalTransactionDetail.find.mockReturnValue({ setOptions: () => ({ distinct: async () => [] }) });
   Account.find.mockReturnValue(query(accounts));
   CategoryAccount.find.mockReturnValue(query([]));
   AccountingPeriod.findOne.mockReturnValue(query(null));

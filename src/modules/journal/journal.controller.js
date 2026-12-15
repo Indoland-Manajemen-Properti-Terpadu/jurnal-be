@@ -1,6 +1,8 @@
 const httpStatus = require('http-status');
 const XLSX = require('xlsx');
 const { stringify } = require('csv');
+const { getReportCompany } = require('../../utils/reportCompany');
+const { reportPdfOptions } = require('../../utils/reportPdfLayout');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const journalExport = require('./journal.export');
 const settingService = require('../setting/setting.service');
@@ -149,12 +151,13 @@ module.exports.exportJournalsPdf = catchAsync(async (req, res) => {
     maxJournals: journalTransactionService.EXPORT_MAX_JOURNALS_PDF,
     format: 'PDF',
   });
+  const company = await getReportCompany(req.site);
   let buffer;
   try {
-    buffer = await htmlToPdf(journalExport.buildPdfHtml(journals, startDate, endDate, precision), {
-      format: 'A4',
+    buffer = await htmlToPdf(journalExport.buildPdfHtml(journals, startDate, endDate, precision, company), {
+      ...reportPdfOptions(company, 'Daftar Jurnal', `${startDate} – ${endDate}`),
+      continuationHeader: null,
       landscape: true,
-      margin: '10mm',
     });
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal generate PDF');
@@ -270,7 +273,7 @@ const generalJournalPdf = async (req, res, disposition) => {
     maxJournals: journalTransactionService.EXPORT_MAX_JOURNALS_PDF,
     format: 'PDF',
   });
-  const buffer = await generalExport.toPdf(report, req.site.name);
+  const buffer = await generalExport.toPdf(report, await getReportCompany(req.site));
   return sendFile(res, 'application/pdf', `${disposition}; filename="${generalExport.fileName(report, 'pdf')}"`, buffer);
 };
 

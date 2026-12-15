@@ -35,6 +35,8 @@ const journalTransactionDetailSchema = mongoose.Schema(
       default: 0,
       trim: true,
     },
+    equityMovement: { type: String, enum: ['capital_contribution', 'owner_distribution'], default: undefined },
+    isRestricted: { type: Boolean, default: false },
     isReconciled: {
       type: Boolean,
       default: false,
