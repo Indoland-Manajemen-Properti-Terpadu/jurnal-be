@@ -140,7 +140,7 @@ const purchaseActionCounts = (items) => {
  * @param {Date} now
  * @param {number} precision
  */
-const payablesSummary = (bills, now = new Date(), precision = 2, vendorNames = new Map()) => {
+const payablesSummary = (bills, now = new Date(), precision = 2, vendorNames = new Map(), includeCredits = false) => {
   const buckets = Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, 0]));
   const due = {
     overdue: { amount: 0, billCount: 0 },
@@ -152,7 +152,7 @@ const payablesSummary = (bills, now = new Date(), precision = 2, vendorNames = n
   let billCount = 0;
   bills.forEach((bill) => {
     const remaining = bill.remainingAmount || 0;
-    if (remaining <= 0) return;
+    if (remaining === 0 || (!includeCredits && remaining < 0)) return;
     const days = daysUntilDue(bill.dueDate, now);
     let group = due.dueAfter7Days;
     if (days < 0) group = due.overdue;

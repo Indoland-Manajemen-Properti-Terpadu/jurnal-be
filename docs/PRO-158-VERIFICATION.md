@@ -1,5 +1,7 @@
 # PRO-158 — Hasil verifikasi backend
 
+Pembaruan 15 Desember 2026: lihat [perbaikan review Raga dan verifikasi terbaru](PRO-158-RAGA-RETEST.md). Bukti 11 Desember di bawah ini adalah hasil implementasi awal.
+
 11 Desember 2026. Implementasi laporan per tanggal, rekonsiliasi, ekspor, permission, sinkronisasi Postman dan handoff dua FE. Data uji seluruhnya sintetis/mocked; tidak menjalankan integration test pada DB dev atau mengklaim hasil saldo produksi.
 
 ## Cek terarah

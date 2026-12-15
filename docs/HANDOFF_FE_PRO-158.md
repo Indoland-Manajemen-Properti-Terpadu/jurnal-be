@@ -1,6 +1,6 @@
 # Handoff FE — PRO-158: Umur Piutang dan Umur Hutang
 
-Tanggal: 11 Desember 2026. Tiket: https://proapps1.atlassian.net/browse/PRO-158.
+Diperbarui: 15 Desember 2026 (review Raga). Tiket: https://proapps1.atlassian.net/browse/PRO-158.
 Backend disiapkan pada branch utama `main-backend`. Implementasi ini adalah kontrak BE dan export server; pemasangan halaman FE serta UAT deployment tetap dikerjakan oleh pemilik masing-masing FE.
 
 ## Dua penerima yang berbeda
@@ -10,7 +10,7 @@ Backend disiapkan pada branch utama `main-backend`. Implementasi ini adalah kont
 | Pemilik FE pribadi | Repo lokal `/Users/user/Projects/Indoland/accounting`, Svelte | Tambahkan halaman laporan dan API client sesuai pola Svelte lokal; jangan menganggap path React prototipe tersedia di sini. |
 | Rizky Dwi Santoso | FE production yang dikelola Rizky | Integrasikan kontrak yang sama ke FE production; gunakan prototipe lampiran tiket sebagai acuan UX, sesuaikan struktur repo production. |
 
-File FE lokal yang relevan dari inspeksi: `src/lib/stores/permissions.ts`, `src/lib/components/layout/Sidebar.svelte`, `src/routes/(app)/reports/balance-sheet/+page.svelte`, dan `src/routes/(app)/purchase/reports/payables/+page.svelte`. Repo lokal belum diubah atau dipush oleh pekerjaan BE ini. Path `src/pages/LaporanKeuangan/AgingReport.jsx` dan `src/lib/aging.js` pada PDF adalah acuan prototipe React, bukan bukti struktur FE production.
+File FE lokal yang relevan dari inspeksi: `src/lib/stores/permissions.ts`, `src/lib/components/layout/Sidebar.svelte`, `src/routes/(app)/reports/balance-sheet/+page.svelte`, dan `src/routes/(app)/purchase/reports/payables/+page.svelte`. FE pribadi sudah diimplementasikan lokal dan diperbaiki pada review ini; belum dipush. FE production tetap dikelola Rizky. Path `src/pages/LaporanKeuangan/AgingReport.jsx` dan `src/lib/aging.js` pada PDF adalah acuan prototipe React, bukan bukti struktur FE production.
 
 ## Endpoint
 
@@ -48,12 +48,12 @@ Envelope `{ code: 200, message, data }`. Semua angka uang mengikuti `data.precis
 - `totals` dan `percentages`: lima kolom umur + `total`; percentages dalam skala 0–100. Total nol menghasilkan 0%, bukan NaN.
 - `reconciliation`: `scope='site'`, `invoiceBalance`, `ledgerBalance`, `difference=invoiceBalance-ledgerBalance`, `status=MATCHED|DIFFERENCE`, `accounts[]`, `journals[]`, `ledgerUrl`.
 - `outsideAging[]` pada hutang: retensi dan barang diterima belum ditagih, terpisah dari totals/aging. Retensi yang sudah dilepas ke akun hutang dagang mengikuti faktur pelepasan retensi.
-- `futureInvoices.{count,amount,message}`: faktur setelah tanggal laporan yang belum masuk umur; total meja kerja saat ini dapat tetap mencakupnya.
+- `futureInvoices.{count,amount,message}`: faktur setelah tanggal laporan yang belum masuk umur; saldo meja kerja dan laporan pada tanggal sama sama-sama mengecualikannya.
 - `warnings[]`: informasi kualitas data legacy; tampilkan. Selisih buku besar dan peringatan jangan ditutupi atau diubah menjadi cocok.
 
 Kelompok BE sudah dipakai bersama laporan, kartu umur Piutang Usaha, ringkasan penjualan, dan ringkasan pembelian. Kunci prototipe `d30/d60/d90/old` dipetakan menjadi `days1to30/days31to60/days61to90/over90`. Hari jatuh tempo masih `current`. Tidak perlu rumus umur kedua di FE.
 
-`reconciliation` selalu seluruh site, sedangkan summary, rows dan totals mengikuti search/partyId. Tulis label “Cek buku besar seluruh site”; jangan membandingkan total hasil pencarian dengan saldo penuh. `journals` berisi jurnal di luar dokumen yang berhasil diidentifikasi, dengan URL API detail. Daftar itu tidak otomatis membuktikan semua selisih hanya jurnal manual; kredit tersisa, legacy yang tidak lengkap, dan posting historis juga dapat menyisakan perbedaan. `ledgerUrl` membuka buku besar pada hari laporan, dengan saldo awal kumulatifnya. Tautan detail jurnal/buku besar tetap memerlukan hak General Ledger; hide/disable link jika user tidak memilikinya.
+`reconciliation` selalu seluruh site, sedangkan summary, rows dan totals mengikuti search/partyId. Tulis label “Cek buku besar seluruh site”. `journals[].amount` adalah mutasi buku besar; tampilkan kolom `differenceAmount` untuk kontribusi selisih (saldo faktur dikurangi buku besar). Tampilkan `accounts[]` (kode/nama/debit/kredit), `transactionDate`, nomor jurnal, `invoiceIds`, dan alasan. Gabungkan dengan `adjustments[]` untuk dokumen tanpa jurnal/pembulatan. `explainedDifference` adalah jumlah kontribusi dan `unexplainedDifference` harus nol; jangan menamai mutasi sebagai kontribusi. URL jurnal/buku besar tetap membutuhkan hak General Ledger. Field baru bersifat tambahan: selama rollout, field opsional yang belum ada ditampilkan sebagai tidak tersedia.
 
 Unit hanya tersedia dari kontak bertipe `Unit`; pelanggan tanpa data unit masuk “Tanpa unit”. Belum ada relasi tower/unit terpisah pada pelanggan di schema BE. Jangan mengarang tower/unit dari nama.
 
@@ -87,3 +87,11 @@ Alokasi kredit AP baru menyimpan `voidedAt`; aplikasi lama tanpa tanggal/jurnal 
 - Laporan cek serta batas verifikasi: `docs/PRO-158-VERIFICATION.md`.
 
 Backend belum diverifikasi terhadap API atau data produksi. Hasil rekonsiliasi fixture tidak boleh ditulis sebagai hasil saldo site produksi. Tidak ada perubahan atau publish FE production dalam pekerjaan ini.
+
+## Tindak lanjut review Raga
+
+- Acuan lengkap: [PRO-158-RAGA-RETEST.md](PRO-158-RAGA-RETEST.md).
+- AR overview/customers/invoices/drawer dan AP hutang per vendor memakai snapshot sama. Sertakan saldo negatif dan status PAID yang masih punya saldo negatif; jangan memberi aksi pembayaran baru untuk nilai <= 0. Filter/paging UI tidak boleh mengubah total site atau data ekspor.
+- Kredit retur AP sudah masuk sebagai saldo negatif faktur sumber. `credit` / pengurang `netPayable` pada hutang per vendor sekarang hanya uang muka yang belum digunakan, sehingga retur tidak dipotong dua kali. Ketersediaan uang muka/kredit merupakan informasi operasional saat ini; saldo umur tetap historis.
+- FE pribadi: kartu ringkas dengan nilai penuh pada title/label aksesibilitas, persentase Indonesia, negatif merah, hari lewat tempo, tautan kontak dengan permission, pager 25 baris di dalam kartu, dan modal akun/debit/kredit/kontribusi. Rizky sudah menyatakan minor production selesai di komentar 10526; komponen FE pribadi bukan kode production Rizky.
+- UAT data produksi (termasuk FKT/2026/11/0005) masih perlu dilaksanakan; hasil sintetis tidak membuktikan angka produksi. Tidak ada perbaikan/migrasi data transaksi pada pekerjaan ini.

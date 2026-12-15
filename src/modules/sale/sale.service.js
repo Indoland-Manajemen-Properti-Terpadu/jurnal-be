@@ -7,6 +7,8 @@ const ExcelJS = require('exceljs');
 
 const moment = require('moment');
 const crypto = require('crypto');
+const { receivableSummaryView } = require('../agingReport/agingReport.workbench');
+const agingReportService = require('../agingReport/agingReport.service');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const {
   Sale
@@ -2113,7 +2115,7 @@ const sendSale = async (saleId, siteId, performedBy = null, { emails } = {}) => 
 
 /**
  * Receivable figures of the site, optionally limited to a transaction date range.
- * - overdue / notDue / total: what is still owed, split on the due date (drafts, void and fully paid are not counted);
+ * - overdue / notDue / total: what is still owed, split on the due date using the shared dated snapshot (including negative balances);
  *   `overdue.oldestDueDate` is the earliest due date among the overdue sales.
  * - billed: total of all issued invoices (not draft, not void), paid or not, at the amount before returns
  *   (`finalAmount` plus `returnedAmount`, the part of returns that cut the invoice), so no return lowers it.
@@ -2125,15 +2127,8 @@ const sendSale = async (saleId, siteId, performedBy = null, { emails } = {}) => 
  * @returns {Promise<Object>}
  */
 const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
-  const generalSetting = await settingService.getGeneralSetting(siteId);
-  const precision = generalSetting.decimalPrecision ?? 2;
-  const today = moment().startOf('day').toDate();
-  const isOverdue = { $lt: ['$dueDate', today] };
-  // Still owed: not fully paid (drafts and void are already excluded by the match)
-  const isOpen = { $and: [{ $gt: ['$remainingAmount', 0] }, { $ne: ['$status', SALE_STATUS.PAID] }] };
-  const overdueOpen = { $and: [isOverdue, isOpen] };
-  const notDueOpen = { $and: [{ $not: [isOverdue] }, isOpen] };
-
+  const precision = await settingService.getDecimalPrecision(siteId);
+  const snapshot = await agingReportService.getSnapshot(siteId, 'receivable', { precision });
   const match = { site: toObjectId(siteId, 'siteId'), deleted: false };
   const dateRange = buildTransactionDateFilter(startDate, endDate);
   if (dateRange) match.transactionDate = dateRange;
@@ -2147,25 +2142,12 @@ const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
         billed: { $sum: { $add: ['$finalAmount', { $ifNull: ['$returnedAmount', 0] }] } },
         // cash only: credit of returns used on an invoice is not money received
         received: { $sum: { $subtract: ['$paidAmount', { $ifNull: ['$creditAppliedAmount', 0] }] } },
-        overdueAmount: { $sum: { $cond: [overdueOpen, '$remainingAmount', 0] } },
-        overdueCount: { $sum: { $cond: [overdueOpen, 1, 0] } },
-        oldestDueDate: { $min: { $cond: [overdueOpen, '$dueDate', null] } },
-        notDueAmount: { $sum: { $cond: [notDueOpen, '$remainingAmount', 0] } },
-        notDueCount: { $sum: { $cond: [notDueOpen, 1, 0] } },
       },
     },
   ]);
 
-  const overdue = {
-    amount: round(row ? row.overdueAmount : 0, precision),
-    count: row ? row.overdueCount : 0,
-    oldestDueDate: (row && row.oldestDueDate) || null,
-  };
-  const notDue = { amount: round(row ? row.notDueAmount : 0, precision), count: row ? row.notDueCount : 0 };
   return {
-    overdue,
-    notDue,
-    total: { amount: round(overdue.amount + notDue.amount, precision), count: overdue.count + notDue.count },
+    ...receivableSummaryView(snapshot, dateRange),
     billed: round(row ? row.billed : 0, precision),
     received: round(row ? row.received : 0, precision),
     // decimal places of the amounts above (Settings > General), so the page shows them the same way
