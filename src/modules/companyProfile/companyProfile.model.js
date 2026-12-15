@@ -9,6 +9,7 @@ const companyProfileSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     name: { type: String, trim: true, default: '' },
+    is_profit: { type: Boolean, default: true },
     address: { type: String, trim: true, default: '' },
     city: { type: String, trim: true, default: '' },
     postalCode: { type: String, trim: true, default: '' },

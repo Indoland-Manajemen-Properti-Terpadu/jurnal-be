@@ -6,6 +6,7 @@ const updateCompanyProfile = {
   body: Joi.object()
     .keys({
       name: text(150),
+      is_profit: Joi.boolean().strict(),
       address: text(300),
       city: text(100),
       postalCode: text(10),
