@@ -1,4 +1,5 @@
 jest.mock('mongoose', () => ({ Types: { ObjectId: jest.fn((v) => v) }, models: {} }));
+jest.mock('../../../src/modules/cashFlow/cashFlow.model', () => ({}));
 jest.mock('../../../src/modules/account/../setting/setting.model', () => ({}));
 jest.mock('../../../src/modules/account/../tax/tax.model', () => ({}));
 jest.mock('../../../src/modules/account/../product/product.model', () => ({}));
@@ -126,4 +127,17 @@ test('vendor bill uses the internal document number, not the vendor invoice or t
       },
     ])
   ).toBe('Tagihan vendor: "BILL/2026/12/0012"');
+});
+
+test('cash flow mappings protect the referenced account in each live site configuration', async () => {
+  const session = jest.fn().mockResolvedValue([{ _id: 'account', count: 1, example: { _id: 'config' } }]);
+  const aggregate = jest.fn(() => ({ session }));
+  mongoose.models = { CashFlowConfig: { aggregate } };
+  const references = await findReferencesTo(['account']);
+  const [pipeline] = aggregate.mock.calls[0];
+  expect(pipeline[0].$match).toMatchObject({ deleted: { $ne: true }, 'entries.account': { $in: expect.any(Array) } });
+  expect(pipeline[1]).toEqual({ $unwind: '$entries' });
+  expect(pipeline[2].$match['entries.account']).toEqual(pipeline[0].$match['entries.account']);
+  expect(pipeline[3].$group._id).toBe('$entries.account');
+  expect(describeReferences(references.get('account'))).toContain('Pemetaan arus kas');
 });

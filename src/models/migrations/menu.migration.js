@@ -18,6 +18,17 @@ const allEnabled = ['c', 'r', 'u', 'd'];
  */
 const data = [
   {
+    menuId: MENU.SETTING_CASH_FLOW,
+    parentMenuId: MENU.SETTING,
+    name: 'Pemetaan Arus Kas',
+    description: 'Mengatur akun kas, kas transit, kliring, serta pengelompokan penerimaan dan pembayaran laporan arus kas.',
+    actions: {
+      read: 'Melihat pemetaan akun dan cakupan kas yang dipakai laporan arus kas.',
+      update: 'Mengubah cakupan kas dan klasifikasi penerimaan, pembayaran, serta penyesuaian nonkas laporan arus kas.',
+    },
+    enabled: ['r', 'u'],
+  },
+  {
     menuId: MENU.AR_AGING,
     parentMenuId: MENU.GENLEDGER,
     name: 'Umur Piutang',

@@ -4,13 +4,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const cashFlowService = require('./cashFlow.service');
 const exporter = require('./cashFlow.export');
 
-const load = (req) =>
-  cashFlowService.getCashFlow({
-    site: req.site.id,
-    period: req.query.period,
-    startDate: req.query.startDate,
-    endDate: req.query.endDate,
-  });
+const load = (req) => cashFlowService.getCashFlow({ ...req.query, site: req.site.id });
 
 const send = (res, contentType, disposition, body) => {
   res.setHeader('Content-Type', contentType);
@@ -22,6 +16,30 @@ module.exports.getCashFlow = catchAsync(async (req, res) => {
   const data = await load(req);
   return ApiResponse.success(res, httpStatus.OK, 'Get cash flow success', data);
 });
+
+module.exports.getTransactions = catchAsync(async (req, res) => {
+  const data = await cashFlowService.getTransactions({ ...req.query, site: req.site.id });
+  return ApiResponse.success(res, httpStatus.OK, 'Get cash flow transactions success', data);
+});
+
+module.exports.exportTransactions = catchAsync(async (req, res) => {
+  const data = await cashFlowService.getTransactions({ ...req.query, site: req.site.id });
+  const output = await exporter.transactionsCsv(data.transactions);
+  return send(res, 'text/csv; charset=utf-8', `attachment; filename="rincian-${exporter.fileName(data, 'csv')}"`, output);
+});
+
+module.exports.getMappings = catchAsync(async (req, res) =>
+  ApiResponse.success(res, httpStatus.OK, 'Get cash flow mappings success', await cashFlowService.getMappings(req.site.id))
+);
+
+module.exports.updateMappings = catchAsync(async (req, res) =>
+  ApiResponse.success(
+    res,
+    httpStatus.OK,
+    'Cash flow mappings updated',
+    await cashFlowService.updateMappings(req.site.id, req.body.entries)
+  )
+);
 
 module.exports.exportPdf = catchAsync(async (req, res) => {
   const report = await load(req);
