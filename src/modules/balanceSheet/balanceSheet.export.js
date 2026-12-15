@@ -87,7 +87,7 @@ const toHtml = (report, companyName) => {
   tr.blank td { border: none; padding: 5px; }
   .note { color: #5b6473; font-style: italic; font-size: 10px; margin-top: 10px; }
 ${REPORT_PDF_THEME_STYLES}</style></head><body>
-${reportPdfHeaderHtml(companyName || '', 'Neraca', periodLabel(report))}
+${reportPdfHeaderHtml(companyName || '', report.title || 'Neraca', periodLabel(report))}
 <div class="content">
 <table><thead><tr><th>Kode</th><th>Akun</th>${head}</tr></thead><tbody>${body}</tbody></table>
 <div class="note">${escapeHtml(footerNote(report))}</div>
@@ -96,7 +96,7 @@ ${reportPdfHeaderHtml(companyName || '', 'Neraca', periodLabel(report))}
 
 /** @returns {Promise<Buffer>} */
 const toPdf = (report, companyName) =>
-  htmlToPdf(toHtml(report, companyName), reportPdfOptions(companyName, 'Neraca', periodLabel(report)));
+  htmlToPdf(toHtml(report, companyName), reportPdfOptions(companyName, report.title || 'Neraca', periodLabel(report)));
 
 const ARGB = {
   brand: 'FF14327A',
@@ -116,7 +116,9 @@ const toXlsx = async (report, companyName, exportedAt = new Date()) => {
   const money = excelSignedMoneyFormat(report.precision, report.negativeFormat);
 
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Neraca', { views: [{ state: 'frozen', ySplit: 5, showGridLines: false }] });
+  const sheet = workbook.addWorksheet(report.title || 'Neraca', {
+    views: [{ state: 'frozen', ySplit: 5, showGridLines: false }],
+  });
   sheet.columns = [
     { width: 16 },
     { width: 46 },
@@ -132,7 +134,7 @@ const toXlsx = async (report, companyName, exportedAt = new Date()) => {
     if (style.height) sheet.getRow(rowNumber).height = style.height;
   };
   band(1, companyName || '', { font: { bold: true, size: 18, color: { argb: ARGB.white } }, argb: ARGB.brand, height: 30 });
-  band(2, 'Neraca', { font: { size: 13, color: { argb: ARGB.white } }, argb: ARGB.brand, height: 22 });
+  band(2, report.title || 'Neraca', { font: { size: 13, color: { argb: ARGB.white } }, argb: ARGB.brand, height: 22 });
   band(3, periodLabel(report), { font: { italic: true, color: { argb: ARGB.text } }, argb: ARGB.section, height: 20 });
 
   const header = sheet.getRow(5);
@@ -186,7 +188,7 @@ const toCsv = (report, companyName) =>
     const columns = columnsOf(report);
     const rows = [
       [safeCsvCell(companyName || '')],
-      ['Neraca'],
+      [report.title || 'Neraca'],
       [periodLabel(report)],
       [],
       ['Kode', 'Akun', ...columns.map((column) => column.title)],
@@ -197,9 +199,11 @@ const toCsv = (report, companyName) =>
           safeCsvCell(`${'  '.repeat(row.depth || 0)}${row.label}`),
           ...columns.map((column) => {
             const value = row.amounts ? row.amounts[column.key] : undefined;
-            return value === undefined || value === null ? '' : value;
+            if (value === undefined || value === null) return '';
+            return column.key === 'changePercent' ? value : value.toFixed(report.precision);
           }),
         ]),
+      [footerNote(report)],
     ];
     stringify(rows, { delimiter: ',' }, (err, output) =>
       err ? reject(err) : resolve(String.fromCharCode(0xfeff) + output)

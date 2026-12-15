@@ -3,6 +3,7 @@
  * Flow: `buildPeriodLines` turns the balances of one date into account lines, `buildBalanceSheet` merges the lines of
  * the report date with those of the comparison date and shapes the report.
  */
+const moment = require('moment');
 const { buildHeadOf, getAncestorIds, idOf } = require('../account/account.hierarchy');
 const { roundMoney } = require('../../utils/money');
 
@@ -143,10 +144,20 @@ const headFields = (headPath) => {
  * @param {boolean} [params.includeAll] also list the accounts that can be posted but have no journal yet (balance 0)
  * @returns {{lines: Array<Object>, netProfit: number}}
  */
-const buildPeriodLines = ({ accounts, categoriesById, totalsById, headPathOf, includeAll = false }) => {
+const buildPeriodLines = ({
+  asOf,
+  accounts,
+  categoriesById,
+  totalsById,
+  headPathOf,
+  nonprofit = false,
+  includeAll = false,
+}) => {
   const lines = [];
   let revenue = 0;
   let expense = 0;
+  let restricted = 0;
+  let yearClosingNet = 0;
 
   accounts.forEach((account) => {
     const id = String(account._id);
@@ -157,6 +168,14 @@ const buildPeriodLines = ({ accounts, categoriesById, totalsById, headPathOf, in
     const category = categoriesById.get(String(account.category)) || null;
     const section = sectionOf(category);
     const balance = balanceOf(section, totals ? totals.debit : 0, totals ? totals.credit : 0);
+    if (totals && (section === 'revenue' || section === 'expense')) yearClosingNet += totals.yearClosingNet || 0;
+    if (nonprofit && totals) {
+      if (section === 'revenue' || section === 'expense') {
+        restricted += (account.accountNumber === '4-20012' ? totals.nonClosingNet : totals.restrictedNet) || 0;
+      } else if (section === 'equity' && account.accountNumber === '3-10001') {
+        restricted += balance;
+      }
+    }
     if (section === 'revenue') {
       revenue += balance;
       return;
@@ -180,7 +199,7 @@ const buildPeriodLines = ({ accounts, categoriesById, totalsById, headPathOf, in
       headPath: headPathOf(account._id),
       ...headFields(headPathOf(account._id)),
     };
-    if (categoryId === BANK_CATEGORY_ID && balance < 0) {
+    if (categoryId === BANK_CATEGORY_ID && account.isBankAccount === true && balance < 0) {
       lines.push({
         ...base,
         section: 'liabilities',
@@ -193,10 +212,16 @@ const buildPeriodLines = ({ accounts, categoriesById, totalsById, headPathOf, in
       });
       return;
     }
-    lines.push({ ...base, group: groupOf(section, categoryId) });
+    let group = groupOf(section, categoryId);
+    if (asOf && account.depositMaturityDate && !base.unmapped) {
+      const longTerm = moment(account.depositMaturityDate).isAfter(moment(asOf).add(1, 'year'), 'day');
+      if (section === 'assets') group = longTerm ? GROUP.NON_CURRENT_ASSETS : GROUP.CURRENT_ASSETS;
+      if (section === 'liabilities') group = longTerm ? GROUP.LONG_TERM_LIABILITIES : GROUP.CURRENT_LIABILITIES;
+    }
+    lines.push({ ...base, group });
   });
 
-  return { lines, netProfit: revenue - expense };
+  return { lines, netProfit: revenue - expense, nonprofit, restricted, yearClosingNet };
 };
 
 const lineKey = (line) => `${line.group}:${line.accountId === null ? line.accountName : String(line.accountId)}`;
@@ -220,8 +245,9 @@ const netProfitLine = (balance, accountName = NET_PROFIT.accountName) => ({
 /** Separate this year's profit from earlier periods that have not been closed. */
 const profitLines = (period, precision) => {
   const currentYear = period.currentYearProfit === undefined ? period.netProfit : period.currentYearProfit;
-  const earlier = period.netProfit - currentYear;
-  const lines = [netProfitLine(currentYear)];
+  const outstanding = currentYear + (period.yearClosingNet || 0);
+  const earlier = period.netProfit - outstanding;
+  const lines = [netProfitLine(outstanding)];
   if (roundMoney(earlier, precision) !== 0) lines.push(netProfitLine(earlier, EARLIER_PROFIT_NAME));
   return lines;
 };
@@ -231,8 +257,25 @@ const profitLines = (period, precision) => {
  * lines that only exist on the comparison date come with balance 0).
  * @returns {Array<Object>} lines with `balance` and `compareBalance`
  */
+const statementLines = (period, precision) => {
+  if (!period.nonprofit) return [...period.lines, ...profitLines(period, precision)];
+  const equity = period.lines.filter((line) => !line.unmapped && line.section === 'equity');
+  const total = roundMoney(
+    equity.reduce((sum, line) => sum + line.balance, period.netProfit),
+    precision
+  );
+  const restricted = roundMoney(period.restricted, precision);
+  return [
+    ...period.lines.filter((line) => line.unmapped || line.section !== 'equity'),
+    ...[
+      [total - restricted, 'Aset neto tanpa pembatasan'],
+      [restricted, 'Aset neto dengan pembatasan'],
+    ].map(([balance, label]) => ({ ...netProfitLine(balance, label), categoryId: label, categoryName: label })),
+  ];
+};
+
 const mergePeriods = (current, compare, precision) => {
-  const withNet = (period) => [...period.lines, ...profitLines(period, precision)];
+  const withNet = (period) => statementLines(period, precision);
   const compareByKey = new Map(withNet(compare).map((line) => [lineKey(line), line]));
   const seen = new Set();
   const merged = withNet(current).map((line) => {
@@ -248,6 +291,7 @@ const mergePeriods = (current, compare, precision) => {
 };
 
 const byAccountNumber = (a, b) => {
+  if (a.accountId === null && b.accountId === null) return 0;
   if (a.accountId === null) return 1;
   if (b.accountId === null) return -1;
   return String(a.accountNumber).localeCompare(String(b.accountNumber));
@@ -316,10 +360,10 @@ const buildCategories = (lines) => {
  */
 const buildBalanceSheet = ({ current, compare = null, precision, showZero = false, summary = false }) => {
   const hasCompare = Boolean(compare);
-  const merged = hasCompare
+  const allLines = hasCompare
     ? mergePeriods(current, compare, precision)
-    : [...current.lines, ...profitLines(current, precision)].map((line) => ({ ...line }));
-  merged.sort(byAccountNumber);
+    : statementLines(current, precision).map((line) => ({ ...line }));
+  const merged = allLines.filter((line) => !line.unmapped).sort(byAccountNumber);
 
   // totals add up the raw balances; every amount is rounded to the precision of the site only when it is shown
   const groupTotal = (...groups) => {
@@ -360,15 +404,35 @@ const buildBalanceSheet = ({ current, compare = null, precision, showZero = fals
       accountName,
       balance: roundMoney(balance, precision),
     }));
-  const unmapped = merged
-    .filter((line) => line.unmapped && roundMoney(line.balance, precision) !== 0)
-    .map(({ accountNumber, accountName, balance }) => ({
-      accountNumber,
-      accountName,
-      balance: roundMoney(balance, precision),
-    }));
+  const warnings = [current, ...(compare ? [compare] : [])].flatMap((period, index) =>
+    period.lines.flatMap((line) => {
+      const balance = roundMoney(line.balance, precision);
+      if (!balance) return [];
+      let status;
+      if (line.unmapped) status = 'Periksa akun';
+      else if (line.reclassified) status = OVERDRAFT_CATEGORY_NAME;
+      else if (line.categoryId === BANK_CATEGORY_ID && balance < 0) status = 'Saldo kas negatif';
+      else return [];
+      return [
+        {
+          accountNumber: line.accountNumber,
+          accountName: line.accountName,
+          date: period.date,
+          period: index === 0 ? 'current' : 'comparison',
+          balance,
+          status,
+        },
+      ];
+    })
+  );
+  const unmapped = warnings.filter((item) => item.status === 'Periksa akun');
+  const cashWarnings = warnings.filter((item) => item.status === 'Saldo kas negatif');
 
   return {
+    entityMode: current.nonprofit ? 'nonprofit' : 'commercial',
+    title: current.nonprofit ? 'Laporan Posisi Keuangan' : 'Neraca',
+    warnings,
+    cashWarnings,
     assets: {
       currentAssets: stripCompare(shown([GROUP.CURRENT_ASSETS])),
       nonCurrentAssets: stripCompare(shown([GROUP.NON_CURRENT_ASSETS])),

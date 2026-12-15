@@ -25,8 +25,8 @@ const account = (id, accountNumber, category, extra = {}) => ({
   ...extra,
 });
 const accounts = [
-  account('bank', '1-10001', 'kb'),
-  account('bank2', '1-10002', 'kb'),
+  account('bank', '1-10001', 'kb', { isBankAccount: true }),
+  account('bank2', '1-10002', 'kb', { isBankAccount: true }),
   account('ar', '1-10100', 'ar'),
   account('unused', '1-10999', 'ar'),
   account('fixed', '1-20000', 'at'),
@@ -194,10 +194,90 @@ describe('buildBalanceSheet', () => {
       totalsById: new Map([['unknown', { debit: 125, credit: 0 }]]),
       headPathOf: () => [],
     });
+    const report = buildBalanceSheet({
+      current: period({}),
+      compare: { ...current, date: '2026-10-31' },
+      precision: 2,
+    });
+    expect(report.unmapped).toEqual([
+      {
+        accountNumber: '1-99999',
+        accountName: 'Akun unknown',
+        date: '2026-10-31',
+        period: 'comparison',
+        status: 'Periksa akun',
+        balance: 125,
+      },
+    ]);
+    expect(report.assets.currentAssets).toEqual([]);
+    expect(report.totals.assets).toMatchObject({ balance: 0, compareBalance: 0 });
+  });
+
+  test('negative cash stays in assets and a credit allowance reduces receivables', () => {
+    const fixtureAccounts = [account('cash', 'cash', 'kb'), account('ar', 'ar', 'ar'), account('allow', '1-10201', 'ar')];
+    const current = buildPeriodLines({
+      accounts: fixtureAccounts,
+      categoriesById: categories,
+      headPathOf: () => [],
+      totalsById: new Map([
+        ['cash', { credit: 300 }],
+        ['ar', { debit: 500.25 }],
+        ['allow', { credit: 100 }],
+      ]),
+    });
     const report = buildBalanceSheet({ current, precision: 2 });
-    expect(report.unmapped).toEqual([{ accountNumber: '1-99999', accountName: 'Akun unknown', balance: 125 }]);
-    expect(report.assets.currentAssets[0].balance).toBe(125);
-    expect(report.totalAssets).toBe(125);
+    expect(report.totalAssets).toBe(100.25);
+    expect(report.overdrafts).toEqual([]);
+    expect(report.cashWarnings[0]).toMatchObject({ balance: -300 });
+  });
+
+  test('fund restrictions survive closing and a deposit changes group at the twelve-month boundary', () => {
+    const fixtureAccounts = [
+      account('income', '4-20012', 'pdp'),
+      account('reserve', '3-10001', 'eku'),
+      account('retained', '3-10002', 'eku'),
+      account('deposit', 'deposit', 'all', { depositMaturityDate: '2027-11-04' }),
+    ];
+    const categoriesById = new Map([...categories, ['all', { categoryID: 'ALL', isDebit: true }]]);
+    const snapshot = (asOf, deposit) =>
+      buildPeriodLines({
+        asOf,
+        accounts: fixtureAccounts,
+        categoriesById,
+        headPathOf: () => [],
+        nonprofit: true,
+        totalsById: new Map([
+          ['income', { debit: 4, credit: 4, nonClosingNet: 4 }],
+          ['retained', { credit: 30 }],
+          ['reserve', { credit: 10 }],
+          ['deposit', { debit: deposit }],
+        ]),
+      });
+    const report = buildBalanceSheet({
+      current: snapshot('2026-11-04', 40.25),
+      compare: snapshot('2026-10-31', 39.75),
+      precision: 2,
+    });
+    expect(report.title).toBe('Laporan Posisi Keuangan');
+    expect(report.equity.map(({ accountName, balance }) => [accountName, balance])).toEqual([
+      ['Aset neto tanpa pembatasan', 26],
+      ['Aset neto dengan pembatasan', 14],
+    ]);
+    expect(report.totals.assets).toMatchObject({ balance: 40.25, compareBalance: 39.75 });
+    expect(report.assets.currentAssets[0]).toMatchObject({ balance: 40.25, compareBalance: 0 });
+    expect(report.assets.nonCurrentAssets[0]).toMatchObject({ balance: 0, compareBalance: 39.75 });
+  });
+
+  test('a profit already closed into retained earnings does not create a fictitious prior-year loss', () => {
+    const current = { ...period({ eku: { credit: 100 } }), currentYearProfit: 100, yearClosingNet: -100 };
+    const sheet = buildBalanceSheet({ current, precision: 2 });
+    expect(sheet.totalEquity).toBe(100);
+    expect(sheet.equity.filter((row) => row.accountId === null).map((row) => row.balance)).toEqual([0]);
+  });
+
+  test('hide-zero keeps both quarter rupiah signs', () => {
+    const report = buildBalanceSheet({ current: period({ ar: { credit: 0.25 }, bank: { debit: 0.25 } }), precision: 2 });
+    expect(report.assets.currentAssets.map((line) => line.balance)).toEqual([0.25, -0.25]);
   });
 
   test('zero balances are hidden unless showZero is on', () => {

@@ -90,6 +90,8 @@ const accountSchema = mongoose.Schema(
         ref: 'Role',
       },
     ],
+    depositMaturityDate: { type: Date, default: null },
+    isBankAccount: { type: Boolean, default: false },
     isBankAndCash: {
       type: Boolean,
       default: false,

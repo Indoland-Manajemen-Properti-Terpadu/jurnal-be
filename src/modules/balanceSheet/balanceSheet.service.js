@@ -7,25 +7,38 @@ const { loadSupersededOpeningBalance, postingFilter } = require('../journal/jour
 const { JournalTransaction } = require('../journal/journal.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
+const { CompanyProfile } = require('../companyProfile/companyProfile.model');
 const settingService = require('../setting/setting.service');
-const profitLossService = require('../profitLoss/profitLoss.service');
+const { buildProfitLoss } = require('../profitLoss/profitLoss.calc');
 const { roundMoney } = require('../../utils/money');
 const { headPathResolver, buildPeriodLines, buildBalanceSheet } = require('./balanceSheet.calc');
 const { COMPARE, resolveComparison, defaultStartDate } = require('./balanceSheet.compare');
 
 /** Posted debit and credit of every account up to the cut-off date. */
 const loadTotals = async (siteId, cutoffDate, detailIds) => {
+  // Closing journals transfer profit to equity without releasing the underlying fund restriction.
+  const restricted = { $and: [{ $ne: ['$transactionType', 'CLOSING'] }, '$isRestricted'] };
+  const unclosed = { $ne: ['$transactionType', 'CLOSING'] };
+  const net = { $subtract: [{ $ifNull: ['$credit', 0] }, { $ifNull: ['$debit', 0] }] };
+  const inYear = { $gte: ['$transactionDate', moment(cutoffDate).startOf('year').toDate()] };
+  const yearActivity = { $and: [inYear, unclosed] };
+  const yearClosing = { $and: [inYear, { $eq: ['$transactionType', 'CLOSING'] }] };
   const rows = await JournalTransactionDetail.aggregate([
     { $match: { ...postingFilter(detailIds), site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } } },
     {
       $group: {
         _id: '$account',
+        yearDebit: { $sum: { $cond: [yearActivity, '$debit', 0] } },
+        yearCredit: { $sum: { $cond: [yearActivity, '$credit', 0] } },
+        yearClosingNet: { $sum: { $cond: [yearClosing, net, 0] } },
+        restrictedNet: { $sum: { $cond: [restricted, net, 0] } },
+        nonClosingNet: { $sum: { $cond: [unclosed, net, 0] } },
         debit: { $sum: { $ifNull: ['$debit', 0] } },
         credit: { $sum: { $ifNull: ['$credit', 0] } },
       },
     },
   ]);
-  return new Map(rows.map((row) => [String(row._id), { debit: row.debit, credit: row.credit }]));
+  return new Map(rows.map((row) => [String(row._id), row]));
 };
 
 const countJournals = (siteId, cutoffDate, journalIds) =>
@@ -35,19 +48,6 @@ const countJournals = (siteId, cutoffDate, journalIds) =>
     deleted: false,
     transactionDate: { $lte: cutoffDate },
   });
-
-/** Keep the equity profit lines consistent with the income statement at each cut-off. */
-const withProfit = async (period, site, cutoffDate) => {
-  const [netProfit, currentYearProfit] = await Promise.all([
-    profitLossService.getNetProfit({ site, endDate: cutoffDate, includeClosing: true }),
-    profitLossService.getNetProfit({
-      site,
-      startDate: moment(cutoffDate).startOf('year').toDate(),
-      endDate: cutoffDate,
-    }),
-  ]);
-  return { ...period, netProfit, currentYearProfit };
-};
 
 /**
  * Balance sheet up to `endDate`, optionally compared with another date.
@@ -100,15 +100,21 @@ module.exports.getBalanceSheet = async ({
   }
 
   const { detailIds, journalIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
-  const [{ precision, negativeFormat }, accounts, categories, totals, journalCount] = await Promise.all([
-    settingService.getReportNumberFormat(site),
-    Account.find({ site: siteId, deleted: false }, 'accountNumber name category subAccount isArchived')
-      .setOptions({ autopopulate: false })
-      .lean(),
-    CategoryAccount.find({}, 'categoryID name isDebit').setOptions({ autopopulate: false }).lean(),
-    loadTotals(siteId, cutoffDate, detailIds),
-    countJournals(siteId, cutoffDate, journalIds),
-  ]);
+  const [{ precision: sitePrecision, negativeFormat }, accounts, categories, totals, journalCount, profile] =
+    await Promise.all([
+      settingService.getReportNumberFormat(site),
+      Account.find(
+        { site: siteId, deleted: false },
+        'accountNumber name category subAccount isContra isArchived isBankAccount depositMaturityDate'
+      )
+        .setOptions({ autopopulate: false })
+        .lean(),
+      CategoryAccount.find({}, 'categoryID name isDebit').setOptions({ autopopulate: false }).lean(),
+      loadTotals(siteId, cutoffDate, detailIds),
+      countJournals(siteId, cutoffDate, journalIds),
+      CompanyProfile.findOne({ site: siteId }, 'is_profit').lean(),
+    ]);
+  const precision = Math.max(2, sitePrecision);
   accounts.sort((a, b) => String(a.accountNumber).localeCompare(String(b.accountNumber)));
 
   // Postings sit on sub accounts. Each line says which head account it belongs to (`headAccountId`, the direct head,
@@ -116,8 +122,28 @@ module.exports.getBalanceSheet = async ({
   // level, so the report can nest sub accounts under their heads without counting a head twice.
   const headPathOf = headPathResolver(accounts);
   const categoriesById = new Map(categories.map((category) => [String(category._id), category]));
-  const linesOf = (totalsById) =>
-    buildPeriodLines({ accounts, categoriesById, totalsById, headPathOf, includeAll: showZero });
+  const profitAccounts = accounts.map((account) => ({ ...account, category: categoriesById.get(String(account.category)) }));
+  const linesOf = (totalsById, asOf) => {
+    const period = buildPeriodLines({
+      asOf,
+      accounts,
+      categoriesById,
+      totalsById,
+      headPathOf,
+      nonprofit: profile?.is_profit === false,
+      includeAll: showZero,
+    });
+    const yearTotals = new Map(
+      Array.from(totalsById, ([id, row]) => [id, { debit: row.yearDebit, credit: row.yearCredit }])
+    );
+    const profit = (values) => buildProfitLoss({ accounts: profitAccounts, totalsById: values }).summary.profitAfterTax;
+    return {
+      ...period,
+      date: moment(asOf).format('YYYY-MM-DD'),
+      netProfit: profit(totalsById),
+      currentYearProfit: profit(yearTotals),
+    };
+  };
 
   let compareLines = null;
   let compareJournalCount = null;
@@ -126,17 +152,14 @@ module.exports.getBalanceSheet = async ({
       loadTotals(siteId, comparison.endDate, detailIds),
       countJournals(siteId, comparison.endDate, journalIds),
     ]);
-    compareLines = linesOf(compareTotals);
+    compareLines = linesOf(compareTotals, comparison.endDate);
     compareJournalCount = journals;
   }
 
-  const [currentPeriod, comparePeriod] = await Promise.all([
-    withProfit(linesOf(totals), site, cutoffDate),
-    comparison ? withProfit(compareLines, site, comparison.endDate) : null,
-  ]);
+  const currentPeriod = linesOf(totals, cutoffDate);
   const report = buildBalanceSheet({
     current: currentPeriod,
-    compare: comparePeriod,
+    compare: compareLines,
     precision,
     showZero,
     summary,
@@ -159,6 +182,9 @@ module.exports.getBalanceSheet = async ({
       : null,
     ...report,
     currentYearProfit: roundMoney(currentPeriod.currentYearProfit, precision),
-    priorYearProfit: roundMoney(currentPeriod.netProfit - currentPeriod.currentYearProfit, precision),
+    priorYearProfit: roundMoney(
+      currentPeriod.netProfit - currentPeriod.currentYearProfit - currentPeriod.yearClosingNet,
+      precision
+    ),
   };
 };

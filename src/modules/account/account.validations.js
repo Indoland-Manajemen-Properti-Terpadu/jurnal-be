@@ -19,6 +19,8 @@ module.exports.createAccount = {
     category: Joi.string().custom(objectId),
     // derived from the category (Kas & Bank); client input is ignored
     isBankAndCash: Joi.any().strip(),
+    depositMaturityDate: Joi.date().iso().allow(null),
+    isBankAccount: Joi.boolean(),
     isContra: Joi.boolean().default(false),
     defaultTax: Joi.string().custom(objectId).allow('', null),
     desc: Joi.string().allow('', null),
@@ -43,6 +45,8 @@ module.exports.updateAccount = {
     category: Joi.string().custom(objectId),
     // derived from the category (Kas & Bank); client input is ignored
     isBankAndCash: Joi.any().strip(),
+    depositMaturityDate: Joi.date().iso().allow(null),
+    isBankAccount: Joi.boolean(),
     isContra: Joi.boolean(),
     defaultTax: Joi.string().custom(objectId).allow('', null),
     desc: Joi.string().allow('', null),
