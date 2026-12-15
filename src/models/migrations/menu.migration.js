@@ -308,7 +308,7 @@ const data = [
       'Identitas perusahaan yang dicetak di kepala dokumen (PDF PO/SPK, FPPBJ, FPB/BAPP, faktur pembelian): nama, alamat, NPWP, telepon, email, dan logo.',
     actions: {
       read: 'Melihat profil perusahaan.',
-      update: 'Mengubah nama, alamat, NPWP, dan kontak perusahaan, serta mengunggah atau menghapus logo.',
+      update: 'Mengubah identitas, status laba atau nirlaba, dan kontak perusahaan, serta mengunggah atau menghapus logo.',
     },
     enabled: ['r', 'u'],
   },
