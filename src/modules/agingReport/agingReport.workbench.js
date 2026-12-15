@@ -123,6 +123,10 @@ const invoicesView = (snapshot, { page = 1, limit = 20, aging, sortBy = 'dueDate
 };
 const overviewView = (snapshot, credits) => {
   const all = workbenchInvoices(snapshot);
+  const workbenchTotal = roundMoney(
+    all.reduce((sum, invoice) => sum + invoice.remainingAmount, 0),
+    snapshot.precision
+  );
   const future = all.filter((invoice) => invoice.excludedFromAging);
   const futureAmount = roundMoney(
     future.reduce((sum, invoice) => sum + invoice.remainingAmount, 0),
@@ -134,10 +138,7 @@ const overviewView = (snapshot, credits) => {
     precision: snapshot.precision,
     summary: {
       total: {
-        amount: roundMoney(
-          all.reduce((sum, invoice) => sum + invoice.remainingAmount, 0),
-          snapshot.precision
-        ),
+        amount: workbenchTotal,
         count: all.length,
       },
       customerCount: new Set(all.map((invoice) => invoice.party.id)).size,
@@ -164,7 +165,14 @@ const overviewView = (snapshot, credits) => {
     aging: agingOf(snapshot.rawInvoices, snapshot.precision),
     agingAsOf: snapshot.asOf,
     futureInvoices: { ...snapshot.futureInvoices, count: future.length, amount: futureAmount },
-    reconciliation: { ...snapshot.reconciliation, forward: { adjustment: -futureAmount, invoiceCount: future.length } },
+    reconciliation: {
+      ...snapshot.reconciliation,
+      forward: {
+        adjustment: roundMoney(snapshot.summary.total - workbenchTotal, snapshot.precision),
+        invoiceCount: future.length,
+        roundingAdjustment: roundMoney(snapshot.summary.total - workbenchTotal + futureAmount, snapshot.precision),
+      },
+    },
   };
 };
 /** Legacy sales cards share the aging snapshot, with an optional invoice-date filter. */

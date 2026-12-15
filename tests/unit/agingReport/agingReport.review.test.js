@@ -193,7 +193,7 @@ test('today AR workbench retains future invoices while aging and reconciliation 
   expect(overview.summary.total).toEqual({ amount: 30, count: 1 });
   expect(overview.summary.agingTotal).toEqual({ amount: 0, count: 0 });
   expect(overview.aging.current).toEqual({ amount: 0, count: 0 });
-  expect(overview.reconciliation.forward).toEqual({ adjustment: -30, invoiceCount: 1 });
+  expect(overview.reconciliation.forward).toMatchObject({ adjustment: -30, invoiceCount: 1, roundingAdjustment: 0 });
   expect(customersView(snapshot).data[0]).toMatchObject({
     total: 30,
     agingTotal: 0,
@@ -203,4 +203,41 @@ test('today AR workbench retains future invoices while aging and reconciliation 
   expect(invoicesView(snapshot, { aging: 'current' }).data).toEqual([]);
   expect(receivableSummaryView(snapshot).total).toEqual({ amount: 30, count: 1 });
   expect(overviewView({ ...snapshot, isToday: false }, new Map()).summary.total.amount).toBe(0);
+});
+
+test('future invoice bridge includes display rounding at site precision zero', () => {
+  const eligible = { remainingAmount: 0.4, party: { id: 'a' }, daysPastDue: 0, agingBucket: 'current' };
+  const future = { remainingAmount: 0.4, party: { id: 'a' }, excludedFromAging: true };
+  const overview = overviewView(
+    {
+      rawInvoices: [eligible],
+      rawFutureInvoices: [future],
+      isToday: true,
+      precision: 0,
+      asOf: bounds.asOf,
+      summary: { total: 0, invoiceCount: 1, overdue: { amount: 0, count: 0 } },
+      reconciliation: {},
+      futureInvoices: {},
+    },
+    new Map()
+  );
+  expect(overview.summary.total.amount).toBe(1);
+  expect(overview.reconciliation.forward).toMatchObject({ adjustment: -1, roundingAdjustment: -1 });
+  expect(overview.summary.total.amount + overview.reconciliation.forward.adjustment).toBe(
+    overview.summary.agingTotal.amount
+  );
+  const half = overviewView(
+    {
+      rawInvoices: [{ ...eligible, remainingAmount: 0.5 }],
+      rawFutureInvoices: [],
+      isToday: true,
+      precision: 0,
+      asOf: bounds.asOf,
+      summary: { total: 1, invoiceCount: 1, overdue: { amount: 0, count: 0 } },
+      reconciliation: {},
+      futureInvoices: {},
+    },
+    new Map()
+  );
+  expect(half.reconciliation.forward.adjustment).toBe(0);
 });
