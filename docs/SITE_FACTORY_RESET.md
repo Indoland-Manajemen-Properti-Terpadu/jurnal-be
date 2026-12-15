@@ -64,6 +64,14 @@ Tes memakai data tiruan terisolasi dan HTTP lokal. Tidak menjalankan reset ke da
 nyata dev/produksi; rollback MongoDB nyata belum diuji. Operasi reset memerlukan replica set
 atau cluster MongoDB yang mendukung transaksi, tanpa fallback penghapusan parsial.
 
+## Jika Postman tidak mengirim request
+
+Request reset penuh memiliki pre-request script yang memanggil `pm.execution.skipRequest()`
+jika variabel `allowSiteReset` bukan string `true`. Set `allowSiteReset=true` pada environment
+Postman yang aktif, gunakan bearer token superadmin, dan body `{"confirmation":"RESET SITE"}`.
+Variabel ini tidak mengaktifkan route di server; server dev harus mengaktifkan `ENABLE_SITE_RESET=true`.
+Jika route sudah terpasang, permintaan tanpa token mengembalikan 401 (bukan 404).
+
 ## Koreksi akses Super Admin (14 Desember 2026)
 
 Super Admin yang dibuat oleh `createSite` memakai `role: user` dengan role akses bawaan

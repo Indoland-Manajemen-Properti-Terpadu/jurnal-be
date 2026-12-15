@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const { getReportCompany } = require('../../utils/reportCompany');
 const catchAsync = require('../../utils/catchAsync');
 const generalLedgerService = require('./generalLedger.service');
 const ApiResponse = require('../../utils/ApiResponse');
@@ -36,7 +37,7 @@ module.exports.exportGeneralLedgerPdf = catchAsync(async (req, res) => {
   const data = await load(req);
   let buffer;
   try {
-    buffer = await exporter.toPdf(data, req.query.startDate, req.query.endDate, req.site.name);
+    buffer = await exporter.toPdf(data, req.query.startDate, req.query.endDate, await getReportCompany(req.site));
   } catch {
     return res.status(httpStatus.INTERNAL_SERVER_ERROR).json({ message: 'Gagal generate PDF' });
   }

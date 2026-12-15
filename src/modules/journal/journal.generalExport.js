@@ -6,7 +6,12 @@
 const ExcelJS = require('exceljs');
 const moment = require('moment');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
-const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { formatMoney, excelMoneyFormat } = require('../../utils/money');
 const { formatDateId } = require('../../utils/formatDateId');
@@ -131,7 +136,7 @@ const toHtml = (report, companyName) => {
   .tag { display: inline-block; border: 1px solid #b6c4e4; border-radius: 3px; padding: 0 5px; font-size: 9px; color: ${PDF_COLOR}; }
   .tag.void { border-color: #e4b6b6; color: #b42318; }
   .note { color: #5b6473; font-style: italic; font-size: 9.5px; margin-top: 10px; }
-</style></head><body>
+${REPORT_PDF_THEME_STYLES}</style></head><body>
 ${reportPdfHeaderHtml(companyName || '', 'Jurnal Umum', periodLabel(report))}
 <div class="content">
 <table><thead><tr><th>${HEADER[0]}</th><th>${HEADER[1]}</th><th>${HEADER[2]}</th><th>${HEADER[3]}</th><th class="right">${

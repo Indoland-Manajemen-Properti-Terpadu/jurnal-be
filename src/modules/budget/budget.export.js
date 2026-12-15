@@ -1,4 +1,10 @@
 const ExcelJS = require('exceljs');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { formatMoney, excelMoneyFormat } = require('../../utils/money');
 const { safeCsvCell } = require('../../utils/safeCsvCell');
@@ -29,7 +35,7 @@ const toXlsx = async (report) => {
   return workbook.xlsx.writeBuffer();
 };
 
-const toPdf = (report) => {
+const toPdf = (report, company) => {
   const body = report.rows
     .map(
       (row) =>
@@ -43,12 +49,19 @@ const toPdf = (report) => {
           .join('')}</tr>`
     )
     .join('');
-  return htmlToPdf(`<html><head><style>body{font-family:Arial,sans-serif;font-size:10px;color:#172554}
+  return htmlToPdf(
+    `<html><head><style>body{font-family:Arial,sans-serif;font-size:10px;color:#172554}
     h1{font-size:18px}table{width:100%;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid #ddd;text-align:left}
-    th{background:#eef3fb}</style></head><body><h1>${escapeHtml(report.name)} — ${report.year}</h1>
+    th{background:#eef3fb}${REPORT_PDF_HEADER_STYLES}${REPORT_PDF_THEME_STYLES}</style></head><body>${reportPdfHeaderHtml(
+      company,
+      report.name,
+      String(report.year)
+    )}<div class="content">
     <table><thead><tr>${headers
       .map((header) => `<th>${header}</th>`)
-      .join('')}</tr></thead><tbody>${body}</tbody></table></body></html>`);
+      .join('')}</tr></thead><tbody>${body}</tbody></table></div></body></html>`,
+    reportPdfOptions(company, report.name, String(report.year))
+  );
 };
 
 module.exports = { toCsv, toXlsx, toPdf };

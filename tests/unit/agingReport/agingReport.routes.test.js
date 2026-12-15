@@ -1,3 +1,6 @@
+jest.mock('../../../src/utils/reportCompany', () => ({
+  getReportCompany: jest.fn().mockResolvedValue({ name: 'PT Profile', address: 'Jl. Sample' }),
+}));
 jest.mock('../../../src/middlewares/auth', () => () => (req, res, next) => {
   if (!req.headers.authorization) return res.status(401).json({ code: 401 });
   req.site = { id: 'site-a', name: 'PT Sample' };

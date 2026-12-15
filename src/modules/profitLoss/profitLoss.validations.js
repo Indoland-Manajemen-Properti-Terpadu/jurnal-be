@@ -33,6 +33,7 @@ module.exports.exportProfitLoss = {
         ...reportFilterQuery,
         ...compare,
         lang,
+        fund: Joi.string().valid('total', 'restricted', 'unrestricted'),
         mode: Joi.string().valid('rinci', 'ringkas').default('rinci'),
         hideZero: Joi.boolean().default(true),
       })

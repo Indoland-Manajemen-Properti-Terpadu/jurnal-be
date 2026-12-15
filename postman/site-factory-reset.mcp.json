@@ -4,7 +4,7 @@
   "request": {
     "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
     "requestId": "94c4eace-2daa-45dc-81fb-19e2c53014fa",
-    "name": "Reset penuh site ke kondisi awal (superadmin only)",
+    "name": "Reset penuh site — perlu allowSiteReset=true",
     "method": "POST",
     "url": "{{base_url}}/v1/dev/reset-data",
     "dataMode": "raw",
