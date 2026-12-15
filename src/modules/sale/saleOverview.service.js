@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
+const { roundMoney } = require('../../utils/money');
 const { Sale } = require('./sale.model');
 const { SalePayment } = require('../salePayment/salePayment.model');
 const { SaleReturn } = require('../saleReturn/saleReturn.model');
@@ -7,6 +8,7 @@ const { SaleQuote } = require('../saleQuote/saleQuote.model');
 const { SaleOrder } = require('../saleOrder/saleOrder.model');
 const settingService = require('../setting/setting.service');
 const agingReportService = require('../agingReport/agingReport.service');
+const { overviewView, customersView } = require('../agingReport/agingReport.workbench');
 const { buildSaleOverview } = require('./saleOverview.calc');
 
 /** Read one site's documents and build the sales overview at its configured money precision. */
@@ -53,10 +55,44 @@ const getSaleOverview = async (site, asOf = new Date()) => {
   const customerNames = Object.fromEntries(
     contacts.map((contact) => [String(contact._id), contact.companyName || contact.displayName])
   );
-  const report = await agingReportService.getReport(site, 'receivable', { precision });
+  const report = await agingReportService.getSnapshot(site, 'receivable', {
+    precision,
+    asOf: moment(asOf).tz('Asia/Jakarta').format('YYYY-MM-DD'),
+  });
+  const cards = overviewView(report, new Map()).summary;
   const result = buildSaleOverview({ sales, payments, returns, quotes, orders, customerNames, asOf, precision });
   return {
     ...result,
+    receivables: {
+      amount: cards.total.amount,
+      count: cards.total.count,
+      futureCount: report.futureInvoices.count,
+      overdueCount: cards.overdue.count,
+      overdue: cards.overdue.amount,
+      next7Days: cards.dueInSevenDays.amount,
+      later: roundMoney(
+        report.rawInvoices
+          .filter(
+            (invoice) =>
+              invoice.daysPastDue === 0 &&
+              (!invoice.dueDate ||
+                moment(invoice.dueDate)
+                  .tz('Asia/Jakarta')
+                  .startOf('day')
+                  .diff(moment(asOf).tz('Asia/Jakarta').startOf('day'), 'days') > 7)
+          )
+          .reduce((sum, invoice) => sum + invoice.remainingAmount, 0),
+        precision
+      ),
+    },
+    customers: customersView(report, { limit: 5 }).data.map((row) => ({
+      id: row.customer.id,
+      name: row.customer.name,
+      amount: row.total,
+      count: row.invoiceCount,
+      overdueCount: row.overdueCount,
+      share: report.summary.total ? Math.round((row.total / report.summary.total) * 100) : 0,
+    })),
     aging: Object.fromEntries(report.buckets.map(({ key }) => [key, report.totals[key]])),
     agingAsOf: report.asOf,
     futureInvoices: report.futureInvoices,

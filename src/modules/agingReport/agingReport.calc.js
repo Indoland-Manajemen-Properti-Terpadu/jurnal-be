@@ -54,6 +54,23 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
     postingByJournal.set(key, (postingByJournal.get(key) || 0) + delta);
   });
   const warnings = [];
+  const contributions = [];
+  const contribute = (invoiceId, amount, journalId, reason) => {
+    if (amount) contributions.push({ invoiceId: idOf(invoiceId), amount, journalId: idOf(journalId) || null, reason });
+  };
+  const settlementAmount = (event, fallback, invoiceId, direction = -1) => {
+    const journalId = idOf(event.journalTransaction);
+    if (journalId && postingByJournal.has(journalId)) return direction * postingByJournal.get(journalId);
+    if (journalId)
+      warnings.push({
+        code: 'MISSING_SETTLEMENT_CONTROL_POSTING',
+        invoiceId: idOf(invoiceId),
+        journalId,
+        message:
+          'Pelunasan tidak memiliki mutasi akun kontrol yang valid; memakai nilai dokumen dan ditampilkan sebagai selisih rekonsiliasi.',
+      });
+    return number(fallback);
+  };
   const knownJournalIds = new Set();
   const baseByInvoice = new Map();
   const linkBase = (invoiceId, journalId) => {
@@ -63,13 +80,22 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
     const journal = journalById.get(key);
     if (!journal) return;
     if (journal.reversedBy) knownJournalIds.add(idOf(journal.reversedBy));
+    if (!postingByJournal.has(key)) {
+      warnings.push({
+        code: 'MISSING_INVOICE_CONTROL_POSTING',
+        invoiceId,
+        message: 'Jurnal faktur tidak memiliki posting akun kontrol yang valid; periksa mapping dokumen.',
+      });
+      return;
+    }
     const balance = before(journal.transactionDate, bounds.end) ? postingByJournal.get(key) || 0 : 0;
     const reversal = journalById.get(idOf(journal.reversedBy));
     const reversed =
       reversal && before(reversal.transactionDate, bounds.end) ? postingByJournal.get(idOf(reversal)) || 0 : 0;
+    contribute(invoiceId, balance + reversed, key, 'Faktur dan penyesuaian');
     baseByInvoice.set(invoiceId, (baseByInvoice.get(invoiceId) || 0) + balance + reversed);
   };
-  const documentIds = new Set(documents.map(idOf));
+  const documentIds = new Set(documents.filter((doc) => doc.kind !== 'RETENTION_RELEASE').map(idOf));
   if (kind === 'receivable') {
     journals
       .filter(
@@ -79,7 +105,10 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
   }
   documents.forEach((doc) => {
     if (kind === 'payable') linkBase(idOf(doc), doc.journalTransaction);
-    else (doc.items || []).forEach((item) => linkBase(idOf(doc), item.journalTransaction));
+    else {
+      linkBase(idOf(doc), doc.journalTransaction);
+      (doc.items || []).forEach((item) => linkBase(idOf(doc), item.journalTransaction));
+    }
   });
   const markEvent = (event) => {
     if (!event.journalTransaction) return;
@@ -91,27 +120,64 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
   const returned = new Map();
   const credited = new Map();
   const add = (map, id, amount) => map.set(idOf(id), (map.get(idOf(id)) || 0) + number(amount));
+  const seenPayments = new Set();
+  const seenReturns = new Set();
+  const seenApplications = new Set();
+  const once = (seen, event) => {
+    const key = idOf(event.journalTransaction) || idOf(event._id);
+    if (!key) return true;
+    if (seen.has(key)) {
+      warnings.push({
+        code: 'DUPLICATE_SETTLEMENT_REFERENCE',
+        journalId: idOf(event.journalTransaction),
+        message: 'Referensi jurnal pelunasan berulang dihitung satu kali; periksa dokumen duplikat.',
+      });
+      return false;
+    }
+    seen.add(key);
+    return true;
+  };
   payments.forEach((payment) => {
+    if (!once(seenPayments, payment)) return;
     markEvent(payment);
     // An unpaid PV (even a VOID draft) has no posting and must never settle a bill.
     if (kind === 'payable' && !payment.journalTransaction) return;
     if (!activeAt(payment, journalById, bounds.end, payment.paymentDate)) return;
-    if (kind === 'receivable') add(paid, payment.sale, number(payment.amount) - number(payment.overpaymentAmount));
-    else
-      (payment.items || []).forEach((item) => {
-        if (item.bill) add(paid, item.bill, item.amount);
+    if (kind === 'receivable') {
+      const amount = settlementAmount(payment, number(payment.amount) - number(payment.overpaymentAmount), payment.sale);
+      add(paid, payment.sale, amount);
+      contribute(payment.sale, -amount, payment.journalTransaction, 'Pembayaran faktur');
+    } else {
+      const items = (payment.items || []).filter((item) => item.bill && documentIds.has(idOf(item.bill)));
+      const allocated = items.reduce((sum, item) => sum + number(item.amount), 0);
+      const total = settlementAmount(payment, allocated, items[0]?.bill);
+      if (Math.abs(total - allocated) > 1e-9)
+        warnings.push({
+          code: 'PAYMENT_ALLOCATION_MISMATCH',
+          journalId: idOf(payment.journalTransaction),
+          message: 'Alokasi pembayaran berbeda dari mutasi kontrol; nilai jurnal dibagi menurut proporsi alokasi faktur.',
+        });
+      items.forEach((item) => {
+        const amount = allocated ? (total * number(item.amount)) / allocated : 0;
+        add(paid, item.bill, amount);
+        contribute(item.bill, -amount, payment.journalTransaction, 'Pembayaran faktur');
       });
+    }
   });
   returns.forEach((ret) => {
+    if (!once(seenReturns, ret)) return;
     markEvent(ret);
     markEvent({ journalTransaction: ret.refundJournal });
     if (ret.status === 'DRAFT' || (!ret.journalTransaction && !ret.postedAt)) return;
     if (activeAt(ret, journalById, bounds.end, ret.transactionDate)) {
-      add(
-        returned,
-        kind === 'receivable' ? ret.sale : ret.bill,
-        kind === 'receivable' ? ret.appliedToInvoice : ret.finalAmount ?? ret.appliedToBill
+      const invoiceId = kind === 'receivable' ? ret.sale : ret.bill;
+      const amount = settlementAmount(
+        ret,
+        kind === 'receivable' ? ret.appliedToInvoice : ret.finalAmount ?? ret.appliedToBill,
+        invoiceId
       );
+      add(returned, invoiceId, amount);
+      contribute(invoiceId, -amount, ret.journalTransaction, 'Retur faktur');
     }
     if (
       kind === 'payable' &&
@@ -119,13 +185,18 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
       activeAt({ journalTransaction: ret.refundJournal }, journalById, bounds.end, ret.refundDate)
     ) {
       // AP return credit stays on the source invoice until refunded or moved to another bill.
-      add(returned, ret.bill, -number(ret.refundAmount));
+      const amount = settlementAmount({ journalTransaction: ret.refundJournal }, ret.refundAmount, ret.bill, 1);
+      add(returned, ret.bill, -amount);
+      contribute(ret.bill, amount, ret.refundJournal, 'Refund retur');
     }
     if (kind === 'receivable')
       (ret.applications || []).forEach((application) => {
         markEvent(application);
-        if (activeAt(application, journalById, bounds.end, application.appliedAt))
-          add(credited, application.sale, application.amount);
+        if (once(seenApplications, application) && activeAt(application, journalById, bounds.end, application.appliedAt)) {
+          const amount = settlementAmount(application, application.amount, application.sale);
+          add(credited, application.sale, amount);
+          contribute(application.sale, -amount, application.journalTransaction, 'Alokasi kredit pelanggan');
+        }
       });
   });
   const returnById = new Map(returns.map((ret) => [idOf(ret), ret]));
@@ -139,20 +210,27 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
             invoiceId: idOf(doc),
             message: 'Alokasi kredit legacy dibatalkan tanpa tanggal; riwayat sebelum pembatalan tidak dapat dipastikan.',
           });
-        if (activeAt(application, journalById, bounds.end, application.appliedAt)) {
-          add(credited, doc._id, application.amount);
+        if (once(seenApplications, application) && activeAt(application, journalById, bounds.end, application.appliedAt)) {
+          const amount = settlementAmount(application, application.amount, doc._id);
+          add(credited, doc._id, amount);
+          contribute(doc._id, -amount, application.journalTransaction, 'Alokasi kredit vendor');
           if (application.source === 'RETURN') {
             const origin = returnById.get(idOf(application.sourceId));
-            if (origin) add(credited, origin.bill, -number(application.amount));
+            if (origin) {
+              add(credited, origin.bill, -amount);
+              contribute(origin.bill, amount, application.journalTransaction, 'Pemindahan kredit retur dari faktur sumber');
+            }
           }
         }
       });
     });
+  const eligibleIds = new Set();
   const invoices = documents.flatMap((doc) => {
     const key = idOf(doc);
-    if (doc.status === 'DRAFT' || !before(doc.transactionDate, bounds.end)) return [];
+    if (doc.status === 'DRAFT' || doc.kind === 'RETENTION_RELEASE' || !before(doc.transactionDate, bounds.end)) return [];
     const hasPosting = baseByInvoice.has(key);
     if (!hasPosting && !activeAt(doc, journalById, bounds.end, doc.transactionDate)) return [];
+    eligibleIds.add(key);
     if (!hasPosting)
       warnings.push({
         code: 'MISSING_INVOICE_JOURNAL',
@@ -162,11 +240,19 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
     const originalAmount = hasPosting
       ? baseByInvoice.get(key)
       : number(doc.finalAmount) + (kind === 'receivable' ? number(doc.returnedAmount) : 0);
+    if (!hasPosting) contribute(key, originalAmount, null, 'Faktur tanpa posting kontrol terhubung');
     const paidAmount = paid.get(key) || 0;
     const returnedAmount = returned.get(key) || 0;
     const creditAppliedAmount = credited.get(key) || 0;
     // When the invoice itself has been reversed its settlements are reversed too. A zero base is not an open invoice.
     const balance = originalAmount - paidAmount - returnedAmount - creditAppliedAmount;
+    if (balance < 0 && paidAmount + returnedAmount > originalAmount)
+      warnings.push({
+        code: 'SETTLEMENT_EXCEEDS_INVOICE',
+        invoiceId: key,
+        message:
+          'Pembayaran dan retur melebihi nilai faktur. Nilai negatif dipertahankan; periksa jurnal pelunasan dan faktur sumber.',
+      });
     if (Math.abs(balance) < 1e-9) return [];
     const contact = contactById.get(idOf(kind === 'receivable' ? doc.customer : doc.vendor));
     const partyId = idOf(kind === 'receivable' ? doc.customer : doc.vendor);
@@ -182,13 +268,20 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
         id: key,
         transactionNumber: doc.transactionNumber,
         documentType: doc.documentType || (kind === 'receivable' ? 'sale' : 'purchaseBill'),
-        referenceNumber: doc.customerRefNumber || doc.vendorInvoiceNumber || '',
+        referenceNumber: doc.customerRefNumber || doc.vendorInvoiceNumber || doc.referenceNumber || '',
         transactionDate: doc.transactionDate,
         dueDate: doc.dueDate || null,
         party,
         unit,
         daysPastDue,
         agingBucket: bucketOf(daysPastDue),
+        metadata: {
+          status: doc.status,
+          emails: doc.emails || [],
+          emailSentAt: doc.emailSentAt || null,
+          saleOrderId: idOf(doc.saleOrder) || null,
+          outstandingLateFee: Math.max(0, number(doc.lateFeeAmount) - number(doc.lateFeePaidAmount)),
+        },
         originalAmount,
         paidAmount,
         returnedAmount,
@@ -197,13 +290,18 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
       },
     ];
   });
-  return { invoices, warnings, knownJournalIds };
+  return {
+    invoices,
+    warnings,
+    knownJournalIds,
+    contributions: contributions.filter((row) => eligibleIds.has(row.invoiceId)),
+  };
 };
 
-/** Build cards, grouped matrix and drill-down from the same raw invoice rows. */
-const buildMatrix = (invoices, { groupBy = 'party', search = '', partyId, precision }) => {
+/** Apply report row filters before grouping, without rounding invoice values. */
+const filterInvoices = (invoices, { search = '', partyId } = {}) => {
   const needle = search.trim().toLocaleLowerCase('id-ID');
-  const filtered = invoices.filter(
+  return invoices.filter(
     (row) =>
       (!partyId || row.party.id === partyId) &&
       (!needle ||
@@ -213,14 +311,20 @@ const buildMatrix = (invoices, { groupBy = 'party', search = '', partyId, precis
             .includes(needle)
         ))
   );
+};
+
+/** Build cards, grouped matrix and drill-down from the same raw invoice rows. */
+const buildMatrix = (invoices, { groupBy = 'party', search = '', partyId, precision }) => {
+  const filtered = filterInvoices(invoices, { search, partyId });
   const groups = new Map();
   const totals = { ...emptyBuckets(), total: 0 };
   let overdue = 0;
   let overdueCount = 0;
   let over90Count = 0;
   const round = (value) => roundMoney(value, precision);
-  const roundInvoice = (row) => ({
+  const roundInvoice = ({ metadata, ...row }) => ({
     ...row,
+    status: metadata?.status,
     ...roundAll(
       {
         originalAmount: row.originalAmount,
@@ -294,4 +398,4 @@ const buildMatrix = (invoices, { groupBy = 'party', search = '', partyId, precis
   };
 };
 
-module.exports = { idOf, number, before, reportBounds, activeAt, reconstructInvoices, buildMatrix };
+module.exports = { idOf, number, before, reportBounds, activeAt, reconstructInvoices, filterInvoices, buildMatrix };

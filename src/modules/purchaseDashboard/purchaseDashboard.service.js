@@ -636,8 +636,19 @@ const getSummary = async (site, actor, now = new Date()) => {
         }).select('transactionDate items.amount items.discountAmount items.freightAmount items.advanceCost')
       ),
     ]);
-    summary.payables = payablesSummary(bills, now, precision, names);
-    const agingReport = await agingReportService.getReport(site, 'payable', { precision });
+    const agingReport = await agingReportService.getSnapshot(site, 'payable', { precision });
+    agingReport.rawInvoices.forEach((invoice) => names.set(invoice.party.id, invoice.party.name));
+    summary.payables = payablesSummary(
+      agingReport.rawInvoices.map((invoice) => ({
+        vendor: invoice.party.id,
+        remainingAmount: invoice.remainingAmount,
+        dueDate: invoice.dueDate,
+      })),
+      now,
+      precision,
+      names,
+      true
+    );
     summary.payables.aging = agingReport.buckets.map(({ key, label }) => ({ key, label, amount: agingReport.totals[key] }));
     summary.payables.agingAsOf = agingReport.asOf;
     summary.payables.agingTotal = agingReport.summary.total;

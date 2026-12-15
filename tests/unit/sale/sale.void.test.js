@@ -1,3 +1,4 @@
+jest.mock('../../../src/modules/agingReport/agingReport.service', () => ({ getSnapshot: jest.fn() }));
 /* mongoose and the models cannot load under Jest 26 on this Node, so every collaborator is mocked */
 const mockSession = {
   startTransaction: jest.fn(),

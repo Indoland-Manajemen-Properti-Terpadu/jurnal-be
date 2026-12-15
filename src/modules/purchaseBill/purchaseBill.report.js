@@ -3,12 +3,12 @@ const moment = require('moment-timezone');
 const ExcelJS = require('exceljs');
 const { PurchaseBill } = require('./purchaseBill.model');
 const { BILL_PAYABLE_STATUSES } = require('./purchaseBill.constant');
-const { AGING_BUCKETS, APP_TIMEZONE, bucketOf, daysUntilDue } = require('./purchaseBill.aging');
+const { AGING_BUCKETS, APP_TIMEZONE, bucketOf } = require('./purchaseBill.aging');
 const { PurchasePaymentRequest } = require('../purchasePayment/paymentRequest.model');
 const { PAYMENT_REQUEST_KIND, PAYMENT_REQUEST_STATUS } = require('../purchasePayment/paymentRequest.constant');
 const { PurchaseReturn } = require('../purchaseReturn/purchaseReturn.model');
 const { RETURN_STATUS } = require('../purchaseReturn/purchaseReturn.constant');
-const settingService = require('../setting/setting.service');
+const agingReportService = require('../agingReport/agingReport.service');
 const { roundMoney, excelMoneyFormat } = require('../../utils/money');
 
 const emptyBuckets = () => Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, 0]));
@@ -55,74 +55,51 @@ const getOutstandingVendorCredits = async (site, vendor) => {
   return { advances, returns };
 };
 
-/**
- * Accounts payable per vendor with aging and invoice detail. asOf moves the aging buckets for current balances.
- */
+/** Accounts payable uses the same dated snapshot as aging, including overpaid invoices and expenses. */
 const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
-  const asOfDate = asOf ? moment.tz(asOf, APP_TIMEZONE).endOf('day').toDate() : new Date();
-  const [bills, precision, { advances, returns }] = await Promise.all([
-    getOpenPayableBills(site, vendor),
-    settingService.getDecimalPrecision(site),
+  const [snapshot, { advances }] = await Promise.all([
+    agingReportService.getSnapshot(site, 'payable', {
+      asOf: asOf ? moment.tz(asOf, APP_TIMEZONE).format('YYYY-MM-DD') : undefined,
+      partyId: vendor && String(vendor),
+    }),
     getOutstandingVendorCredits(site, vendor),
   ]);
-
+  const { precision } = snapshot;
   const byVendor = new Map();
-  const rowOf = (vendorId) =>
-    byVendor.get(String(vendorId)) || {
-      vendor: vendorId,
-      billCount: 0,
-      totalRemaining: 0,
-      ...emptyBuckets(),
-      credit: 0,
-      netPayable: 0,
-    };
-  const invoices = bills.map((bill) => {
-    const key = String(bill.vendor);
-    const row = rowOf(bill.vendor);
-    const daysOverdue = Math.max(0, -(daysUntilDue(bill.dueDate, asOfDate) ?? 0));
+  const rowOf = (party) => {
+    if (!byVendor.has(party.id))
+      byVendor.set(party.id, {
+        vendor: party,
+        billCount: 0,
+        totalRemaining: 0,
+        ...emptyBuckets(),
+        credit: 0,
+        netPayable: 0,
+      });
+    return byVendor.get(party.id);
+  };
+  snapshot.rawInvoices.forEach((invoice) => {
+    const row = rowOf(invoice.party);
     row.billCount += 1;
-    row.totalRemaining += bill.remainingAmount;
-    const bucket = bucketOf(daysOverdue);
-    row[bucket] += bill.remainingAmount;
-    byVendor.set(key, row);
-    return {
-      id: String(bill._id),
-      vendor: bill.vendor,
-      transactionNumber: bill.transactionNumber,
-      vendorInvoiceNumber: bill.vendorInvoiceNumber || '',
-      dueDate: bill.dueDate || null,
-      status: bill.status,
-      daysOverdue,
-      agingBucket: bucket,
-      remainingAmount: roundMoney(bill.remainingAmount, precision),
-    };
+    row.totalRemaining += invoice.remainingAmount;
+    row[invoice.agingBucket] += invoice.remainingAmount;
   });
-  [...advances, ...returns.map((row) => ({ ...row, _id: row._id.vendor }))].forEach(({ _id: vendorId, amount }) => {
-    if (!(amount > 0)) return;
-    const row = rowOf(vendorId);
-    row.credit += amount;
-    byVendor.set(String(vendorId), row);
-  });
-  byVendor.forEach((row) => {
-    // eslint-disable-next-line no-param-reassign
-    row.netPayable = row.totalRemaining - row.credit;
-  });
-
-  // vendors are read without autopopulate: only the name is needed
+  // Return credits are already negative balances on source invoices. Only unapplied advances are deducted here.
   const { Contact } = mongoose.models;
-  const contacts = await Contact.find(
-    { site, _id: { $in: [...byVendor.keys()].filter((id) => mongoose.isValidObjectId(id)) } },
-    { displayName: 1, companyName: 1 }
-  )
-    .setOptions({ autopopulate: false })
-    .lean();
-  const nameOf = new Map(contacts.map((c) => [String(c._id), c.companyName || c.displayName]));
-
-  const vendorOf = (id) => ({ id, name: nameOf.get(String(id)) || '' });
+  const missingIds = advances.map((row) => String(row._id)).filter((id) => !byVendor.has(id));
+  const contacts = missingIds.length
+    ? await Contact.find({ site, _id: { $in: missingIds } }, { displayName: 1, companyName: 1 })
+        .setOptions({ autopopulate: false })
+        .lean()
+    : [];
+  const names = new Map(contacts.map((contact) => [String(contact._id), contact.companyName || contact.displayName]));
+  advances.forEach((advance) => {
+    const id = String(advance._id);
+    if (advance.amount > 0) rowOf({ id, name: names.get(id) || '' }).credit += advance.amount;
+  });
   const rawRows = [...byVendor.values()]
-    .map((row) => ({ ...row, vendor: vendorOf(row.vendor) }))
+    .map((row) => ({ ...row, netPayable: row.totalRemaining - row.credit }))
     .sort((a, b) => b.totalRemaining - a.totalRemaining);
-
   const totals = rawRows.reduce(
     (sum, row) => ({
       billCount: sum.billCount + row.billCount,
@@ -130,19 +107,32 @@ const getPayablesBySupplier = async (site, { asOf, vendor } = {}) => {
     }),
     { billCount: 0, totalRemaining: 0, ...emptyBuckets(), credit: 0, netPayable: 0 }
   );
-
   return {
-    asOf: asOfDate,
+    asOf: moment.tz(snapshot.asOf, APP_TIMEZONE).endOf('day').toDate(),
     precision,
     rows: rawRows.map((row) => roundRow(row, precision)),
     totals: roundRow(totals, precision),
-    invoices: invoices
-      .sort((a, b) => {
-        const dueA = a.dueDate?.getTime() ?? Infinity;
-        const dueB = b.dueDate?.getTime() ?? Infinity;
-        return dueA === dueB ? a.transactionNumber.localeCompare(b.transactionNumber) : dueA - dueB;
-      })
-      .map((invoice) => ({ ...invoice, vendor: vendorOf(invoice.vendor) })),
+    invoices: [...snapshot.invoices]
+      .sort(
+        (a, b) =>
+          new Date(a.dueDate || '9999-12-31') - new Date(b.dueDate || '9999-12-31') ||
+          a.transactionNumber.localeCompare(b.transactionNumber)
+      )
+      .map((invoice) => ({
+        id: invoice.id,
+        vendor: invoice.party,
+        transactionNumber: invoice.transactionNumber,
+        vendorInvoiceNumber: invoice.referenceNumber,
+        dueDate: invoice.dueDate,
+        status: invoice.status,
+        documentType: invoice.documentType,
+        daysOverdue: invoice.daysPastDue,
+        agingBucket: invoice.agingBucket,
+        remainingAmount: invoice.remainingAmount,
+      })),
+    reconciliation: snapshot.reconciliation,
+    futureInvoices: snapshot.futureInvoices,
+    creditBasis: 'Unapplied advances only; return credits already included in invoice balances',
   };
 };
 

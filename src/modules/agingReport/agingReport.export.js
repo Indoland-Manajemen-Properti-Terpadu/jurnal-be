@@ -58,11 +58,21 @@ const invoiceRow = (row) => [
   row.creditAppliedAmount,
   row.remainingAmount,
 ];
-const notes = (report) => [
-  checkText(report),
-  ...(report.outsideAging || []).map((row) => `${row.label}: ${amount(row.amount, report.precision)}`),
-  ...(report.warnings || []).map((warning) => warning.message),
-];
+const notes = (report) => {
+  const warningCounts = new Map();
+  (report.warnings || []).forEach((warning) => {
+    const entry = warningCounts.get(warning.code) || { message: warning.message, count: 0 };
+    entry.count += 1;
+    warningCounts.set(warning.code, entry);
+  });
+  return [
+    checkText(report),
+    ...(report.outsideAging || []).map((row) => `${row.label}: ${amount(row.amount, report.precision)}`),
+    ...[...warningCounts.values()].map(
+      (warning) => `${warning.message} (${warning.count} kejadian; rincian tersedia pada laporan JSON)`
+    ),
+  ];
+};
 
 /** Landscape summary and invoice appendix, using the report precision for every monetary value. */
 const toHtml = (report, companyName) => {
@@ -80,14 +90,19 @@ const toHtml = (report, companyName) => {
     )
     .join('');
   const percentages = `<tr><td>% dari total</td>${keys
-    .map((key) => `<td class="money">${escape(report.percentages[key])}%</td>`)
+    .map(
+      (key) =>
+        `<td class="money">${escape(
+          report.percentages[key].toLocaleString('id-ID', { maximumFractionDigits: report.precision })
+        )}%</td>`
+    )
     .join('')}</tr>`;
   const appendix = report.rows
     .map(
       (group) =>
-        `<h3>${escape(
-          group.name
-        )}</h3><table class="detail"><thead><tr><th>Faktur</th><th>Tanggal</th><th>Jatuh tempo</th><th>Hari</th><th>Kelompok umur</th><th class="money">Total</th><th class="money">Dibayar</th><th class="money">Retur / kredit</th><th class="money">Sisa</th></tr></thead><tbody>${group.invoices
+        `${
+          report.groupBy === 'invoice' ? '' : `<tr class="group"><td colspan="9">${escape(group.name)}</td></tr>`
+        }${group.invoices
           .map(
             (row) =>
               `<tr><td>${escape(row.transactionNumber)}</td><td>${day(row.transactionDate)}</td><td>${day(
@@ -106,16 +121,20 @@ const toHtml = (report, companyName) => {
                 )
                 .join('')}</tr>`
           )
-          .join('')}<tr class="total"><td colspan="8">Subtotal</td><td class="money">${escape(
-          amount(group.total, report.precision)
-        )}</td></tr></tbody></table>`
+          .join('')}${
+          report.groupBy === 'invoice'
+            ? ''
+            : `<tr class="total"><td colspan="8">Subtotal</td><td class="money ${
+                group.total < 0 ? 'negative' : ''
+              }">${escape(amount(group.total, report.precision))}</td></tr>`
+        }`
     )
     .join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
   ${REPORT_PDF_HEADER_STYLES}
   @page {size: A4 landscape; margin: 10mm 14mm 16mm;}
   body{font-family:Arial,sans-serif;font-size:10px;color:#17253b;margin:0}
-  table{border-collapse:collapse;width:100%;table-layout:fixed}thead{display:table-header-group}th{background:#244496;color:white;text-align:left;padding:8px 5px}td{padding:7px 5px;border-bottom:1px solid #dbe5f8;overflow-wrap:anywhere}tr{break-inside:avoid}.money{text-align:right;font-variant-numeric:tabular-nums;font-size:9px;overflow-wrap:anywhere}.negative{color:#b42318}th:first-child{width:23%}.detail th:first-child{width:16%}.detail{font-size:9px}.total{font-weight:bold;background:#f1f5fd}h3{break-after:avoid}.appendix{break-before:page}.note{padding:10px;background:#f1f5fd}.currency{margin:8px 0 14px}
+  table{border-collapse:collapse;width:100%;table-layout:fixed}thead{display:table-header-group}th{background:#244496;color:white;text-align:left;padding:5px 4px}td{padding:3px 4px;border-bottom:1px solid #dbe5f8;overflow-wrap:anywhere}tr{break-inside:avoid}.money{text-align:right;font-variant-numeric:tabular-nums;font-size:9px;overflow-wrap:anywhere}.negative{color:#b42318}th:first-child{width:23%}.detail th:first-child{width:16%}.detail{font-size:9px}.total{font-weight:bold;background:#f1f5fd}h3{break-after:avoid}.appendix{break-before:page}.note{padding:10px;background:#f1f5fd}.currency{margin:6px 0 8px}.content{padding:10px 0}.banner{padding:12px 16px}.banner b{font-size:17px}.banner span{font-size:12px}.period{padding:8px 16px;font-size:11px}.group{font-weight:bold;background:#e8eef8;break-after:avoid}.note{padding:4px 8px;font-size:9px}
   </style></head><body>${reportPdfHeaderHtml(
     companyName || '',
     titleOf(report),
@@ -127,7 +146,9 @@ const toHtml = (report, companyName) => {
   }${notes(report)
     .map((note) => `<p class="note">${escape(note)}</p>`)
     .join('')}<section class="appendix"><h2>Rincian per faktur</h2>${
-    appendix || '<p>Tidak ada faktur.</p>'
+    appendix
+      ? `<table class="detail"><thead><tr><th>Faktur</th><th>Tanggal</th><th>Jatuh tempo</th><th>Hari</th><th>Kelompok umur</th><th class="money">Total</th><th class="money">Dibayar</th><th class="money">Retur / kredit</th><th class="money">Sisa</th></tr></thead><tbody>${appendix}</tbody></table>`
+      : '<p>Tidak ada faktur.</p>'
   }</section></div></body></html>`;
 };
 
