@@ -55,6 +55,7 @@
     "debit": 0,
     "credit": 0,
     "desc": "Kas dan Setara Kas",
+    "isBankAccount": true,
     "isBankAndCash": true,
     "parentAccountNumber": "1-10000"
   },
@@ -70,6 +71,7 @@
     "debit": 0,
     "credit": 0,
     "desc": "Kas dan Setara Kas",
+    "isBankAccount": true,
     "isBankAndCash": true,
     "parentAccountNumber": "1-10000"
   },

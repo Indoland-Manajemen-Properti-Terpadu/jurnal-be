@@ -264,7 +264,7 @@ const resolveDefaultTax = async (defaultTax, { site, isHead = false, session = n
 /**
  * Run `work(session)` in a transaction, or inside the caller's session when one is given.
  */
-const LOCKED_EDITABLE_FIELDS = ['defaultTax'];
+const LOCKED_EDITABLE_FIELDS = ['defaultTax', 'isBankAccount', 'depositMaturityDate'];
 
 const runInTransaction = async (externalSession, work) => {
   if (externalSession) return work(externalSession);
