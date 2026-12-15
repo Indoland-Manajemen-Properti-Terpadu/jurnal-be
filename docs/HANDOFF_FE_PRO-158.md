@@ -48,7 +48,7 @@ Envelope `{ code: 200, message, data }`. Semua angka uang mengikuti `data.precis
 - `totals` dan `percentages`: lima kolom umur + `total`; percentages dalam skala 0–100. Total nol menghasilkan 0%, bukan NaN.
 - `reconciliation`: `scope='site'`, `invoiceBalance`, `ledgerBalance`, `difference=invoiceBalance-ledgerBalance`, `status=MATCHED|DIFFERENCE`, `accounts[]`, `journals[]`, `ledgerUrl`.
 - `outsideAging[]` pada hutang: retensi dan barang diterima belum ditagih, terpisah dari totals/aging. Retensi yang sudah dilepas ke akun hutang dagang mengikuti faktur pelepasan retensi.
-- `futureInvoices.{count,amount,message}`: faktur setelah tanggal laporan yang belum masuk umur; saldo meja kerja dan laporan pada tanggal sama sama-sama mengecualikannya.
+- `futureInvoices.{count,amount,message}`: faktur setelah tanggal laporan yang belum masuk umur; belum masuk umur; total meja kerja AR hari ini tetap mencakupnya sebagai komponen terpisah.
 - `warnings[]`: informasi kualitas data legacy; tampilkan. Selisih buku besar dan peringatan jangan ditutupi atau diubah menjadi cocok.
 
 Kelompok BE sudah dipakai bersama laporan, kartu umur Piutang Usaha, ringkasan penjualan, dan ringkasan pembelian. Kunci prototipe `d30/d60/d90/old` dipetakan menjadi `days1to30/days31to60/days61to90/over90`. Hari jatuh tempo masih `current`. Tidak perlu rumus umur kedua di FE.
@@ -95,3 +95,7 @@ Backend belum diverifikasi terhadap API atau data produksi. Hasil rekonsiliasi f
 - Kredit retur AP sudah masuk sebagai saldo negatif faktur sumber. `credit` / pengurang `netPayable` pada hutang per vendor sekarang hanya uang muka yang belum digunakan, sehingga retur tidak dipotong dua kali. Ketersediaan uang muka/kredit merupakan informasi operasional saat ini; saldo umur tetap historis.
 - FE pribadi: kartu ringkas dengan nilai penuh pada title/label aksesibilitas, persentase Indonesia, negatif merah, hari lewat tempo, tautan kontak dengan permission, pager 25 baris di dalam kartu, dan modal akun/debit/kredit/kontribusi. Rizky sudah menyatakan minor production selesai di komentar 10526; komponen FE pribadi bukan kode production Rizky.
 - UAT data produksi (termasuk FKT/2026/11/0005) masih perlu dilaksanakan; hasil sintetis tidak membuktikan angka produksi. Tidak ada perbaikan/migrasi data transaksi pada pekerjaan ini.
+
+### AR exception fields
+
+Total operasional AR hari ini tetap mencakup faktur masa depan sesuai spesifikasi. `summary.agingTotal` menyatakan komponen yang masuk umur, `futureInvoices` jumlah/nilai terpisah, dan `reconciliation.forward.adjustment` mengurangkan komponen masa depan untuk menuju posisi laporan. Baris pelanggan juga memiliki `agingTotal` dan `futureInvoices`; drawer dan daftar faktur tetap memuat dokumen masa depan pada hari ini. Invoice `excludedFromAging=true` harus diberi keterangan "Faktur masa depan"; field legacy `aging` tetap memiliki nilai current untuk kompatibilitas, tetapi bukan anggota bucket current pada agregasi. Kartu ringkasan AR lama memperoleh `agingTotal` dan `futureInvoices` tambahan. Saldo operasional dokumen masa depan mengikuti remainingAmount yang sudah tersimpan; laporan per tanggal dan rekonsiliasi tetap mengecualikan jurnal/dokumen masa depan. Untuk tanggal historis, adapter tidak menambahkan dokumen operasional masa depan.

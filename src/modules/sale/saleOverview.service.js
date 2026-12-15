@@ -8,7 +8,7 @@ const { SaleQuote } = require('../saleQuote/saleQuote.model');
 const { SaleOrder } = require('../saleOrder/saleOrder.model');
 const settingService = require('../setting/setting.service');
 const agingReportService = require('../agingReport/agingReport.service');
-const { overviewView, customersView } = require('../agingReport/agingReport.workbench');
+const { overviewView, customersView, workbenchInvoices } = require('../agingReport/agingReport.workbench');
 const { buildSaleOverview } = require('./saleOverview.calc');
 
 /** Read one site's documents and build the sales overview at its configured money precision. */
@@ -71,15 +71,16 @@ const getSaleOverview = async (site, asOf = new Date()) => {
       overdue: cards.overdue.amount,
       next7Days: cards.dueInSevenDays.amount,
       later: roundMoney(
-        report.rawInvoices
+        workbenchInvoices(report)
           .filter(
             (invoice) =>
-              invoice.daysPastDue === 0 &&
-              (!invoice.dueDate ||
-                moment(invoice.dueDate)
-                  .tz('Asia/Jakarta')
-                  .startOf('day')
-                  .diff(moment(asOf).tz('Asia/Jakarta').startOf('day'), 'days') > 7)
+              invoice.excludedFromAging ||
+              (invoice.daysPastDue === 0 &&
+                (!invoice.dueDate ||
+                  moment(invoice.dueDate)
+                    .tz('Asia/Jakarta')
+                    .startOf('day')
+                    .diff(moment(asOf).tz('Asia/Jakarta').startOf('day'), 'days') > 7))
           )
           .reduce((sum, invoice) => sum + invoice.remainingAmount, 0),
         precision

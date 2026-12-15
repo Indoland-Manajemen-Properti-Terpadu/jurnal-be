@@ -1,7 +1,17 @@
 jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn() }));
-const { reconstructInvoices, reportBounds, buildMatrix } = require('../../../src/modules/agingReport/agingReport.calc');
+const {
+  reconstructInvoices,
+  futureInvoiceRows,
+  reportBounds,
+  buildMatrix,
+} = require('../../../src/modules/agingReport/agingReport.calc');
 const { buildReconciliation } = require('../../../src/modules/agingReport/agingReport.reconciliation');
-const { customersView, invoicesView, overviewView } = require('../../../src/modules/agingReport/agingReport.workbench');
+const {
+  customersView,
+  invoicesView,
+  overviewView,
+  receivableSummaryView,
+} = require('../../../src/modules/agingReport/agingReport.workbench');
 const { selectAccounts } = require('../../../src/modules/agingReport/agingReport.accounts');
 const exporter = require('../../../src/modules/agingReport/agingReport.export');
 const { agingReportFixture } = require('../../fixtures/agingReport.fixture');
@@ -162,4 +172,35 @@ test('PDF groups repeated warnings once and uses one appendix table even with in
   expect(html).toContain('1000 kejadian');
   expect(html.match(/<table/g)).toHaveLength(2);
   report.invoices.forEach((invoice) => expect(html).toContain(invoice.transactionNumber));
+});
+
+test('today AR workbench retains future invoices while aging and reconciliation exclude them', () => {
+  const today = reportBounds();
+  const future = new Date(today.end.getTime() + 86400000);
+  const docs = [document('future', 30, { transactionDate: future, remainingAmount: 30, status: 'SENT' })];
+  const rawFutureInvoices = futureInvoiceRows(docs, [{ _id: 'party', displayName: 'Synthetic' }], today);
+  const snapshot = {
+    ...buildMatrix([], { precision: 4 }),
+    rawInvoices: [],
+    rawFutureInvoices,
+    isToday: true,
+    asOf: today.asOf,
+    precision: 4,
+    reconciliation: { invoiceBalance: 0 },
+    futureInvoices: { count: 1, amount: 30 },
+  };
+  const overview = overviewView(snapshot, new Map());
+  expect(overview.summary.total).toEqual({ amount: 30, count: 1 });
+  expect(overview.summary.agingTotal).toEqual({ amount: 0, count: 0 });
+  expect(overview.aging.current).toEqual({ amount: 0, count: 0 });
+  expect(overview.reconciliation.forward).toEqual({ adjustment: -30, invoiceCount: 1 });
+  expect(customersView(snapshot).data[0]).toMatchObject({
+    total: 30,
+    agingTotal: 0,
+    futureInvoices: { amount: 30, count: 1 },
+  });
+  expect(invoicesView(snapshot).data[0]).toMatchObject({ remainingAmount: 30, excludedFromAging: true });
+  expect(invoicesView(snapshot, { aging: 'current' }).data).toEqual([]);
+  expect(receivableSummaryView(snapshot).total).toEqual({ amount: 30, count: 1 });
+  expect(overviewView({ ...snapshot, isToday: false }, new Map()).summary.total.amount).toBe(0);
 });

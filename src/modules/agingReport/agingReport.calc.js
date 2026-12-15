@@ -298,6 +298,53 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
   };
 };
 
+/** Operational exception: future AR invoices remain visible in today's workbench, outside historical aging. */
+const futureInvoiceRows = (documents, contacts, bounds) => {
+  const contactById = new Map(contacts.map((contact) => [idOf(contact), contact]));
+  return documents
+    .filter(
+      (doc) =>
+        !['DRAFT', 'VOID'].includes(doc.status) &&
+        !doc.deleted &&
+        doc.transactionDate &&
+        !before(doc.transactionDate, bounds.end) &&
+        number(doc.remainingAmount) !== 0
+    )
+    .map((doc) => {
+      const contact = contactById.get(idOf(doc.customer));
+      const party = {
+        id: idOf(doc.customer),
+        name: contact?.companyName || contact?.displayName || idOf(doc.customer),
+        contactNumber: contact?.contactNumber || '',
+      };
+      return {
+        id: idOf(doc),
+        transactionNumber: doc.transactionNumber,
+        documentType: 'sale',
+        referenceNumber: doc.customerRefNumber || '',
+        transactionDate: doc.transactionDate,
+        dueDate: doc.dueDate || null,
+        party,
+        unit: (contact?.contactType || []).includes('Unit') ? party : null,
+        daysPastDue: 0,
+        agingBucket: null,
+        excludedFromAging: true,
+        originalAmount: number(doc.finalAmount) + number(doc.returnedAmount),
+        paidAmount: number(doc.paidAmount) - number(doc.creditAppliedAmount),
+        returnedAmount: number(doc.returnedAmount),
+        creditAppliedAmount: number(doc.creditAppliedAmount),
+        remainingAmount: number(doc.remainingAmount),
+        metadata: {
+          status: doc.status,
+          emails: doc.emails || [],
+          emailSentAt: doc.emailSentAt || null,
+          saleOrderId: idOf(doc.saleOrder) || null,
+          outstandingLateFee: Math.max(0, number(doc.lateFeeAmount) - number(doc.lateFeePaidAmount)),
+        },
+      };
+    });
+};
+
 /** Apply report row filters before grouping, without rounding invoice values. */
 const filterInvoices = (invoices, { search = '', partyId } = {}) => {
   const needle = search.trim().toLocaleLowerCase('id-ID');
@@ -398,4 +445,14 @@ const buildMatrix = (invoices, { groupBy = 'party', search = '', partyId, precis
   };
 };
 
-module.exports = { idOf, number, before, reportBounds, activeAt, reconstructInvoices, filterInvoices, buildMatrix };
+module.exports = {
+  idOf,
+  number,
+  before,
+  reportBounds,
+  activeAt,
+  reconstructInvoices,
+  futureInvoiceRows,
+  filterInvoices,
+  buildMatrix,
+};
