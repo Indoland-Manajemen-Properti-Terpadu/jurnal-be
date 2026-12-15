@@ -13,6 +13,7 @@ const {
   sectionOf,
   STATEMENT_ROW,
 } = require('../../../src/modules/profitLoss/profitLoss.calc');
+const { fundPeriod, buildFunds, fundLayout } = require('../../../src/modules/profitLoss/profitLoss.funds');
 const exporter = require('../../../src/modules/profitLoss/profitLoss.export');
 
 const cat = (categoryID, isDebit, name) => ({ categoryID, isDebit, name: name || categoryID });
@@ -187,7 +188,7 @@ describe('exports', () => {
     expect(exporter.displayPercent(0.125, 'minus')).toBe('12,5%');
   });
 
-  test('the PDF and the Excel file follow the format of the report', () => {
+  test('the PDF and the Excel file follow the format of the report', async () => {
     const minus = { ...report, negativeFormat: 'minus' };
     const html = exporter.toHtml(minus);
     // the loss of the gross profit in the fixture is shown with a sign, not in parentheses
@@ -201,8 +202,8 @@ describe('exports', () => {
       Object.keys(ws)
         .filter((k) => k[0] !== '!' && ws[k].t === 'n')
         .map((k) => ws[k].z);
-    expect(z(read(exporter.toXlsx(minus)))).toContain('#,##0.00;[Red]-#,##0.00;"-"');
-    expect(z(read(exporter.toXlsx(report)))).toContain('#,##0.00;[Red](#,##0.00);"-"');
+    expect(z(read(await exporter.toXlsx(minus)))).toContain('#,##0.00;[Red]-#,##0.00;"-"');
+    expect(z(read(await exporter.toXlsx(report)))).toContain('#,##0.00;[Red](#,##0.00);"-"');
   });
 
   test('the file is named after the range and carries the heading and the footnote', async () => {
@@ -231,5 +232,65 @@ describe('exports', () => {
     expect(html).toContain('Okt 2026');
     expect(html).toContain('Perubahan');
     expect(html).toContain('dibandingkan 1 Okt 2026 s.d. 31 Okt 2026');
+  });
+});
+
+describe('PRO-163 restricted funds', () => {
+  const period = (entries) => {
+    const totals = map(entries);
+    const report = buildProfitLoss({
+      accounts: [...accounts, acc('reserve', '4-20012', cat('PDP', false)), acc('advance', '2-30000', cat('KLL', false))],
+      totalsById: totals,
+    });
+    return fundPeriod(report, totals, 2);
+  };
+
+  test('reserve income counts once and deferred income does not enter the surplus', () => {
+    const current = period({
+      rev: { debit: 0, credit: 260000000 },
+      reserve: { debit: 0, credit: 30000000, restrictedCredit: 30000000 },
+      opex: { debit: 160000000, credit: 0 },
+      advance: { debit: 0, credit: 20000000 },
+    });
+    expect(current.result).toEqual({ unrestricted: 100000000, restricted: 30000000, total: 130000000 });
+    const funds = buildFunds(current, null, false, 'id', 2);
+    const layout = fundLayout({ funds, statement: { current: { label: 'Des' } } }, { hideZero: true });
+    expect(layout.rows.slice(-1)[0].amounts).toEqual([100000000, 30000000, 130000000]);
+  });
+
+  test('mixed interest and tax preserve cents and the comparison-only restricted activity', () => {
+    const current = period({ otherIn: { debit: 0, credit: 1000 } });
+    const previous = period({
+      otherIn: { debit: 0, credit: 1500, restrictedCredit: 500 },
+      final: { debit: 100.25, credit: 0, restrictedDebit: 0.25 },
+    });
+    expect(previous.result).toEqual({ unrestricted: 900, restricted: 499.75, total: 1399.75 });
+    expect(buildFunds(current, null, false, 'id', 2).split).toBe(false);
+    const funds = buildFunds(current, previous, false, 'id', 2);
+    const statement = { current: { label: 'Des' }, compare: { label: 'Nov' } };
+    const layout = fundLayout({ funds, statement }, { fund: 'restricted', hideZero: true });
+    expect(layout.rows.slice(-1)[0]).toMatchObject({ amount: 0, compare: 499.75, change: -499.75 });
+  });
+  test('without restricted balances or activity, single-period exports show only Total', async () => {
+    const current = period({ rev: { debit: 0, credit: 0.25 } });
+    const funds = buildFunds(current, null, false, 'id', 2);
+    const report = {
+      precision: 2,
+      funds,
+      statement: { current: { from: '2026-12-01', to: '2026-12-15', label: 'Des', journal_count: 1 }, compare: null },
+    };
+    const layout = fundLayout(report, { hideZero: true });
+    expect(layout.columns).toEqual(['Kode', 'Akun', 'Total']);
+    expect(layout.rows.at(-1)).toMatchObject({ amount: 0.25, amounts: null });
+    expect(await exporter.toCsv(report)).toContain('Kode,Akun,Total');
+    expect(exporter.toHtml(report)).not.toContain('Tanpa pembatasan');
+  });
+  test('an opening reserve enables three columns without inventing income', () => {
+    const current = period({});
+    const funds = buildFunds(current, null, true, 'id', 2);
+    expect(funds.split).toBe(true);
+    const layout = fundLayout({ funds, statement: { current: { label: 'Des' }, compare: null } }, { hideZero: true });
+    expect(layout.columns).toHaveLength(5);
+    expect(layout.rows.at(-1).amounts).toEqual([0, 0, 0]);
   });
 });

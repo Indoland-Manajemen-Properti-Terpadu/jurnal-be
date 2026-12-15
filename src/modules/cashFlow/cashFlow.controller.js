@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const { getReportCompany } = require('../../utils/reportCompany');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const cashFlowService = require('./cashFlow.service');
@@ -25,14 +26,14 @@ module.exports.getCashFlow = catchAsync(async (req, res) => {
 
 module.exports.exportPdf = catchAsync(async (req, res) => {
   const report = await load(req);
-  const buffer = await exporter.toPdf(report, req.site.name);
+  const buffer = await exporter.toPdf(report, await getReportCompany(req.site));
   return send(res, 'application/pdf', `attachment; filename="${exporter.fileName(report, 'pdf')}"`, buffer);
 });
 
 // same PDF, opened inline so the browser can print it
 module.exports.printPdf = catchAsync(async (req, res) => {
   const report = await load(req);
-  const buffer = await exporter.toPdf(report, req.site.name);
+  const buffer = await exporter.toPdf(report, await getReportCompany(req.site));
   return send(res, 'application/pdf', `inline; filename="${exporter.fileName(report, 'pdf')}"`, buffer);
 });
 

@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const { getReportCompany } = require('../../utils/reportCompany');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./agingReport.service');
@@ -16,7 +17,7 @@ const handler = (kind, format) =>
       csv: 'text/csv; charset=utf-8',
     };
     const builders = { pdf: exporter.toPdf, xlsx: exporter.toXlsx, csv: exporter.toCsv };
-    const body = await builders[ext](report, companyName);
+    const body = await builders[ext](report, ext === 'pdf' ? await getReportCompany(req.site) : companyName);
     res.setHeader('Content-Type', contentTypes[ext]);
     res.setHeader(
       'Content-Disposition',

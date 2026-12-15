@@ -1,5 +1,7 @@
 const moment = require('moment');
 const mongoose = require('mongoose');
+const { CompanyProfile } = require('../companyProfile/companyProfile.model');
+const { buildFunds, fundPeriod } = require('./profitLoss.funds');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { JournalTransaction } = require('../journal/journal.model');
@@ -49,7 +51,17 @@ const loadAccounts = async (siteId) => {
  *   period is the one before closing, the balance sheet needs them to carry last year's profit to retained earnings
  * @returns {Promise<Map<string, {debit: number, credit: number}>>}
  */
-const loadTotals = async ({ siteId, start, end, accountIds, includeClosing = false, detailIds = [] }) => {
+const loadTotals = async ({
+  siteId,
+  start,
+  end,
+  accountIds,
+  includeClosing = false,
+  detailIds = [],
+  split = false,
+  activityOnly = false,
+}) => {
+  const closingFilter = includeClosing ? {} : { transactionType: { $ne: 'CLOSING' } };
   const rows = await JournalTransactionDetail.aggregate([
     {
       $match: {
@@ -58,36 +70,60 @@ const loadTotals = async ({ siteId, start, end, accountIds, includeClosing = fal
         deleted: false,
         account: { $in: accountIds },
         transactionDate: start ? { $gte: start, $lte: end } : { $lte: end },
-        ...(includeClosing ? {} : { transactionType: { $ne: 'CLOSING' } }),
+        ...(activityOnly
+          ? { isOpeningBalance: { $ne: true }, transactionType: { $nin: ['CLOSING', 'OPENING_BALANCE'] } }
+          : closingFilter),
       },
     },
     {
       $group: {
         _id: '$account',
+        ...(split
+          ? {
+              restrictedDebit: { $sum: { $cond: ['$isRestricted', '$debit', 0] } },
+              restrictedCredit: { $sum: { $cond: ['$isRestricted', '$credit', 0] } },
+            }
+          : {}),
         debit: { $sum: { $ifNull: ['$debit', 0] } },
         credit: { $sum: { $ifNull: ['$credit', 0] } },
       },
     },
   ]);
-  return new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
+  return new Map(rows.map((r) => [String(r._id), r]));
 };
 
 /**
- * How many journals the report was built from, per module (`sourceType`), for the footnote of §5.4. Cancelled journals
- * are left out; ordinary reversals are counted. Internal opening-balance reversals are excluded
+ * How many journals the report was built from, per module (`sourceType`), for the footnote of §5.4. Only journals with contributing nominal lines are counted, including original and reversal entries
+ * when their postings are part of the selected range. Internal opening-balance reversals are excluded
  * together with the replaced snapshot, consistently with the report amounts.
  * @returns {Promise<{journalCount: number, modules: Object}>}
  */
-const loadJournalStats = async ({ siteId, start, end }) => {
+const loadJournalStats = async ({ siteId, start, end, accountIds, detailIds = [], activityOnly = false }) => {
+  const sourceLines = accountIds
+    ? await JournalTransactionDetail.find({
+        ...postingFilter(detailIds),
+        site: siteId,
+        deleted: false,
+        account: { $in: accountIds },
+        transactionDate: { $gte: start, $lte: end },
+        ...(activityOnly
+          ? { isOpeningBalance: { $ne: true }, transactionType: { $nin: ['CLOSING', 'OPENING_BALANCE'] } }
+          : { transactionType: { $ne: 'CLOSING' } }),
+        $or: [{ debit: { $gt: 0 } }, { credit: { $gt: 0 } }],
+      })
+        .setOptions({ autopopulate: false })
+        .distinct('_id')
+    : null;
   const rows = await JournalTransaction.aggregate([
     {
       $match: {
         site: siteId,
         deleted: false,
         transactionDate: { $gte: start, $lte: end },
-        status: { $ne: 'VOID' },
-        $nor: [{ transactionType: 'OPENING_BALANCE', status: 'REVERSAL' }],
-        transactionType: { $ne: 'CLOSING' },
+        ...(sourceLines ? { transactionDetail: { $in: sourceLines } } : { status: { $ne: 'VOID' } }),
+        ...(activityOnly
+          ? { transactionType: { $nin: ['OPENING_BALANCE', 'CLOSING'] }, isOpeningBalance: { $ne: true } }
+          : { $nor: [{ transactionType: 'OPENING_BALANCE', status: 'REVERSAL' }], transactionType: { $ne: 'CLOSING' } }),
       },
     },
     { $group: { _id: '$sourceType', count: { $sum: 1 } } },
@@ -143,12 +179,13 @@ module.exports.getProfitLoss = async ({
         }
       : null;
 
-  const [accounts, allAccounts, { precision, negativeFormat }] = await Promise.all([
+  const [accounts, allAccounts, { precision, negativeFormat }, profile] = await Promise.all([
     loadAccounts(siteId),
     Account.find({ site: siteId, deleted: false }, 'accountNumber name subAccount')
       .setOptions({ autopopulate: false })
       .lean(),
     settingService.getReportNumberFormat(site),
+    CompanyProfile.findOne({ site: siteId }, 'is_profit').lean(),
   ]);
 
   let reportAccounts = accounts;
@@ -170,11 +207,39 @@ module.exports.getProfitLoss = async ({
   const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
   const ids = reportAccounts.map((a) => a._id);
   const taxNumbers = incomeTaxAccountNumbers();
-  const [totalsById, stats, compareTotals, compareStats] = await Promise.all([
-    loadTotals({ siteId, start, end, accountIds: ids, detailIds }),
-    loadJournalStats({ siteId, start, end }),
-    compare ? loadTotals({ siteId, start: compare.start, end: compare.end, accountIds: ids, detailIds }) : null,
-    compare ? loadJournalStats({ siteId, start: compare.start, end: compare.end }) : null,
+  const split = profile?.is_profit === false;
+  const reserve = allAccounts.find((a) => a.accountNumber === '3-10001');
+  const activity = { siteId, accountIds: ids, detailIds, split, activityOnly: true };
+  const reserveAt = async (from, to) => {
+    if (!split || !reserve) return false;
+    const [balance] = await JournalTransactionDetail.aggregate([
+      {
+        $match: {
+          site: siteId,
+          deleted: false,
+          account: reserve._id,
+          ...postingFilter(detailIds),
+          transactionDate: { $lte: to },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          debit: { $sum: '$debit' },
+          credit: { $sum: '$credit' },
+          active: { $max: { $gte: ['$transactionDate', from] } },
+        },
+      },
+    ]);
+    return balance && (balance.active || balance.debit !== balance.credit);
+  };
+  const [totalsById, stats, compareTotals, compareStats, reserveNow, reserveBefore] = await Promise.all([
+    loadTotals({ ...activity, start, end }),
+    loadJournalStats({ ...activity, start, end }),
+    compare ? loadTotals({ ...activity, ...compare }) : null,
+    compare ? loadJournalStats({ ...activity, ...compare }) : null,
+    reserveAt(start, end),
+    compare && reserveAt(compare.start, compare.end),
   ]);
 
   const report = buildProfitLoss({
@@ -183,11 +248,36 @@ module.exports.getProfitLoss = async ({
     headPathOf,
     incomeTaxAccountNumbers: taxNumbers,
   });
+  const comparison =
+    compare &&
+    buildProfitLoss({
+      accounts: reportAccounts,
+      totalsById: compareTotals,
+      headPathOf,
+      incomeTaxAccountNumbers: taxNumbers,
+    });
+  const funds = split
+    ? buildFunds(
+        fundPeriod(report, totalsById, precision),
+        comparison && fundPeriod(comparison, compareTotals, precision),
+        reserveNow || reserveBefore,
+        lang,
+        precision
+      )
+    : undefined;
   const statementOf = (built, from, to, counts) => ({
     from: moment(from).format('YYYY-MM-DD'),
     to: moment(to).format('YYYY-MM-DD'),
-    label: periodLabel(from, to),
+    label:
+      lang === 'en'
+        ? `${moment(from).locale('en').format('D MMM YYYY')} – ${moment(to).locale('en').format('D MMM YYYY')}`
+        : periodLabel(from, to),
     ...buildStatement({ ...built, precision }),
+    totalIncome: roundMoney(built.summary.totalRevenue + built.summary.totalOtherIncome, precision),
+    totalExpenses: roundMoney(
+      built.summary.totalDirectCost + built.summary.totalOpex + built.summary.totalOtherExpense + built.summary.totalTaxes,
+      precision
+    ),
     journal_count: counts.journalCount,
     modules: counts.modules,
   });
@@ -197,6 +287,8 @@ module.exports.getProfitLoss = async ({
   const { items, pagination } = paginateRows(buildRows({ ...report, lang, precision }), page, limit);
   return {
     period,
+    is_profit: !split,
+    funds,
     startDate: moment(start).format('YYYY-MM-DD'),
     endDate: moment(end).format('YYYY-MM-DD'),
     lang: lang || null,
@@ -212,19 +304,7 @@ module.exports.getProfitLoss = async ({
     pagination,
     statement: {
       current: statementOf(report, start, end, stats),
-      compare: compare
-        ? statementOf(
-            buildProfitLoss({
-              accounts: reportAccounts,
-              totalsById: compareTotals,
-              headPathOf,
-              incomeTaxAccountNumbers: taxNumbers,
-            }),
-            compare.start,
-            compare.end,
-            compareStats
-          )
-        : null,
+      compare: compare ? statementOf(comparison, compare.start, compare.end, compareStats) : null,
     },
   };
 };

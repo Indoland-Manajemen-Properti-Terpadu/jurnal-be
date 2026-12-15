@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const { getReportCompany } = require('../../utils/reportCompany');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const profitLossService = require('./profitLoss.service');
@@ -23,7 +24,7 @@ const loadForExport = async (req) => {
   const report = await load(req);
   return { ...report, companyName: req.site.name };
 };
-const viewOf = (req) => ({ mode: req.query.mode, hideZero: req.query.hideZero });
+const viewOf = (req) => ({ fund: req.query.fund, mode: req.query.mode, hideZero: req.query.hideZero });
 
 const send = (res, contentType, disposition, body) => {
   res.setHeader('Content-Type', contentType);
@@ -38,6 +39,7 @@ module.exports.getProfitLoss = catchAsync(async (req, res) => {
 
 module.exports.exportPdf = catchAsync(async (req, res) => {
   const report = await loadForExport(req);
+  report.companyName = await getReportCompany(req.site);
   const buffer = await exporter.toPdf(report, viewOf(req));
   return send(res, 'application/pdf', `attachment; filename="${exporter.fileName(report, 'pdf')}"`, buffer);
 });
@@ -45,6 +47,7 @@ module.exports.exportPdf = catchAsync(async (req, res) => {
 // same PDF, opened inline so the browser can print it
 module.exports.printPdf = catchAsync(async (req, res) => {
   const report = await loadForExport(req);
+  report.companyName = await getReportCompany(req.site);
   const buffer = await exporter.toPdf(report, viewOf(req));
   return send(res, 'application/pdf', `inline; filename="${exporter.fileName(report, 'pdf')}"`, buffer);
 });
