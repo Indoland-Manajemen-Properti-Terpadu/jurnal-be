@@ -9,7 +9,14 @@ const { ORDER_STATUS } = require('../saleOrder/saleOrder.constant');
 const { buildInvoiceList } = require('../saleOrder/saleOrder.logic');
 const { Contact } = require('../contact/contact.model');
 const agingReportService = require('../agingReport/agingReport.service');
-const { agingOf, invoiceView, customersView, invoicesView, overviewView } = require('../agingReport/agingReport.workbench');
+const {
+  agingOf,
+  invoiceView,
+  customersView,
+  invoicesView,
+  overviewView,
+  workbenchInvoices,
+} = require('../agingReport/agingReport.workbench');
 const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
 const { RECEIVABLE_BUCKETS, toCsv } = require('./sale.receivables.calc');
@@ -93,7 +100,8 @@ const getCustomerDetail = async (site, customerId) => {
     SaleOrder.countDocuments(orderFilter),
   ]);
 
-  const { rawInvoices: invoices, precision } = snapshot;
+  const { precision } = snapshot;
+  const invoices = workbenchInvoices(snapshot);
   const invoiceCount = invoices.length;
   const relatedSaleIds = orders.flatMap((order) => (order.invoices || []).map((entry) => entry.sale));
   const [payments, relatedSales] = await Promise.all([
@@ -159,7 +167,14 @@ const getCustomerDetail = async (site, customerId) => {
       emails: customer.emails || [],
       address: customer.address || '',
     },
-    totalReceivable: snapshot.summary.total,
+    totalReceivable: round(invoices.reduce((sum, invoice) => sum + invoice.remainingAmount, 0)),
+    agingTotal: snapshot.summary.total,
+    futureInvoices: {
+      count: invoices.filter((invoice) => invoice.excludedFromAging).length,
+      amount: round(
+        invoices.filter((invoice) => invoice.excludedFromAging).reduce((sum, invoice) => sum + invoice.remainingAmount, 0)
+      ),
+    },
     creditAvailable: round(credit.amount),
     aging,
     invoices: {

@@ -22,7 +22,7 @@ Laporan posisi per tanggal Jakarta, terpisah dari meja kerja. Kontrak baru:
 
 Kontrak koreksi sebelum implementasi:
 
-- Meja kerja AR (ringkasan, pelanggan, faktur dan drawer) serta hutang per vendor menggunakan snapshot faktur yang sama dengan laporan umur pada tanggal yang sama. Nilai negatif tetap masuk; dokumen masa depan hanya informasi terpisah. Bentuk respons lama dipertahankan.
+- Meja kerja AR (ringkasan, pelanggan, faktur dan drawer) serta hutang per vendor menggunakan snapshot faktur yang sama dengan laporan umur pada tanggal yang sama. Nilai negatif tetap masuk. Sesuai spesifikasi, total meja kerja AR hari ini tetap mencakup dokumen masa depan, dengan komponen terpisah yang tidak masuk kelompok umur atau rekonsiliasi. Bentuk respons lama dipertahankan.
 - Akun kontrol harus berupa akun daun berkategori AR/AP. Mapping/dokumen/kontak tidak boleh memasukkan kas/bank, biaya, piutang karyawan, akrual biaya, retensi atau barang diterima belum ditagih. Akun induk hanya menentukan cakupan turunannya, tidak dihitung sebagai posting kontrol.
 - Retensi dan barang diterima belum ditagih mengikuti mapping `purchase_retention_payable` / `purchase_unbilled_payable`, dengan kode seed sebagai fallback. Kode retensi legacy tetap dikecualikan dari akun kontrol.
 - Pembayaran/retur dengan jurnal menggunakan mutasi bersih akun kontrol pada jurnal tersebut, satu kali per jurnal; nilai dokumen menjadi fallback berperingatan jika jurnal kontrol tidak tersedia. Pembayaran multi-faktur dialokasikan menurut proporsi alokasi faktur yang tersimpan dan selisih alokasi dilaporkan.
