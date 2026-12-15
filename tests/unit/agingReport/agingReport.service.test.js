@@ -122,6 +122,8 @@ test('reconciliation remains full site under search, with a manual journal link 
   expect(report.reconciliation.journals[0]).toMatchObject({
     journalId: 'manual',
     amount: 10,
+    differenceAmount: -10,
+    accounts: [expect.objectContaining({ accountNumber: '1-10108', debit: 10, credit: 0 })],
     url: '/v1/journal/detail/manual',
   });
   expect(settings.getDecimalPrecision).toHaveBeenCalledTimes(1);
@@ -138,7 +140,7 @@ test('AP default mapping 2-20200 is included and retention/unbilled balances sta
     { _id: 'ret', accountNumber: '2-10160', name: 'Retensi', category: 'cat' },
     { _id: 'unbilled', accountNumber: '2-10150', name: 'BD', category: 'cat' },
   ]);
-  rows(CategoryAccount, [{ _id: 'cat', isDebit: false, categoryID: 'HL' }]);
+  rows(CategoryAccount, [{ _id: 'cat', isDebit: false, categoryID: 'AP' }]);
   rows(AccountMapping, [{ key: 'accounts_payable', account: 'ar' }]);
   rows(JournalTransaction, [{ _id: 'j', transactionDate: '2026-01-01', transactionDetail: ['d'] }]);
   rows(JournalTransactionDetail, [
@@ -152,24 +154,44 @@ test('AP default mapping 2-20200 is included and retention/unbilled balances sta
   expect(report.outsideAging.map((row) => row.amount)).toEqual([30, 20]);
   expect(report.reconciliation.accounts.map((row) => row.accountNumber)).toEqual(['2-20200']);
 });
-test('account families expand recursively, exclude retention descendants, and include custom mappings', () => {
+test('account selection excludes bank, expense, employee advances, accruals, retention and heads despite references', () => {
+  const category = { categoryID: 'AP', isDebit: false };
   const accounts = [
-    { _id: 'head', accountNumber: '2-10000', subAccount: ['mid'] },
-    { _id: 'mid', accountNumber: 'custom', headAccount: 'head', subAccount: ['leaf'] },
-    { _id: 'leaf', accountNumber: 'custom-leaf', headAccount: 'mid' },
-    { _id: 'proto', accountNumber: '2-10200' },
-    { _id: 'mapped', accountNumber: '2-20200' },
-    { _id: 'ret', accountNumber: '2-10160', subAccount: ['ret-leaf'] },
-    { _id: 'ret-leaf', accountNumber: 'ret-child', headAccount: 'ret' },
+    { _id: 'head', accountNumber: '2-20100', category, subAccount: ['mid'] },
+    { _id: 'mid', accountNumber: 'custom', category, headAccount: 'head', subAccount: ['leaf'] },
+    { _id: 'leaf', accountNumber: 'custom-leaf', category, headAccount: 'mid' },
+    { _id: 'mapped', accountNumber: '2-20200', category },
+    { _id: 'ret', accountNumber: '2-10151', category },
+    { _id: 'accrual', accountNumber: '2-10001', category },
+    { _id: 'bank', accountNumber: '1-10600', category: { categoryID: 'KB' } },
+    { _id: 'expense', accountNumber: '6-60007', category: { categoryID: 'BOP' } },
   ];
-  const { selected } = selectAccounts(
+  const { selected, informational } = selectAccounts(
     'payable',
     accounts,
-    [{ key: 'accounts_payable', account: 'mapped' }],
-    [{ payableAccount: 'ret' }],
-    []
+    [
+      { key: 'accounts_payable', account: 'mapped' },
+      { key: 'purchase_retention_payable', account: 'ret' },
+    ],
+    [{ payableAccount: 'ret' }, { payableAccount: 'accrual' }, { payableAccount: 'expense' }],
+    [{ mappingAccount: { apAccount: 'bank' } }]
   );
-  expect([...selected].sort()).toEqual(['head', 'leaf', 'mapped', 'mid', 'proto']);
+  expect([...selected].sort()).toEqual(['leaf', 'mapped']);
+  expect(informational[0].code).toBe('2-10151');
+  const arAccounts = [
+    { _id: 'trade', accountNumber: '1-10108', category: { categoryID: 'AR' } },
+    { _id: 'staff', accountNumber: '1-10110', category: { categoryID: 'AR' } },
+    { _id: 'bank', accountNumber: '1-10005', category: { categoryID: 'KB' } },
+  ];
+  expect([
+    ...selectAccounts(
+      'receivable',
+      arAccounts,
+      [],
+      [{ items: [{ accountReceivable: 'staff' }] }],
+      [{ mappingAccount: { arAccount: 'bank' } }]
+    ).selected,
+  ]).toEqual(['trade']);
 });
 test('invalid date rejected before any database call', async () => {
   await expect(getReport('site-a', 'receivable', { asOf: '2026-99-99' })).rejects.toThrow('valid');

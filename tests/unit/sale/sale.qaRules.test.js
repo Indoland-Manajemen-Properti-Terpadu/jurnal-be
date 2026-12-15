@@ -1,3 +1,4 @@
+jest.mock('../../../src/modules/agingReport/agingReport.service', () => ({ getSnapshot: jest.fn() }));
 /* QA notes on sales: invoice number, zero total, tax account, status counts. Every collaborator is mocked
    because mongoose cannot load under Jest 26 on this Node. */
 const mockSession = {

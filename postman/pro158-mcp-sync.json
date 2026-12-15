@@ -1,6 +1,6 @@
 {
   "ticket": "PRO-158",
-  "updatedDate": "2026-12-11",
+  "updatedDate": "2026-12-15",
   "delivery": "Postman MCP request-level writes; read-back verified",
   "collection": {
     "uid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
@@ -127,8 +127,18 @@
     "postman/pro158-aging.postman_collection.json"
   ],
   "frontend": {
-    "localRepositoryModified": false,
+    "localRepositoryModified": true,
     "productionOwner": "Rizky Dwi Santoso",
     "productionIntegrationPending": true
+  },
+  "reviewCorrection": {
+    "sourceCommentId": "10523",
+    "updatedRequests": [
+      "eabeb0ad-befa-4d02-a81e-f2b546b441cc",
+      "2079a0fb-d918-433f-b083-705ae63ac5af"
+    ],
+    "responseExamplesUpdated": true,
+    "readBackVerified": true,
+    "liveUatVerified": false
   }
 }

@@ -20,7 +20,16 @@ const { AGING_BUCKETS } = require('../purchaseBill/purchaseBill.aging');
 const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
-const { idOf, number, before, reportBounds, reconstructInvoices, buildMatrix } = require('./agingReport.calc');
+const { buildReconciliation } = require('./agingReport.reconciliation');
+const {
+  idOf,
+  number,
+  before,
+  reportBounds,
+  reconstructInvoices,
+  filterInvoices,
+  buildMatrix,
+} = require('./agingReport.calc');
 
 const MAX_RECORDS = 100000;
 
@@ -38,49 +47,7 @@ const read = async (model, filter, projection) => {
   return rows;
 };
 
-/** Include a selected account's descendants, at any depth, without counting head subtotals a second time. */
-const expandAccountIds = (accounts, initial) => {
-  const ids = new Set(initial.filter(Boolean).map(idOf));
-  let previousSize;
-  do {
-    previousSize = ids.size;
-    accounts.forEach((account) => {
-      if (ids.has(idOf(account.headAccount))) ids.add(idOf(account));
-      if (ids.has(idOf(account))) (account.subAccount || []).forEach((child) => ids.add(idOf(child)));
-    });
-  } while (ids.size > previousSize);
-  return ids;
-};
-
-/** Choose the real site's mappings/document accounts and supported legacy account families. */
-const selectAccounts = (kind, accounts, mappings, documents, contacts) => {
-  const mappingKeys = kind === 'receivable' ? ['accounts_receivable', 'late_fee_receivable'] : ['accounts_payable'];
-  const configured = mappings.filter((mapping) => mappingKeys.includes(mapping.key)).map((mapping) => mapping.account);
-  const documentAccounts =
-    kind === 'receivable'
-      ? documents.flatMap((doc) => (doc.items || []).map((item) => item.accountReceivable))
-      : documents.map((doc) => doc.payableAccount);
-  const contactAccounts = contacts.map((contact) =>
-    kind === 'receivable' ? contact.mappingAccount?.arAccount : contact.mappingAccount?.apAccount
-  );
-  const legacy = accounts
-    .filter((account) =>
-      kind === 'receivable'
-        ? /^1-101\d{2}(?:[-.]|$)/.test(account.accountNumber) && account.category?.categoryID === 'AR'
-        : /^2-100\d{2}(?:[-.]|$)/.test(account.accountNumber) || account.accountNumber === '2-10200'
-    )
-    .map((account) => account._id);
-  const informational = ['2-10160', '2-10150'].map((code) => ({
-    code,
-    ids: expandAccountIds(
-      accounts,
-      accounts.filter((account) => account.accountNumber === code).map((account) => account._id)
-    ),
-  }));
-  const selected = expandAccountIds(accounts, [...configured, ...documentAccounts, ...contactAccounts, ...legacy]);
-  if (kind === 'payable') informational.forEach(({ ids }) => ids.forEach((id) => selected.delete(id)));
-  return { selected, informational };
-};
+const { selectAccounts, expandAccountIds } = require('./agingReport.accounts');
 
 /**
  * Load a historical AR/AP aging report. Read-only, site-scoped, with one precision lookup per request.
@@ -89,7 +56,7 @@ const selectAccounts = (kind, accounts, mappings, documents, contacts) => {
  * @param {Object} options report date, grouping and search; precision can be passed by another request builder
  * @returns {Promise<Object>} report with full-site reconciliation independent from row filters
  */
-const getReport = async (site, kind, options = {}) => {
+const getSnapshot = async (site, kind, options = {}) => {
   let bounds;
   try {
     bounds = reportBounds(options.asOf);
@@ -101,7 +68,11 @@ const getReport = async (site, kind, options = {}) => {
   const isAr = kind === 'receivable';
   const [documents, payments, returns, expenses, expensePayments, accountsRaw, categories, contacts, mappings, precision] =
     await Promise.all([
-      read(isAr ? Sale : PurchaseBill, { ...filter, status: { $ne: 'DRAFT' } }),
+      read(isAr ? Sale : PurchaseBill, {
+        ...filter,
+        status: { $ne: 'DRAFT' },
+        ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
+      }),
       read(isAr ? SalePayment : PurchasePayment, filter),
       read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }),
       isAr ? [] : read(Expense, { ...filter, payLater: true, journalTransaction: { $ne: null } }),
@@ -136,7 +107,7 @@ const getReport = async (site, kind, options = {}) => {
   ];
   const categoryById = new Map(categories.map((category) => [idOf(category), category]));
   const accounts = accountsRaw.map((account) => ({ ...account, category: categoryById.get(idOf(account.category)) }));
-  const { selected, informational } = selectAccounts(kind, accounts, mappings, allDocuments, contacts);
+  const { selected, informational, rejectedAccounts } = selectAccounts(kind, accounts, mappings, allDocuments, contacts);
   const ledgerIds = new Set([...selected, ...(!isAr ? informational.flatMap(({ ids }) => [...ids]) : [])]);
   const superseded = await loadSupersededOpeningBalance(JournalTransaction, siteId);
   const postings = ledgerIds.size
@@ -198,7 +169,7 @@ const getReport = async (site, kind, options = {}) => {
     journals.flatMap((journal) => (journal.transactionDetail || []).map((id) => [idOf(id), journal]))
   );
   const ledgerRows = postings.map((posting) => ({ ...posting, journalId: ownerByDetail.get(idOf(posting))?._id }));
-  const { invoices, warnings, knownJournalIds } = reconstructInvoices({
+  const { invoices, warnings, contributions } = reconstructInvoices({
     kind,
     documents: allDocuments,
     payments: allPayments,
@@ -209,6 +180,17 @@ const getReport = async (site, kind, options = {}) => {
     contacts,
     bounds,
   });
+  if (rejectedAccounts.length)
+    warnings.push({
+      code: 'EXCLUDED_NON_TRADE_ACCOUNTS',
+      message:
+        'Akun induk atau akun di luar kontrol piutang/hutang dikecualikan dari rekonsiliasi. Periksa mapping jika dokumen tidak memiliki posting kontrol.',
+      accounts: rejectedAccounts.map((account) => ({
+        id: idOf(account),
+        accountNumber: account.accountNumber,
+        name: account.name,
+      })),
+    });
   const round = (value) => roundMoney(value, precision);
   const signedBalance = (row) => computeBalance(number(row.debit), number(row.credit), { category: { isDebit: isAr } });
   const tradeRows = ledgerRows.filter((row) => selected.has(idOf(row.account)));
@@ -223,35 +205,25 @@ const getReport = async (site, kind, options = {}) => {
       name: account.name,
       ...accountFlags(account),
     }));
-  const nonInvoiceJournals = new Map();
-  tradeRows
-    .filter((row) => !knownJournalIds.has(idOf(row.journalId)))
-    .forEach((row) => {
-      const journal = ownerByDetail.get(idOf(row));
-      const key = idOf(journal) || idOf(row);
-      const entry = nonInvoiceJournals.get(key) || {
-        journalId: idOf(journal) || null,
-        transactionNumber: journal?.transactionNumber || null,
-        referenceNumber: journal?.referenceNumber || null,
-        transactionDate: row.transactionDate,
-        sourceType: journal?.sourceType || null,
-        amount: 0,
-        reason: journal
-          ? 'Jurnal di luar faktur/pembayaran/retur yang teridentifikasi'
-          : 'Baris buku besar tanpa jurnal induk',
-        url: journal ? `/v1/journal/detail/${idOf(journal)}` : null,
-      };
-      entry.amount += signedBalance(row);
-      nonInvoiceJournals.set(key, entry);
-    });
+  const diagnostics = buildReconciliation({
+    contributions,
+    tradeRows,
+    journals,
+    accounts,
+    precision,
+    isAr,
+    invoiceBalance,
+    ledgerBalance,
+  });
   const outsideAging = isAr
     ? []
-    : informational.map(({ code, ids }) => ({
+    : informational.map(({ code, ids, label, key }) => ({
+        key,
+        accounts: accounts
+          .filter((account) => ids.has(idOf(account)))
+          .map((account) => ({ id: idOf(account), accountNumber: account.accountNumber, name: account.name })),
         accountNumber: code,
-        label:
-          code === '2-10160'
-            ? 'Hutang retensi (tidak termasuk umur)'
-            : 'Barang diterima belum ditagih (tidak termasuk umur)',
+        label,
         amount: round(
           ledgerRows.filter((row) => ids.has(idOf(row.account))).reduce((sum, row) => sum + signedBalance(row), 0)
         ),
@@ -266,17 +238,10 @@ const getReport = async (site, kind, options = {}) => {
   const futureInvoices = {
     count: futureDocuments.length,
     amount: round(futureDocuments.reduce((sum, doc) => sum + number(doc.remainingAmount), 0)),
-    message: 'Faktur setelah tanggal laporan belum masuk umur; tetap dapat muncul dalam total meja kerja.',
+    message: 'Faktur setelah tanggal laporan tidak termasuk saldo dan umur pada laporan maupun meja kerja.',
   };
-  const historicalHeads = tradeRows.filter(
-    (row) => accountViews.find((account) => account.id === idOf(row.account))?.isHead
-  );
-  if (historicalHeads.length)
-    warnings.push({
-      code: 'HISTORICAL_HEAD_POSTINGS',
-      message: 'Posting lama pada akun induk dihitung langsung sekali, tanpa subtotal turunan, agar saldo tidak hilang.',
-    });
   return {
+    rawInvoices: filterInvoices(invoices, options),
     kind,
     asOf: bounds.asOf,
     precision,
@@ -290,9 +255,7 @@ const getReport = async (site, kind, options = {}) => {
       difference,
       status: difference === 0 ? 'MATCHED' : 'DIFFERENCE',
       accounts: accountViews,
-      journals: [...nonInvoiceJournals.values()]
-        .filter((row) => round(row.amount) !== 0)
-        .map((row) => ({ ...row, amount: round(row.amount) })),
+      ...diagnostics,
       ledgerUrl: `/v1/general-ledger?startDate=${bounds.asOf}&endDate=${bounds.asOf}&${accountViews
         .map((account) => `accountIds=${account.id}`)
         .join('&')}`,
@@ -303,4 +266,9 @@ const getReport = async (site, kind, options = {}) => {
   };
 };
 
-module.exports = { getReport, selectAccounts, expandAccountIds };
+/** Public report omits raw monetary values; internal workbench adapters round only after aggregating. */
+const getReport = async (site, kind, options = {}) => {
+  const { rawInvoices, ...report } = await getSnapshot(site, kind, options);
+  return report;
+};
+module.exports = { getReport, getSnapshot, selectAccounts, expandAccountIds };
