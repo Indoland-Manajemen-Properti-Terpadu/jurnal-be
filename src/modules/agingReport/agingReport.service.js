@@ -28,6 +28,7 @@ const {
   reportBounds,
   reconstructInvoices,
   filterInvoices,
+  futureInvoiceRows,
   buildMatrix,
 } = require('./agingReport.calc');
 
@@ -228,20 +229,27 @@ const getSnapshot = async (site, kind, options = {}) => {
           ledgerRows.filter((row) => ids.has(idOf(row.account))).reduce((sum, row) => sum + signedBalance(row), 0)
         ),
       }));
-  const futureDocuments = allDocuments.filter(
-    (doc) =>
-      !['DRAFT', 'VOID'].includes(doc.status) &&
-      !doc.deleted &&
-      doc.transactionDate &&
-      !before(doc.transactionDate, bounds.end)
-  );
+  const rawFutureInvoices = isAr ? futureInvoiceRows(allDocuments, contacts, bounds) : [];
+  const futureDocuments = isAr
+    ? rawFutureInvoices
+    : allDocuments.filter(
+        (doc) =>
+          !['DRAFT', 'VOID'].includes(doc.status) &&
+          !doc.deleted &&
+          doc.transactionDate &&
+          !before(doc.transactionDate, bounds.end)
+      );
   const futureInvoices = {
     count: futureDocuments.length,
     amount: round(futureDocuments.reduce((sum, doc) => sum + number(doc.remainingAmount), 0)),
-    message: 'Faktur setelah tanggal laporan tidak termasuk saldo dan umur pada laporan maupun meja kerja.',
+    message: isAr
+      ? 'Faktur setelah tanggal laporan belum masuk umur; total meja kerja AR hari ini tetap mencakupnya sebagai komponen terpisah.'
+      : 'Faktur setelah tanggal laporan belum masuk umur hutang.',
   };
   return {
     rawInvoices: filterInvoices(invoices, options),
+    rawFutureInvoices: filterInvoices(rawFutureInvoices, options),
+    isToday: bounds.asOf === reportBounds().asOf,
     kind,
     asOf: bounds.asOf,
     precision,
@@ -268,7 +276,7 @@ const getSnapshot = async (site, kind, options = {}) => {
 
 /** Public report omits raw monetary values; internal workbench adapters round only after aggregating. */
 const getReport = async (site, kind, options = {}) => {
-  const { rawInvoices, ...report } = await getSnapshot(site, kind, options);
+  const { rawInvoices, rawFutureInvoices, isToday, ...report } = await getSnapshot(site, kind, options);
   return report;
 };
 module.exports = { getReport, getSnapshot, selectAccounts, expandAccountIds };
