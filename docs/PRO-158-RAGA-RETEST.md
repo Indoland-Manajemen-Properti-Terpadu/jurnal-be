@@ -14,7 +14,7 @@
 
 ## Bukti verifikasi
 
-- 455 tes lulus dalam 49 suite: laporan, storage mock, HTTP/RBAC, adapter meja kerja, penjualan/pembayaran/retur, ringkasan pembelian dan alur pembelian. Tidak ada integration test DB dev.
+- 456 tes lulus dalam 49 suite: laporan, storage mock, HTTP/RBAC, adapter meja kerja, penjualan/pembayaran/retur, ringkasan pembelian dan alur pembelian. Tidak ada integration test DB dev.
 - `check:permissions`: 500 route lulus, memakai konfigurasi dummy tanpa koneksi DB.
 - ESLint seluruh JS perubahan: nol error; satu warning RegExp lama di `sale.service.js`. `git diff --check` lulus.
 - FE: build lulus, 12 tes Node lokal lulus, regresi browser dengan 33 request API yang seluruhnya diintersep fixture sintetis; nol page error. Mencakup AR/AP, dialog akun/kontribusi, paging, ekspor/cetak, hak akses dan viewport 390px. Svelte MCP tidak tersedia; compiler/build, ESLint dan browser dipakai untuk verifikasi.
