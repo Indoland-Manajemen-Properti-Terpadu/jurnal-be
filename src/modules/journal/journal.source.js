@@ -34,6 +34,14 @@ const MODULE_LABEL = {
 // longest key first so `SALE_PAYMENT` wins over `SALE`
 const KEYS = Object.keys(MODULE_LABEL).sort((a, b) => b.length - a.length);
 
+/** Opening balances can only be replaced/reset by the account workflow that owns their snapshot. */
+const isOpeningBalanceJournal = (journal = {}) =>
+  journal.transactionType === JOURNAL_SOURCE.OPENING_BALANCE || journal.sourceType === JOURNAL_SOURCE.OPENING_BALANCE;
+
+/** Legacy opening reversals have no sourceType, but do retain their transaction type. */
+const journalSourceType = (journal = {}) =>
+  isOpeningBalanceJournal(journal) ? JOURNAL_SOURCE.OPENING_BALANCE : journal.sourceType || null;
+
 /**
  * Name of the module that posted the journal, or 'Manual' when a user created it.
  * @param {String|null} sourceType
@@ -85,7 +93,10 @@ const getModule = (sourceType) => {
  * @returns {Object|null} null when the key is not a module
  */
 const getModuleFilter = (key) => {
-  if (key === MANUAL_MODULE.key) return { $or: [{ sourceType: null }, { sourceType: '' }] };
+  if (key === MANUAL_MODULE.key)
+    return { $and: [{ $or: [{ sourceType: null }, { sourceType: '' }] }, { transactionType: { $ne: 'OPENING_BALANCE' } }] };
+  if (key === 'opening_balance')
+    return { $or: [{ sourceType: { $regex: '^OPENING_BALANCE(_|$)' } }, { transactionType: 'OPENING_BALANCE' }] };
   if (key === OTHER_MODULE_KEY) {
     // eslint-disable-next-line security/detect-non-literal-regexp
     const known = new RegExp(prefixPattern(MODULE_GROUPS.flatMap((group) => group.prefixes)));
@@ -113,6 +124,8 @@ const isSalePaymentSource = (sourceType) => sourceType === JOURNAL_SOURCE.SALE_P
 
 module.exports = {
   JOURNAL_SOURCE,
+  isOpeningBalanceJournal,
+  journalSourceType,
   MODULE_LABEL,
   MODULE_GROUPS,
   MODULE_KEYS,

@@ -1,4 +1,12 @@
-const { getSourceLabel } = require('../../../src/modules/journal/journal.source');
+const {
+  getSourceLabel,
+  isSaleReturnSource,
+  isSaleInvoiceSource,
+  isSalePaymentSource,
+  journalSourceType,
+  isOpeningBalanceJournal,
+  getModuleFilter,
+} = require('../../../src/modules/journal/journal.source');
 
 describe('getSourceLabel', () => {
   test('manual when there is no sourceType', () => {
@@ -26,8 +34,6 @@ describe('getSourceLabel', () => {
 });
 
 describe('isSaleReturnSource', () => {
-  const { isSaleReturnSource } = require('../../../src/modules/journal/journal.source');
-
   test('only the journal of a sale return', () => {
     expect(isSaleReturnSource('SALE_RETURN')).toBe(true);
     expect(isSaleReturnSource('SALE')).toBe(false);
@@ -37,8 +43,6 @@ describe('isSaleReturnSource', () => {
   });
 });
 
-const { isSaleInvoiceSource, isSalePaymentSource } = require('../../../src/modules/journal/journal.source');
-
 describe('isSaleInvoiceSource / isSalePaymentSource', () => {
   test('match only their own source', () => {
     expect(isSaleInvoiceSource('SALE')).toBe(true);
@@ -46,5 +50,16 @@ describe('isSaleInvoiceSource / isSalePaymentSource', () => {
     expect(isSalePaymentSource('SALE_PAYMENT')).toBe(true);
     expect(isSalePaymentSource('SALE')).toBe(false);
     expect(isSalePaymentSource(null)).toBe(false);
+  });
+});
+
+describe('opening balance source compatibility', () => {
+  test('legacy reversals are opening balances even when sourceType was not stored', () => {
+    expect(journalSourceType({ transactionType: 'OPENING_BALANCE', sourceType: null, status: 'REVERSAL' })).toBe(
+      'OPENING_BALANCE'
+    );
+    expect(isOpeningBalanceJournal({ sourceType: 'OPENING_BALANCE' })).toBe(true);
+    expect(journalSourceType({ transactionType: 'DEFAULT', sourceType: null })).toBeNull();
+    expect(getModuleFilter('opening_balance').$or).toContainEqual({ transactionType: 'OPENING_BALANCE' });
   });
 });
