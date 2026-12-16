@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, autoPopulate, mongooseDelete } = require('../../models/plugins');
-const { RETURN_STATUS, SETTLEMENT, RETURN_REASONS } = require('./saleReturn.constant');
+const { approvalFields } = require('../approval/approval.fields');
+const { RETURN_STATUS, SETTLEMENT } = require('./saleReturn.constant');
 
 const returnItemSchema = mongoose.Schema({
   // the invoice line that is returned
@@ -20,6 +21,17 @@ const returnItemSchema = mongoose.Schema({
 
 const saleReturnSchema = mongoose.Schema(
   {
+    ...approvalFields,
+    submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+    decisionHistory: [
+      {
+        _id: false,
+        type: { type: String },
+        at: Date,
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+        note: String,
+      },
+    ],
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     transactionNumber: { type: String, required: true, trim: true },
     transactionDate: { type: Date, required: true },
@@ -27,7 +39,7 @@ const saleReturnSchema = mongoose.Schema(
     // the invoice this return corrects, and its number as it was when the return was made (for lists)
     sale: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', required: true, autopopulate: false },
     saleNumber: { type: String, trim: true, default: '' },
-    reason: { type: String, enum: RETURN_REASONS, required: true },
+    reason: { type: String, trim: true, required: true },
     settlement: { type: String, enum: Object.values(SETTLEMENT), default: SETTLEMENT.REDUCE_INVOICE },
     memo: { type: String, trim: true, default: '' },
     items: { type: [returnItemSchema], default: [] },
@@ -46,6 +58,26 @@ const saleReturnSchema = mongoose.Schema(
     appliedToInvoice: { type: Number, default: 0, min: 0 },
     creditUsed: { type: Number, default: 0, min: 0 },
     creditRemaining: { type: Number, default: 0, min: 0 },
+    refundHeld: { type: Number, default: 0, min: 0 },
+    refundRequests: [
+      {
+        request: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'PurchasePaymentRequest',
+          required: true,
+          autopopulate: false,
+        },
+        requestNumber: String,
+        voucher: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchasePayment', autopopulate: false },
+        voucherNumber: String,
+        amount: { type: Number, required: true, min: 0.01 },
+        status: { type: String, required: true },
+        requestedAt: Date,
+        requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+        paidAt: Date,
+        paidBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false },
+      },
+    ],
     status: { type: String, enum: Object.values(RETURN_STATUS), default: RETURN_STATUS.DRAFT },
     journalTransaction: {
       type: mongoose.Schema.Types.ObjectId,
@@ -69,6 +101,7 @@ const saleReturnSchema = mongoose.Schema(
         saleNumber: { type: String },
         amount: { type: Number, required: true, min: 0 },
         appliedAt: { type: Date, required: true },
+        memo: { type: String, trim: true, default: '' },
         appliedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         journalTransaction: { type: mongoose.Schema.Types.ObjectId, ref: 'JournalTransaction', default: null },
         items: [{ saleItem: { type: mongoose.Schema.Types.ObjectId }, amount: { type: Number } }],

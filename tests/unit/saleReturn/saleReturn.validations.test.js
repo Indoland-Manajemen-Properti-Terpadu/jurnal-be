@@ -16,13 +16,24 @@ describe('saleReturn.validations', () => {
     expect(value.settlement).toBe('REDUCE_INVOICE');
   });
 
-  test('accepts every reason of the reference app and refuses another', () => {
-    ['Salah tagih', 'Jasa tidak jadi dilaksanakan', 'Komplain kualitas', 'Barang dikembalikan', 'Lainnya'].forEach(
-      (reason) => {
-        expect(check(validation.createSaleReturn, { ...base, reason }).error).toBeUndefined();
-      }
-    );
-    expect(check(validation.createSaleReturn, { ...base, reason: 'Bosan' }).error).toBeDefined();
+  test('accepts and trims free text on create and update, including legacy reasons', () => {
+    ['Salah tagih', 'Barang rusak saat diterima — kemasan penyok'].forEach((reason) => {
+      [validation.createSaleReturn, validation.updateSaleReturn].forEach((schema) => {
+        const body =
+          schema === validation.createSaleReturn ? { ...base, reason: `  ${reason}  ` } : { reason: `  ${reason}  ` };
+        const { error, value } = check(schema, body);
+        expect(error).toBeUndefined();
+        expect(value.reason).toBe(reason);
+      });
+    });
+  });
+
+  test('rejects blank or non-text reasons, and requires a reason when creating', () => {
+    ['', '   ', null, 123].forEach((reason) => {
+      expect(check(validation.createSaleReturn, { ...base, reason }).error).toBeDefined();
+      expect(check(validation.updateSaleReturn, { reason }).error).toBeDefined();
+    });
+    expect(check(validation.createSaleReturn, { ...base, reason: undefined }).error).toBeDefined();
   });
 
   test('requires the invoice, the date and at least one line', () => {
@@ -45,6 +56,14 @@ describe('saleReturn.validations', () => {
     expect(check(validation.updateSaleReturn, {}).error).toBeDefined();
     expect(check(validation.updateSaleReturn, { memo: 'x' }).error).toBeUndefined();
     expect(check(validation.updateSaleReturn, { sale: id }).error).toBeDefined();
+  });
+
+  test('approval requires a non-negative stage and rejection requires a reason', () => {
+    expect(check(validation.approveSaleReturn, { approvalStage: 0 }).error).toBeUndefined();
+    expect(check(validation.approveSaleReturn, {}).error).toBeDefined();
+    expect(check(validation.approveSaleReturn, { approvalStage: -1 }).error).toBeDefined();
+    expect(check(validation.rejectSaleReturn, { reason: 'UJI revise' }).error).toBeUndefined();
+    expect(check(validation.rejectSaleReturn, { reason: '  ' }).error).toBeDefined();
   });
 
   test('void needs a reason', () => {

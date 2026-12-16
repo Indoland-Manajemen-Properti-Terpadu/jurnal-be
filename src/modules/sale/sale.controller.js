@@ -5,6 +5,7 @@ const saleService = require('./sale.service');
 const recurringService = require('./saleRecurring.service');
 const report = require('./sale.report');
 const saleOverview = require('./saleOverview.service');
+const { getCreditApplicationsForSale } = require('../saleReturn/saleReturn.service');
 const { API_ACTOR } = require('../../constant/actor');
 const { SALE_STATUS } = require('./sale.constant');
 
@@ -55,7 +56,11 @@ module.exports.getSales = catchAsync(async (req, res) => {
 
 module.exports.getSaleDetail = catchAsync(async (req, res) => {
   const sale = await saleService.getSaleById(req.params.saleId, req.site.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Get sale detail success', sale);
+  const creditApplications = await getCreditApplicationsForSale(sale._id, req.site.id);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale detail success', {
+    ...sale.toJSON(),
+    creditApplications,
+  });
 });
 
 module.exports.getSaleByTransactionNumber = catchAsync(async (req, res) => {

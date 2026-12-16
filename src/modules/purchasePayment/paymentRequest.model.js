@@ -23,6 +23,7 @@ const paymentRequestSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     transactionNumber: { type: String, required: true, trim: true },
+    requestKey: { type: String, trim: true },
     transactionDate: { type: Date, required: true },
     kind: { type: String, enum: Object.values(PAYMENT_REQUEST_KIND), required: true },
     vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', required: true, autopopulate: true },
@@ -30,6 +31,12 @@ const paymentRequestSchema = mongoose.Schema(
     vendors: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Contact', autopopulate: false }],
     // a down payment: the order it is for
     purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+    saleReturn: { type: mongoose.Schema.Types.ObjectId, ref: 'SaleReturn', autopopulate: false, default: null },
+    recipientBank: {
+      bankName: { type: String, trim: true },
+      accountNumber: { type: String, trim: true },
+      accountHolder: { type: String, trim: true },
+    },
     // a settlement: the bills it pays, of one or more vendors
     items: { type: [requestItemSchema], default: [] },
     amount: { type: Number, required: true, min: 0.01 },
@@ -73,6 +80,8 @@ paymentRequestSchema.index({ site: 1, status: 1, transactionDate: -1 });
 paymentRequestSchema.index({ site: 1, vendor: 1 });
 paymentRequestSchema.index({ site: 1, vendors: 1 });
 paymentRequestSchema.index({ site: 1, purchaseOrder: 1 });
+paymentRequestSchema.index({ site: 1, saleReturn: 1, createdAt: -1 });
+paymentRequestSchema.index({ site: 1, requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: { $type: 'string' } } });
 paymentRequestSchema.index({ site: 1, 'items.bill': 1 });
 
 paymentRequestSchema.plugin(toJSON);

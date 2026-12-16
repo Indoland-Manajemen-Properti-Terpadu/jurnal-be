@@ -36,12 +36,19 @@ const { refsOf, pick } = require('../purchase/purchase.refs');
 const { journalsOf } = require('../purchase/purchase.journals');
 const { paymentStagesForLines, paymentStagesForOrder } = require('../purchase/paymentStage');
 const { getFundingAccount, assertFundingAvailable } = require('./paymentRequest.funding');
+const { resolveAdminFeeAccount } = require('./purchasePayment.fee');
 const { getDecimalPrecision } = require('../setting/setting.service');
+const refundFlow = require('../saleReturn/saleReturn.refundFlow');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'];
 
 const idOf = (value) => (value && value._id ? value._id : value) || null;
 const sameId = (a, b) => String(idOf(a)) === String(idOf(b));
+const paymentStageOf = (item, billStagesById, scheduleOrdersById) => {
+  if (item.saleReturn) return [];
+  if (item.bill) return billStagesById.get(String(idOf(item.bill))) || [];
+  return paymentStagesForOrder(scheduleOrdersById.get(String(idOf(item.purchaseOrder))), [SCHEDULE_KIND.ADVANCE]);
+};
 
 const getPurchasePaymentById = async (paymentId, site, { session } = {}) => {
   const doc = await PurchasePayment.findOne({ _id: paymentId, site }).session(session || null);
@@ -53,7 +60,7 @@ const getPurchasePaymentById = async (paymentId, site, { session } = {}) => {
 const linesOf = async (vouchers, site) => {
   const items = vouchers.flatMap((v) => v.items || []);
   const billIds = items.map((item) => item.bill).filter(Boolean);
-  const [requests, bills, orders, billStageDocs] = await Promise.all([
+  const [requests, bills, orders, billStageDocs, saleReturns] = await Promise.all([
     refsOf(
       'PurchasePaymentRequest',
       items.map((i) => i.paymentRequest),
@@ -73,6 +80,11 @@ const linesOf = async (vouchers, site) => {
       .setOptions({ autopopulate: false })
       .select('items.purchaseOrder items.purchaseOrderItem')
       .lean(),
+    refsOf(
+      'SaleReturn',
+      items.map((item) => item.saleReturn),
+      site
+    ),
   ]);
   const scheduleOrderIds = [
     ...items.map((item) => item.purchaseOrder).filter(Boolean),
@@ -96,11 +108,10 @@ const linesOf = async (vouchers, site) => {
           paymentRequest: pick(requests, i.paymentRequest),
           bill: pick(bills, i.bill),
           purchaseOrder: pick(orders, i.purchaseOrder),
+          saleReturn: pick(saleReturns, i.saleReturn),
           kind: i.kind,
           amount: i.amount,
-          paymentStages: i.bill
-            ? billStagesById.get(String(idOf(i.bill))) || []
-            : paymentStagesForOrder(scheduleOrdersById.get(String(idOf(i.purchaseOrder))), [SCHEDULE_KIND.ADVANCE]),
+          paymentStages: paymentStageOf(i, billStagesById, scheduleOrdersById),
         })),
       },
     ])
@@ -205,11 +216,12 @@ const itemsOf = (requests, vendorId) =>
   requests.flatMap((request) =>
     pendingLines(request)
       .filter((line) => sameId(line.vendor, vendorId))
-      .map((line) =>
-        line.dp
-          ? { paymentRequest: request._id, kind: request.kind, purchaseOrder: line.purchaseOrder, amount: line.amount }
-          : { paymentRequest: request._id, kind: request.kind, bill: line.bill, amount: line.amount }
-      )
+      .map((line) => {
+        const base = { paymentRequest: request._id, kind: request.kind, amount: line.amount };
+        if (line.refund) return { ...base, saleReturn: line.saleReturn };
+        if (line.dp) return { ...base, purchaseOrder: line.purchaseOrder };
+        return { ...base, bill: line.bill };
+      })
   );
 
 /** The requests of a voucher request, approved and found. @throws {ApiError} 404 / 400 */
@@ -255,8 +267,11 @@ const syncRequests = async (requests, userId, session) => {
  */
 const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, session, approvalRequired }) => {
   const vendor = await Contact.findOne({ _id: vendorId, site }).session(session);
+  const refundOnly = requests.every((request) => request.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND);
   common.assertComplete(
-    required.voucherIssueErrors(data, vendor),
+    refundOnly
+      ? required.voucherIssueErrors(data, { bankAccounts: [{ accountNumber: requests[0].recipientBank?.accountNumber }] })
+      : required.voucherIssueErrors(data, vendor),
     `Payment voucher belum bisa diterbitkan${vendor ? ` (${vendor.displayName})` : ''}`
   );
   const items = itemsOf(requests, vendorId);
@@ -281,6 +296,7 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
         ),
         paymentMethod: data.paymentMethod || null,
         depositAccount,
+        recipientBank: refundOnly ? involved[0].recipientBank : undefined,
         referenceNumber: data.referenceNumber,
         tags: data.tags,
         memo: data.memo,
@@ -295,7 +311,7 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
     { session }
   );
   involved.forEach((request) => {
-    if (request.kind === PAYMENT_REQUEST_KIND.DP) {
+    if ([PAYMENT_REQUEST_KIND.DP, PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND].includes(request.kind)) {
       // eslint-disable-next-line no-param-reassign
       request.paymentVoucher = doc._id;
     } else {
@@ -309,6 +325,11 @@ const issueVoucherInSession = async ({ vendorId, requests, data, site, userId, s
     request.paymentVouchers.push(doc._id);
   });
   await syncRequests(involved, userId, session);
+  // eslint-disable-next-line no-restricted-syntax
+  for (const request of involved.filter((r) => r.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND)) {
+    // eslint-disable-next-line no-await-in-loop
+    await refundFlow.linkRefundVoucher(request, doc, site, userId, session);
+  }
   logger.info('Payment voucher dibuat', { id: doc.id, transactionNumber, totalAmount: doc.totalAmount });
   return doc;
 };
@@ -324,6 +345,9 @@ const createPurchasePayment = async (data, site, userId) => {
   session.startTransaction();
   try {
     const requests = await loadApprovedRequests(data.paymentRequests, site, session);
+    if (requests.some((r) => r.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) && requests.length !== 1) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Refund retur harus dibuat pada PV tersendiri');
+    }
     const vendors = [...new Set(requests.flatMap((r) => pendingLines(r).map((l) => String(l.vendor))))];
     let vendorId = data.vendor;
     if (!vendorId) {
@@ -358,6 +382,9 @@ const createPurchasePaymentsByVendor = async (data, site, userId) => {
   session.startTransaction();
   try {
     const requests = await loadApprovedRequests(data.paymentRequests, site, session);
+    if (requests.some((r) => r.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Refund retur harus dibuat pada PV tersendiri');
+    }
     const vendors = [...new Set(requests.flatMap((r) => pendingLines(r).map((l) => String(l.vendor))))];
     const docs = [];
     // eslint-disable-next-line no-restricted-syntax
@@ -457,6 +484,11 @@ async function releaseVoucherRequests(doc, site, userId, session) {
     request.paymentVoucher = released.paymentVoucher;
   });
   await syncRequests(requests, userId, session);
+  // eslint-disable-next-line no-restricted-syntax
+  for (const request of requests.filter((r) => r.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND)) {
+    // eslint-disable-next-line no-await-in-loop
+    await refundFlow.unlinkRefundVoucher(request, doc, site, userId, session, await getDecimalPrecision(site));
+  }
   return requests;
 }
 
@@ -560,7 +592,9 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       (await common.getMappedAccount(site, 'default_deposit_account'));
     // The cashier enters this on Pay PV; a payment method may provide the initial fee.
     const adminFee = data.adminFee === undefined ? round((method && method.adminFee) || 0, 2) : round(data.adminFee, 2);
-    const feeAccount = adminFee > 0 ? await common.getMappedAccount(site, 'admin_fee_expense') : null;
+    const feeAccount = await resolveAdminFeeAccount(adminFee, idOf(method && method.feeAccount), () =>
+      common.getMappedAccount(site, 'admin_fee_expense')
+    );
     if (feeAccount) {
       await common.assertAccountInSite(feeAccount, site);
       await assertPostableAccounts([feeAccount]);
@@ -577,13 +611,29 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       idOf(vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
       (await common.getMappedAccount(site, 'accounts_payable'));
 
-    const payables = doc.items.map((item) =>
-      item.kind === PAYMENT_REQUEST_KIND.DP
-        ? { account: idOf(requestOf.get(String(item.paymentRequest)).advanceAccount), amount: item.amount }
-        : { account: idOf(billOf.get(String(idOf(item.bill))).payableAccount) || fallbackPayable, amount: item.amount }
-    );
+    const refundCreditAccount = doc.items.some((item) => item.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND)
+      ? await common.getMappedAccount(site, 'sales_overpayment')
+      : null;
+    if (doc.items.some((item) => item.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) && !refundCreditAccount) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pemetaan akun Kredit Pelanggan belum diatur');
+    }
+    if (refundCreditAccount) await assertPostableAccounts([refundCreditAccount], { session });
+
+    const payables = doc.items.map((item) => {
+      if (item.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) {
+        return { account: refundCreditAccount, amount: item.amount };
+      }
+      if (item.kind === PAYMENT_REQUEST_KIND.DP) {
+        return { account: idOf(requestOf.get(String(item.paymentRequest)).advanceAccount), amount: item.amount };
+      }
+      return { account: idOf(billOf.get(String(idOf(item.bill))).payableAccount) || fallbackPayable, amount: item.amount };
+    });
     const allAdvance = doc.items.every((i) => i.kind === PAYMENT_REQUEST_KIND.DP);
-    const description = `${allAdvance ? 'Uang muka pembelian' : 'Pembayaran pembelian'} ${doc.transactionNumber} - ${
+    const allRefund = doc.items.every((i) => i.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND);
+    let paymentLabel = 'Pembayaran pembelian';
+    if (allAdvance) paymentLabel = 'Uang muka pembelian';
+    if (allRefund) paymentLabel = 'Refund kredit retur penjualan';
+    const description = `${paymentLabel} ${doc.transactionNumber} - ${
       vendor.companyName || vendor.displayName || ''
     }`.trim();
     let transactionDetail;
@@ -634,6 +684,11 @@ const payPurchasePayment = async (paymentId, data, site, actor) => {
       updatedBy: actor.id,
     });
     await doc.save({ session });
+    // eslint-disable-next-line no-restricted-syntax
+    for (const request of requests.filter((r) => r.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND)) {
+      // eslint-disable-next-line no-await-in-loop
+      await refundFlow.payRefund(request, doc, site, actor.id, session, await getDecimalPrecision(site));
+    }
     // a request is PAID when every voucher of it (one per vendor) is paid
     await syncRequests(requests, actor.id, session);
     // a DP request has no bill: its order leaves "menunggu uang muka" when the DP is paid

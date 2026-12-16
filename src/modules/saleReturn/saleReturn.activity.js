@@ -2,9 +2,14 @@
 
 const LABEL = {
   CREATED: 'Dibuat',
+  UPDATED: 'Diubah',
   POSTED: 'Diterbitkan',
+  SUBMITTED: 'Diajukan untuk persetujuan',
+  APPROVED: 'Disetujui',
+  REJECTED: 'Ditolak',
   VOIDED: 'Dibatalkan',
   REFUNDED: 'Dana dikembalikan',
+  REFUND_REQUESTED: 'Refund diajukan',
   CREDIT_APPLIED: 'Kredit dipakai',
   CREDIT_UNAPPLIED: 'Pemakaian kredit dibatalkan',
 };
@@ -31,6 +36,7 @@ const buildActivities = (ret) => {
   };
 
   add('CREATED', ret.createdAt, ret.createdBy);
+  (ret.decisionHistory || []).forEach((entry) => add(entry.type, entry.at, entry.by, { reason: entry.note }));
   add('POSTED', ret.postedAt, ret.postedBy);
   (ret.applications || []).forEach((application) => {
     add('CREDIT_APPLIED', application.appliedAt, application.appliedBy, {
@@ -46,6 +52,19 @@ const buildActivities = (ret) => {
     }
   });
   add('REFUNDED', ret.refundedAt, ret.refundedBy, { amount: ret.refundAmount });
+  (ret.refundRequests || []).forEach((refund) => {
+    add('REFUND_REQUESTED', refund.requestedAt, refund.requestedBy, {
+      amount: refund.amount,
+      requestNumber: refund.requestNumber,
+    });
+    if (refund.status === 'PAID') {
+      add('REFUNDED', refund.paidAt, refund.paidBy, {
+        amount: refund.amount,
+        requestNumber: refund.requestNumber,
+        voucherNumber: refund.voucherNumber,
+      });
+    }
+  });
   add('VOIDED', ret.voidedAt, ret.voidedBy, { reason: ret.voidReason });
 
   return events.sort((a, b) => new Date(a.at) - new Date(b.at));

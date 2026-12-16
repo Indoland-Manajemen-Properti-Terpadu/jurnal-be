@@ -9,6 +9,7 @@ const { buildActivities } = require('./saleReturn.activity');
 const { buildReturnDocument } = require('./saleReturn.print');
 const { renderDocument, toPdfBuffer } = require('../purchase/purchase.print');
 const {
+  canUseCustomerCredit,
   calculateReturn,
   splitSettlement,
   getDisplayStatus,
@@ -39,6 +40,8 @@ const journalService = require('../journal/journal.service');
 const settingService = require('../setting/setting.service');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
+const approvalService = require('../approval/approval.service');
+const engine = require('../approval/approval.engine');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'];
 const DUPLICATE_KEY = 11000;
@@ -107,12 +110,26 @@ const assertReturnableLines = (sale, lines, transactionDate) => {
   }
 };
 
+/** Unpaid invoices must reduce the source invoice before any customer credit is kept. */
+const assertSettlement = (sale, settlement) => {
+  if ((settlement || 'REDUCE_INVOICE') === 'REDUCE_INVOICE' && !(sale.remainingAmount > 0)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Faktur sudah tidak punya sisa tagihan, jadi returnya menjadi kredit pelanggan'
+    );
+  }
+  if (settlement === 'CUSTOMER_CREDIT' && !canUseCustomerCredit(sale)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur belum dibayar sama sekali, jadi returnya memotong tagihan dulu');
+  }
+};
+
 /** Make a return as a draft against an issued invoice. */
 const createSaleReturn = async (data, site, userId) => {
   const precision = await settingService.getDecimalPrecision(site);
   try {
     const doc = await runInTransaction(async (session) => {
       const sale = await getReturnableSale(data.sale, site, session);
+      assertSettlement(sale, data.settlement);
       assertReturnableLines(sale, data.items, data.transactionDate);
       const fields = returnFields(sale, data.items, precision);
       const transactionNumber = data.transactionNumber || (await generatePurchaseNumber(site, 'saleReturn', { session }));
@@ -177,25 +194,33 @@ const buildBaseFilter = async (site, query) => {
 /**
  * List with filters and pagination. `summary` covers every return that matches the filters except tab and status.
  */
-const getSaleReturns = async (site, query = {}) => {
+const getSaleReturns = async (site, query = {}, actor) => {
   const base = await buildBaseFilter(site, query);
   const narrowing = [];
   if (query.tab) narrowing.push(tabFilter(query.tab));
   if (query.status) narrowing.push({ status: query.status });
-  if (query.actionable) narrowing.push({ $or: [{ status: RETURN_STATUS.DRAFT }, { creditRemaining: { $gt: 0 } }] });
+  if (query.actionable)
+    narrowing.push({
+      $or: [
+        { status: { $in: [RETURN_STATUS.DRAFT, RETURN_STATUS.PENDING_APPROVAL, RETURN_STATUS.REJECTED] } },
+        { creditRemaining: { $gt: 0 } },
+        { refundHeld: { $gt: 0 } },
+      ],
+    });
   const filter = narrowing.length > 0 ? { $and: [base, ...narrowing] } : base;
 
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
   const [page, allMatching, precision] = await Promise.all([
     SaleReturn.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
-    SaleReturn.find(base, 'status finalAmount creditRemaining transactionDate').lean(),
+    SaleReturn.find(base, 'status finalAmount creditRemaining refundHeld transactionDate').lean(),
     settingService.getDecimalPrecision(site),
   ]);
   const summary = summarize(allMatching);
+  const options = { segregation: await common.getSegregationOfDuties(site) };
   return {
     ...page,
-    results: page.results.map((doc) => present(doc, precision)),
+    results: page.results.map((doc) => ({ ...present(doc, precision), ...engine.approvalView(doc, actor, options) })),
     summary: {
       ...summary,
       thisMonth: { ...summary.thisMonth, amount: roundMoney(summary.thisMonth.amount, precision) },
@@ -206,20 +231,27 @@ const getSaleReturns = async (site, query = {}) => {
   };
 };
 
-const getSaleReturnDetail = async (returnId, site) => {
+const getSaleReturnDetail = async (returnId, site, actor) => {
   const [doc, precision] = await Promise.all([getSaleReturnById(returnId, site), settingService.getDecimalPrecision(site)]);
   const noAutopopulate = { autopopulate: false };
   await doc.populate([
+    { path: 'decisionHistory.by', select: 'name', options: noAutopopulate },
     { path: 'postedBy', select: 'name', options: noAutopopulate },
     { path: 'createdBy', select: 'name', options: noAutopopulate },
     { path: 'voidedBy', select: 'name', options: noAutopopulate },
     { path: 'refundedBy', select: 'name', options: noAutopopulate },
     { path: 'applications.appliedBy', select: 'name', options: noAutopopulate },
     { path: 'applications.voidedBy', select: 'name', options: noAutopopulate },
+    { path: 'refundRequests.requestedBy', select: 'name', options: noAutopopulate },
+    { path: 'refundRequests.paidBy', select: 'name', options: noAutopopulate },
   ]);
   const presented = present(doc, precision);
   // who did what and when, for the activity history of the page
-  return { ...presented, activities: buildActivities(doc.toObject()) };
+  return {
+    ...presented,
+    ...engine.approvalView(doc, actor, { segregation: await common.getSegregationOfDuties(site) }),
+    activities: buildActivities(doc.toObject()),
+  };
 };
 
 /** @returns {Promise<{buffer: Buffer, filename: string}>} */
@@ -238,9 +270,12 @@ const updateSaleReturn = async (returnId, data, site, userId) => {
     const current = await getSaleReturnById(returnId, site, { session });
     guardTransition(current, RETURN_ACTION.UPDATE);
     const sale = await getReturnableSale(current.sale, site, session);
+    assertSettlement(sale, data.settlement ?? current.settlement);
     const lines = data.items || current.items.map((i) => ({ saleItem: i.saleItem, quantity: i.quantity }));
     assertReturnableLines(sale, lines, data.transactionDate ?? current.transactionDate);
     Object.assign(current, {
+      status: RETURN_STATUS.DRAFT,
+      transactionNumber: data.transactionNumber ?? current.transactionNumber,
       transactionDate: data.transactionDate ?? current.transactionDate,
       reason: data.reason ?? current.reason,
       settlement: data.settlement ?? current.settlement,
@@ -248,8 +283,12 @@ const updateSaleReturn = async (returnId, data, site, userId) => {
       ...returnFields(sale, lines, precision),
       updatedBy: userId,
     });
+    current.decisionHistory.push({ type: 'UPDATED', at: new Date(), by: userId });
     await current.save({ session });
     return current;
+  }).catch((error) => {
+    if (error.code === DUPLICATE_KEY) throw new ApiError(httpStatus.BAD_REQUEST, 'Nomor retur sudah dipakai');
+    throw error;
   });
   return present(doc, precision);
 };
@@ -350,74 +389,130 @@ const buildReturnJournal = async ({ doc, sale, fields, credit, site, precision }
  * owes less as far as it still owes anything. What the invoice cannot take off (already paid, or the customer-credit
  * settlement) stays as credit with the customer.
  */
+/** Final approval posts the return and invoice changes inside the approval transaction. */
+const finalizeSaleReturn = async (current, site, userId, session, precision) => {
+  await common.assertPeriodOpen(current.transactionDate, site);
+
+  const sale = await getReturnableSale(current.sale, site, session);
+  assertSettlement(sale, current.settlement);
+  assertReturnableLines(
+    sale,
+    current.items.map((i) => ({ saleItem: i.saleItem })),
+    current.transactionDate
+  );
+  const fields = returnFields(
+    sale,
+    current.items.map((i) => ({ saleItem: i.saleItem, quantity: i.quantity })),
+    precision
+  );
+  const { applied, credit } = splitSettlement(
+    {
+      finalAmount: fields.finalAmount,
+      remaining: remainingWithoutLateFee(sale, precision),
+      settlement: current.settlement,
+    },
+    precision
+  );
+
+  const { description, lines } = await buildReturnJournal({ doc: current, sale, fields, credit, site, precision });
+  const journal = await journalService.createJournalTransaction(
+    {
+      site,
+      transactionDate: current.transactionDate,
+      notes: description,
+      transactionDetail: lines,
+      sourceType: SOURCE.SALE_RETURN,
+      sourceId: current._id,
+    },
+    session,
+    userId
+  );
+
+  // the invoice: the returned quantities, and what it still owes
+  fields.items.forEach((line) => {
+    const saleItem = sale.items.id(line.saleItem);
+    saleItem.returnedQty = round((saleItem.returnedQty || 0) + line.quantity, 4);
+  });
+  if (applied > 0) Object.assign(sale, invoiceAfterReturn(sale, applied, 'post', precision));
+  await sale.save({ session });
+
+  Object.assign(current, fields, {
+    appliedToInvoice: applied,
+    creditRemaining: credit,
+    journalTransaction: journal._id,
+    status: RETURN_STATUS.POSTED,
+    postedAt: new Date(),
+    postedBy: userId,
+    updatedBy: userId,
+  });
+  await current.save({ session });
+};
+
+/** Submit a draft or rejected return using a snapshot of the configured approval rule. */
 const postSaleReturn = async (returnId, site, userId) => {
   const precision = await settingService.getDecimalPrecision(site);
+  const snapshot = await getSaleReturnById(returnId, site);
+  const plan = await approvalService.getPlanFor(site, 'SALES_RETURN', snapshot.finalAmount);
   const doc = await runInTransaction(async (session) => {
     const current = await getSaleReturnById(returnId, site, { session });
-    guardTransition(current, RETURN_ACTION.POST);
-    await common.assertPeriodOpen(current.transactionDate, site);
-
+    if (current.status === RETURN_STATUS.PENDING_APPROVAL) return current;
+    if (current.status !== RETURN_STATUS.DRAFT)
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Perbaiki dan simpan retur sebagai draf sebelum mengajukan kembali');
+    guardTransition(current, RETURN_ACTION.UPDATE);
+    if (current.finalAmount !== snapshot.finalAmount)
+      throw new ApiError(httpStatus.CONFLICT, 'Nilai retur berubah. Muat ulang dan ajukan kembali.');
     const sale = await getReturnableSale(current.sale, site, session);
-    assertReturnableLines(
-      sale,
-      current.items.map((i) => ({ saleItem: i.saleItem })),
-      current.transactionDate
-    );
-    const fields = returnFields(
-      sale,
-      current.items.map((i) => ({ saleItem: i.saleItem, quantity: i.quantity })),
-      precision
-    );
-    const { applied, credit } = splitSettlement(
-      {
-        finalAmount: fields.finalAmount,
-        remaining: remainingWithoutLateFee(sale, precision),
-        settlement: current.settlement,
-      },
-      precision
-    );
-
-    const { description, lines } = await buildReturnJournal({ doc: current, sale, fields, credit, site, precision });
-    const journal = await journalService.createJournalTransaction(
-      {
-        site,
-        transactionDate: current.transactionDate,
-        notes: description,
-        transactionDetail: lines,
-        sourceType: SOURCE.SALE_RETURN,
-        sourceId: current._id,
-      },
-      session,
-      userId
-    );
-
-    // the invoice: the returned quantities, and what it still owes
-    fields.items.forEach((line) => {
-      const saleItem = sale.items.id(line.saleItem);
-      saleItem.returnedQty = round((saleItem.returnedQty || 0) + line.quantity, 4);
-    });
-    if (applied > 0) Object.assign(sale, invoiceAfterReturn(sale, applied, 'post', precision));
-    await sale.save({ session });
-
-    Object.assign(current, fields, {
-      appliedToInvoice: applied,
-      creditRemaining: credit,
-      journalTransaction: journal._id,
-      status: RETURN_STATUS.POSTED,
-      postedAt: new Date(),
-      postedBy: userId,
-      updatedBy: userId,
-    });
+    assertSettlement(sale, current.settlement);
+    engine.submitForApproval(current, plan);
+    current.status = RETURN_STATUS.PENDING_APPROVAL;
+    current.submittedBy = userId;
+    current.updatedBy = userId;
+    current.decisionHistory.push({ type: 'SUBMITTED', at: new Date(), by: userId });
     await current.save({ session });
     return current;
   });
-  logger.info('Retur penjualan diterbitkan dan dijurnal', {
-    id: doc.id,
-    transactionNumber: doc.transactionNumber,
-    finalAmount: doc.finalAmount,
-    appliedToInvoice: doc.appliedToInvoice,
-    credit: doc.creditRemaining,
+  logger.info('Retur diajukan', { id: doc.id, by: userId });
+  return present(doc, precision);
+};
+
+/** Approve the current level; final approval and posting are atomic, including on retries. */
+const approveSaleReturn = async (returnId, note, site, actor, expectedStage) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  const options = { segregation: await common.getSegregationOfDuties(site) };
+  const doc = await runInTransaction(async (session) => {
+    const current = await getSaleReturnById(returnId, site, { session });
+    const replay = (current.approvals || []).some(
+      (entry) => entry.level === expectedStage && engine.sameUser(entry.by, actor)
+    );
+    if (replay) return current;
+    if (current.approvalStage !== expectedStage)
+      throw new ApiError(httpStatus.CONFLICT, 'Tingkat persetujuan berubah. Muat ulang retur.');
+    guardTransition(current, RETURN_ACTION.POST);
+    const complete = engine.recordApproval(current, actor, note, options);
+    current.decisionHistory.push({ type: 'APPROVED', at: new Date(), by: actor.id, note });
+    if (complete) await finalizeSaleReturn(current, site, actor.id, session, precision);
+    else await current.save({ session });
+    return current;
   });
+  logger.info('Retur disetujui', { id: doc.id, status: doc.status, journal: doc.journalTransaction, by: actor.id });
+  return present(doc, precision);
+};
+
+/** Reject without posting; its maker may correct and submit a fresh plan. */
+const rejectSaleReturn = async (returnId, reason, site, actor) => {
+  const precision = await settingService.getDecimalPrecision(site);
+  const options = { segregation: await common.getSegregationOfDuties(site) };
+  const doc = await runInTransaction(async (session) => {
+    const current = await getSaleReturnById(returnId, site, { session });
+    guardTransition(current, RETURN_ACTION.POST);
+    engine.recordRejection(current, actor, reason, options);
+    current.status = RETURN_STATUS.REJECTED;
+    current.updatedBy = actor.id;
+    current.decisionHistory.push({ type: 'REJECTED', at: new Date(), by: actor.id, note: reason });
+    await current.save({ session });
+    return current;
+  });
+  logger.info('Retur ditolak', { id: doc.id, by: actor.id });
   return present(doc, precision);
 };
 
@@ -602,7 +697,7 @@ const applyReturnCredit = async (returnId, data, site, userId) => {
       {
         site,
         transactionDate: data.appliedAt,
-        notes: description,
+        notes: data.memo ? `${description} — ${data.memo}` : description,
         transactionDetail: [
           { account: creditAccount, debit: amount, credit: 0, description },
           ...credits.map((c) => ({ account: c.account, debit: 0, credit: c.amount, description })),
@@ -626,6 +721,7 @@ const applyReturnCredit = async (returnId, data, site, userId) => {
       saleNumber: sale.transactionNumber,
       amount,
       appliedAt: data.appliedAt,
+      memo: data.memo || '',
       appliedBy: userId,
       journalTransaction: journal._id,
       items: lines,
@@ -676,7 +772,31 @@ const unapplyReturnCredit = async (returnId, applicationId, site, userId) => {
   return present(doc, precision);
 };
 
+/** Active credit applications shown in the target invoice's payment history. */
+const getCreditApplicationsForSale = async (saleId, site) => {
+  const returns = await SaleReturn.find({ site, status: RETURN_STATUS.POSTED, 'applications.sale': saleId })
+    .setOptions({ autopopulate: false })
+    .select(
+      'transactionNumber applications.sale applications.amount applications.appliedAt applications.memo applications.journalTransaction applications.voided'
+    )
+    .lean();
+  return returns.flatMap((ret) =>
+    (ret.applications || [])
+      .filter((application) => !application.voided && String(idOf(application.sale)) === String(saleId))
+      .map((application) => ({
+        id: String(application._id),
+        saleReturn: String(ret._id),
+        returnNumber: ret.transactionNumber,
+        amount: application.amount,
+        appliedAt: application.appliedAt,
+        memo: application.memo || '',
+        journalTransaction: application.journalTransaction ? String(idOf(application.journalTransaction)) : null,
+      }))
+  );
+};
+
 module.exports = {
+  getCreditApplicationsForSale,
   applyReturnCredit,
   unapplyReturnCredit,
   deleteSaleReturn,
@@ -689,5 +809,7 @@ module.exports = {
   printSaleReturn,
   updateSaleReturn,
   postSaleReturn,
+  approveSaleReturn,
+  rejectSaleReturn,
   voidSaleReturn,
 };
