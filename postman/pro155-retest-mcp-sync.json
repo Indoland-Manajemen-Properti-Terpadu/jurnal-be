@@ -6,7 +6,8 @@
     {
       "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
       "requestId": "f2ca5d74-21f6-40f0-907f-fdfb5813c1e5",
-      "description": "### PRO-155 — retest Raga 14 Desember 2026\n\nJurnal OPENING_BALANCE (aktif maupun pembalik, termasuk riwayat lama yang sourceType-nya kosong) tidak boleh dibatalkan langsung dari Jurnal Umum. Endpoint mengembalikan HTTP 400 tanpa menulis reversal/snapshot: \"Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.\" Gunakan reset resmi POST /v1/accounts/set/save-start-amount dengan period dan balances:[] pada snapshot yang sudah dipublikasikan. allowOpeningBalanceReset adalah opsi internal service dalam transaksi pemilik snapshot, bukan parameter API."
+      "description": "### PRO-155 — retest Raga 14 Desember 2026\n\nJurnal OPENING_BALANCE (aktif maupun pembalik, termasuk riwayat lama yang sourceType-nya kosong) tidak boleh dibatalkan langsung dari Jurnal Umum. Endpoint mengembalikan HTTP 400 tanpa menulis reversal/snapshot: \"Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.\" Gunakan reset resmi POST /v1/accounts/set/save-start-amount dengan period dan balances:[] pada snapshot yang sudah dipublikasikan. allowOpeningBalanceReset adalah opsi internal service dalam transaksi pemilik snapshot, bukan parameter API.",
+      "method": "POST"
     },
     {
       "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
@@ -35,7 +36,7 @@
       "request": "f2ca5d74-21f6-40f0-907f-fdfb5813c1e5",
       "name": "PRO-155 · Direct opening balance void blocked (contract example)",
       "description": "Contoh kontrak sintetis, bukan rekaman API production. Target adalah jurnal saldo awal/pembalik yang belum VOID. Gunakan reset resmi melalui halaman Saldo Awal.",
-      "method": "DELETE",
+      "method": "POST",
       "url": "{{base_url}}/v1/journal/:journalId/void",
       "responseCode": {
         "code": 400,
@@ -49,7 +50,8 @@
           "value": "application/json"
         }
       ],
-      "text": "{\n  \"code\": 400,\n  \"message\": \"Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.\"\n}"
+      "text": "{\n  \"code\": 400,\n  \"message\": \"Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.\"\n}",
+      "requestObject": "{\"method\":\"POST\",\"url\":\"{{base_url}}/v1/journal/:journalId/void\"}"
     }
   ]
 }
