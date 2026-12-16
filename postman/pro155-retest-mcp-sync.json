@@ -35,7 +35,7 @@
       "request": "f2ca5d74-21f6-40f0-907f-fdfb5813c1e5",
       "name": "PRO-155 · Direct opening balance void blocked (contract example)",
       "description": "Contoh kontrak sintetis, bukan rekaman API production. Target adalah jurnal saldo awal/pembalik yang belum VOID. Gunakan reset resmi melalui halaman Saldo Awal.",
-      "method": "POST",
+      "method": "DELETE",
       "url": "{{base_url}}/v1/journal/:journalId/void",
       "responseCode": {
         "code": 400,
