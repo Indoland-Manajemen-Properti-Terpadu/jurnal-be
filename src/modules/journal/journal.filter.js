@@ -48,8 +48,8 @@ const buildJournalListFilter = ({
   if (status) filter.status = Array.isArray(status) ? { $in: status } : status;
   if (transactionType) filter.transactionType = transactionType;
 
-  if (source === 'manual') and.push({ $or: [{ sourceType: null }, { sourceType: '' }] });
-  if (source === 'system') and.push({ sourceType: { $nin: [null, ''] } });
+  if (source === 'manual') and.push(getModuleFilter('manual'));
+  if (source === 'system') and.push({ $or: [{ sourceType: { $nin: [null, ''] } }, { transactionType: 'OPENING_BALANCE' }] });
 
   const moduleFilters = modules ? [].concat(modules).map(getModuleFilter).filter(Boolean) : [];
   if (moduleFilters.length) and.push({ $or: moduleFilters });

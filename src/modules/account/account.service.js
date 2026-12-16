@@ -1417,7 +1417,7 @@ module.exports.commitCashAccount = async ({ balances, period }, site, userId = n
     // eslint-disable-next-line no-restricted-syntax
     for (const previous of previousJournals) {
       // eslint-disable-next-line no-await-in-loop
-      await journal.service.voidJournalTransaction(previous._id, userId, { session });
+      await journal.service.voidJournalTransaction(previous._id, userId, { session, allowOpeningBalanceReset: true });
     }
 
     // Keep the debit/credit snapshot on the account; the amount itself is moved by the journal below

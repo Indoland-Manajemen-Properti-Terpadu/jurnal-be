@@ -104,7 +104,10 @@ test.each([{ balances: [] }, { balances: [{ account: 'cash', debit: 0, credit: 0
       .mockReturnValueOnce(query(['cash', 'operational']))
       .mockReturnValueOnce(query(['operational']));
     await service.commitCashAccount({ balances, period }, 'site', 'user');
-    expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('previous', 'user', { session });
+    expect(journalService.voidJournalTransaction).toHaveBeenCalledWith('previous', 'user', {
+      session,
+      allowOpeningBalanceReset: true,
+    });
     expect(journalService.createJournalTransaction).not.toHaveBeenCalled();
     expect(Account.bulkWrite).not.toHaveBeenCalled();
     expect(Account.updateMany).toHaveBeenCalledWith({ site: 'site' }, { $set: { debit: 0, credit: 0 } }, { session });
@@ -184,4 +187,25 @@ test('reset preserves the locked-period restriction', async () => {
 test('HTTP validation accepts an empty reset array while still requiring balances', () => {
   expect(commitValidation.body.validate({ period, balances: [] }).error).toBeUndefined();
   expect(commitValidation.body.validate({ period }).error).toBeDefined();
+});
+
+test('reset repairs a legacy snapshot whose opening journal was already manually voided', async () => {
+  AccountDraft.findOne.mockReturnValue(query(published()));
+  JournalTransaction.find.mockReturnValueOnce(query([])).mockReturnValueOnce(
+    query([
+      { _id: 'old', transactionDetail: ['old-detail'] },
+      { _id: 'reverse', transactionDetail: ['reverse-detail'] },
+    ])
+  );
+  JournalTransactionDetail.distinct.mockReturnValueOnce(query(['cash'])).mockReturnValueOnce(query([]));
+  await service.commitCashAccount({ balances: [], period }, 'site', 'user');
+  expect(journalService.voidJournalTransaction).not.toHaveBeenCalled();
+  expect(journalService.createJournalTransaction).not.toHaveBeenCalled();
+  expect(Account.updateMany).toHaveBeenCalledWith({ site: 'site' }, { $set: { debit: 0, credit: 0 } }, { session });
+  expect(Account.updateMany).toHaveBeenCalledWith(
+    { site: 'site', _id: { $in: ['cash'], $nin: [] }, amount: 0, debit: 0, credit: 0 },
+    { $set: { isLocked: false } },
+    { session }
+  );
+  expect(session.commitTransaction).toHaveBeenCalled();
 });
