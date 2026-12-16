@@ -4,7 +4,8 @@ Menindaklanjuti [komentar 10532](https://proapps1.atlassian.net/browse/PRO-155?f
 
 ## Kontrak backend
 
-- Jurnal dengan transactionType atau sourceType OPENING_BALANCE tidak boleh dibatalkan langsung lewat DELETE /v1/journal/:journalId/void. HTTP 400 menjelaskan: "Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal."
+- Jurnal dengan transactionType atau sourceType OPENING_BALANCE tidak boleh dibatalkan langsung lewat POST /v1/journal/:journalId/void. HTTP 400 menjelaskan: "Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal."
+- Route memakai HTTP POST dengan hak RBAC delete; properti middleware .delete adalah hak, bukan metode HTTP. Entri Void Journal Transaction lama di Postman yang memakai DELETE diselaraskan ke POST.
 - Daftar/detail mengembalikan canVoid=false dan voidBlockedReason. Pengamanan service berlaku pula pada pembalik historis tanpa sourceType dan tidak dapat dilewati opsi bypassSourceBlock generik.
 - Publish ulang/reset resmi tetap membalik jurnal dalam transaksi pemilik snapshot. Opsi service allowOpeningBalanceReset membutuhkan session dan tidak diekspos pada request API.
 - Pembalik saldo awal baru menyimpan sourceType=OPENING_BALANCE. Daftar, detail dan Jurnal Umum menormalisasi sumber pembalik lama dari transactionType; labelnya Saldo Awal, modul opening_balance. Filter manual/system/opening_balance dan hitungan modul mengikuti klasifikasi ini. Tidak mengubah status maupun audit tersimpan.
