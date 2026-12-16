@@ -116,7 +116,9 @@ describe('modules', () => {
     const sale = new RegExp(getModuleFilter('sale').sourceType.$regex);
     expect(['SALE', 'SALE_PAYMENT'].every((v) => sale.test(v))).toBe(true);
     expect(['SALESMAN', 'PURCHASE_BILL'].some((v) => sale.test(v))).toBe(false);
-    expect(getModuleFilter('manual')).toEqual({ $or: [{ sourceType: null }, { sourceType: '' }] });
+    expect(getModuleFilter('manual')).toEqual({
+      $and: [{ $or: [{ sourceType: null }, { sourceType: '' }] }, { transactionType: { $ne: 'OPENING_BALANCE' } }],
+    });
   });
 
   test('the journal filter combines the modules with or', () => {

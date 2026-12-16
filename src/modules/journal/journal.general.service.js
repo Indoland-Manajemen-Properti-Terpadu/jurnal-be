@@ -30,7 +30,12 @@ const loadTotals = async (filter) => {
 const loadModuleCounts = (filter) =>
   JournalTransaction.aggregate([
     { $match: castFilter(filter) },
-    { $group: { _id: '$sourceType', count: { $sum: 1 } } },
+    {
+      $group: {
+        _id: { $cond: [{ $eq: ['$transactionType', 'OPENING_BALANCE'] }, 'OPENING_BALANCE', '$sourceType'] },
+        count: { $sum: 1 },
+      },
+    },
   ]).then((rows) => buildModuleCounts(rows));
 
 /** The period of the report: a preset (this month, ...) or the given dates. */

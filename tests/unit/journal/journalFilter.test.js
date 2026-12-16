@@ -19,9 +19,11 @@ describe('buildJournalListFilter', () => {
 
   it('splits manual and system journals on sourceType', () => {
     expect(buildJournalListFilter({ site: 's', source: 'manual' }).$and).toEqual([
-      { $or: [{ sourceType: null }, { sourceType: '' }] },
+      { $and: [{ $or: [{ sourceType: null }, { sourceType: '' }] }, { transactionType: { $ne: 'OPENING_BALANCE' } }] },
     ]);
-    expect(buildJournalListFilter({ site: 's', source: 'system' }).$and).toEqual([{ sourceType: { $nin: [null, ''] } }]);
+    expect(buildJournalListFilter({ site: 's', source: 'system' }).$and).toEqual([
+      { $or: [{ sourceType: { $nin: [null, ''] } }, { transactionType: 'OPENING_BALANCE' }] },
+    ]);
   });
 
   it('filters by resolved account detail ids, even when none matched', () => {

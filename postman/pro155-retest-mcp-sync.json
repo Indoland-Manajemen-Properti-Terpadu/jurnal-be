@@ -1,0 +1,55 @@
+{
+  "issue": "PRO-155",
+  "basedOnComment": "10532",
+  "collectionUrl": "https://go.postman.co/collection/30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+  "updates": [
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "f2ca5d74-21f6-40f0-907f-fdfb5813c1e5",
+      "description": "### PRO-155 — retest Raga 14 Desember 2026\n\nJurnal OPENING_BALANCE (aktif maupun pembalik, termasuk riwayat lama yang sourceType-nya kosong) tidak boleh dibatalkan langsung dari Jurnal Umum. Endpoint mengembalikan HTTP 400 tanpa menulis reversal/snapshot: \"Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.\" Gunakan reset resmi POST /v1/accounts/set/save-start-amount dengan period dan balances:[] pada snapshot yang sudah dipublikasikan. allowOpeningBalanceReset adalah opsi internal service dalam transaksi pemilik snapshot, bukan parameter API."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "de380837-ff8c-436d-8198-226035071b37",
+      "description": "Daftar jurnal semua akun (paginasi + filter). Izin: menu JP-GL hak read. (Laporan Jurnal Umum: lihat \"General Journal (Jurnal Umum)\".)\n\nQuery: page, limit, sortBy, startDate, endDate, status, transactionType, source, module, account, tags, search. Untuk sortBy=transactionDate:desc, BE selalu menambah transactionNumber:desc dan _id:desc sebagai tie-breaker unik agar batas halaman stabil. Hal yang sama berlaku untuk pengurutan lain. Pagination offset tetap dapat bergeser bila jurnal baru ditambahkan di tengah pembacaan semua halaman.\n\nResponse data: { results, page, limit, totalPages, totalResults }. Tiap result memuat transactionDetail [{ id, account{id,accountNumber,name}, description, debit, credit }], totalDebit, totalCredit, status, sourceType, canVoid, voidBlockedReason.\n\n### PRO-155 — retest Raga 14 Desember 2026\n\nJurnal saldo awal dan pembalik historis dinormalisasi sebagai sourceType=OPENING_BALANCE dan sourceLabel=Saldo Awal. canVoid=false disertai voidBlockedReason yang mengarahkan pengguna ke halaman Saldo Awal. source=manual mengecualikan opening balance historis yang sourceType-nya kosong; source=system menyertakannya."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "d62e240e-1908-4753-a898-5a0c349f4235",
+      "description": "Memublikasikan saldo awal: memposting SATU jurnal `OPENING_BALANCE` berisi semua akun dan menggerakkan saldo akun. Body: `period` (tanggal ISO, wajib) dan `balances: [{ account, debit, credit }]` (wajib; publikasi pertama harus memuat nilai nonnol).\n\nAturan:\n- Akun tidak boleh duplikat; `debit`/`credit` tidak boleh negatif; satu akun hanya diisi debit ATAU kredit; baris bernilai 0 diabaikan.\n- Jika total debit dan kredit tidak sama, selisihnya otomatis dicatat ke akun **Ekuitas Saldo Awal** (mapping `opening_balance_equity`). Jika mapping belum diatur -> 400.\n- `period` tidak boleh jatuh di periode Lock/Tutup Buku, tidak boleh sebelum akhir periode Tutup Buku, dan tidak boleh setelah transaksi reguler pertama -> 400.\n- Publish ulang (saldo awal sudah pernah dipublish): jurnal saldo awal lama di-void (jurnal pembalik) lalu diganti jurnal baru. Gagal jika jurnal lama tidak bisa di-void, mis. sudah direkonsiliasi bank.\n- Setiap publish/ubah dicatat di **Initial Balance Log**.\n\nHak: Akun - create.\n\n### PRO-155 — reset saldo awal terpublikasi\nKirim `{\"period\":\"2026-02-01\",\"balances\":[]}` atau baris akun bernilai nol untuk me-reset saldo awal yang sudah pernah dipublikasikan. Server membalik jurnal aktif, mengosongkan snapshot debit/kredit, dan mencatat UPDATE pada Initial Balance Log tanpa membuat jurnal pengganti kosong. `isPublished` tetap true. Publikasi pertama kosong tetap 400. Aturan tanggal, periode terkunci, rekonsiliasi, transaksi atomik, dan izin tetap berlaku.\n\nAkun yang seluruh riwayatnya hanya saldo awal yang sudah diganti/reset, snapshot nol, dan amount nol akan dibuka kuncinya saat publish ulang/reset. Akun dengan riwayat operasional tetap terkunci. Referensi aktif dan hierarki tetap dapat mencegah hapus/ubah akun. Data saldo awal lama otomatis dikecualikan dari laporan tanpa migrasi; untuk memperbarui kunci akun lama lakukan publish ulang/reset.\n\nFrontend production: pertahankan tombol Perbarui & Publikasikan saat seluruh angka nol jika isPublished=true. Jangan menggunakan Simpan Draf setelah publikasi; endpoint draf tetap menolaknya. Batal Perubahan harus memulihkan snapshot lokal dari Get Draft.\n\n### PRO-155 — retest Raga 14 Desember 2026\n\nReset resmi tetap satu-satunya alur pembatalan saldo awal; pembatalan langsung dari Jurnal Umum diblokir. Untuk snapshot lama yang jurnalnya sudah terlanjur VOID dari Jurnal Umum, reset eksplisit balances:[] membersihkan snapshot dan membuka kunci akun yang memenuhi syarat (saldo nol, tanpa riwayat operasional). Tidak ada perbaikan data otomatis saat GET. Batas tanggal, periode terkunci, rekonsiliasi dan hak akses tetap berlaku."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "f2d9ff9b-6e34-4d63-9f70-a45a9ec9f93a",
+      "description": "PRO-151: record yang dibuat melalui import memuat data.importInfo = {performedBy, performedByName, importedAt}. Tampilkan nama pembuat dan timestamp import di detail. Record manual/lama dapat tidak memiliki importInfo; perlakukan field ini opsional. Data import tetap muncul pada daftar/detail yang sama dengan input manual.\n\n### PRO-155 — retest Raga 14 Desember 2026\n\nDetail saldo awal/pembalik mengembalikan sourceType=OPENING_BALANCE, sourceLabel=Saldo Awal serta canVoid=false dan voidBlockedReason. Berlaku juga untuk pembalik lama tanpa sourceType. Jangan menawarkan Batalkan Jurnal; arahkan ke halaman Saldo Awal untuk reset resmi."
+    },
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "requestId": "a153510b-e141-4b44-bdc0-86c50c263369",
+      "description": "Laporan Jurnal Umum: jurnal periode terpilih secara kronologis, tiap jurnal memuat baris debit lebih dulu lalu kredit. Izin: JP-GL read.\n\nResponse data:\n- `startDate`, `endDate`, `precision`\n- `summary`: `journalCount`, `totalDebit`, `totalCredit`, `difference`, `balanced` (SEMUA jurnal yang cocok filter, bukan hanya halaman ini)\n- `modules`: [{ key, label, count }] jumlah jurnal per modul untuk dropdown modul; dihitung tanpa filter `module` agar hitungan tetap tampil\n- `results`: [{ id, transactionNumber, referenceNumber, transactionDate, status, description, sourceType, module, moduleLabel, lines: [{ account{id,accountNumber,name}, description, debit, credit }], totalDebit, totalCredit }]\n- `page`, `limit`, `totalPages`, `totalResults`\n\nKlik nomor jurnal: GET /v1/journal/detail/:id. Klik akun: id akun ada di `lines[].account.id`.\n\n### PRO-155 — retest Raga 14 Desember 2026\n\nPembalik saldo awal lama tanpa sourceType tetap diklasifikasikan sebagai sourceType=OPENING_BALANCE, module=opening_balance dan moduleLabel=Saldo Awal. Filter manual mengecualikannya, filter opening_balance menyertakannya, dan hitungan modul mengikuti klasifikasi yang sama. Status/audit asli tetap dipertahankan."
+    }
+  ],
+  "examples": [
+    {
+      "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+      "request": "f2ca5d74-21f6-40f0-907f-fdfb5813c1e5",
+      "name": "PRO-155 · Direct opening balance void blocked (contract example)",
+      "description": "Contoh kontrak sintetis, bukan rekaman API production. Target adalah jurnal saldo awal/pembalik yang belum VOID. Gunakan reset resmi melalui halaman Saldo Awal.",
+      "method": "POST",
+      "url": "{{base_url}}/v1/journal/:journalId/void",
+      "responseCode": {
+        "code": 400,
+        "name": "Bad Request"
+      },
+      "status": "Bad Request",
+      "language": "json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "text": "{\n  \"code\": 400,\n  \"message\": \"Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.\"\n}"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ const { Tag } = require('../tag/tag.model');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 
 const { Account } = AccountModule.model;
-const { getSourceLabel } = require('./journal.source');
+const { getSourceLabel, isOpeningBalanceJournal, journalSourceType } = require('./journal.source');
 const { Asset } = require('../asset/asset.model');
 const { JOURNAL_SOURCE: ASSET_JOURNAL_SOURCE } = require('../asset/asset.constant');
 const { buildAssetInfo } = require('../asset/asset.info');
@@ -55,6 +55,7 @@ const EXPENSE_SOURCE_PREFIX = 'EXPENSE';
 const isExpenseJournal = (journal) => String(journal.sourceType || '').startsWith(EXPENSE_SOURCE_PREFIX);
 
 const VOID_BLOCK_REASON = {
+  OPENING_BALANCE: 'Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.',
   STOCK_OPNAME:
     'Jurnal ini dibuat oleh stok opname dan tidak bisa dibatalkan dari menu jurnal. Batalkan opnamenya di menu Stok Opname.',
   ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
@@ -123,6 +124,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       const date = moment(journal.transactionDate).toDate();
       let reason = null;
       if (journal.status === 'VOID') reason = VOID_BLOCK_REASON.ALREADY_VOID;
+      else if (isOpeningBalanceJournal(journal)) reason = VOID_BLOCK_REASON.OPENING_BALANCE;
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
       else if (isStockOpnameJournal(journal)) reason = VOID_BLOCK_REASON.STOCK_OPNAME;
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
@@ -190,7 +192,7 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
   }
   const [journal] = await attachAssetInfo([data.toJSON()]);
   const voidability = await getVoidability([journal], site, performedBy);
-  return { ...journal, ...voidability.get(String(journal.id)) };
+  return { ...journal, sourceType: journalSourceType(journal), sourceLabel: getSourceLabel(journalSourceType(journal)), ...voidability.get(String(journal.id)) };
 };
 
 /**
@@ -270,7 +272,8 @@ const attachJournalDetails = async (journals) => {
     const details = (journal.transactionDetail || []).map((id) => detailById.get(String(id))).filter(Boolean);
     return {
       ...journal,
-      sourceLabel: getSourceLabel(journal.sourceType),
+      sourceType: journalSourceType(journal),
+      sourceLabel: getSourceLabel(journalSourceType(journal)),
       transactionDetail: details,
       totalDebit: _.sumBy(details, 'debit') || 0,
       totalCredit: _.sumBy(details, 'credit') || 0,
@@ -610,11 +613,12 @@ module.exports.createJournalTransaction = async (data, session = null, performed
  * @param {String} [performedBy]
  * @param {Object} [options]
  * @param {ClientSession} [options.session] - run inside the caller's transaction
+ * @param {Boolean} [options.allowOpeningBalanceReset] - internal account reset/republish only; requires caller's session
  * @param {Boolean} [options.bypassSourceBlock] - set only by the module that owns the journal (purchase),
  *   which voids it together with its own document; the journal menu never sets it
  */
 module.exports.voidJournalTransaction = async (journalId, performedBy = null, options = {}) => {
-  const { session = null, bypassSourceBlock = false, reversalDate = null } = options;
+  const { session = null, bypassSourceBlock = false, reversalDate = null, allowOpeningBalanceReset = false } = options;
   try {
     const journal = await JournalTransaction.findOne({ _id: journalId }).session(session);
     if (!journal) {
@@ -622,6 +626,9 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     }
     if (journal.status === 'VOID') {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.ALREADY_VOID);
+    }
+    if (isOpeningBalanceJournal(journal) && !(allowOpeningBalanceReset && session)) {
+      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.OPENING_BALANCE);
     }
     if (isPettyCashJournal(journal)) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PETTY_CASH);
@@ -672,6 +679,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
       // a reversal is dated like the journal, unless the caller dates it (a posted opname undone after its period closed)
       transactionDate: reversalDate || journal.transactionDate,
       transactionType: journal.transactionType,
+      ...(isOpeningBalanceJournal(journal) ? { sourceType: 'OPENING_BALANCE' } : {}),
       transactionDetail: reversalDetails,
       notes: `Pembalik jurnal #${journal.transactionNumber}`,
       site: journal.site._id || journal.site,

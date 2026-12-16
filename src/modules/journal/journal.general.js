@@ -6,7 +6,7 @@
  *    transactionDetail: [{ account: { id, accountNumber, name } | null, description, debit, credit }] }]
  */
 const { roundMoney, DEFAULT_PRECISION } = require('../../utils/money');
-const { getModule, MODULE_GROUPS } = require('./journal.source');
+const { getModule, MODULE_GROUPS, journalSourceType } = require('./journal.source');
 
 const sum = (items, key) => items.reduce((total, item) => total + (item[key] || 0), 0);
 
@@ -44,7 +44,7 @@ const sortLines = (lines) => {
  */
 const toReportJournal = (journal, precision = DEFAULT_PRECISION) => {
   const lines = sortLines(journal.transactionDetail || []);
-  const source = getModule(journal.sourceType);
+  const source = getModule(journalSourceType(journal));
   return {
     id: journal.id,
     transactionNumber: journal.transactionNumber,
@@ -52,7 +52,7 @@ const toReportJournal = (journal, precision = DEFAULT_PRECISION) => {
     transactionDate: journal.transactionDate,
     status: journal.status,
     description: journal.notes || null,
-    sourceType: journal.sourceType || null,
+    sourceType: journalSourceType(journal),
     module: source.key,
     moduleLabel: source.label,
     lines: lines.map((line) => ({
