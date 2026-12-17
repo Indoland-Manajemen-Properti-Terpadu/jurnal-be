@@ -12,6 +12,7 @@ const salePaymentSchema = mongoose.Schema(
     tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: true }],
     transactionNumber: { type: String, required: true, trim: true },
     memo: { type: String, trim: true, default: '' },
+    deletionReason: { type: String, trim: true, maxlength: 500, default: null },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     amount: { type: Number, required: true, min: 0 },
     lateFeeAmount: { type: Number, default: 0 },

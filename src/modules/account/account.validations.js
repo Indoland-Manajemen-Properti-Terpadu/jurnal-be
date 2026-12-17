@@ -131,6 +131,8 @@ module.exports.getSimpleAccounts = {
       )
       .allow(''),
     isBankAndCash: Joi.boolean(),
+    // Cash receipt pickers must not post directly to clearing/transit accounts.
+    excludeClearingAccounts: Joi.boolean().default(false),
     // accounts of an open petty cash fund are hidden unless asked for
     includePettyCashAccount: Joi.boolean().default(false),
     // head accounts only group sub accounts and cannot be posted to

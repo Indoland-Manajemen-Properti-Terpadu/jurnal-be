@@ -765,7 +765,7 @@ const getSalePaymentById = async (paymentId, siteId) => {
  * @param {string|null} performedBy
  * @returns {Promise<SalePayment>}
  */
-const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
+const deleteSalePayment = async (paymentId, siteId, performedBy = null, reason = null) => {
   const session = await mongoose.startSession();
   session.startTransaction();
 
@@ -801,7 +801,11 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
     // Reverse journal entry within database session
     if (payment.journalTransaction) {
       const journalId = payment.journalTransaction._id || payment.journalTransaction;
-      await journalService.voidJournalTransaction(journalId, performedBy, { session, bypassSourceBlock: true });
+      await journalService.voidJournalTransaction(journalId, performedBy, {
+        session,
+        bypassSourceBlock: true,
+        reason,
+      });
     }
 
     // Update sale
@@ -833,6 +837,8 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
       await sale.save({ session });
     }
 
+    payment.deletionReason = reason || payment.deletionReason || null;
+    await payment.save({ session });
     await payment.delete({ session });
 
     await session.commitTransaction();
@@ -840,6 +846,7 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null) => {
       id: payment._id,
       saleId: sale ? sale._id : null,
       amount: payment.amount,
+      reason: payment.deletionReason,
       performedBy,
     });
     return payment;
