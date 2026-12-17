@@ -17,14 +17,23 @@ const reconcileBillTaxes = (priced, orders, history, precision) => {
   groups.forEach((items) => {
     const order = orders.get(key(items[0].purchaseOrder));
     const source = order.items.find((item) => key(item) === key(items[0].purchaseOrderItem));
-    const cumulativeQty = Number(source.billedQty || 0) + items.reduce((sum, item) => sum + item.quantity, 0);
+    const basis = source.billingBasis || source;
     const prior = history
       .filter((bill) => bill.status !== 'VOID')
       .flatMap((bill) => bill.items || [])
-      .filter((item) => key(item.purchaseOrder) === key(order) && key(item.purchaseOrderItem) === key(source));
+      .filter(
+        (item) =>
+          key(item.purchaseOrder) === key(order) &&
+          key(item.purchaseOrderItem) === key(source) &&
+          Number(item.priceRevision || 0) === Number(source.priceRevision || 0)
+      );
+    const reservedQty = source.billingBasis
+      ? prior.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
+      : Number(source.billedQty || 0);
+    const cumulativeQty = reservedQty + items.reduce((sum, item) => sum + item.quantity, 0);
     const setShares = (field, sourceAmount) => {
       const remaining = round(
-        proportionalAmount(sourceAmount || 0, source.quantity, cumulativeQty, precision) -
+        proportionalAmount(sourceAmount || 0, basis.quantity, cumulativeQty, precision) -
           prior.reduce((sum, item) => sum + Number(item[field] || 0), 0),
         precision
       );
@@ -37,20 +46,20 @@ const reconcileBillTaxes = (priced, orders, history, precision) => {
         item[field] = shares[index] * (remaining < 0 ? -1 : 1);
       });
     };
-    setShares('amount', source.amount);
-    setShares('discountAmount', source.discountAmount);
-    setShares('retentionAmount', source.schedule && source.schedule.retentionAmount);
-    (source.taxDetails || []).forEach((tax) => {
+    setShares('amount', basis.amount);
+    setShares('discountAmount', basis.discountAmount);
+    setShares('retentionAmount', basis.schedule && basis.schedule.retentionAmount);
+    (basis.taxDetails || []).forEach((tax) => {
       const matching = (item) =>
         (item.taxDetails || []).find((detail) => key(detail.tax) === key(tax.tax) && detail.impact === tax.impact);
       const retainedBase =
         tax.impact === 'deduct'
-          ? (Number((source.schedule && source.schedule.retentionAmount) || 0) * Number(tax.dppNumerator || 1)) /
+          ? (Number((basis.schedule && basis.schedule.retentionAmount) || 0) * Number(tax.dppNumerator || 1)) /
             Number(tax.dppDenominator || 1)
           : 0;
       const target = round(tax.amount + (retainedBase * Number(tax.rate)) / 100, precision);
       const runningTax =
-        proportionalAmount(Math.abs(target), source.quantity, cumulativeQty, precision) * (target < 0 ? -1 : 1);
+        proportionalAmount(Math.abs(target), basis.quantity, cumulativeQty, precision) * (target < 0 ? -1 : 1);
       const remaining = round(
         runningTax - prior.reduce((sum, item) => sum + Number((matching(item) || {}).amount || 0), 0),
         precision
@@ -67,6 +76,14 @@ const reconcileBillTaxes = (priced, orders, history, precision) => {
     });
   });
   priced.items.forEach((item) => {
+    (item.taxDetails || []).forEach((detail) => {
+      const retained = detail.impact === 'deduct' ? Number(item.retentionAmount || 0) : 0;
+      detail.dppAmount = round(
+        (Math.max(0, item.amount - item.discountAmount - retained) * Number(detail.dppNumerator || 1)) /
+          Number(detail.dppDenominator || 1),
+        precision
+      );
+    });
     item.taxAmount = round(
       (item.taxDetails || []).reduce((sum, tax) => sum + tax.amount, 0),
       precision

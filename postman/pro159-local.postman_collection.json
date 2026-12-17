@@ -2,7 +2,7 @@
   "info": {
     "name": "PRO-159 local read-only contract checks",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Local review supplement to Accounting / All Features. No shared workspace write. Create disposable fixtures with scripts/pro159-disposable-http.js; this collection can also target an independently running disposable local API with supplied IDs."
+    "description": "Local review supplement to Accounting / All Features. No shared workspace write. Create disposable fixtures with scripts/pro159-disposable-http.js; this collection can also target an independently running disposable local API with supplied IDs. Product10566 contract: docs/PRO-159-10566.md. Partial FPB freight is weighted by net DPP; allowance stays with physical FPB, not invoice count. PO amendments use existing approval; this collection does not mutate PO/shared data."
   },
   "variable": [
     {
@@ -20,6 +20,18 @@
     {
       "key": "accessToken",
       "value": ""
+    },
+    {
+      "key": "grItemId",
+      "value": ""
+    },
+    {
+      "key": "partialQty",
+      "value": "1"
+    },
+    {
+      "key": "expectedPartialFreight",
+      "value": "53333.34"
     }
   ],
   "auth": {
@@ -92,6 +104,37 @@
               "pm.test('freight is outside DPP',()=>pm.expect(d.taxBase).to.eql(d.subtotal-d.discountAmount));",
               "pm.test('gross comparison is available',()=>pm.expect(d.grossTotal).to.be.a('number'));",
               "pm.test('server freight policy',()=>pm.expect(d.freightSeparate).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Partial FPB preview (local fixture only)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/v1/purchase-bills/preview",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"source\": \"RECEIPT\",\n  \"transactionDate\": \"2026-12-01\",\n  \"items\": [\n    {\n      \"goodsReceipt\": \"{{grId}}\",\n      \"goodsReceiptItem\": \"{{grItemId}}\",\n      \"quantity\": \"{{partialQty}}\"\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('preview succeeds',()=>pm.response.to.have.status(200));",
+              "const d=pm.response.json().data;",
+              "pm.test('partial allowance freight',()=>pm.expect(d.freightAmount).to.eql(Number(pm.variables.get('expectedPartialFreight'))));",
+              "pm.test('freight outside tax base',()=>pm.expect(d.taxBase).to.eql(d.subtotal-d.discountAmount));"
             ]
           }
         }

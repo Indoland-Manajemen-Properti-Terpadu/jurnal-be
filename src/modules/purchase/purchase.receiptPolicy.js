@@ -33,11 +33,12 @@ const directTerm = (snapshot, withReceipt) =>
 /** Separate freight and cumulative tax reservations need an explicit repricing allowance once invoicing starts. */
 const priceChangePolicyError = (order) => {
   if (!order.freightSeparate) return null;
-  const billed = (order.items || []).some((item) => item.billedQty > 0);
-  const receivedFreight =
-    order.freightAmount > 0 && (order.items || []).some((item) => item.receivedQty > 0 || item.pendingQty > 0);
-  return billed || receivedFreight
-    ? 'Perubahan harga pesanan dengan pajak/ongkir terpisah setelah penerimaan atau faktur memerlukan allowance; batalkan dokumen terkait terlebih dahulu'
+  const scheduled = (order.items || []).some(
+    (item) => item.billOnly || (item.schedule && item.schedule.retentionAmount > 0)
+  );
+  const used = (order.items || []).some((item) => item.billedQty > 0 || item.receivedQty > 0 || item.pendingQty > 0);
+  return scheduled && used
+    ? 'Perubahan harga lintas DP/retensi yang sudah diterima atau difaktur memerlukan basis revisi DP/retensi yang disetujui'
     : null;
 };
 module.exports = { receiptPolicyErrors, directTerm, priceChangePolicyError };

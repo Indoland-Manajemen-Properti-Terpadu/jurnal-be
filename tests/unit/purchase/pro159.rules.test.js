@@ -110,11 +110,12 @@ test('discounted DPP preview keeps old amount and separates net/retention/freigh
   expect(result.rows.map((row) => row.total)).toEqual([103760, 226426.67, 15680]);
 });
 
-test('repricing guard protects new cumulative reservations while legacy remains unchanged', () => {
-  expect(priceChangePolicyError({ freightSeparate: true, items: [{ billedQty: 1 }] })).toBeTruthy();
-  expect(priceChangePolicyError({ freightSeparate: true, freightAmount: 320000, items: [{ receivedQty: 2 }] })).toBeTruthy();
+test('repricing allows plain goods and keeps the DP/retention revision guard', () => {
+  expect(priceChangePolicyError({ freightSeparate: true, items: [{ billedQty: 1 }] })).toBeNull();
+  expect(priceChangePolicyError({ freightSeparate: true, freightAmount: 320000, items: [{ receivedQty: 2 }] })).toBeNull();
   expect(priceChangePolicyError({ freightSeparate: true, freightAmount: 0, items: [{ receivedQty: 2 }] })).toBeNull();
   expect(priceChangePolicyError({ items: [{ billedQty: 1 }] })).toBeNull();
+  expect(priceChangePolicyError({ freightSeparate: true, items: [{ billedQty: 1, billOnly: true }] })).toBeTruthy();
 });
 
 test('freight goes to goods only; a service-only SPK uses the shipping expense fallback', () => {

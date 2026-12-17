@@ -11,6 +11,10 @@ const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulat
 const orderItemSchema = mongoose.Schema({
   kind: { type: String, enum: ['GOODS', 'SERVICE'] },
   reorderSourceItem: { type: mongoose.Schema.Types.ObjectId },
+  priceRevision: { type: Number, default: 0 },
+  billingBasis: mongoose.Schema.Types.Mixed,
+  freightAccruedAmount: Number,
+  freightBilledAmount: Number,
   previousUnitPrice: { type: Number, min: 0 },
   // the request item this line came from (null for the shipping line)
   requestItem: { type: mongoose.Schema.Types.ObjectId, default: null },

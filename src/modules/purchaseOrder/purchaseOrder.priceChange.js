@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { priceChangePolicyError } = require('../purchase/purchase.receiptPolicy');
+const { allocate } = require('../purchase/purchase.calc');
 const { freightShares } = require('../purchase/purchase.freight');
 const { round } = require('../../utils/math');
 const { PurchaseOrder } = require('./purchaseOrder.model');
@@ -74,7 +75,7 @@ const createPriceChange = async (orderId, data, site, actor) => {
         );
       }
       const seen = new Set();
-      const requested = data.items.map((line) => {
+      const requested = (data.items || []).map((line) => {
         const key = String(line.purchaseOrderItem);
         if (seen.has(key)) throw new ApiError(httpStatus.BAD_REQUEST, 'Item PO/SPK yang sama tidak boleh diajukan dua kali');
         seen.add(key);
@@ -130,11 +131,29 @@ const createPriceChange = async (orderId, data, site, actor) => {
         });
       });
       const items = [...itemsById.values()];
-      const impact = items.reduce(
-        (sum, item) => sum + Math.abs(item.newUnitPrice - item.previousUnitPrice) * item.approvalQty,
-        0
-      );
-      if (items.length === 0) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada baris PO/SPK tersisa untuk diubah');
+      const nextFreight =
+        data.freightAmount !== undefined ? round(Number(data.freightAmount), precision) : Number(order.freightAmount || 0);
+      const freightChanged = data.freightAmount !== undefined && nextFreight !== Number(order.freightAmount);
+      const stopsChanged =
+        data.shippingStops !== undefined && Number(data.shippingStops) !== Number(order.shippingStops || 1);
+      const totalQuantity = order.items
+        .filter((item) => !item.billOnly && item.kind !== 'SERVICE')
+        .reduce((sum, item) => sum + item.quantity, 0);
+      if (
+        stopsChanged &&
+        (data.freightAmount === undefined || Number(data.shippingStops) > Math.min(24, Math.floor(totalQuantity)))
+      )
+        throw new ApiError(
+          httpStatus.BAD_REQUEST,
+          'Perubahan tahap ongkir wajib menyertakan total ongkir PO dan tidak boleh melebihi total kuantitas barang/maksimum24'
+        );
+      if ((freightChanged || stopsChanged) && !order.freightSeparate)
+        throw new ApiError(httpStatus.CONFLICT, 'Perubahan ongkir legacy tidak didukung');
+      const impact =
+        Math.abs(nextFreight - Number(order.freightAmount)) +
+        items.reduce((sum, item) => sum + Math.abs(item.newUnitPrice - item.previousUnitPrice) * item.approvalQty, 0);
+      if (items.length === 0 && !freightChanged && !stopsChanged)
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada baris PO/SPK tersisa untuk diubah');
       const approvalPlan = await approvalService.getPlanFor(site, APPROVAL_KEY, impact);
       const [change] = await PurchaseOrderPriceChange.create(
         [
@@ -142,6 +161,10 @@ const createPriceChange = async (orderId, data, site, actor) => {
             site,
             purchaseOrder: order._id,
             reason: data.reason,
+            ...(stopsChanged
+              ? { previousShippingStops: order.shippingStops || 1, newShippingStops: Number(data.shippingStops) }
+              : {}),
+            ...(freightChanged ? { previousFreightAmount: order.freightAmount, newFreightAmount: nextFreight } : {}),
             vendorInvoiceNumber: data.vendorInvoiceNumber || '',
             vendorInvoiceTotal: data.vendorInvoiceTotal,
             items: items.map(({ approvalQty, ...item }) => item),
@@ -183,7 +206,10 @@ const postPriceAdjustmentEntries = async ({ entries, order, site, actor, session
     : null;
   const signed = new Map();
   const post = (account, amount) =>
-    signed.set(String(account), { account, amount: round((signed.get(String(account)) || {}).amount + amount, 2) });
+    signed.set(String(account), {
+      account,
+      amount: round(Number((signed.get(String(account)) || {}).amount || 0) + amount, 2),
+    });
   affected.forEach(({ amount }, index) => {
     const costAccount = itemAccounts[index].isInventory ? inventoryAdjustmentAccount : itemAccounts[index].expenseAccount;
     post(costAccount, amount);
@@ -235,7 +261,21 @@ const priceAdjustmentJournal = async (change, order, site, actor, session, previ
     const item = order.items.id(changeItem.purchaseOrderItem);
     if (!item) throw new ApiError(httpStatus.CONFLICT, 'Item PO/SPK perubahan harga tidak ditemukan');
     const previous = previousAccrualByItem.get(String(item._id)) || item;
-    const adjustment = unbilledPriceAdjustmentOf(item, previous);
+    const adjustment = order.freightSeparate
+      ? (() => {
+          const quantity = Math.max(0, Number(previous.receivedQty || 0) - Number(previous.clearedQty || 0));
+          const basis = item.billingBasis || item;
+          const target = basis.quantity > 0 ? round((basis.amount * quantity) / basis.quantity, 2) : 0;
+          const goodsOutstanding = round(
+            Number(previous.accruedAmount || 0) -
+              Number(previous.accrualClearedAmount || 0) -
+              Number(previous.freightAccrued || 0) +
+              Number(previous.freightCleared || 0),
+            2
+          );
+          return { qty: quantity, amount: round(target - goodsOutstanding, 2) };
+        })()
+      : unbilledPriceAdjustmentOf(item, previous);
     changeItem.unbilledReceivedQty = adjustment.qty;
     return { item, ...adjustment };
   });
@@ -252,9 +292,89 @@ const priceAdjustmentJournal = async (change, order, site, actor, session, previ
   });
 };
 
+/** Rebuild the locked balances from source documents, including pre-ledger invoices. */
+const freightBalances = async (order, site, session) => {
+  const receipts = await GoodsReceipt.find({ site, purchaseOrder: order._id, status: { $in: ['POSTED', 'VOID'] } })
+    .setOptions({ autopopulate: false })
+    .session(session)
+    .lean();
+  const physical = receipts
+    .filter((receipt) => receipt.kind === 'GOODS' && receipt.postedAt)
+    .sort((one, two) => String(one._id).localeCompare(String(two._id)));
+  const stops = Number(order.shippingStops || 1);
+  const tariff = round(Number(order.freightAmount || 0) / stops, 2);
+  // Persist pre-ledger receipt identity against the old approved PO before any total/stops amendment.
+  // eslint-disable-next-line no-restricted-syntax
+  for (const [index, receipt] of physical.entries()) {
+    if (receipt.freightAllowance === undefined) {
+      const allowance =
+        index < stops ? Math.max(0, Math.min(tariff, round(Number(order.freightAmount || 0) - tariff * index, 2))) : 0;
+      // eslint-disable-next-line no-await-in-loop
+      await GoodsReceipt.updateOne(
+        { _id: receipt._id, site },
+        { $set: { freightOrdinal: index + 1, freightAllowance: allowance } },
+        { session }
+      );
+    }
+  }
+  const bills = await PurchaseBill.find({ site, purchaseOrders: order._id, status: { $nin: ['DRAFT', 'VOID'] } })
+    .setOptions({ autopopulate: false })
+    .session(session)
+    .lean();
+  if (bills.some((bill) => bill.freightSeparate !== true))
+    throw new ApiError(httpStatus.CONFLICT, 'Alokasi ongkir faktur legacy tidak dapat direvisi');
+  const balances = new Map(order.items.map((item) => [String(item._id), { accrued: 0, billed: 0, cleared: 0 }]));
+  receipts.forEach((receipt) =>
+    receipt.items.forEach((line) => {
+      const value = balances.get(String(line.purchaseOrderItem));
+      if (value && receipt.status === 'POSTED') value.accrued += Number(line.freightAmount || 0);
+    })
+  );
+  // Sequential source snapshots share the same approval transaction.
+  // eslint-disable-next-line no-restricted-syntax
+  for (const bill of bills) {
+    const saved = (bill.shippingAllocations || []).filter((row) => String(row.poId) === String(order._id));
+    const allocations = saved.length
+      ? saved
+      : (bill.shipping || [])
+          .filter((row) => String(row.poId) === String(order._id))
+          .flatMap((row) =>
+            freightShares(order, row.amount)
+              .filter((share) => share.item)
+              .map((share) => ({ itemId: share.item._id, amount: share.amount }))
+          );
+    if (!saved.length && allocations.length) {
+      // Before #10566 repricing was prohibited after receipt/billing, so original weights are recoverable.
+      // eslint-disable-next-line no-await-in-loop
+      await PurchaseBill.updateOne(
+        { _id: bill._id, site },
+        { $push: { shippingAllocations: { $each: allocations.map((row) => ({ ...row, poId: order._id })) } } },
+        { session }
+      );
+    }
+    allocations.forEach((row) => {
+      const value = balances.get(String(row.itemId));
+      if (value) value.billed += row.amount;
+    });
+    (bill.shippingClearings || [])
+      .filter((row) => String(row.poId) === String(order._id))
+      .forEach((row) => {
+        const value = balances.get(String(row.itemId));
+        if (value) value.cleared += row.amount;
+      });
+  }
+  return { balances, bills };
+};
+
 const applyApprovedPrices = async (change, order, site, actor, session) => {
   const policyError = priceChangePolicyError(order);
   if (policyError) throw new ApiError(httpStatus.CONFLICT, policyError);
+  if (change.newFreightAmount !== undefined && Number(change.previousFreightAmount) !== Number(order.freightAmount))
+    throw new ApiError(httpStatus.CONFLICT, 'Total ongkir PO berubah sejak pengajuan; ajukan ulang');
+  if (change.newShippingStops !== undefined && Number(change.previousShippingStops) !== Number(order.shippingStops || 1))
+    throw new ApiError(httpStatus.CONFLICT, 'Tahap ongkir berubah sejak pengajuan; ajukan ulang');
+  const originalItems = new Map(order.items.map((item) => [String(item._id), item.toObject()]));
+  const ledger = order.freightSeparate ? await freightBalances(order, site, session) : null;
   const previousAccrualByItem = new Map();
   change.items.forEach((line) => {
     const item = order.items.id(line.purchaseOrderItem);
@@ -265,6 +385,10 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
       );
     }
     previousAccrualByItem.set(String(item._id), {
+      amount: item.amount,
+      quantity: item.quantity,
+      freightAccrued: ledger ? ledger.balances.get(String(item._id)).accrued : 0,
+      freightCleared: ledger ? ledger.balances.get(String(item._id)).cleared : 0,
       receivedQty: item.receivedQty,
       clearedQty: item.clearedQty,
       accruedAmount: item.accruedAmount,
@@ -289,21 +413,185 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
       isPriceIncludeTax: order.isPriceIncludeTax,
       discountType: order.discountType,
       discountValue: order.discountValue,
-      freightAmount: order.freightAmount,
+      freightAmount: change.newFreightAmount !== undefined ? change.newFreightAmount : order.freightAmount,
       withholdingType: order.withholdingType,
       withholdingValue: order.withholdingValue,
     },
     site
   );
   if (order.freightSeparate) {
-    priced.items.forEach((item) => {
-      item.freightAmount = 0;
+    const precision = await common.getPrecision(site);
+    const scheduled = order.items.some((item) => item.billOnly || (item.schedule && item.schedule.retentionAmount > 0));
+    const repriceOpen = !scheduled && change.items.length > 0;
+    const priorLines = ledger.bills
+      .flatMap((bill) => bill.items || [])
+      .filter((line) => String(line.purchaseOrder) === String(order._id));
+    const openInputs = repriceOpen
+      ? priced.items
+          .map((item) => ({
+            ...item,
+            quantity: Math.max(
+              0,
+              item.quantity -
+                priorLines
+                  .filter((line) => String(line.purchaseOrderItem) === String(item._id))
+                  .reduce((sum, line) => sum + line.quantity, 0)
+            ),
+            taxRules: item.taxDetails || [],
+            retentionAmount: 0,
+          }))
+          .filter((item) => item.quantity > 0)
+      : [];
+    const openPriced = openInputs.length
+      ? await common.priceDocument(
+          {
+            items: openInputs,
+            isPriceIncludeTax: order.isPriceIncludeTax,
+            discountType: order.discountType,
+            discountValue:
+              order.discountType === 'nominal'
+                ? Math.max(
+                    0,
+                    Number(order.discountValue || 0) -
+                      priorLines.reduce((sum, line) => sum + Number(line.discountAmount || 0), 0)
+                  )
+                : order.discountValue,
+            freightAmount: 0,
+          },
+          site
+        )
+      : { items: [] };
+    const basisById = new Map(openPriced.items.map((item) => [String(item._id), item]));
+    const locked = priced.items.map((item) => {
+      const balance = ledger.balances.get(String(item._id));
+      item.freightAccruedAmount = round(balance.accrued, precision);
+      item.freightBilledAmount = round(balance.billed, precision);
+      return round(Math.max(balance.accrued, balance.billed), precision);
     });
-    freightShares({ items: priced.items }, order.freightAmount, await common.getPrecision(site)).forEach(
-      ({ item, amount }) => {
-        if (item) item.freightAmount = amount;
-      }
+    const hasGoods = priced.items.some((item) => !item.billOnly && item.kind !== 'SERVICE');
+    const floor = round(
+      hasGoods
+        ? locked.reduce((sum, value) => sum + value, 0)
+        : ledger.bills.reduce(
+            (sum, bill) =>
+              sum +
+              (bill.shipping || [])
+                .filter((row) => String(row.poId) === String(order._id))
+                .reduce((value, row) => value + row.amount, 0),
+            0
+          ),
+      precision
     );
+    const future = priced.items.map((item) => {
+      if (item.billOnly || item.kind === 'SERVICE') return 0;
+      const basis = basisById.get(String(item._id)) || item;
+      const consumed = order.withReceipt === false ? Number(item.billedQty || 0) : Number(item.receivedQty || 0);
+      return basis.quantity > 0
+        ? (Math.max(0, item.quantity - consumed) * Math.max(0, basis.amount - basis.discountAmount)) / basis.quantity
+        : 0;
+    });
+    const left = round(priced.freightAmount - floor, precision);
+    if (left < 0)
+      throw new ApiError(
+        httpStatus.CONFLICT,
+        'Total ongkir baru di bawah alokasi aktif yang sudah dibukukan; perlu keputusan koreksi akun/tanggal dan faktur'
+      );
+    if (
+      hasGoods &&
+      left > 0 &&
+      !future.some((value) => value > 0) &&
+      Number(priced.freightAmount) !== Number(order.freightAmount)
+    )
+      throw new ApiError(
+        httpStatus.CONFLICT,
+        'Seluruh barang sudah diterima; perubahan ongkir memerlukan keputusan penyesuaian perolehan/Belum Ditagih'
+      );
+    const shares = future.some((value) => value > 0)
+      ? allocate(left, future, precision)
+      : priced.items.map((item, index) => Math.max(0, Number(order.items[index].freightAmount || 0) - locked[index]));
+    priced.items.forEach((item, index) => {
+      item.freightAmount = round(locked[index] + shares[index], precision);
+    });
+    // A new revision prices only remaining quantities. Historical invoice DPP/taxes stay immutable.
+    const revisedIds = new Set(basisById.keys());
+    const before = { amount: 0, discount: 0, tax: 0 };
+    priced.items.forEach((item) => {
+      if (!revisedIds.has(String(item._id))) {
+        const original = originalItems.get(String(item._id));
+        if (
+          original.priceRevision > 0 ||
+          (repriceOpen && priorLines.some((line) => String(line.purchaseOrderItem) === String(item._id)))
+        ) {
+          before.amount += item.amount - original.amount;
+          before.discount += item.discountAmount - original.discountAmount;
+          before.tax += item.taxAmount - original.taxAmount;
+          ['amount', 'discountAmount', 'taxAmount', 'taxDetails'].forEach((field) => {
+            item[field] = original[field];
+          });
+        }
+        return;
+      }
+      const old = order.items.id(item._id);
+      const prior = ledger.bills
+        .flatMap((bill) => bill.items || [])
+        .filter((line) => String(line.purchaseOrderItem) === String(item._id));
+      const basis = basisById.get(String(item._id));
+      item.priceRevision = Number(old.priceRevision || 0) + 1;
+      item.billingBasis = {
+        quantity: basis.quantity,
+        amount: basis.amount,
+        discountAmount: basis.discountAmount,
+        taxDetails: basis.taxDetails,
+        schedule: { retentionAmount: 0 },
+      };
+      before.amount += item.amount;
+      before.discount += item.discountAmount;
+      before.tax += item.taxAmount;
+      item.amount = round(item.billingBasis.amount + prior.reduce((sum, line) => sum + line.amount, 0), precision);
+      item.discountAmount = round(
+        item.billingBasis.discountAmount + prior.reduce((sum, line) => sum + Number(line.discountAmount || 0), 0),
+        precision
+      );
+      item.taxDetails = item.billingBasis.taxDetails.map((tax) => ({
+        ...tax,
+        dppAmount: round(
+          tax.dppAmount +
+            prior.reduce(
+              (sum, line) =>
+                sum +
+                (line.taxDetails || [])
+                  .filter((detail) => String(detail.tax) === String(tax.tax) && detail.impact === tax.impact)
+                  .reduce((value, detail) => value + Number(detail.dppAmount || 0), 0),
+              0
+            ),
+          precision
+        ),
+        amount: round(
+          tax.amount +
+            prior.reduce(
+              (sum, line) =>
+                sum +
+                (line.taxDetails || [])
+                  .filter((detail) => String(detail.tax) === String(tax.tax) && detail.impact === tax.impact)
+                  .reduce((value, detail) => value + detail.amount, 0),
+              0
+            ),
+          precision
+        ),
+      }));
+      item.taxAmount = round(
+        item.taxDetails.reduce((sum, tax) => sum + tax.amount, 0),
+        precision
+      );
+      before.amount -= item.amount;
+      before.discount -= item.discountAmount;
+      before.tax -= item.taxAmount;
+    });
+    priced.subtotal = round(priced.subtotal - before.amount, precision);
+    priced.discountAmount = round(priced.discountAmount - before.discount, precision);
+    priced.taxAmount = round(priced.taxAmount - before.tax, precision);
+    priced.total = round(priced.total - before.amount + before.discount - before.tax, precision);
+    priced.finalAmount = round(priced.total - (priced.withholdingAmount || 0), precision);
   }
   order.items = priced.items;
   const retentionPercent =
@@ -342,6 +630,7 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
     order.items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),
     precision
   );
+  if (change.newShippingStops !== undefined) order.shippingStops = change.newShippingStops;
   const journal = await priceAdjustmentJournal(change, order, site, actor, session, previousAccrualByItem);
   if (journal) change.journalTransaction = journal._id;
   order.updatedBy = actorIdOf(actor);

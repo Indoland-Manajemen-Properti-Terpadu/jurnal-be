@@ -72,7 +72,7 @@ const reorderNote = Joi.string().trim().max(2000).allow('');
 const approvalStage = Joi.number().integer().min(0).required();
 const priceChangeItems = Joi.array()
   .items(Joi.object({ purchaseOrderItem: id.required(), newUnitPrice: Joi.number().min(0).required() }))
-  .min(1)
+  .min(0)
   .required();
 
 module.exports = {
@@ -96,7 +96,9 @@ module.exports = {
   createPriceChange: {
     ...idParam,
     body: Joi.object({
-      items: priceChangeItems,
+      items: priceChangeItems.optional().default([]),
+      freightAmount: Joi.number().min(0),
+      shippingStops: Joi.number().integer().min(1).max(24),
       reason: Joi.string().trim().max(2000).required(),
       vendorInvoiceNumber: Joi.string().trim().max(100).allow(''),
       vendorInvoiceTotal: Joi.number().min(0),

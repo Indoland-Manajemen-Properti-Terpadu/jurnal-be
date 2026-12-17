@@ -1,0 +1,18 @@
+{
+  "result": "PASS",
+  "stage": "LOCAL ONLY; no push/deploy/shared updates",
+  "utc": "2026-12-17T06:28:09.237031+00:00",
+  "environment": "ccarenv_b64_Y2NhcmVudl82YjA3ZTJjNjZhNzA4MTkxYWU0ZDU3OWJhMjY2NjJiOA",
+  "base": "8a0d57aac444a8d0ddc0741458a67d20d3775e7a",
+  "branch": "codex/pro159-freight-10566",
+  "node": "v26.0.0",
+  "unitSuites": 59,
+  "unitTests": 486,
+  "permissionRoutes": 502,
+  "httpScenarios": 28,
+  "httpEntryPoint": "src/app: JWT/RBAC/Joi/controller/service; supertest HTTP; MongoMemoryReplSet 127.0.0.1 disposable",
+  "changedLintExitCode": 0,
+  "fullLintBaselineErrors": 80,
+  "fullLintChangedErrors": 0,
+  "limitations": "See docs/PRO-159-10566.md; no frontend/browser, live/shared books, real uploads or full bank/payment workflow."
+}
