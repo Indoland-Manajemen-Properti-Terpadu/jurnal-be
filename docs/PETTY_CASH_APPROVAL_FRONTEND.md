@@ -74,6 +74,9 @@ Arti field:
 - `canDecide`: apakah user yang login boleh approve/reject dokumen ini sekarang. **Gunakan ini untuk menampilkan tombol Approve/Reject.**
 
 Catatan `canDecide`:
+- Flag memperhitungkan pembuat/pengaju, petugas pemeriksa, dan penyetuju tingkat sebelumnya sesuai jenis dokumen. Tanpa `fund.singleUserOverride`, pelaku yang wajib terpisah mendapat `false`, sama dengan penolakan API saat approve.
+- `singleUserOverride: true` adalah pengecualian pemisahan tugas yang sengaja diaktifkan admin per dana. Pengguna tetap harus memegang role pada tingkat yang sedang menunggu; penggunaannya dicatat sebagai `SOD_OVERRIDE`. Jangan memblokir pengaju secara mutlak di FE bila flag dari detail mengizinkan. Untuk melarang persetujuan sendiri, nonaktifkan opsi ini pada dana.
+- `canVerify` kasbon khusus tahap Finance (`CUSTODIAN_VERIFIED`). Tombol verifikasi custodian pada `SETTLEMENT_SUBMITTED` mengikuti pemegang dana dan hak `JP-PC-CST:update`, bukan `canVerify`.
 - Ada di response **detail** keempat dokumen, dan di **daftar kasbon**.
 - Pada daftar opname, reimbursement, dan voucher `canDecide` tidak dihitung. Untuk tombol di daftar, ambil dari detail, atau tampilkan hanya label dari `pendingApprovers`.
 - Field tanggal dan alasan penolakan memakai field penolakan yang sudah ada di tiap dokumen (`rejectedAt`, `rejectedBy`, alasan). Field `approvedBy/approvedAt` tetap ada (diisi dari level terakhir).

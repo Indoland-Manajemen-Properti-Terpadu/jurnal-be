@@ -10,6 +10,7 @@ const { AccountMapping } = require('../setting/setting.model');
 const { User } = require('../../models/user.model');
 const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
 const engine = require('../approval/approval.engine');
+const approvalPolicy = require('./pettyCash.approvalPolicy');
 const approvalService = require('../approval/approval.service');
 const { PettyCashFund } = require('./pettyCashFund.model');
 const { PettyCashCashBook } = require('./pettyCashCashBook.model');
@@ -775,12 +776,13 @@ const recordRejection = (doc, reason, ctx, phase) => {
 };
 
 /** Whether the user can approve or reject the document now (for the buttons of the frontend). */
-const canDecide = (doc, actor, phase) => !!actor && engine.canDecide(phaseOf(doc, phase), actor, ENGINE_OPTIONS);
+const canDecide = (doc, actor, phase, excluded = []) =>
+  approvalPolicy.canDecide(phaseOf(doc, phase), actor, doc.fund, excluded);
 
 /** The JSON of a document with `canDecide` for the user (and `canVerify` for the verification phase of an advance). */
-const withApprovalView = (doc, actor, extra = {}) => ({
+const withApprovalView = (doc, actor, extra = {}, excluded = []) => ({
   ...doc.toJSON(),
-  canDecide: canDecide(doc, actor),
+  canDecide: canDecide(doc, actor, undefined, excluded),
   ...extra,
 });
 
@@ -840,7 +842,7 @@ const USER_SELECT = 'name email';
 const ACCOUNT_SELECT = 'accountNumber name';
 const populateUser = (path) => ({ path, select: USER_SELECT, options: { autopopulate: false } });
 const populateAccount = (path) => ({ path, select: ACCOUNT_SELECT, options: { autopopulate: false } });
-const populateFund = { path: 'fund', select: 'code name custodian', options: { autopopulate: false } };
+const populateFund = { path: 'fund', select: 'code name custodian singleUserOverride', options: { autopopulate: false } };
 
 /** Pagination options from a query (`page`, `limit`, `sortBy`). */
 const pageOptions = (query, defaultSort = 'createdAt:desc') => ({
