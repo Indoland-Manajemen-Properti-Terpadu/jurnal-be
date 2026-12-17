@@ -1,0 +1,143 @@
+{
+  "info": {
+    "name": "PRO-146 QA follow-up",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "QA checks maintained with All Features, including a negative create request that must be rejected before writes. Set base_url, token and fixture IDs. These requests have not been run against a live backend in this change."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": ""
+    },
+    {
+      "key": "pettyCashReimbursementId",
+      "value": ""
+    },
+    {
+      "key": "pettyCashAdvanceId",
+      "value": ""
+    },
+    {
+      "key": "pettyCashCountId",
+      "value": ""
+    },
+    {
+      "key": "pettyCashExpectedCanDecide",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "PRO-146 · Create Fund — Reject Same Funding Account",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('same account returns a validation error', () => pm.response.to.have.status(400));",
+              "pm.test('clear account validation', () => { const r = pm.response.json(); pm.expect(r.message).to.include('berbeda'); pm.expect(r.data.errorCode).to.eql('INVALID_BANK_ACCOUNT'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/petty-cash/funds",
+        "description": "Negative case only; no fund or journal should be written. Use valid same-site actor/custodian/account fixture IDs. Expected 400 INVALID_BANK_ACCOUNT with a message explaining that source and petty cash accounts must differ. This check has not been executed live in this change.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pro146-same-account-{{$guid}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"code\": \"QA-SAME-{{$timestamp}}\",\n  \"name\": \"QA same-account validation\",\n  \"accountId\": \"{{pettyCashAccountId}}\",\n  \"custodianId\": \"{{pettyCashCustodianId}}\",\n  \"pagu\": 500000,\n  \"fundingBankAccountId\": \"{{pettyCashAccountId}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Reimbursement Detail — Approval & Journals",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('approval contract', () => { const d = pm.response.json().data; pm.expect(d).to.have.property('canDecide'); pm.expect(d).to.have.property('pendingApprovers'); });",
+              "const expected = pm.variables.get('pettyCashExpectedCanDecide');",
+              "if (expected === 'true' || expected === 'false') pm.test('fixture approval policy', () => pm.expect(pm.response.json().data.canDecide).to.eql(expected === 'true'));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/petty-cash/reimbursements/{{pettyCashReimbursementId}}",
+        "description": "PRO-153 — items[].voucher.expenseJournal menandai biaya yang sudah dijurnal sebelum reimbursement. Tampilkan status biaya sudah dijurnal dari field ini; total voucher tetap diganti penuh. Jangan menganggap belum direimburse berarti belum ada jurnal biaya. Untuk jurnal pengisian, tampilkan journals[] dan journal FUNDING seperti sebelumnya.\n\nUntuk SUBMITTED: data.pendingApprovers[0].roles[].name adalah label approver, data.approvalStage indeks angka, data.canDecide menentukan tombol aksi untuk pengguna saat ini. Untuk DISBURSED: tampilkan semua data.journals[] sebagai tautan jurnal; data.journal lama hanya jurnal FUNDING.\n\nPRO-146 QA follow-up: canDecide juga memperhitungkan submittedBy dan penyetuju tingkat sebelumnya ketika fund.singleUserOverride=false. Jika opsi itu true, pemisahan orang memang dilonggarkan dan diaudit sebagai SOD_OVERRIDE; pengguna tetap harus berhak di role tahap aktif. FE jangan menambahkan larangan mutlak pengaju yang mengabaikan konfigurasi ini. Untuk pengujian fixture, set pettyCashExpectedCanDecide=true atau false sesuai aktor dan tahap yang dipilih."
+      }
+    },
+    {
+      "name": "PRO-153 · Advance Detail — Journal Links",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('advance journal fields', () => { const d = pm.response.json().data; pm.expect(d).to.have.property('disbursementJournal'); pm.expect(d.cashSettlementJournals).to.be.an('array'); pm.expect(d).to.have.property('settlementJournal'); });"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/petty-cash/advances/{{pettyCashAdvanceId}}",
+        "description": "PRO-153 — Jurnal advance langsung. Response advance menyertakan advanceAccount (snapshot ID akun), disbursementJournal, cashSettlementJournals[], dan settlementJournal. Jurnal pertanggungjawaban hanya ada setelah approval terakhir Finance untuk nilai positif; data lama boleh belum memiliki jurnal penyerahan.\n\nGunakan fixture QA yang boleh diubah dan token dengan hak sesuai aksi. Payload/auth route tetap; jurnal dan saldo berubah untuk POST. Backend belum diverifikasi live oleh koleksi ini.\n\nPRO-146 QA follow-up: canDecide berlaku pada persetujuan pengajuan dan canVerify khusus verifikasi Finance pada CUSTODIAN_VERIFIED. Keduanya memperhitungkan pemohon, verifikator custodian (Finance), serta penyetuju sebelumnya sesuai singleUserOverride per dana. Jangan memakai canVerify untuk menyembunyikan tombol custodian-verify pada SETTLEMENT_SUBMITTED. Pengecualian singleUserOverride tidak memberi role baru."
+      }
+    },
+    {
+      "name": "Count Detail — Approval & Stale",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json().data;",
+              "pm.test('approval view', () => { pm.expect(data).to.have.property('canDecide'); pm.expect(data).to.have.property('pendingApprovers'); pm.expect(data).to.have.property('isStale'); });"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/petty-cash/counts/{{pettyCashCountId}}",
+        "description": "Detail opname. Respons dibungkus {code,message,data}. data.pendingApprovers adalah array tahap, masing-masing {level,name,mode,roles:[{id,name,approved}]}; data.approvalStage adalah indeks angka, bukan nama approver. data.canDecide hanya true bagi aktor pada tahap persetujuan yang sedang berjalan. data.isStale=true berarti opname sudah usang dan tidak boleh disetujui. Aksi Setujui/Tolak juga membutuhkan permission update menu approval opname.\n\nPRO-146 QA follow-up: tanpa fund.singleUserOverride, canDecide=false untuk pemegang kas, penghitung opname, dan penyetuju tingkat sebelumnya. Dengan override, kelonggaran pemisahan orang memang disengaja dan diaudit; role tahap aktif tetap diperlukan. Opname stale tetap tidak dapat disetujui."
+      }
+    }
+  ]
+}

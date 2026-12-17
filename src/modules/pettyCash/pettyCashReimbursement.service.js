@@ -324,7 +324,7 @@ const getReimbursement = async (reimbursementId, site, actor) => {
     REIMBURSEMENT_POPULATE
   );
   if (!reimbursement) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Reimbursement tidak ditemukan');
-  return actor ? common.withApprovalView(reimbursement, actor) : reimbursement;
+  return actor ? common.withApprovalView(reimbursement, actor, {}, [reimbursement.submittedBy]) : reimbursement;
 };
 
 /**

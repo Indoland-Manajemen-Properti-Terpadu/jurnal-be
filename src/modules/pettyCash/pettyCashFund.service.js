@@ -141,6 +141,13 @@ const populateFundRefs = (query) =>
 const createFund = async (body, ctx) => {
   const { site } = ctx;
   const pagu = calc.round2(body.pagu);
+  if (common.sameId(body.accountId, body.fundingBankAccountId)) {
+    throw fail(
+      httpStatus.BAD_REQUEST,
+      ERROR_CODE.INVALID_BANK_ACCOUNT,
+      'Akun bank sumber harus berbeda dari akun kas kecil'
+    );
+  }
   const fundingDate = body.fundingDate || common.today();
   await assertSiteUser(body.custodianId, site, 'Custodian');
   await common.assertDateAllowed(fundingDate, site);
