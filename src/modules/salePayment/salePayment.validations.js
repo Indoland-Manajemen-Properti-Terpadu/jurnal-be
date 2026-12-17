@@ -58,6 +58,9 @@ module.exports.deleteSalePayment = {
   params: Joi.object().keys({
     paymentId: Joi.string().custom(objectId).required(),
   }),
+  body: Joi.object().keys({
+    reason: Joi.string().trim().min(3).max(500).required(),
+  }),
 };
 
 module.exports.deletePaymentByExternalSaleId = {
