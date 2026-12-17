@@ -255,9 +255,9 @@ describe('goods payment terms', () => {
     ).toBe(true);
   });
 
-  it('rejects milestone and recurring terms that alter physical PO lines', () => {
-    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.progress, appliesTo: 'both' }))).toBe(false);
-    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.recurring, appliesTo: 'both' }))).toBe(false);
+  it('allows receipt-based goods stages without DP or retention', () => {
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.progress, appliesTo: 'both' }))).toBe(true);
+    expect(isGoodsCompatibleTerm(ok({ ...EXAMPLES.recurring, appliesTo: 'both' }))).toBe(true);
     expect(isGoodsCompatibleTerm(ok(EXAMPLES.progressRetention))).toBe(false);
   });
 });

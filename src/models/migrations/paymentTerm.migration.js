@@ -5,6 +5,15 @@ const { PaymentTerm } = require('../../modules/paymentTerm/paymentTerm.model');
 const { Site } = require('../site.model');
 
 const defaultPaymentTerms = [
+  {
+    name: 'Kirim bertahap — bayar per penerimaan',
+    days: 30,
+    appliesTo: 'goods',
+    advanceType: 'none',
+    billingSplit: 'milestone',
+    defaultInstallments: 3,
+    dueBasis: 'receipt_date',
+  },
   { name: 'Cash on Delivery', days: 0 },
   { name: 'Net 30', days: 30 },
   { name: 'Net 15', days: 15 },

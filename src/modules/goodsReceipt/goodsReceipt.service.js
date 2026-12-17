@@ -168,23 +168,6 @@ const valueOf = (po, items, precision) =>
  * to the order amount exactly.
  */
 const postReceipt = async (receipt, po, site, userId, session) => {
-  receipt.items.forEach((line) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
-    poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
-    // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
-    if (isPrepaidPhysicalItem(po, poItem)) {
-      poItem.billedQty = poItem.receivedQty;
-      poItem.clearedQty = poItem.receivedQty;
-      // eslint-disable-next-line no-param-reassign
-      line.billedQty = line.receivedQty;
-    }
-    // the freight of the order line is part of what is owed for the goods it carries
-    const target = proportionalAmount(poItem.amount + (poItem.freightAmount || 0), poItem.quantity, poItem.receivedQty);
-    // eslint-disable-next-line no-param-reassign
-    line.accrualAmount = Math.max(0, round(target - poItem.accruedAmount, 2));
-    poItem.accruedAmount = round(poItem.accruedAmount + line.accrualAmount, 2);
-  });
-
   const accounts = await resolveItemAccounts(
     receipt.items.map((line) => {
       const poItem = po.items.id(line.purchaseOrderItem);
@@ -193,6 +176,27 @@ const postReceipt = async (receipt, po, site, userId, session) => {
     site,
     session
   );
+  receipt.items.forEach((line, index) => {
+    const poItem = po.items.id(line.purchaseOrderItem);
+    poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
+    // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
+    if (isPrepaidPhysicalItem(po, poItem) && !(po.freightSeparate && po.freightAmount > 0)) {
+      poItem.billedQty = poItem.receivedQty;
+      poItem.clearedQty = poItem.receivedQty;
+      // eslint-disable-next-line no-param-reassign
+      line.billedQty = line.receivedQty;
+    }
+    // the freight of the order line is part of what is owed for the goods it carries
+    const target = proportionalAmount(
+      poItem.amount + (po.freightSeparate && !accounts[index].isInventory ? 0 : poItem.freightAmount || 0),
+      poItem.quantity,
+      poItem.receivedQty
+    );
+    // eslint-disable-next-line no-param-reassign
+    line.accrualAmount = Math.max(0, round(target - poItem.accruedAmount, 2));
+    poItem.accruedAmount = round(poItem.accruedAmount + line.accrualAmount, 2);
+  });
+
   const accrued = receipt.items.some((i) => i.accrualAmount > 0);
   const accrualAccount = accrued ? await common.getMappedAccount(site, 'purchase_unbilled_payable') : null;
   const description = `${GR_KIND_LABEL[receipt.kind]} ${receipt.transactionNumber} (hutang belum ditagih)`;
@@ -202,7 +206,7 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   const split = receipt.items.map((line, index) => {
     const poItem = po.items.id(line.purchaseOrderItem);
     const freightPart =
-      poItem.freightAmount > 0
+      poItem.freightAmount > 0 && !(po.freightSeparate && !accounts[index].isInventory)
         ? round((line.accrualAmount * poItem.freightAmount) / (poItem.amount + poItem.freightAmount), 2)
         : 0;
     const expensed = policy === 'expense' && accounts[index].isInventory ? freightPart : 0;
@@ -354,7 +358,10 @@ const createGoodsReceipt = async (data, site, userId, files = []) => {
     if (goodsBlockReason) throw new ApiError(httpStatus.BAD_REQUEST, goodsBlockReason);
     // an order with a down payment is received only after the DP is paid (faktur DP or DP payment request)
     await orderService.assertAdvancePaid(po, site, session);
-    const kind = po.isService ? GR_KIND.SERVICE : GR_KIND.GOODS;
+    const selected = data.items.map((line) => po.items.id(line.purchaseOrderItem)).filter(Boolean);
+    const kinds = new Set(selected.map((item) => item.kind || (po.isService ? 'SERVICE' : 'GOODS')));
+    if (kinds.size > 1) throw new ApiError(httpStatus.BAD_REQUEST, 'Pisahkan FPB barang dan BAPP jasa');
+    const kind = kinds.has('SERVICE') ? GR_KIND.SERVICE : GR_KIND.GOODS;
     common.assertComplete(
       required.receiptErrors({ isService: kind === GR_KIND.SERVICE, ...data, fileCount: files.length }),
       `Lengkapi ${kind === GR_KIND.SERVICE ? 'BAPP' : 'FPB'} terlebih dahulu`
@@ -517,6 +524,14 @@ const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
     common.assertStatus(receipt, [GR_STATUS.REJECTED], 'Hanya BAPP yang ditolak yang bisa diajukan ulang');
     const po = await getOrder(receipt.purchaseOrder, site, session);
     common.assertStatus(po, [...PO_RECEIVABLE_STATUSES, PO_STATUS.WAITING_ADVANCE], 'PO/SPK sudah ditutup atau dibatalkan');
+    if (
+      data.items &&
+      data.items.some((line) => {
+        const item = po.items.id(line.purchaseOrderItem);
+        return item && item.kind === 'GOODS';
+      })
+    )
+      throw new ApiError(httpStatus.BAD_REQUEST, 'BAPP hanya dapat memuat jasa; barang harus melalui FPB');
     if (data.items) receipt.items = buildLines(po, data.items);
     ['transactionDate', 'deliveryNote', 'warehouse', 'memo'].forEach((field) => {
       if (data[field] !== undefined) receipt[field] = data[field];

@@ -188,6 +188,8 @@ const addDays = (date, days) => new Date(new Date(date).getTime() + days * 86400
 const expandOrderLine = (item, snapshot, { startDate = new Date(), precision = 2 } = {}) => {
   const full = [{ ...item, schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1 } }];
   if (!snapshot) return full;
+  // Planned goods stages never duplicate the physical quantity; invoices follow real FPB quantities.
+  if (item.kind === 'GOODS' && snapshot.billingSplit !== BILLING_SPLIT.SINGLE) return full;
 
   const isRecurring = snapshot.billingSplit === BILLING_SPLIT.RECURRING;
   const isMilestone = snapshot.billingSplit === BILLING_SPLIT.MILESTONE;

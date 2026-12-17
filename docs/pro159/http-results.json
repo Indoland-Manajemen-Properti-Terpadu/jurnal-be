@@ -1,0 +1,104 @@
+{
+  "result": "PASS",
+  "reports": [
+    {
+      "test": "quotation HTTP/snapshot",
+      "dpp": 320000,
+      "net": 345866.67,
+      "source": "6b23697b0fa68f450d3525c6"
+    },
+    {
+      "test": "direct invoice due date and mixed FPB/BAPP guards HTTP",
+      "dueDate": "2026-12-31T00:00:00.000Z",
+      "mixedOrder": "6b23697c0fa68f450d3528ba"
+    },
+    {
+      "test": "direct SPK freight fallback GL HTTP",
+      "invoice": 332000,
+      "freightAccount": "purchase_shipping"
+    },
+    {
+      "test": "5 units 2/2/1 once",
+      "order": "6b23697c0fa68f450d352a76",
+      "bills": [
+        "6b23697c0fa68f450d352b85",
+        "6b23697c0fa68f450d352ce1",
+        "6b23697c0fa68f450d352e42"
+      ],
+      "shipping": [
+        320000,
+        0,
+        0
+      ],
+      "accrual": 0,
+      "inventoryGl": 3570000,
+      "stock": 3570000
+    },
+    {
+      "test": "5 units 2/2/1 split",
+      "order": "6b23697d0fa68f450d35305b",
+      "bills": [
+        "6b23697d0fa68f450d353169",
+        "6b23697d0fa68f450d3532c5",
+        "6b23697d0fa68f450d353429"
+      ],
+      "shipping": [
+        106666.67,
+        106666.67,
+        106666.66
+      ],
+      "accrual": 0,
+      "inventoryGl": 3570000,
+      "stock": 3570000
+    },
+    {
+      "test": "5 units 2/2/1 perTerm",
+      "order": "6b23697d0fa68f450d353648",
+      "bills": [
+        "6b23697e0fa68f450d353756",
+        "6b23697e0fa68f450d3538b2",
+        "6b23697e0fa68f450d353a16"
+      ],
+      "shipping": [
+        320000,
+        320000,
+        320000
+      ],
+      "accrual": 0,
+      "inventoryGl": 4210000,
+      "stock": 4210000
+    },
+    {
+      "test": "CBD manual freight after paid DP HTTP",
+      "DP": 3250000,
+      "freightInvoice": 320000
+    },
+    {
+      "test": "legacy HTTP freight clearing",
+      "shippingRows": 0,
+      "accrualCleared": 3570000
+    },
+    {
+      "test": "HTTP last-quantity tax residual",
+      "taxAmount": 25866.67,
+      "sourceTax": 25866.67
+    },
+    {
+      "test": "mixed tax DP/settlement/retention HTTP and exact GL",
+      "DP": 104000,
+      "settlement": 226946.66,
+      "retention": 15720,
+      "PPN": 32266.66,
+      "PPh": 5600
+    },
+    {
+      "test": "mixed tax DP30 retention5 preview HTTP",
+      "order": "6b23697f0fa68f450d354497",
+      "preview": {
+        "dpp": 96000,
+        "gross": 105680,
+        "net": 104000
+      }
+    }
+  ]
+}

@@ -4,6 +4,8 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
+const { priceChangePolicyError } = require('../purchase/purchase.receiptPolicy');
+const { freightShares } = require('../purchase/purchase.freight');
 const { round } = require('../../utils/math');
 const { PurchaseOrder } = require('./purchaseOrder.model');
 const { PurchaseOrderPriceChange } = require('./purchaseOrderPriceChange.model');
@@ -50,6 +52,8 @@ const createPriceChange = async (orderId, data, site, actor) => {
     let result;
     await session.withTransaction(async () => {
       const order = await getOrder(orderId, site, session);
+      const policyError = priceChangePolicyError(order);
+      if (policyError) throw new ApiError(httpStatus.CONFLICT, policyError);
       if (!PO_BILLABLE_STATUSES.includes(order.status)) {
         throw new ApiError(httpStatus.BAD_REQUEST, 'PO/SPK belum bisa ditagih atau sudah dibatalkan');
       }
@@ -249,6 +253,8 @@ const priceAdjustmentJournal = async (change, order, site, actor, session, previ
 };
 
 const applyApprovedPrices = async (change, order, site, actor, session) => {
+  const policyError = priceChangePolicyError(order);
+  if (policyError) throw new ApiError(httpStatus.CONFLICT, policyError);
   const previousAccrualByItem = new Map();
   change.items.forEach((line) => {
     const item = order.items.id(line.purchaseOrderItem);
@@ -271,6 +277,7 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
       items: order.items.map((item) => ({
         ...item.toObject(),
         taxRules: (item.taxDetails || []).map((detail) => ({
+          name: detail.name,
           tax: detail.tax,
           account: detail.account,
           rate: detail.rate,
@@ -288,6 +295,16 @@ const applyApprovedPrices = async (change, order, site, actor, session) => {
     },
     site
   );
+  if (order.freightSeparate) {
+    priced.items.forEach((item) => {
+      item.freightAmount = 0;
+    });
+    freightShares({ items: priced.items }, order.freightAmount, await common.getPrecision(site)).forEach(
+      ({ item, amount }) => {
+        if (item) item.freightAmount = amount;
+      }
+    );
+  }
   order.items = priced.items;
   const retentionPercent =
     order.termSnapshot && order.termSnapshot.hasRetention ? Number(order.termSnapshot.retentionPercent) || 0 : 0;

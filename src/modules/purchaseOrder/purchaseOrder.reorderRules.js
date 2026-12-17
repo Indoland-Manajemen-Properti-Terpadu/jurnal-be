@@ -42,6 +42,7 @@ const reorderItemsOf = (source, choices) => {
     if (!choice || choice.quantity === 0) return [];
     return [
       {
+        kind: item.kind,
         reorderSourceItem: item._id,
         previousUnitPrice: item.unitPrice,
         requestItem: item.requestItem,
@@ -57,6 +58,7 @@ const reorderItemsOf = (source, choices) => {
         taxRules: (item.taxDetails || []).map((detail) => ({
           tax: idOf(detail.tax),
           account: idOf(detail.account),
+          name: detail.name,
           rate: detail.rate,
           dppNumerator: detail.dppNumerator,
           dppDenominator: detail.dppDenominator,

@@ -116,9 +116,14 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     const taxDetails = line.taxRules.map((rule) => {
       const dppNumerator = Number(rule.dppNumerator) || 1;
       const dppDenominator = Number(rule.dppDenominator) || 1;
-      const dppAmount = round(((line.amount - shares[index]) * dppNumerator) / dppDenominator, precision);
+      const retained = rule.impact === 'deduct' ? Number(line.item.retentionAmount) || 0 : 0;
+      const dppAmount = round(
+        (Math.max(0, line.amount - shares[index] - retained) * dppNumerator) / dppDenominator,
+        precision
+      );
       const impact = rule.impact === 'deduct' ? 'deduct' : 'add';
       return {
+        name: rule.name || '',
         tax: rule.tax || null,
         account: rule.account || null,
         rate: Number(rule.rate) || 0,
@@ -146,10 +151,7 @@ const calculatePurchaseTotals = (data, precision = 2) => {
   });
   taxAmount = round(taxAmount, precision);
 
-  const freightAmount = round(
-    freightShares.reduce((sum, f) => sum + f, 0),
-    precision
-  );
+  const freightAmount = round(freight, precision);
   const total = round(subtotal - discountAmount + taxAmount + freightAmount, precision);
   if (total < 0) throw new Error('Total pembelian tidak boleh negatif setelah pajak');
   // retention (retensi): held back from what is paid now and released later, with its own PPh then. The PPh of this
@@ -166,6 +168,12 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     amountOf(withholdingType, withholdingValue, withholdingBase, precision),
     round(total - retentionAmount, precision)
   );
+  const deductedTax = calculatedItems.reduce(
+    (sum, item) =>
+      sum + item.taxDetails.filter((tax) => tax.impact === 'deduct').reduce((value, tax) => value - tax.amount, 0),
+    0
+  );
+  const grossTotal = round(total + deductedTax, precision);
   const finalAmount = round(total - retentionAmount - withholdingAmount, precision);
 
   return {
@@ -178,6 +186,7 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     retentionAmount,
     withholdingAmount,
     finalAmount,
+    grossTotal,
   };
 };
 

@@ -265,7 +265,13 @@ const optionAppliesTo = (appliesTo) => {
 };
 
 /** Goods keep their physical quantity on one PO line, including when a partial advance is paid separately. */
-const isGoodsCompatibleTerm = (term) => !term || !term.billingSplit || term.billingSplit === BILLING_SPLIT.SINGLE;
+const isGoodsCompatibleTerm = (term) =>
+  !term ||
+  !term.billingSplit ||
+  term.billingSplit === BILLING_SPLIT.SINGLE ||
+  ([BILLING_SPLIT.MILESTONE, BILLING_SPLIT.RECURRING].includes(term.billingSplit) &&
+    (!term.advanceType || term.advanceType === ADVANCE_TYPE.NONE) &&
+    !term.hasRetention);
 
 /**
  * Mongo filter for the terms a sales document can use: one bill, no advance, no retention. A sale has no instalment
