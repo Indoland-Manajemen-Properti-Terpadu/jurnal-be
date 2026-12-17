@@ -47,6 +47,7 @@ const buildBillHtml = ({
   const money = L.moneyOf(precision);
   const minus = (value) => `-${money(value)}`;
   const items = bill.items || [];
+  const isExpense = bill.type === 'biaya';
   const dpp = (bill.subtotal || 0) - (bill.discountAmount || 0);
   // what the vendor is owed after returns and the advance or credit applied to it
   const billed = (bill.finalAmount || 0) - (bill.returnedAmount || 0) - (bill.creditAppliedAmount || 0);
@@ -62,11 +63,23 @@ const buildBillHtml = ({
   const lines = items
     .map((item, index) => {
       const source = docNumbers[String(item.goodsReceipt || item.purchaseOrder || '')];
+      const taxLabels = isExpense
+        ? [
+            ...(item.taxAmount > 0 ? [`${(item.tax && item.tax.name) || 'PPN'} +${money(item.taxAmount)}`] : []),
+            ...(item.expenseWithholdingAmount > 0
+              ? [
+                  `${(item.expenseWithholdingTax && item.expenseWithholdingTax.name) || 'Pajak tambahan'} -${money(
+                    item.expenseWithholdingAmount
+                  )}`,
+                ]
+              : []),
+          ]
+        : [];
       return `<tr>
         <td class="no">${index + 1}</td>
         <td><div class="name">${escapeHtml(item.description || (item.product && item.product.name) || '-')}</div>${
         source ? `<div class="spec">${escapeHtml(source)}</div>` : ''
-      }</td>
+      }${taxLabels.length ? `<div class="spec">${taxLabels.map(escapeHtml).join(' · ')}</div>` : ''}</td>
         <td class="r">${escapeHtml(qty(item.quantity))}</td>
         <td class="nowrap">${escapeHtml((item.unit && item.unit.name) || '-')}</td>
         <td class="r">${escapeHtml(money(item.unitPrice))}</td>
@@ -75,6 +88,32 @@ const buildBillHtml = ({
     })
     .join('');
 
+  const expenseTaxTotals = isExpense
+    ? items.reduce((rows, item) => {
+        const add = (name, effect, amount) => {
+          if (!(amount > 0)) return;
+          const current = rows.find((row) => row.name === name && row.effect === effect);
+          if (current) current.amount += amount;
+          else rows.push({ name, effect, amount });
+        };
+        add((item.tax && item.tax.name) || 'PPN', 'add', item.taxAmount || 0);
+        add(
+          (item.expenseWithholdingTax && item.expenseWithholdingTax.name) || 'Pajak tambahan',
+          'deduct',
+          item.expenseWithholdingAmount || 0
+        );
+        return rows;
+      }, [])
+    : [];
+  let taxTotalRows = [];
+  if (expenseTaxTotals.length) {
+    taxTotalRows = expenseTaxTotals.map((tax) => [
+      tax.name,
+      tax.effect === 'deduct' ? minus(tax.amount) : money(tax.amount),
+    ]);
+  } else if (bill.taxAmount > 0) {
+    taxTotalRows = [[taxLabelOf(taxRates), money(bill.taxAmount)]];
+  }
   const totals = [
     ...(bill.discountAmount > 0
       ? [
@@ -83,9 +122,11 @@ const buildBillHtml = ({
         ]
       : []),
     ['DPP', money(dpp)],
-    ...(bill.taxAmount > 0 ? [[taxLabelOf(taxRates), money(bill.taxAmount)]] : []),
+    ...taxTotalRows,
     ...(bill.freightAmount > 0 ? [['Ongkos kirim', money(bill.freightAmount)]] : []),
-    ...(bill.withholdingAmount > 0 ? [['PPh dipotong', minus(bill.withholdingAmount)]] : []),
+    ...(bill.withholdingAmount > 0 && !expenseTaxTotals.some((tax) => tax.effect === 'deduct')
+      ? [['PPh dipotong', minus(bill.withholdingAmount)]]
+      : []),
     ...(bill.returnedAmount > 0 ? [['Potongan retur', minus(bill.returnedAmount)]] : []),
     ...(bill.creditAppliedAmount > 0 ? [['Potongan uang muka / kredit', minus(bill.creditAppliedAmount)]] : []),
     ['Nilai tagihan', money(billed)],
@@ -107,7 +148,7 @@ const buildBillHtml = ({
   ${L.watermark(L.inactiveWatermark(bill.status))}
   ${L.head({
     company,
-    title: 'FAKTUR PEMBELIAN',
+    title: isExpense ? 'BIAYA' : 'FAKTUR PEMBELIAN',
     number: bill.transactionNumber,
     status: display && { label: display.label, tone: toneOf(display.status) },
   })}

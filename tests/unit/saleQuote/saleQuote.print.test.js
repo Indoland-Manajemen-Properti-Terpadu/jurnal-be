@@ -59,4 +59,28 @@ describe('buildQuoteDocument', () => {
   test('has no notes when terms and message are empty', () => {
     expect(buildQuoteDocument({ ...quote, terms: '', message: '' }, 2).memo).toBe('');
   });
+
+  test('prints per-line tax corrections and the net quote amount', () => {
+    const taxed = {
+      ...quote,
+      items: [
+        {
+          ...quote.items[0],
+          taxBreakdown: [
+            { name: 'PPN 11%', effect: 'add', amount: 110 },
+            { name: 'PPh 23', effect: 'deduct', amount: 25 },
+          ],
+        },
+      ],
+      taxBreakdown: [
+        { name: 'PPN 11%', effect: 'add', amount: 110 },
+        { name: 'PPh 23', effect: 'deduct', amount: 25 },
+      ],
+      finalAmount: 1085,
+    };
+    const doc = buildQuoteDocument(taxed, 2);
+    expect(doc.rows[0][1]).toContain('PPN 11%, PPh 23');
+    expect(totalOf(doc, 'PPh 23')).toBe('-25,00');
+    expect(totalOf(doc, 'Total')).toBe('1.085,00');
+  });
 });

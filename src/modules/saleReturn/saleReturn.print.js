@@ -45,12 +45,20 @@ const buildReturnDocument = (ret, status, precision) => {
       (item.product && item.product.name) || item.description || '-',
       String(item.quantity),
       money(item.amount - item.discountAmount),
-      money(item.taxAmount),
+      (item.taxBreakdown || []).length
+        ? item.taxBreakdown
+            .map((detail) => `${detail.name} ${detail.effect === 'deduct' ? '-' : '+'}${money(detail.amount)}`)
+            .join(', ')
+        : money(item.taxAmount),
     ]),
     totals: [
       ['Subtotal', money(ret.net)],
-      ['Pajak', money(ret.taxAmount)],
-      ...(ret.withholdingAmount > 0 ? [['PPh dipotong', money(-ret.withholdingAmount)]] : []),
+      ...((ret.taxBreakdown || []).length
+        ? ret.taxBreakdown.map((detail) => [detail.name, money(detail.effect === 'deduct' ? -detail.amount : detail.amount)])
+        : [
+            ['Pajak', money(ret.taxAmount)],
+            ...(ret.withholdingAmount > 0 ? [['PPh dipotong', money(-ret.withholdingAmount)]] : []),
+          ]),
       ['Total retur', money(ret.finalAmount)],
       ['Potong tagihan faktur', money(ret.appliedToInvoice)],
       ['Kredit pelanggan', money(ret.finalAmount - ret.appliedToInvoice)],

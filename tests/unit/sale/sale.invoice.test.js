@@ -37,4 +37,25 @@ describe('generateInvoiceHtml', () => {
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
   });
+
+  test('shows additive and deductible taxes on the line and in the invoice total', () => {
+    const taxBreakdown = [
+      { tax: 'vat', name: 'PPN 11%', effect: 'add', amount: 110 },
+      { tax: 'withholding', name: 'PPh 23', effect: 'deduct', amount: 25 },
+    ];
+    const html = generateInvoiceHtml(
+      makeSale({
+        items: [{ product: { name: 'Listrik' }, quantity: 1, unitPrice: 1000, amount: 1000, taxBreakdown }],
+        taxBreakdown,
+        taxAmount: 110,
+        withholdingAmount: 25,
+        finalAmount: 1085,
+      })
+    );
+
+    expect(html).toContain('PPN 11% · PPh 23');
+    expect(html).toContain('PPN 11%</span><b>+ Rp 110');
+    expect(html).toContain('PPh 23</span><b>− Rp 25');
+    expect(html).toContain('Total Akhir</span><span class="amt">Rp 1.085');
+  });
 });

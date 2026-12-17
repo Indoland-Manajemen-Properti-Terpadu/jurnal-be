@@ -59,17 +59,23 @@ const buildOrderDocument = (order, precision) => {
     ],
     rows: order.items.map((item, index) => [
       String(index + 1),
-      (item.product && item.product.name) || item.description || '-',
+      `${(item.product && item.product.name) || item.description || '-'}${
+        (item.taxBreakdown || []).length ? ` · ${item.taxBreakdown.map((tax) => tax.name).join(', ')}` : ''
+      }`,
       String(item.quantity),
       money(item.unitPrice),
-      money(item.taxAmount),
+      (item.taxBreakdown || []).length
+        ? item.taxBreakdown.map((tax) => `${tax.effect === 'deduct' ? '-' : '+'}${money(tax.amount)}`).join(', ')
+        : money(item.taxAmount),
       money(item.amount),
     ]),
     totals: [
       ['Subtotal', money(order.subtotal)],
       ['Diskon', money(order.discountAmount)],
-      ['Pajak', money(order.taxAmount)],
-      ['Total', money(order.total)],
+      ...((order.taxBreakdown || []).length
+        ? order.taxBreakdown.map((tax) => [tax.name, money(tax.effect === 'deduct' ? -tax.amount : tax.amount)])
+        : [['Pajak', money(order.taxAmount)]]),
+      ['Total', money(order.finalAmount ?? order.total)],
     ],
     // the internal memo is not for the customer: only the terms and the message printed on the order
     memo: [order.terms && `Syarat: ${order.terms}`, order.message].filter(Boolean).join(' | '),
@@ -94,7 +100,8 @@ const buildOrderPdfHtml = (order, precision) => {
         productName && item.description && item.description !== productName
           ? `<div class="item-description">${escapeHtml(item.description)}</div>`
           : '';
-      const lineTotal = (item.amount || 0) - (item.discountAmount || 0) + (item.taxAmount || 0);
+      const lineTotal =
+        (item.amount || 0) - (item.discountAmount || 0) + (item.taxAmount || 0) - (item.withholdingAmount || 0);
       return `<tr>
         <td class="index">${index + 1}</td>
         <td>${escapeHtml(description)}${lineDescription}</td>
@@ -105,10 +112,11 @@ const buildOrderPdfHtml = (order, precision) => {
     })
     .join('');
   const paymentTerm = order.paymentTerm?.name || '-';
-  const optionalTotals = [
-    order.discountAmount > 0 ? ['Diskon', order.discountAmount] : null,
-    order.taxAmount > 0 ? ['Pajak', order.taxAmount] : null,
-  ]
+  const taxTotals = (order.taxBreakdown || []).length
+    ? order.taxBreakdown.map((tax) => [tax.name, tax.effect === 'deduct' ? -tax.amount : tax.amount])
+    : [];
+  if (taxTotals.length === 0 && order.taxAmount > 0) taxTotals.push(['Pajak', order.taxAmount]);
+  const optionalTotals = [order.discountAmount > 0 ? ['Diskon', order.discountAmount] : null, ...taxTotals]
     .filter(Boolean)
     .map(
       ([label, amount]) =>
@@ -196,7 +204,7 @@ const buildOrderPdfHtml = (order, precision) => {
       </div>
       <div class="number-block">
         <div class="order-number">${escapeHtml(order.transactionNumber)}</div>
-        <div class="amount">Nilai pesanan ${escapeHtml(money(order.total))}</div>
+        <div class="amount">Nilai pesanan ${escapeHtml(money(order.finalAmount ?? order.total))}</div>
       </div>
     </header>
     <main>
@@ -227,7 +235,9 @@ const buildOrderPdfHtml = (order, precision) => {
         <tr><td>Subtotal</td><td class="number nowrap">${escapeHtml(money(order.subtotal))}</td></tr>
         ${optionalTotals}
       </tbody></table>
-      <div class="grand-total"><span>Total pesanan</span><span>${escapeHtml(money(order.total))}</span></div>
+      <div class="grand-total"><span>Total pesanan</span><span>${escapeHtml(
+        money(order.finalAmount ?? order.total)
+      )}</span></div>
     </main>
   </body>
 </html>`;

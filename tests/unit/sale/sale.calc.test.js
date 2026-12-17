@@ -1,5 +1,25 @@
 const { allocate, computeSaleTotals, buildSaleItemJournalLines } = require('../../../src/modules/sale/sale.calc');
 
+test('prices additive and deductible taxes on each sale line', () => {
+  const result = computeSaleTotals({
+    items: [{
+      quantity: 1,
+      unitPrice: 10000,
+      taxes: [
+        { id: 'ppn', name: 'PPN 11%', rate: 0.11, effect: 'add' },
+        { id: 'pph', name: 'PPh 23', rate: 0.02, effect: 'deduct' },
+      ],
+    }],
+  });
+  expect(result.items[0].taxBreakdown).toEqual([
+    { tax: 'ppn', name: 'PPN 11%', rate: 0.11, effect: 'add', amount: 1100 },
+    { tax: 'pph', name: 'PPh 23', rate: 0.02, effect: 'deduct', amount: 200 },
+  ]);
+  expect(result.finalAmount).toBe(10900);
+  expect(result.taxAmount).toBe(1100);
+  expect(result.withholdingAmount).toBe(200);
+});
+
 const sum = (list, key) => Math.round(list.reduce((acc, i) => acc + i[key], 0) * 100) / 100;
 
 describe('allocate', () => {
@@ -117,6 +137,31 @@ describe('computeSaleTotals', () => {
 });
 
 describe('buildSaleItemJournalLines', () => {
+  test('debits a deductible tax account and credits an additive tax account', () => {
+    const lines = buildSaleItemJournalLines({
+      item: {
+        amount: 10000,
+        taxAmount: 1100,
+        withholdingAmount: 200,
+        taxBreakdown: [
+          { tax: 'ppn', name: 'PPN 11%', effect: 'add', amount: 1100 },
+          { tax: 'pph', name: 'PPh 23', effect: 'deduct', amount: 200 },
+        ],
+      },
+      accounts: {
+        receivable: 'AR',
+        revenue: 'REV',
+        lineTaxes: new Map([['ppn', 'PPN_KELUARAN'], ['pph', 'PPH_DIBAYAR_DIMUKA']]),
+      },
+      label: 'Sale X',
+    });
+    expect(lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ account: 'AR', debit: 10900 }),
+      expect.objectContaining({ account: 'PPH_DIBAYAR_DIMUKA', debit: 200 }),
+      expect.objectContaining({ account: 'REV', credit: 10000 }),
+      expect.objectContaining({ account: 'PPN_KELUARAN', credit: 1100 }),
+    ]));
+  });
   const accounts = { receivable: 'AR', revenue: 'REV', tax: 'TAX', discount: 'DISC', withholding: 'WH' };
 
   test('posts discount and withholding and balances', () => {

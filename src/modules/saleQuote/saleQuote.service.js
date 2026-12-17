@@ -136,13 +136,14 @@ const getSaleQuotes = async (site, query = {}) => {
   const narrowing = [];
   if (query.tab) narrowing.push(tabFilter(query.tab));
   if (query.status) narrowing.push(statusFilter(query.status));
+  if (query.actionable) narrowing.push({ status: 'ACCEPTED', order: null });
   const filter = narrowing.length > 0 ? { $and: [base, ...narrowing] } : base;
 
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
   const [page, allMatching, precision] = await Promise.all([
     SaleQuote.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
-    SaleQuote.find(base, 'status validUntil total').lean(),
+    SaleQuote.find(base, 'status validUntil total finalAmount').lean(),
     settingService.getDecimalPrecision(site),
   ]);
   return {

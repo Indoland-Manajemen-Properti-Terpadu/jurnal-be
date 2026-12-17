@@ -49,6 +49,7 @@ const { computeSaleTotals, buildSaleItemJournalLines } = require('./sale.calc');
 const { itemsMissingAccounts, missingAccountsMessage } = require('./sale.accounts');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { forbiddenTaxAccountMessage } = require('../tax/tax.rules');
+const { rateSaleItems } = require('./sale.taxes');
 const {
   SALE_DISPLAY_STATUS,
   SALE_FILTER_ONLY_STATUS,
@@ -85,14 +86,18 @@ const calculateSaleTotals = async (data, siteId) => {
   const generalSetting = await settingService.getGeneralSetting(siteId);
   const precision = generalSetting.decimalPrecision ?? 2;
 
+  const configured = await rateSaleItems(items, siteId);
+  if (configured && configured.some((item) => item.taxes?.some((tax) => tax.effect === 'deduct')) && withholdingValue > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pajak pemotong sudah dipilih per baris; hapus potongan PPh di level faktur');
+  }
   const rated = [];
-  for (const item of items) {
+  for (const item of configured || items) {
     let taxRate = 0;
-    if (item.tax) {
+    if (item.tax && !Array.isArray(item.taxes)) {
       const tax = await Tax.findById(item.tax);
       if (tax) taxRate = tax.rate / 100;
     }
-    rated.push({ quantity: Number(item.quantity), unitPrice: Number(item.unitPrice), taxRate });
+    rated.push({ quantity: Number(item.quantity), unitPrice: Number(item.unitPrice), taxRate, ...(Array.isArray(item.taxes) && { taxes: item.taxes }) });
   }
 
   // Discount, PPN and withholding follow the order documented in sale.calc.js (PPN on the DPP after discount)
@@ -121,6 +126,7 @@ const calculateSaleTotals = async (data, siteId) => {
     discountAmount: result.discountAmount,
     total: result.total,
     withholdingAmount: result.withholdingAmount,
+    taxBreakdown: result.taxBreakdown,
     finalAmount: result.finalAmount,
     remainingAmount: result.finalAmount,
     adjustedAmount: typeof data.adjustedAmount === 'number' ? data.adjustedAmount : 0,
@@ -313,6 +319,52 @@ const resolveSaleTaxAccounts = async (items, siteId) => {
   return result;
 };
 
+/** Resolve each configured line tax to its own sales account; legacy lines keep the old mapping. */
+const resolveSaleLineTaxAccounts = async (items, siteId) => {
+  const details = items.flatMap((item) => item.taxBreakdown || []);
+  const ids = [...new Set(details.filter((detail) => detail.amount > 0).map((detail) => String(idOf(detail.tax))))];
+  if (ids.length === 0) return new Map();
+  const taxes = await Tax.find({ _id: { $in: ids }, site: siteId })
+    .setOptions({ autopopulate: false })
+    .populate({
+      path: 'salesAccount',
+      select: 'name accountNumber category',
+      options: { autopopulate: false },
+      populate: { path: 'category', select: 'categoryID', options: { autopopulate: false } },
+    });
+  const byId = new Map(taxes.map((tax) => [String(tax._id), tax]));
+  const result = new Map();
+  for (const detail of details) {
+    const key = String(idOf(detail.tax));
+    if (detail.amount > 0 && !result.has(key)) {
+      const tax = byId.get(key);
+      if (!tax) throw new ApiError(httpStatus.BAD_REQUEST, `Pajak ${detail.name || key} tidak ditemukan`);
+      const account = tax.salesAccount;
+      if (account && forbiddenTaxAccountMessage([account])) {
+        throw new ApiError(httpStatus.BAD_REQUEST, `Akun penjualan pajak "${tax.name}" tidak boleh dipakai untuk pajak`);
+      }
+      const mappingKey = detail.effect === 'deduct' ? 'sales_withholding_receivable' : 'sales_tax_payable';
+      const fallback = account ? null : await settingService.getAccountMappingByKey(siteId, mappingKey);
+      const accountId = idOf(account || fallback?.account);
+      if (!accountId) {
+        throw new ApiError(httpStatus.BAD_REQUEST, `Akun penjualan pajak "${tax.name}" belum diatur`);
+      }
+      result.set(key, accountId);
+    }
+  }
+  await assertPostableAccounts([...result.values()]);
+  return result;
+};
+
+const legacyWithholdingAmount = (sale) =>
+  Math.max(
+    0,
+    (sale.withholdingAmount || 0) -
+      sale.items.flatMap((item) => item.taxBreakdown || [])
+        .filter((detail) => detail.effect === 'deduct')
+        .reduce((total, detail) => total + detail.amount, 0)
+  );
+
 /**
  * Post the auto journals (AR / sales / tax) of a sale, one per item, and link them to the items.
  * With `isAtomic` a failing journal aborts the caller's transaction; otherwise it is logged and skipped.
@@ -337,8 +389,13 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
   const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
   // Throws before any journal is posted when the sale has a discount / withholding / tax but no valid account for it
-  const extraAccounts = await resolveDiscountWithholdingAccounts(sale, sale.site);
-  const taxAccounts = await resolveSaleTaxAccounts(sale.items, sale.site);
+  const extraAccounts = await resolveDiscountWithholdingAccounts(
+    { ...(typeof sale.toObject === 'function' ? sale.toObject() : sale), withholdingAmount: legacyWithholdingAmount(sale) }, sale.site
+  );
+  const taxAccounts = await resolveSaleTaxAccounts(
+    sale.items.filter((item) => !(item.taxBreakdown || []).length), sale.site
+  );
+  const lineTaxes = await resolveSaleLineTaxAccounts(sale.items, sale.site);
   await assertItemAccounts(sale.items, sale.site);
 
   let isSaleUpdated = false;
@@ -374,6 +431,7 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
               tax: taxAccountId,
               discount: extraAccounts.discount,
               withholding: extraAccounts.withholding,
+              lineTaxes,
             },
             label: `Sale ${sale.transactionNumber} - ${productName}`,
           });
@@ -506,10 +564,11 @@ const createSale = async (data, performedBy = null) => {
   // A sent sale posts its journals right away, so fail before saving when the discount / withholding account is missing
   if (saleData.status !== SALE_STATUS.DRAFT) {
     await resolveDiscountWithholdingAccounts(
-      { ...calculated, withholdingAccount: saleData.withholdingAccount },
+      { ...calculated, withholdingAmount: legacyWithholdingAmount(calculated), withholdingAccount: saleData.withholdingAccount },
       saleData.site
     );
-    await resolveSaleTaxAccounts(calculated.items, saleData.site);
+    await resolveSaleTaxAccounts(calculated.items.filter((item) => !(item.taxBreakdown || []).length), saleData.site);
+    await resolveSaleLineTaxAccounts(calculated.items, saleData.site);
     await assertItemAccounts(calculated.items, saleData.site);
   }
 
@@ -2099,6 +2158,8 @@ const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
 module.exports = {
   resolveDiscountWithholdingAccounts,
   resolveSaleTaxAccounts,
+  resolveSaleLineTaxAccounts,
+  legacyWithholdingAmount,
   exportSalesByCustomer,
   getReceivableSummary,
   getStatusCounts,

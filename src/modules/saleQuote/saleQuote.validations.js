@@ -13,6 +13,7 @@ const quoteItem = Joi.object().keys({
   quantity: Joi.number().min(0.01).required(),
   unitPrice: Joi.number().min(0).required(),
   tax: Joi.string().custom(objectId).allow('', null),
+  taxes: Joi.array().items(Joi.string().custom(objectId)).unique(),
 });
 
 const fields = {
@@ -73,6 +74,7 @@ module.exports.getSaleQuotes = {
     // EXPIRED is a SENT quote past its validity (see saleQuote.logic.js)
     status: Joi.string().valid(...Object.values(QUOTE_STATUS), 'EXPIRED'),
     tab: Joi.string().valid('running', 'accepted', 'finished'),
+    actionable: Joi.boolean(),
     customer: Joi.string().custom(objectId),
     startDate: Joi.date(),
     endDate: Joi.date(),

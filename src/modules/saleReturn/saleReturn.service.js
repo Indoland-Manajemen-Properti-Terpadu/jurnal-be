@@ -182,6 +182,7 @@ const getSaleReturns = async (site, query = {}) => {
   const narrowing = [];
   if (query.tab) narrowing.push(tabFilter(query.tab));
   if (query.status) narrowing.push({ status: query.status });
+  if (query.actionable) narrowing.push({ $or: [{ status: RETURN_STATUS.DRAFT }, { creditRemaining: { $gt: 0 } }] });
   const filter = narrowing.length > 0 ? { $and: [base, ...narrowing] } : base;
 
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
@@ -271,15 +272,18 @@ const buildReturnJournal = async ({ doc, sale, fields, credit, site, precision }
   const extra = await saleService.resolveDiscountWithholdingAccounts(
     {
       discountAmount: fields.discountAmount,
-      withholdingAmount: fields.withholdingAmount,
+      withholdingAmount: saleService.legacyWithholdingAmount(fields),
       withholdingAccount: sale.withholdingAccount,
     },
     site
   );
   const taxAccounts = await saleService.resolveSaleTaxAccounts(
-    fields.items.map((line) => ({ tax: sale.items.id(line.saleItem).tax, taxAmount: line.taxAmount })),
+    fields.items
+      .filter((line) => !(line.taxBreakdown || []).length)
+      .map((line) => ({ tax: sale.items.id(line.saleItem).tax, taxAmount: line.taxAmount })),
     site
   );
+  const lineTaxes = await saleService.resolveSaleLineTaxAccounts(fields.items, site);
 
   const description = `Retur penjualan ${doc.transactionNumber} (faktur ${sale.transactionNumber})`;
   const lines = [];
@@ -307,6 +311,7 @@ const buildReturnJournal = async ({ doc, sale, fields, credit, site, precision }
           tax: line.taxAmount > 0 ? taxAccounts.get(taxId) : null,
           discount: extra.discount,
           withholding: extra.withholding,
+          lineTaxes,
         },
         label: `Retur ${doc.transactionNumber}`,
       });
