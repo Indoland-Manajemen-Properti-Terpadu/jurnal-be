@@ -9,7 +9,7 @@ const { PettyCashUserRestriction } = require('./pettyCashSupport.model');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const common = require('./pettyCash.common');
 const calc = require('./pettyCash.calc');
-const { cashSettlementLines } = require('./pettyCashAdvance.accounting');
+const { cashSettlementLines, legacyAdvanceBalance } = require('./pettyCashAdvance.accounting');
 const attachmentService = require('./pettyCashAttachment.service');
 const evidence = require('./pettyCashEvidence.service');
 const {
@@ -28,6 +28,7 @@ const {
 } = require('./pettyCash.constant');
 
 const { fail } = common;
+const approvalPolicy = require('./pettyCash.approvalPolicy');
 
 const ADVANCE_POPULATE = [
   common.populateFund,
@@ -37,6 +38,9 @@ const ADVANCE_POPULATE = [
   common.populateUser('custodianVerifiedBy'),
   common.populateUser('financeVerifiedBy'),
   common.populateAccount('settlement.lines.expenseAccount'),
+  common.populateAccount('advanceAccount'),
+  { path: 'disbursementJournal', select: 'transactionNumber', options: { autopopulate: false } },
+  { path: 'settlementJournal', select: 'transactionNumber', options: { autopopulate: false } },
   { path: 'voucher', select: 'voucherNumber status', options: { autopopulate: false } },
 ];
 
@@ -51,6 +55,11 @@ const toView = (advance, attachments, actor) => {
   const json = advance.toJSON();
   return {
     ...json,
+    canDisburse:
+      advance.status === ADVANCE_STATUS.APPROVED && approvalPolicy.canCheckAdvance(advance.fund, actor, advance.requester),
+    canCustodianVerify:
+      advance.status === ADVANCE_STATUS.SETTLEMENT_SUBMITTED &&
+      approvalPolicy.canCheckAdvance(advance.fund, actor, advance.requester),
     canDecide:
       advance.status === ADVANCE_STATUS.PENDING_APPROVAL && common.canDecide(advance, actor, undefined, [advance.requester]),
     canVerify:
@@ -144,6 +153,13 @@ const createAdvance = async (body, ctx) => {
     const txCtx = { ...ctx, session };
     const fund = await common.lockFund(body.fundId, site, session);
     common.assertFundActive(fund);
+    if (!approvalPolicy.canRequestAdvance(fund, actor)) {
+      throw fail(
+        httpStatus.BAD_REQUEST,
+        ERROR_CODE.SOD_VIOLATION,
+        'Pemegang kas tidak dapat mengajukan kasbon dari dana sendiri saat pemisahan tugas aktif. Pilih dana lain.'
+      );
+    }
     await common.assertNotBlocked(site, actor.id, session);
     const amount = calc.round2(body.amount);
     if (fund.advanceMaxAmount !== null && amount > fund.advanceMaxAmount) {
@@ -881,7 +897,43 @@ const overrideOverdue = (userId, { until, reason }, ctx) =>
     ctx
   );
 
+/**
+ * Post the outstanding balance of an open legacy advance, once, without moving physical cash again.
+ * Used only by the explicit dry-run/apply repair script, never during startup or normal reads.
+ */
+const backfillLegacyAdvance = async (advanceId, body, ctx) =>
+  withLockedAdvance(advanceId, ctx, async (advance, fund, txCtx) => {
+    const amount = legacyAdvanceBalance(advance);
+    if (amount === null) return { id: String(advance._id), posted: false };
+    await common.assertDateAllowed(body.date, fund.site);
+    const advanceAccount = await common.mappedAccount(fund.site, 'petty_cash_advance', txCtx.session);
+    await common.assertAdvanceAccount(advanceAccount, fund.site, txCtx.session);
+    const journal = await common.postJournal(
+      {
+        site: fund.site,
+        date: body.date,
+        notes: `Jurnal susulan saldo kasbon ${advance.advanceNumber}: ${body.reason}`,
+        sourceType: JOURNAL_SOURCE.ADVANCE_DISBURSEMENT,
+        sourceId: advance._id,
+        lines: [
+          { account: advanceAccount, debit: amount },
+          { account: fund.account, credit: amount },
+        ],
+      },
+      txCtx
+    );
+    advance.advanceAccount = advanceAccount;
+    advance.disbursementJournal = journal._id;
+    await advance.save({ session: txCtx.session });
+    await auditAdvance(advance, 'LEGACY_GL_BACKFILL', txCtx, {
+      reason: body.reason,
+      after: { amount, journal: journal._id, date: body.date },
+    });
+    return { id: String(advance._id), posted: true, amount, journal: String(journal._id) };
+  });
+
 module.exports = {
+  backfillLegacyAdvance,
   isOverdue,
   getAdvance,
   getAdvances,
