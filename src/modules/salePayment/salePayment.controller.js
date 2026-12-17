@@ -65,7 +65,7 @@ module.exports.getSalePaymentJournal = catchAsync(async (req, res) => {
 
 module.exports.deleteSalePayment = catchAsync(async (req, res) => {
   const performedBy = req.user?.isApiToken ? API_ACTOR : req.user?.id;
-  await salePaymentService.deleteSalePayment(req.params.paymentId, req.site.id, performedBy);
+  await salePaymentService.deleteSalePayment(req.params.paymentId, req.site.id, performedBy, req.body.reason);
   return ApiResponse.success(res, httpStatus.OK, 'Sale payment deleted successfully');
 });
 

@@ -43,7 +43,7 @@ module.exports.createSale = {
       tags: Joi.array().items(Joi.string().custom(objectId)).default([]),
       customerRefNumber: Joi.string().trim().allow('', null),
       paymentTerm: Joi.string().custom(objectId).allow('', null),
-      dueDate: Joi.date().required(),
+      dueDate: Joi.date().min(Joi.ref('transactionDate')).required(),
       isPriceIncludeTax: Joi.boolean().default(false),
       items: Joi.array().items(saleItemSchema).min(1).required(),
       discountType: Joi.string().valid('percentage', 'nominal').allow(null),

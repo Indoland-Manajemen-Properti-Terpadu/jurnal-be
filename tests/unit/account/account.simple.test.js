@@ -5,7 +5,12 @@ describe('simple account lookup validation', () => {
   test('accepts receivable for the product sales receivable field and defaults to postable accounts', () => {
     const { error, value } = getSimpleAccounts.query.validate({ type: 'receivable' });
     expect(error).toBeUndefined();
-    expect(value).toEqual({ type: 'receivable', includeHeadAccount: false, includePettyCashAccount: false });
+    expect(value).toEqual({
+      type: 'receivable',
+      excludeClearingAccounts: false,
+      includeHeadAccount: false,
+      includePettyCashAccount: false,
+    });
     expect(PRODUCT_ACCOUNT_RULES.receivable).toMatchObject({
       field: 'sellingInfo.accountReceivable',
       categories: ['AR'],
@@ -31,5 +36,11 @@ describe('simple account lookup validation', () => {
   test('allows an unfiltered lookup and rejects unknown account types', () => {
     expect(getSimpleAccounts.query.validate({}).error).toBeUndefined();
     expect(getSimpleAccounts.query.validate({ type: 'unknown' }).error).toBeDefined();
+  });
+
+  test('accepts filtering clearing accounts for customer receipt forms', () => {
+    const { error, value } = getSimpleAccounts.query.validate({ isBankAndCash: true, excludeClearingAccounts: true });
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({ isBankAndCash: true, excludeClearingAccounts: true });
   });
 });
