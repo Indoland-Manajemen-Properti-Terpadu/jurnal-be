@@ -57,6 +57,7 @@ const { loadSupersededOpeningBalance, postingFilter } = require('../journal/jour
 const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
+const { pettyCashAccountFilter, isClearingAccount } = require('./account.simple');
 const { CashFlowConfig } = require('../cashFlow/cashFlow.model');
 const { resolveMappings, idOf: cashFlowAccountIdOf } = require('../cashFlow/cashFlow.mapping');
 const { createTemplateWorkbook, SHEET_NAME, MAX_IMPORT_ROWS } = require('./account.importTemplate');
@@ -1713,8 +1714,8 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
 };
 
 /**
- * Accounts as a flat lookup list (dropdowns). Head accounts and the accounts of an open petty cash fund are left out
- * by default: the first cannot be posted to, the second only moves through the petty cash module.
+ * Accounts as a flat lookup list (dropdowns). Head accounts and petty cash accounts are left out by default: the
+ * first cannot be posted to, the second only moves through the petty cash module.
  * @param {ObjectId} siteId
  * @param {Object} [options]
  * @param {'debit'|'credit'|'sales'|'purchase'|'inventory'|'receivable'|'tax_sales'|'tax_purchase'} [options.type]
@@ -1764,9 +1765,7 @@ module.exports.getSimpleAccounts = async (
   }
   if (!includePettyCashAccount) {
     const funds = await PettyCashFund.find({ site: siteId, status: { $ne: FUND_STATUS.CLOSED } }, { account: 1 }).lean();
-    if (funds.length > 0) {
-      query._id = { $nin: funds.map((fund) => fund.account) };
-    }
+    Object.assign(query, pettyCashAccountFilter({ fundAccountIds: funds.map((fund) => fund.account) }));
   }
 
   const accounts = await Account.find(query)
@@ -1781,7 +1780,7 @@ module.exports.getSimpleAccounts = async (
     const mappings = resolveMappings(accounts, saved?.entries);
     visibleAccounts = accounts.filter((account) => {
       const role = mappings.get(cashFlowAccountIdOf(account))?.role;
-      return role !== 'clearing' && role !== 'transit';
+      return !isClearingAccount(account, role);
     });
   }
 
