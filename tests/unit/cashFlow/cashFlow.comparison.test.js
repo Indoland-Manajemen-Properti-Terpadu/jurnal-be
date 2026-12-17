@@ -211,6 +211,16 @@ test('seeded vendor, rent, deposit and accrual codes are distinguished from the 
   expect(defaultMapping(acc('stock', 'BLN', '8-10001', 'Penyesuaian Persediaan')).outflow).not.toBe('interestPaid');
 });
 
+test('default cash flow roles identify clearing and transit accounts for receipt lookup filtering', () => {
+  expect(defaultMapping(acc('clearing', 'KB', '1-10005', 'Akun Kliring')).role).toBe('clearing');
+  expect(defaultMapping(acc('transit', 'KB', '1-10099', 'Ayat Silang Bank')).role).toBe('transit');
+  expect(
+    resolveMappings([acc('transit', 'KB', '1-10099', 'Ayat Silang Bank')], [{ account: 'transit', role: 'regular' }]).get(
+      'transit'
+    ).role
+  ).toBe('regular');
+});
+
 test('indirect subtotals separate adjustments, working capital, tax and paid interest', () => {
   const result = report(demo, { method: 'indirect' });
   expect(result.operating).toMatchObject({ beforeWorkingCapital: -3600000, generated: -2490000 });

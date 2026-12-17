@@ -1,5 +1,5 @@
 const Joi = require('joi');
-const { createSalePayment } = require('../../../src/modules/salePayment/salePayment.validations');
+const { createSalePayment, deleteSalePayment } = require('../../../src/modules/salePayment/salePayment.validations');
 
 describe('createSalePayment items', () => {
   const base = { sale: 's1', paymentDate: '2026-11-10', amount: 100 };
@@ -27,5 +27,16 @@ describe('createSalePayment items', () => {
     expect(error).toBeUndefined();
     expect(value.autoAllocate).toBe(true);
     expect(Joi.compile(createSalePayment.body).validate(base).value.autoAllocate).toBe(false);
+  });
+});
+
+describe('deleteSalePayment', () => {
+  const params = { paymentId: '507f1f77bcf86cd799439011' };
+
+  test('requires a meaningful reason for removing a payment', () => {
+    expect(deleteSalePayment.body.validate({}).error).toBeDefined();
+    expect(deleteSalePayment.body.validate({ reason: 'no' }).error).toBeDefined();
+    expect(deleteSalePayment.body.validate({ reason: 'Pembayaran keliru' }).error).toBeUndefined();
+    expect(deleteSalePayment.params.validate(params).error).toBeUndefined();
   });
 });

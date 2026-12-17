@@ -616,9 +616,16 @@ module.exports.createJournalTransaction = async (data, session = null, performed
  * @param {Boolean} [options.allowOpeningBalanceReset] - internal account reset/republish only; requires caller's session
  * @param {Boolean} [options.bypassSourceBlock] - set only by the module that owns the journal (purchase),
  *   which voids it together with its own document; the journal menu never sets it
+ * @param {String} [options.reason] - included in the reversal notes when a payment is cancelled
  */
 module.exports.voidJournalTransaction = async (journalId, performedBy = null, options = {}) => {
-  const { session = null, bypassSourceBlock = false, reversalDate = null, allowOpeningBalanceReset = false } = options;
+  const {
+    session = null,
+    bypassSourceBlock = false,
+    reversalDate = null,
+    allowOpeningBalanceReset = false,
+    reason = null,
+  } = options;
   try {
     const journal = await JournalTransaction.findOne({ _id: journalId }).session(session);
     if (!journal) {
@@ -681,7 +688,7 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
       transactionType: journal.transactionType,
       ...(isOpeningBalanceJournal(journal) ? { sourceType: 'OPENING_BALANCE' } : {}),
       transactionDetail: reversalDetails,
-      notes: `Pembalik jurnal #${journal.transactionNumber}`,
+      notes: `Pembalik jurnal #${journal.transactionNumber}${reason ? `. Alasan: ${reason}` : ''}`,
       site: journal.site._id || journal.site,
       isOpeningBalance: false,
     };

@@ -35,6 +35,7 @@ module.exports.getSimpleAccounts = catchAsync(async (req, res) => {
   const accounts = await accountService.getSimpleAccounts(siteId, {
     type: req.query.type || undefined,
     isBankAndCash: req.query.isBankAndCash,
+    excludeClearingAccounts: req.query.excludeClearingAccounts,
     includePettyCashAccount: req.query.includePettyCashAccount,
     includeHeadAccount: req.query.includeHeadAccount,
   });

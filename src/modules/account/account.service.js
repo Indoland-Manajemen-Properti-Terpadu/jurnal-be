@@ -57,6 +57,8 @@ const { loadSupersededOpeningBalance, postingFilter } = require('../journal/jour
 const { applyLinesToAmount } = require('../journal/journal.balance');
 const { PettyCashFund } = require('../pettyCash/pettyCashFund.model');
 const { FUND_STATUS } = require('../pettyCash/pettyCash.constant');
+const { CashFlowConfig } = require('../cashFlow/cashFlow.model');
+const { resolveMappings, idOf: cashFlowAccountIdOf } = require('../cashFlow/cashFlow.mapping');
 const { createTemplateWorkbook, SHEET_NAME, MAX_IMPORT_ROWS } = require('./account.importTemplate');
 
 const { JournalTransactionDetail } = journal.modelDetail;
@@ -1720,13 +1722,14 @@ module.exports.getAccountsFilteredByMappingCategory = async (siteId, category) =
  *   sales / purchase / inventory / receivable: categories a product account may use;
  *   tax_sales / tax_purchase: accounts a tax may use, the usual ones first with `isSuggested: true`
  * @param {boolean} [options.isBankAndCash]
+ * @param {boolean} [options.excludeClearingAccounts] also excludes internal transit accounts
  * @param {boolean} [options.includePettyCashAccount]
  * @param {boolean} [options.includeHeadAccount]
  * @returns {Promise<Array<Object>>}
  */
 module.exports.getSimpleAccounts = async (
   siteId,
-  { type, isBankAndCash, includePettyCashAccount = false, includeHeadAccount = false } = {}
+  { type, isBankAndCash, includePettyCashAccount = false, includeHeadAccount = false, excludeClearingAccounts = false } = {}
 ) => {
   const query = { site: new mongoose.Types.ObjectId(siteId), isArchived: { $ne: true } };
 
@@ -1772,8 +1775,18 @@ module.exports.getSimpleAccounts = async (
     .sort({ accountNumber: 1 })
     .lean();
 
+  let visibleAccounts = accounts;
+  if (excludeClearingAccounts) {
+    const saved = await CashFlowConfig.findOne({ site: siteId }).lean();
+    const mappings = resolveMappings(accounts, saved?.entries);
+    visibleAccounts = accounts.filter((account) => {
+      const role = mappings.get(cashFlowAccountIdOf(account))?.role;
+      return role !== 'clearing' && role !== 'transit';
+    });
+  }
+
   if (isTaxType) {
-    const rows = accounts.map((account) => ({
+    const rows = visibleAccounts.map((account) => ({
       id: account._id.toString(),
       name: account.name,
       accountNumber: account.accountNumber,
@@ -1790,7 +1803,7 @@ module.exports.getSimpleAccounts = async (
   }
 
   return (
-    accounts
+    visibleAccounts
       .map((account) => ({
         id: account._id.toString(),
         name: account.name,
