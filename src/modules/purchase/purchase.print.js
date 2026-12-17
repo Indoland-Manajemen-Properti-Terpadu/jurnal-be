@@ -501,6 +501,7 @@ const printPurchaseBill = async (billId, site) => {
 const printPurchasePayment = async (paymentId, site) => {
   const payment = await PurchasePayment.findOne({ _id: paymentId, site });
   if (!payment) throw new ApiError(httpStatus.NOT_FOUND, 'Payment voucher tidak ditemukan');
+  const saleReturns = await refsOf('SaleReturn', payment.items.map((item) => item.saleReturn), site);
   const billIds = payment.items.filter((i) => i.bill).map((i) => i.bill);
   const bills = await PurchaseBill.find({ _id: { $in: billIds }, site })
     .setOptions({ autopopulate: false })
@@ -527,11 +528,14 @@ const printPurchasePayment = async (paymentId, site) => {
     const bill = item.bill && billOf.get(String(item.bill));
     const order = item.purchaseOrder && orderOf.get(String(item.purchaseOrder));
     const stage = bill ? sourceStageOfBill(bill, orderOf) : null;
+    const ret = item.saleReturn && pick(saleReturns, item.saleReturn);
     return {
-      description: bill
+      description: ret
+        ? 'Refund kredit pelanggan'
+        : bill
         ? `${stage === 'ADVANCE' ? 'Pembayaran faktur DP' : 'Pembayaran faktur'} ${bill.transactionNumber}`
         : `Uang muka ${order ? order.transactionNumber : ''}`,
-      vendorInvoiceNumber: bill ? bill.vendorInvoiceNumber || '-' : '-',
+      vendorInvoiceNumber: ret ? ret.transactionNumber : bill ? bill.vendorInvoiceNumber || '-' : '-',
       dueDate: bill && bill.dueDate,
       amount: item.amount,
     };
@@ -578,7 +582,9 @@ const printPurchasePayment = async (paymentId, site) => {
     vendor,
     rows,
     destinationAccount,
-    vendorBankAccounts: vendor.bankAccounts || [],
+    vendorBankAccounts: payment.recipientBank && payment.recipientBank.accountNumber
+      ? [payment.recipientBank]
+      : vendor.bankAccounts || [],
     signatures,
     journalRef,
     proofFiles: fileNames(payment.attachments),

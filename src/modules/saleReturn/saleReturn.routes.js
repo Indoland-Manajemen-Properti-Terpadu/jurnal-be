@@ -26,12 +26,18 @@ router
 
 router.get('/:returnId/print', ...read, validate(validation.getSaleReturn), controller.printSaleReturn);
 
+const decide = [auth(), menuAccess(MENU.SALES_RETURN_APPROVAL, ACCESS_METHOD.UPDATE)];
+router.post('/:returnId/submit', ...update, validate(validation.postSaleReturn), controller.postSaleReturn);
+router.post('/:returnId/approve', ...decide, validate(validation.approveSaleReturn), controller.approveSaleReturn);
+router.post('/:returnId/reject', ...decide, validate(validation.rejectSaleReturn), controller.rejectSaleReturn);
+// Legacy /post now submits for approval; it never bypasses the configured plan.
 // posting makes the journal and changes the invoice: the accounting period is checked in the service
 router.post('/:returnId/post', ...update, validate(validation.postSaleReturn), controller.postSaleReturn);
 // voiding reverses the journal of a posted return: delete-level, like voiding a quote or an invoice
 router.post('/:returnId/void', ...remove, validate(validation.voidSaleReturn), controller.voidSaleReturn);
 // paying the credit back in cash makes a journal (update-level, like posting); undoing it reverses that journal
-router.post('/:returnId/refund', ...update, validate(validation.refundSaleReturn), controller.refundSaleReturn);
+router.post('/:returnId/refund', ...update, validate(validation.getSaleReturn), controller.refundSaleReturn);
+router.post('/:returnId/refund-requests', ...update, validate(validation.requestSaleReturnRefund), controller.requestSaleReturnRefund);
 router.post('/:returnId/refund/void', ...remove, validate(validation.unrefundSaleReturn), controller.unrefundSaleReturn);
 // using credit on another invoice makes a journal (update-level); undoing it reverses that journal (delete-level)
 router.post('/:returnId/apply', ...update, validate(validation.applyReturnCredit), controller.applyReturnCredit);

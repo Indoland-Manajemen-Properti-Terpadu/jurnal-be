@@ -1,7 +1,10 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
+const ApiError = require('../../utils/ApiError');
 const service = require('./saleReturn.service');
+const refundRequestService = require('./saleReturn.refundRequest');
+const paymentRequestService = require('../purchasePayment/paymentRequest.service');
 
 module.exports.createSaleReturn = catchAsync(async (req, res) => {
   const doc = await service.createSaleReturn(req.body, req.site.id, req.user.id);
@@ -9,12 +12,12 @@ module.exports.createSaleReturn = catchAsync(async (req, res) => {
 });
 
 module.exports.getSaleReturns = catchAsync(async (req, res) => {
-  const result = await service.getSaleReturns(req.site.id, req.query);
+  const result = await service.getSaleReturns(req.site.id, req.query, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Daftar retur penjualan berhasil diambil', result);
 });
 
 module.exports.getSaleReturn = catchAsync(async (req, res) => {
-  const doc = await service.getSaleReturnDetail(req.params.returnId, req.site.id);
+  const doc = await service.getSaleReturnDetail(req.params.returnId, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Detail retur penjualan berhasil diambil', doc);
 });
 
@@ -25,7 +28,7 @@ module.exports.updateSaleReturn = catchAsync(async (req, res) => {
 
 module.exports.postSaleReturn = catchAsync(async (req, res) => {
   const doc = await service.postSaleReturn(req.params.returnId, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Retur penjualan berhasil diterbitkan dan dijurnal', doc);
+  return ApiResponse.success(res, httpStatus.OK, 'Retur penjualan diajukan untuk persetujuan', doc);
 });
 
 module.exports.voidSaleReturn = catchAsync(async (req, res) => {
@@ -33,9 +36,18 @@ module.exports.voidSaleReturn = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Retur penjualan berhasil dibatalkan', doc);
 });
 
-module.exports.refundSaleReturn = catchAsync(async (req, res) => {
-  const doc = await service.refundSaleReturn(req.params.returnId, req.body, req.site.id, req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Dana retur berhasil dikembalikan', doc);
+module.exports.refundSaleReturn = catchAsync(async () => {
+  throw new ApiError(httpStatus.GONE, 'Gunakan pengajuan refund melalui Payment Request');
+});
+
+module.exports.requestSaleReturnRefund = catchAsync(async (req, res) => {
+  const doc = await refundRequestService.requestSaleReturnRefund(req.params.returnId, req.body, req.site.id, req.user);
+  return ApiResponse.success(
+    res,
+    httpStatus.CREATED,
+    'Refund diajukan melalui Payment Request',
+    await paymentRequestService.toView(doc, req.user, req.site.id)
+  );
 });
 
 module.exports.unrefundSaleReturn = catchAsync(async (req, res) => {
@@ -66,4 +78,19 @@ module.exports.printSaleReturn = catchAsync(async (req, res) => {
     'Content-Length': buffer.length,
   });
   return res.send(buffer);
+});
+
+module.exports.approveSaleReturn = catchAsync(async (req, res) => {
+  const doc = await service.approveSaleReturn(
+    req.params.returnId,
+    req.body.note,
+    req.site.id,
+    req.user,
+    req.body.approvalStage
+  );
+  return ApiResponse.success(res, httpStatus.OK, 'Persetujuan retur tersimpan', doc);
+});
+module.exports.rejectSaleReturn = catchAsync(async (req, res) => {
+  const doc = await service.rejectSaleReturn(req.params.returnId, req.body.reason, req.site.id, req.user);
+  return ApiResponse.success(res, httpStatus.OK, 'Retur ditolak', doc);
 });

@@ -98,6 +98,8 @@ const calculateReturn = (sale, lines, precision = 2) => {
  * @param {number} [precision=2]
  * @returns {{applied: number, credit: number}}
  */
+const canUseCustomerCredit = (sale) => (sale.paidAmount || 0) > 0;
+
 const splitSettlement = ({ finalAmount, remaining, settlement }, precision = 2) => {
   const applied =
     settlement === SETTLEMENT.REDUCE_INVOICE ? round(Math.min(finalAmount, Math.max(remaining, 0)), precision) : 0;
@@ -111,14 +113,16 @@ const splitSettlement = ({ finalAmount, remaining, settlement }, precision = 2) 
 const getDisplayStatus = (ret) => {
   if (ret.status === RETURN_STATUS.VOID) return 'VOID';
   if (ret.status === RETURN_STATUS.DRAFT) return 'DRAFT';
-  return ret.creditRemaining > 0 ? 'ISSUED' : 'COMPLETED';
+  if (ret.status === RETURN_STATUS.PENDING_APPROVAL) return 'PENDING_APPROVAL';
+  if (ret.status === RETURN_STATUS.REJECTED) return 'REJECTED';
+  return ret.creditRemaining > 0 || ret.refundHeld > 0 ? 'ISSUED' : 'COMPLETED';
 };
 
 const ALLOWED_FROM = {
-  [RETURN_ACTION.UPDATE]: [RETURN_STATUS.DRAFT],
-  [RETURN_ACTION.POST]: [RETURN_STATUS.DRAFT],
+  [RETURN_ACTION.UPDATE]: [RETURN_STATUS.DRAFT, RETURN_STATUS.REJECTED],
+  [RETURN_ACTION.POST]: [RETURN_STATUS.PENDING_APPROVAL],
   [RETURN_ACTION.VOID]: [RETURN_STATUS.POSTED],
-  [RETURN_ACTION.DELETE]: [RETURN_STATUS.DRAFT],
+  [RETURN_ACTION.DELETE]: [RETURN_STATUS.DRAFT, RETURN_STATUS.REJECTED],
   [RETURN_ACTION.REFUND]: [RETURN_STATUS.POSTED],
   [RETURN_ACTION.UNREFUND]: [RETURN_STATUS.POSTED],
 };
@@ -131,7 +135,7 @@ const assertTransition = (ret, action) => {
   if (!ALLOWED_FROM[action].includes(ret.status)) {
     throw fail('INVALID_STATUS', `Retur berstatus ${ret.status} dan tidak bisa diproses`);
   }
-  if (action === RETURN_ACTION.VOID && ret.status === RETURN_STATUS.POSTED && ret.creditUsed > 0) {
+  if (action === RETURN_ACTION.VOID && ret.status === RETURN_STATUS.POSTED && (ret.creditUsed > 0 || ret.refundHeld > 0)) {
     throw fail(
       'CREDIT_USED',
       'Kredit retur sudah dipakai atau dikembalikan. Batalkan pemakaian kredit atau pengembalian dananya terlebih dahulu'
@@ -150,10 +154,14 @@ const tabFilter = (tab) => {
   switch (tab) {
     case 'draft':
       return { status: RETURN_STATUS.DRAFT };
+    case 'pending':
+      return { status: RETURN_STATUS.PENDING_APPROVAL };
+    case 'rejected':
+      return { status: RETURN_STATUS.REJECTED };
     case 'issued':
-      return { status: RETURN_STATUS.POSTED, creditRemaining: { $gt: 0 } };
+      return { status: RETURN_STATUS.POSTED, $or: [{ creditRemaining: { $gt: 0 } }, { refundHeld: { $gt: 0 } }] };
     case 'completed':
-      return { status: RETURN_STATUS.POSTED, creditRemaining: { $not: { $gt: 0 } } };
+      return { status: RETURN_STATUS.POSTED, creditRemaining: { $not: { $gt: 0 } }, refundHeld: { $not: { $gt: 0 } } };
     case 'cancelled':
       return { status: RETURN_STATUS.VOID };
     default:
@@ -172,13 +180,17 @@ const summarize = (rows, now = new Date()) => {
   const thisMonth = { amount: 0, count: 0 };
   const credit = { amount: 0, count: 0 };
   const waiting = { amount: 0, count: 0 };
-  const counts = { draft: 0, issued: 0, completed: 0, cancelled: 0 };
+  const counts = { draft: 0, pending: 0, rejected: 0, issued: 0, completed: 0, cancelled: 0 };
   rows.forEach((row) => {
     const status = getDisplayStatus(row);
     if (status === 'DRAFT') {
       counts.draft += 1;
+    } else if (status === 'PENDING_APPROVAL') {
+      counts.pending += 1;
       waiting.amount += row.finalAmount;
       waiting.count += 1;
+    } else if (status === 'REJECTED') {
+      counts.rejected += 1;
     } else if (status === 'VOID') {
       counts.cancelled += 1;
     } else {
@@ -270,6 +282,7 @@ const remainingWithoutLateFee = (sale, precision = 2) =>
   );
 
 module.exports = {
+  canUseCustomerCredit,
   linesWithoutJournal,
   RETURN_BLOCKED_MESSAGE,
   hasPostedReturn,

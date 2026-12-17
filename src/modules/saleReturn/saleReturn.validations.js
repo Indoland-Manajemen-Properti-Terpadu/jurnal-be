@@ -1,6 +1,6 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { RETURN_STATUS, SETTLEMENT, RETURN_REASONS } = require('./saleReturn.constant');
+const { RETURN_STATUS, SETTLEMENT } = require('./saleReturn.constant');
 
 const idParam = { params: Joi.object().keys({ returnId: Joi.string().custom(objectId).required() }) };
 
@@ -15,9 +15,7 @@ module.exports.createSaleReturn = {
     transactionDate: Joi.date().required(),
     // empty: numbered automatically (Settings > Penomoran Dokumen)
     transactionNumber: Joi.string().trim().allow('', null),
-    reason: Joi.string()
-      .valid(...RETURN_REASONS)
-      .required(),
+    reason: Joi.string().trim().required(),
     settlement: Joi.string()
       .valid(...Object.values(SETTLEMENT))
       .default(SETTLEMENT.REDUCE_INVOICE),
@@ -31,7 +29,8 @@ module.exports.updateSaleReturn = {
   body: Joi.object()
     .keys({
       transactionDate: Joi.date(),
-      reason: Joi.string().valid(...RETURN_REASONS),
+      transactionNumber: Joi.string().trim().min(1),
+      reason: Joi.string().trim(),
       settlement: Joi.string().valid(...Object.values(SETTLEMENT)),
       memo: Joi.string().trim().allow('', null),
       items: Joi.array().items(returnItem).min(1),
@@ -45,7 +44,7 @@ module.exports.getSaleReturns = {
     limit: Joi.number().integer().min(1).max(100),
     search: Joi.string().trim().allow(''),
     status: Joi.string().valid(...Object.values(RETURN_STATUS)),
-    tab: Joi.string().valid('draft', 'issued', 'completed', 'cancelled'),
+    tab: Joi.string().valid('draft', 'pending', 'rejected', 'issued', 'completed', 'cancelled'),
     actionable: Joi.boolean(),
     customer: Joi.string().custom(objectId),
     sale: Joi.string().custom(objectId),
@@ -58,6 +57,14 @@ module.exports.getSaleReturns = {
 
 module.exports.getSaleReturn = idParam;
 module.exports.postSaleReturn = idParam;
+module.exports.approveSaleReturn = {
+  ...idParam,
+  body: Joi.object().keys({
+    note: Joi.string().trim().allow('').default(''),
+    approvalStage: Joi.number().integer().min(0).required(),
+  }),
+};
+module.exports.rejectSaleReturn = { ...idParam, body: Joi.object().keys({ reason: Joi.string().trim().required() }) };
 
 module.exports.voidSaleReturn = {
   ...idParam,
@@ -74,6 +81,24 @@ module.exports.refundSaleReturn = {
   }),
 };
 
+module.exports.requestSaleReturnRefund = {
+  ...idParam,
+  body: Joi.object().keys({
+    requestKey: Joi.string().guid({ version: 'uuidv4' }),
+    depositAccount: Joi.string().custom(objectId).required(),
+    paymentSchedule: Joi.date().required(),
+    recipientBank: Joi.object()
+      .keys({
+        bankName: Joi.string().trim().required(),
+        accountNumber: Joi.string().trim().required(),
+        accountHolder: Joi.string().trim().required(),
+      })
+      .required(),
+    reason: Joi.string().trim().min(1).max(2000).required(),
+    amount: Joi.number().positive().required(),
+  }),
+};
+
 module.exports.unrefundSaleReturn = idParam;
 
 module.exports.deleteSaleReturn = idParam;
@@ -84,6 +109,7 @@ module.exports.applyReturnCredit = {
     sale: Joi.string().custom(objectId).required(),
     amount: Joi.number().min(0.01).required(),
     appliedAt: Joi.date().required(),
+    memo: Joi.string().trim().allow('', null).max(2000),
   }),
 };
 
