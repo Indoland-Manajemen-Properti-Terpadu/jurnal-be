@@ -41,7 +41,10 @@ const getCount = async (countId, site, actor) => {
   const count = await PettyCashCount.findOne({ _id: countId, site }).populate(COUNT_POPULATE);
   if (!count) throw fail(httpStatus.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Opname tidak ditemukan');
   const stale = await isStale(count);
-  return common.withApprovalView(count, actor, { isStale: stale, ...(stale && { canDecide: false }) });
+  return common.withApprovalView(count, actor, { isStale: stale, ...(stale && { canDecide: false }) }, [
+    count.custodian,
+    count.countedBy,
+  ]);
 };
 
 /**

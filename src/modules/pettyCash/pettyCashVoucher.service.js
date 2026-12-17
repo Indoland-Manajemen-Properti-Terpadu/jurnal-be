@@ -47,6 +47,7 @@ const VOUCHER_POPULATE = [
   common.populateFund,
   common.populateUser('requestedBy'),
   common.populateUser('approvedBy'),
+  common.populateUser('financeVerifiedBy'),
   common.populateAccount('lines.expenseAccount'),
   { path: 'lines.tax', select: 'name rate', options: { autopopulate: false } },
 ];
@@ -81,7 +82,9 @@ const getVoucher = async (voucherId, site, actor) => {
     voucher.source === VOUCHER_SOURCE.ADVANCE
       ? await attachmentService.listAttachments(ATTACHMENT_OWNER.ADVANCE, voucher.advance, site)
       : await attachmentService.listAttachments(ATTACHMENT_OWNER.VOUCHER, voucher._id, site);
-  return common.withApprovalView(voucher, actor, { attachments, warnings: await duplicateReceiptWarnings(voucher) });
+  return common.withApprovalView(voucher, actor, { attachments, warnings: await duplicateReceiptWarnings(voucher) }, [
+    voucher.requestedBy,
+  ]);
 };
 
 /**

@@ -51,8 +51,11 @@ const toView = (advance, attachments, actor) => {
   const json = advance.toJSON();
   return {
     ...json,
-    canDecide: advance.status === ADVANCE_STATUS.PENDING_APPROVAL && common.canDecide(advance, actor),
-    canVerify: advance.status === ADVANCE_STATUS.CUSTODIAN_VERIFIED && common.canDecide(advance, actor, common.PHASE.VERIFY),
+    canDecide:
+      advance.status === ADVANCE_STATUS.PENDING_APPROVAL && common.canDecide(advance, actor, undefined, [advance.requester]),
+    canVerify:
+      advance.status === ADVANCE_STATUS.CUSTODIAN_VERIFIED &&
+      common.canDecide(advance, actor, common.PHASE.VERIFY, [advance.requester, advance.custodianVerifiedBy]),
     outstandingAmount: ADVANCE_OUTSTANDING_STATUSES.includes(advance.status)
       ? calc.advanceOutstanding(advance.amount, advance.cashSettledNet)
       : 0,
