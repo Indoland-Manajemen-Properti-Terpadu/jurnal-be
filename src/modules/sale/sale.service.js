@@ -439,7 +439,7 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
           const journal = await journalService.createJournalTransaction({
             site: sale.site,
             transactionDate: sale.transactionDate,
-            description: `Auto journal for Sale ${sale.transactionNumber} - ${productName}`,
+            description: `Jurnal faktur penjualan ${sale.transactionNumber} - ${productName}`,
             sourceType: SOURCE.SALE,
             sourceId: sale._id,
             transactionDetail: journalDetails,
@@ -1135,6 +1135,16 @@ const updateSaleById = async (saleId, data, siteId, performedBy = null) => {
         updateData.dueDate = moment(txDate).add(pt.days, 'days').toDate();
       }
     }
+  }
+
+  const effectiveTransactionDate = updateData.transactionDate || sale.transactionDate;
+  const effectiveDueDate = updateData.dueDate || sale.dueDate;
+  if (
+    effectiveTransactionDate &&
+    effectiveDueDate &&
+    moment.utc(effectiveDueDate).startOf('day').isBefore(moment.utc(effectiveTransactionDate).startOf('day'))
+  ) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal jatuh tempo tidak boleh sebelum tanggal faktur');
   }
 
   // only a newly chosen account is checked, so an invoice saved before this rule can still be edited
