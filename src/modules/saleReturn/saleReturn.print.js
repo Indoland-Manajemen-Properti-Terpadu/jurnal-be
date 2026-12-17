@@ -4,7 +4,14 @@ const { SETTLEMENT } = require('./saleReturn.constant');
 
 const APP_TIMEZONE = 'Asia/Jakarta';
 
-const STATUS_LABEL = { DRAFT: 'Draf', ISSUED: 'Terbit', COMPLETED: 'Selesai', VOID: 'Dibatalkan' };
+const STATUS_LABEL = {
+  DRAFT: 'Draf',
+  PENDING_APPROVAL: 'Menunggu persetujuan',
+  REJECTED: 'Ditolak',
+  ISSUED: 'Terbit',
+  COMPLETED: 'Selesai',
+  VOID: 'Dibatalkan',
+};
 const SETTLEMENT_LABEL = {
   [SETTLEMENT.REDUCE_INVOICE]: 'Potong tagihan faktur',
   [SETTLEMENT.CUSTOMER_CREDIT]: 'Kredit pelanggan',

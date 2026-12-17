@@ -16,6 +16,7 @@ const FIELDS = {
   PurchasePaymentRequest: 'transactionNumber status kind amount',
   PurchasePayment: 'transactionNumber status transactionDate totalAmount paidAt',
   PurchaseReturn: 'transactionNumber status settlement finalAmount',
+  SaleReturn: 'transactionNumber status finalAmount',
   Warehouse: 'code name isActive',
 };
 

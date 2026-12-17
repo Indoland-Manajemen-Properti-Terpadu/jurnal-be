@@ -16,6 +16,7 @@ const buildPaymentRequestHtml = ({
 }) => {
   const money = L.moneyOf(precision);
   const advance = request.kind === PAYMENT_REQUEST_KIND.DP;
+  const refund = request.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND;
   const transfers = request.fundingTransferRefs || [];
   const transferAmount = transfers.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const account = request.funding && request.funding.account;
@@ -23,38 +24,54 @@ const buildPaymentRequestHtml = ({
   const hasSnapshot = snapshot != null;
   const balance = hasSnapshot ? snapshot : request.funding && request.funding.balance;
   const vendorRow = (id) => vendorBankAccounts.find((row) => String(row.vendor) === String(id)) || {};
-  const rows = advance
-    ? [
-        {
-          name: vendor.companyName || vendor.displayName,
-          bank: (vendorRow(request.vendor).bankAccounts ||
-            (vendorBankAccounts[0] && vendorBankAccounts[0].bankAccounts) ||
-            [])[0],
-          expense: 'Uang muka',
-          bill: purchaseOrderRef && purchaseOrderRef.transactionNumber,
-          amount: request.amount,
-        },
-      ]
-    : (request.items || []).map((item, index) => {
-        const ref = itemRefs[index] || {};
-        const row = vendorRow(ref.vendor || item.vendor);
-        const bill = ref.bill || {};
-        return {
-          name: row.vendorName || vendor.companyName || vendor.displayName,
-          bank: (row.bankAccounts || [])[0],
-          expense: ref.sourceStage === 'ADVANCE' ? 'Faktur uang muka' : 'Pelunasan faktur',
-          bill: [
-            bill.transactionNumber || bill.vendorInvoiceNumber,
-            (ref.purchaseOrderRefs || [])
-              .map((order) => order.transactionNumber)
-              .filter(Boolean)
-              .join(', '),
-          ]
+  let rows;
+  if (refund) {
+    rows = [
+      {
+        name: vendor.companyName || vendor.displayName,
+        bank: request.recipientBank,
+        expense: 'Refund kredit pelanggan',
+        bill: request.saleReturnRef && request.saleReturnRef.transactionNumber,
+        amount: request.amount,
+      },
+    ];
+  } else if (advance) {
+    rows = [
+      {
+        name: vendor.companyName || vendor.displayName,
+        bank: (vendorRow(request.vendor).bankAccounts ||
+          (vendorBankAccounts[0] && vendorBankAccounts[0].bankAccounts) ||
+          [])[0],
+        expense: 'Uang muka',
+        bill: purchaseOrderRef && purchaseOrderRef.transactionNumber,
+        amount: request.amount,
+      },
+    ];
+  } else {
+    rows = (request.items || []).map((item, index) => {
+      const ref = itemRefs[index] || {};
+      const row = vendorRow(ref.vendor || item.vendor);
+      const bill = ref.bill || {};
+      return {
+        name: row.vendorName || vendor.companyName || vendor.displayName,
+        bank: (row.bankAccounts || [])[0],
+        expense: ref.sourceStage === 'ADVANCE' ? 'Faktur uang muka' : 'Pelunasan faktur',
+        bill: [
+          bill.transactionNumber || bill.vendorInvoiceNumber,
+          (ref.purchaseOrderRefs || [])
+            .map((order) => order.transactionNumber)
             .filter(Boolean)
-            .join(' · '),
-          amount: item.amount,
-        };
-      });
+            .join(', '),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        amount: item.amount,
+      };
+    });
+  }
+  let kindLabel = 'Pelunasan faktur';
+  if (advance) kindLabel = 'Uang muka';
+  if (refund) kindLabel = 'Refund kredit pelanggan';
   const tableRows = rows
     .map(
       (row, index) => `<tr><td class="no">${index + 1}</td>
@@ -111,7 +128,7 @@ const buildPaymentRequestHtml = ({
     <section class="pr-first">
       ${L.head({ company, title: 'PAYMENT REQUEST', number: request.transactionNumber })}
       ${L.metaBox([
-        { label: 'Jenis', value: advance ? 'Uang muka' : 'Pelunasan faktur' },
+        { label: 'Jenis', value: kindLabel },
         { label: 'Tanggal pengajuan', value: L.longDate(request.transactionDate) },
         { label: 'Jadwal pembayaran', value: request.paymentSchedule && L.longDate(request.paymentSchedule) },
         { label: 'Sumber pembayaran', value: account && `${account.accountNumber} · ${account.name}` },
