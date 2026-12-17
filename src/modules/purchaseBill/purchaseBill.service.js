@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 /* eslint-disable no-param-reassign, no-restricted-syntax, no-await-in-loop */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
@@ -5,7 +6,7 @@ const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { reconcileBillTaxes } = require('./purchaseBill.taxResidual');
-const { invoiceFreight, freightShares } = require('../purchase/purchase.freight');
+const { receiptInvoiceFreight, freightShares } = require('../purchase/purchase.freight');
 const { Product } = require('../product/product.model');
 const { round } = require('../../utils/math');
 const { roundMoney } = require('../../utils/money');
@@ -413,6 +414,7 @@ const buildLines = (source, request, docs) => {
       return {
         purchaseOrder: order._id,
         purchaseOrderItem: poItem._id,
+        priceRevision: poItem.priceRevision || 0,
         goodsReceipt: receipt._id,
         goodsReceiptItem: rItem._id,
         product: idOf(poItem.product),
@@ -470,6 +472,7 @@ const buildLines = (source, request, docs) => {
       return {
         purchaseOrder: order._id,
         purchaseOrderItem: poItem._id,
+        priceRevision: poItem.priceRevision || 0,
         product: idOf(poItem.product),
         account: idOf(poItem.account),
         description: poItem.description,
@@ -562,7 +565,8 @@ const discountOf = (data, lines, docs, precision) => {
     .filter((l) => l.purchaseOrderItem)
     .reduce((sum, l) => {
       const poItem = docs.orders.get(key(l.purchaseOrder)).items.id(l.purchaseOrderItem);
-      return sum + (poItem.quantity > 0 ? (poItem.discountAmount * l.quantity) / poItem.quantity : 0);
+      const basis = poItem.billingBasis || poItem;
+      return sum + (basis.quantity > 0 ? (basis.discountAmount * l.quantity) / basis.quantity : 0);
     }, 0);
   const value = round(share, precision);
   return value > 0 ? { type: AMOUNT_TYPE.NOMINAL, value } : { type: null, value: 0 };
@@ -645,27 +649,11 @@ const priceBill = async (data, lines, docs, vendor, site) => {
     history = await PurchaseBill.find({
       site,
       purchaseOrders: { $in: backed.map((order) => order._id) },
-      status: { $ne: BILL_STATUS.VOID },
       ...(data.currentBillId ? { _id: { $ne: data.currentBillId } } : {}),
     })
       .setOptions({ autopopulate: false })
       .session(data.session || null)
       .lean();
-    // A partial invoice of one FPB has no agreed freight-stop allowance yet.
-    lines
-      .filter((line) => line.goodsReceiptItem)
-      .forEach((line) => {
-        const receiptItem = docs.receipts.get(key(line.goodsReceipt)).items.id(line.goodsReceiptItem);
-        const order = docs.orders.get(key(line.purchaseOrder));
-        if (order.freightAmount > 0 && (receiptItem.billedQty > 0 || qty(line.quantity) !== qty(receiptItem.receivedQty)))
-          throw new ApiError(
-            httpStatus.CONFLICT,
-            'Ongkir terpisah memerlukan seluruh sisa kuantitas FPB; allowance faktur parsial belum ditentukan'
-          );
-      });
-    shipping = backed
-      .map((order) => ({ poId: order._id, amount: invoiceFreight(order, lines, history, precision) }))
-      .filter((ship) => ship.amount > 0);
   }
   const priced = await common.priceDocument(
     {
@@ -675,13 +663,28 @@ const priceBill = async (data, lines, docs, vendor, site) => {
       discountValue: discount.value,
       withholdingType: data.withholdingType ?? null,
       withholdingValue: data.withholdingValue ?? 0,
-      freightAmount: separate
-        ? shipping.reduce((sum, ship) => sum + ship.amount, 0)
-        : freightOf(data, lines, docs, precision),
+      freightAmount: separate ? 0 : freightOf(data, lines, docs, precision),
     },
     site
   );
-  if (separate) reconcileBillTaxes(priced, docs.orders, history, precision);
+  if (separate) {
+    reconcileBillTaxes(priced, docs.orders, history, precision);
+    discount.type = priced.discountAmount > 0 ? AMOUNT_TYPE.NOMINAL : null;
+    discount.value = priced.discountAmount;
+    const receipts = await GoodsReceipt.find({ site, purchaseOrder: { $in: backed.map((order) => order._id) } })
+      .setOptions({ autopopulate: false })
+      .session(data.session || null)
+      .lean();
+    shipping = backed.flatMap((order) => receiptInvoiceFreight(order, priced.items, history, receipts, precision));
+    const freight = round(
+      shipping.reduce((sum, row) => sum + row.amount, 0),
+      precision
+    );
+    priced.freightAmount = freight;
+    ['total', 'grossTotal', 'finalAmount'].forEach((field) => {
+      priced[field] = round(priced[field] + freight, precision);
+    });
+  }
   const term = await resolveTerm(data, lines, docs, site);
   return {
     ...priced,
@@ -783,9 +786,10 @@ const clearAccrual = (billItems, docs, separate = false) =>
     const { clearedQty, cleared } = accrualToClear(poItem, line.quantity, {
       freightSeparate: separate && !!line.goodsReceipt,
     });
+    const actualCleared = separate && line.goodsReceipt ? Number(line.amount || 0) : cleared;
     poItem.clearedQty = clearedQty;
-    poItem.accrualClearedAmount = round(poItem.accrualClearedAmount + cleared, 2);
-    return cleared;
+    poItem.accrualClearedAmount = round(poItem.accrualClearedAmount + actualCleared, 2);
+    return actualCleared;
   });
 
 /** Take back the accrual that a verified bill cleared (when the bill is voided). */
@@ -970,9 +974,22 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
   }));
   if (bill.freightSeparate) {
     bill.shippingClearings = [];
+    bill.shippingAllocations = [];
     for (const shipping of bill.shipping || []) {
       const order = docs.orders.get(key(shipping.poId));
-      const shares = freightShares(order, shipping.amount, await common.getPrecision(site));
+      // A repriced plan retains posted allocations and distributes only its unbilled remainder.
+      const shares = order.items.some(
+        (item) => !item.billOnly && item.kind !== 'SERVICE' && item.freightBilledAmount !== undefined
+      )
+        ? (() => {
+            const items = order.items.filter((item) => !item.billOnly && item.kind !== 'SERVICE');
+            const weights = items.map((item) =>
+              Math.max(0, Number(item.freightAmount || 0) - Number(item.freightBilledAmount || 0))
+            );
+            const amounts = allocate(shipping.amount, weights, 2);
+            return items.map((item, index) => ({ item, amount: amounts[index] })).filter((share) => share.amount > 0);
+          })()
+        : freightShares(order, shipping.amount, await common.getPrecision(site));
       const resolved = await resolveItemAccounts(
         shares.map(({ item }) => item || {}),
         site,
@@ -987,6 +1004,10 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
           capitalizeDiscount: true,
           accrualCleared: accruedFreight ? amount : 0,
         });
+        if (item) {
+          if (item.freightBilledAmount !== undefined) item.freightBilledAmount = round(item.freightBilledAmount + amount, 2);
+          bill.shippingAllocations.push({ poId: order._id, itemId: item._id, amount });
+        }
         if (accruedFreight) {
           item.accrualClearedAmount = round(item.accrualClearedAmount + amount, 2);
           bill.shippingClearings.push({ poId: order._id, itemId: item._id, amount });
@@ -1070,68 +1091,102 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
  */
 const createPurchaseBill = async (data, site, actor) => {
   const session = await mongoose.startSession();
-  session.startTransaction();
+  const canonical = (value) => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === 'object' && !(value instanceof Date))
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((field) => [field, canonical(value[field])])
+      );
+    return value;
+  };
+  const requestHash = data.idempotencyKey
+    ? crypto
+        .createHash('sha256')
+        .update(JSON.stringify(canonical(data)))
+        .digest('hex')
+    : null;
+  const replay = async (querySession = null) => {
+    if (!data.idempotencyKey) return null;
+    const existing = await PurchaseBill.findOne({ site, idempotencyKey: data.idempotencyKey }).session(querySession);
+    if (existing && existing.idempotencyHash !== requestHash)
+      throw new ApiError(httpStatus.CONFLICT, 'Idempotency key sudah dipakai untuk payload faktur berbeda');
+    return existing;
+  };
   try {
-    await assertTagsBelongToSite(data.tags, site, session);
-    const raw = [
-      ...(data.items || []),
-      ...(data.goodsReceipts || []).map((id) => ({ goodsReceipt: id })),
-      ...(data.purchaseOrders || []).map((id) => ({ purchaseOrder: id })),
-    ];
-    const docs = await loadDocuments(raw, site, session);
-    const lines = buildLines(data.source, expandRequest(data, docs), docs);
-    await assertNoPendingPriceChange(
-      lines.map((line) => line.purchaseOrder),
-      site,
-      session
-    );
-    await assertLineAccounts(lines, site);
-    await common.assertItemReferences(lines, site);
-    const vendor = await resolveVendor(data, lines, docs, site, session);
-    const priced = await priceBill({ ...data, session }, lines, docs, vendor, site);
-    holdBilled(lines, docs, 1);
-    assertOrderInvoiceTotal(
-      lines,
-      priced.grossTotal ?? priced.total,
-      data.vendorInvoiceTotal,
-      await common.getPrecision(site)
-    );
-    const withholding = await resolveWithholdingAccount(data, null, site);
-    await saveDocuments(docs, session);
+    let result;
+    await session.withTransaction(async () => {
+      const existing = await replay(session);
+      if (existing) {
+        result = existing;
+        return;
+      }
+      await assertTagsBelongToSite(data.tags, site, session);
+      const raw = [
+        ...(data.items || []),
+        ...(data.goodsReceipts || []).map((id) => ({ goodsReceipt: id })),
+        ...(data.purchaseOrders || []).map((id) => ({ purchaseOrder: id })),
+      ];
+      const docs = await loadDocuments(raw, site, session);
+      const lines = buildLines(data.source, expandRequest(data, docs), docs);
+      await assertNoPendingPriceChange(
+        lines.map((line) => line.purchaseOrder),
+        site,
+        session
+      );
+      await assertLineAccounts(lines, site);
+      await common.assertItemReferences(lines, site);
+      const vendor = await resolveVendor(data, lines, docs, site, session);
+      const priced = await priceBill({ ...data, session }, lines, docs, vendor, site);
+      holdBilled(lines, docs, 1);
+      assertOrderInvoiceTotal(
+        lines,
+        priced.grossTotal ?? priced.total,
+        data.vendorInvoiceTotal,
+        await common.getPrecision(site)
+      );
+      const withholding = await resolveWithholdingAccount(data, null, site);
+      await saveDocuments(docs, session);
 
-    const transactionNumber = await generatePurchaseNumber(site, 'bill', { session });
-    const [bill] = await PurchaseBill.create(
-      [
-        {
-          site,
-          transactionNumber,
-          transactionDate: data.transactionDate,
-          vendorInvoiceNumber: data.vendorInvoiceNumber,
-          vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
-          taxInvoiceNumber: data.taxInvoiceNumber,
-          vendor: vendor._id,
-          source: data.source,
-          ...priced,
-          ...withholding,
-          tags: data.tags,
-          memo: data.memo,
-          status: BILL_STATUS.DRAFT,
-          createdBy: actor.id,
-          updatedBy: actor.id,
-        },
-      ],
-      { session }
-    );
-    if (data.post) await verifyInSession(bill, { acknowledgeVariance: data.acknowledgeVariance }, site, actor, session);
+      const transactionNumber = await generatePurchaseNumber(site, 'bill', { session });
+      const [bill] = await PurchaseBill.create(
+        [
+          {
+            site,
+            ...(data.idempotencyKey ? { idempotencyKey: data.idempotencyKey, idempotencyHash: requestHash } : {}),
+            transactionNumber,
+            transactionDate: data.transactionDate,
+            vendorInvoiceNumber: data.vendorInvoiceNumber,
+            vendorInvoiceTotal: data.vendorInvoiceTotal ?? null,
+            taxInvoiceNumber: data.taxInvoiceNumber,
+            vendor: vendor._id,
+            source: data.source,
+            ...priced,
+            ...withholding,
+            tags: data.tags,
+            memo: data.memo,
+            status: BILL_STATUS.DRAFT,
+            createdBy: actor.id,
+            updatedBy: actor.id,
+          },
+        ],
+        { session }
+      );
+      if (data.post) await verifyInSession(bill, { acknowledgeVariance: data.acknowledgeVariance }, site, actor, session);
 
-    await session.commitTransaction();
-    logger.info('Faktur vendor dicatat', { id: bill.id, transactionNumber, source: data.source, status: bill.status });
-    return bill;
+      result = bill;
+    });
+    logger.info('Faktur vendor dicatat', { id: result.id, source: data.source, status: result.status });
+    return result;
   } catch (error) {
-    await session.abortTransaction();
+    if (error.code === 11000 && data.idempotencyKey) {
+      const existing = await replay();
+      if (existing) return existing;
+    }
     throw error;
   } finally {
-    session.endSession();
+    await session.endSession();
   }
 };
 
@@ -1260,6 +1315,7 @@ const priceOf = (poItem, rateOf) =>
   poItem
     ? {
         purchaseOrderItem: poItem._id,
+        priceRevision: poItem.priceRevision || 0,
         unitPrice: poItem.unitPrice,
         tax: idOf(poItem.tax),
         taxes: (poItem.taxes || []).map(idOf),
@@ -1791,9 +1847,26 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
       await journalService.voidJournalTransaction(bill.journalTransaction, userId, { session, bypassSourceBlock: true });
     }
     const docs = await loadDocuments(bill.items, site, session);
+    if (
+      bill.freightSeparate &&
+      bill.items.some((line) => {
+        const order = docs.orders.get(key(line.purchaseOrder));
+        const item = order && order.items.id(line.purchaseOrderItem);
+        return item && Number(item.priceRevision || 0) !== Number(line.priceRevision || 0);
+      })
+    )
+      throw new ApiError(
+        httpStatus.CONFLICT,
+        'Faktur memakai revisi harga lama; koreksi lintas revisi memerlukan keputusan basis harga pengganti'
+      );
     holdBilled(bill.items, docs, -1);
     if (wasVerified) {
       restoreAccrual(bill.items, docs);
+      (bill.shippingAllocations || []).forEach((allocation) => {
+        const item = docs.orders.get(key(allocation.poId)).items.id(allocation.itemId);
+        if (item.freightBilledAmount !== undefined)
+          item.freightBilledAmount = Math.max(0, round(item.freightBilledAmount - allocation.amount, 2));
+      });
       (bill.shippingClearings || []).forEach((clearing) => {
         const item = docs.orders.get(key(clearing.poId)).items.id(clearing.itemId);
         item.accrualClearedAmount = Math.max(0, round(item.accrualClearedAmount - clearing.amount, 2));
@@ -1807,7 +1880,7 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
           const item = order && order.items.id(line.purchaseOrderItem);
           const reopenedQty = item && Number(line.accrualCleared || 0) > 0 ? Number(line.quantity) : 0;
           const clearedQty = item ? Number(item.clearedQty || 0) : 0;
-          const newAccrual =
+          let newAccrual =
             item && reopenedQty > 0
               ? round(
                   proportionalAmount(
@@ -1823,6 +1896,7 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
                   2
                 )
               : 0;
+          if (bill.freightSeparate) newAccrual = Number(line.accrualCleared || 0);
           return {
             item,
             qty: reopenedQty,

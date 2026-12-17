@@ -62,6 +62,7 @@ const headerFields = {
  */
 const newBillFields = {
   ...headerFields,
+  idempotencyKey: Joi.string().guid(),
   source: Joi.string()
     .valid(...Object.values(BILL_SOURCE))
     .required(),

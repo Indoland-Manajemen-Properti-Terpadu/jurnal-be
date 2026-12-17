@@ -14,6 +14,7 @@ const receiptItemSchema = mongoose.Schema({
   receivedQty: { type: Number, required: true, min: 0 },
   // refused quantity (damaged, wrong spec): recorded, not accrued and not billed
   rejectedQty: { type: Number, default: 0, min: 0 },
+  priceRevision: { type: Number, default: 0 },
   // value accrued for this line (unbilled payable)
   accrualAmount: { type: Number, default: 0, min: 0 },
   // part of the accrual that is freight (ongkir), for the tooltip "DPP + ongkir"
@@ -49,6 +50,8 @@ const goodsReceiptSchema = mongoose.Schema(
       default: null,
     },
     postedAt: { type: Date },
+    freightOrdinal: Number,
+    freightAllowance: Number,
     memo: { type: String, trim: true, default: '' },
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     voidReason: { type: String, trim: true },

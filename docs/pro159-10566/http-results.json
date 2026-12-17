@@ -1,0 +1,234 @@
+{
+  "result": "PASS",
+  "reports": [
+    {
+      "test": "quotation HTTP/snapshot",
+      "dpp": 320000,
+      "net": 345866.67,
+      "source": "6b2380ac13a7717eadeb3d0e"
+    },
+    {
+      "test": "direct invoice due date and mixed FPB/BAPP guards HTTP",
+      "dueDate": "2026-12-31T00:00:00.000Z",
+      "mixedOrder": "6b2380ad13a7717eadeb4000"
+    },
+    {
+      "test": "direct SPK freight fallback GL HTTP",
+      "invoice": 332000,
+      "freightAccount": "purchase_shipping"
+    },
+    {
+      "test": "5 units 2/2/1 once",
+      "order": "6b2380ad13a7717eadeb41bd",
+      "bills": [
+        "6b2380ae13a7717eadeb42d4",
+        "6b2380ae13a7717eadeb4433",
+        "6b2380ae13a7717eadeb4598"
+      ],
+      "shipping": [
+        320000,
+        0,
+        0
+      ],
+      "accrual": 0,
+      "inventoryGl": 3570000,
+      "stock": 3570000
+    },
+    {
+      "test": "5 units 2/2/1 split",
+      "order": "6b2380ae13a7717eadeb47b2",
+      "bills": [
+        "6b2380ae13a7717eadeb48c8",
+        "6b2380af13a7717eadeb4a27",
+        "6b2380af13a7717eadeb4b8f"
+      ],
+      "shipping": [
+        106666.67,
+        106666.67,
+        106666.66
+      ],
+      "accrual": 0,
+      "inventoryGl": 3570000,
+      "stock": 3570000
+    },
+    {
+      "test": "5 units 2/2/1 perTerm",
+      "order": "6b2380af13a7717eadeb4daf",
+      "bills": [
+        "6b2380af13a7717eadeb4ec5",
+        "6b2380af13a7717eadeb5024",
+        "6b2380af13a7717eadeb518c"
+      ],
+      "shipping": [
+        320000,
+        320000,
+        320000
+      ],
+      "accrual": 0,
+      "inventoryGl": 4210000,
+      "stock": 4210000
+    },
+    {
+      "test": "CBD manual freight after paid DP HTTP",
+      "DP": 3250000,
+      "freightInvoice": 320000
+    },
+    {
+      "test": "legacy HTTP freight clearing",
+      "shippingRows": 0,
+      "accrualCleared": 3570000
+    },
+    {
+      "test": "HTTP last-quantity tax residual",
+      "taxAmount": 25866.67,
+      "sourceTax": 25866.67
+    },
+    {
+      "test": "mixed tax DP/settlement/retention HTTP and exact GL",
+      "DP": 104000,
+      "settlement": 226946.66,
+      "retention": 15720,
+      "PPN": 32266.66,
+      "PPh": 5600
+    },
+    {
+      "test": "mixed tax DP30 retention5 preview HTTP",
+      "order": "6b2380b113a7717eadeb5c17",
+      "preview": {
+        "dpp": 96000,
+        "gross": 105680,
+        "net": 104000
+      }
+    },
+    {
+      "test": "10566 partial FPB 1+1/2/1 split and void/reissue",
+      "order": "6b2380b113a7717eadeb600d",
+      "firstShipping": [
+        53333.34,
+        53333.33
+      ],
+      "total": 320000
+    },
+    {
+      "test": "10566 partial FPB 1+1/2/1 perTerm and void/reissue",
+      "order": "6b2380b213a7717eadeb660b",
+      "firstShipping": [
+        160000,
+        160000
+      ],
+      "total": 960000
+    },
+    {
+      "test": "10566 partial FPB 1+1/2/1 once and void/reissue",
+      "order": "6b2380b313a7717eadeb6c09",
+      "firstShipping": [
+        320000,
+        0
+      ],
+      "total": 320000
+    },
+    {
+      "test": "10566 equal quantity DPP400k/600k -> freight42666.67/64000; void first/reissue preserves second",
+      "order": "6b2380b413a7717eadeb720f",
+      "bills": [
+        "6b2380b413a7717eadeb7549",
+        "6b2380b413a7717eadeb73d3"
+      ],
+      "shipping": [
+        42666.67,
+        64000
+      ]
+    },
+    {
+      "test": "10566 2 physical FPBs against 3 planned",
+      "shipping": [
+        106666.67,
+        213333.33
+      ]
+    },
+    {
+      "test": "10566 5 physical FPBs against 3 planned",
+      "shipping": [
+        106666.67,
+        106666.67,
+        106666.66,
+        0,
+        0
+      ]
+    },
+    {
+      "test": "10566 same freight repricing locks history; item adjustment100k, freight adjustment0",
+      "order": "6b2380b513a7717eadeb7f35",
+      "change": "6b2380b613a7717eadeb8098",
+      "freight": 320000,
+      "finalUnbilled": 0
+    },
+    {
+      "test": "10566 approved freight total change allocated only to future receipts",
+      "order": "6b2380b613a7717eadeb844b",
+      "change": "6b2380b613a7717eadeb85b0",
+      "freight": 400000,
+      "finalUnbilled": 0
+    },
+    {
+      "test": "10566 perTerm extra stop requires approved PO total and stop amendment; fifth receipt no new allowance",
+      "change": "6b2380b713a7717eadeb8d7b",
+      "shipping": [
+        320000,
+        320000,
+        320000,
+        320000,
+        0
+      ]
+    },
+    {
+      "test": "10566 two-item repricing reallocates only future freight; original costs locked",
+      "original": [
+        53333.33,
+        80000
+      ],
+      "future": [
+        135757.58,
+        50909.09
+      ]
+    },
+    {
+      "test": "10566 partial repriced FPB uses current remaining DPP, not historical blended price",
+      "shipping": [
+        35555.56,
+        35555.56,
+        35555.55
+      ]
+    },
+    {
+      "test": "10566 nominal discount budget preserved across price revision and two items; historic invoice immutable",
+      "order": "6b2380b913a7717eadeb9962",
+      "discount": 100000,
+      "subtotal": 3200000
+    },
+    {
+      "test": "10566 taxed repricing: historic320k + remaining1.6m, VAT193600/PPh38400; same revision void; old revision409",
+      "change": "6b2380b913a7717eadeb9f89"
+    },
+    {
+      "test": "10566 narrow accounting guards: total below active allocation and increase after all goods received, approval rolls back",
+      "order": "6b2380ba13a7717eadeba5ab"
+    },
+    {
+      "test": "10566 concurrent idempotent create, replay, mismatched retry409",
+      "bill": "6b2380bb13a7717eadeba9c7",
+      "activeInvoices": 2
+    },
+    {
+      "test": "10566 concurrent distinct partial invoices reserve one FPB allowance and reject excess quantity",
+      "invoices": [
+        "6b2380bc13a7717eadebac9a",
+        "6b2380bc13a7717eadebacff"
+      ]
+    },
+    {
+      "test": "every source bill tax DPP snapshot matches actual post-discount/retention line, freight excluded",
+      "dppChecks": 27
+    }
+  ]
+}

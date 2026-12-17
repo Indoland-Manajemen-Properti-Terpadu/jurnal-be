@@ -1,0 +1,103 @@
+{
+  "errors": 80,
+  "warnings": 41,
+  "changedFileErrors": [],
+  "baselineErrorFiles": [
+    {
+      "file": "cleanup_subaccounts.js",
+      "errors": 7
+    },
+    {
+      "file": "scripts/resync-proapps-status.js",
+      "errors": 3
+    },
+    {
+      "file": "src/config/roles.js",
+      "errors": 1
+    },
+    {
+      "file": "src/models/migrations/coa.migration.js",
+      "errors": 3
+    },
+    {
+      "file": "src/modules/bankReconciliation/bankReconciliation.service.js",
+      "errors": 6
+    },
+    {
+      "file": "src/modules/categoryAccount/categoryAccount.route.js",
+      "errors": 1
+    },
+    {
+      "file": "src/modules/notification/notification.socket.js",
+      "errors": 1
+    },
+    {
+      "file": "src/modules/purchase/purchase.print.js",
+      "errors": 4
+    },
+    {
+      "file": "src/modules/purchase/purchase.signatures.js",
+      "errors": 1
+    },
+    {
+      "file": "src/modules/purchasePayment/paymentRequest.model.js",
+      "errors": 1
+    },
+    {
+      "file": "src/modules/purchasePayment/paymentRequest.vouchers.js",
+      "errors": 11
+    },
+    {
+      "file": "src/modules/salePayment/salePayment.service.js",
+      "errors": 13
+    },
+    {
+      "file": "src/modules/saleReturn/saleReturn.routes.js",
+      "errors": 1
+    },
+    {
+      "file": "src/modules/tag/tag.service.js",
+      "errors": 1
+    },
+    {
+      "file": "src/utils/csv.js",
+      "errors": 1
+    },
+    {
+      "file": "src/utils/math.js",
+      "errors": 1
+    },
+    {
+      "file": "src/utils/winstonTelegramTransport.js",
+      "errors": 1
+    },
+    {
+      "file": "test-auth.js",
+      "errors": 2
+    },
+    {
+      "file": "test_mongoose2.js",
+      "errors": 1
+    },
+    {
+      "file": "tests/integration/assetSync.test.js",
+      "errors": 2
+    },
+    {
+      "file": "tests/integration/auth.test.js",
+      "errors": 1
+    },
+    {
+      "file": "tests/integration/user.test.js",
+      "errors": 1
+    },
+    {
+      "file": "tests/unit/models/plugins/paginate.plugin.test.js",
+      "errors": 1
+    },
+    {
+      "file": "tests/unit/sale/sale.calc.test.js",
+      "errors": 15
+    }
+  ]
+}

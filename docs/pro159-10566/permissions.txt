@@ -1,0 +1,5 @@
+
+> create-nodejs-express-app@1.7.0 check:permissions
+> node scripts/check-route-permissions.js
+
+Route permission check passed (502 routes).

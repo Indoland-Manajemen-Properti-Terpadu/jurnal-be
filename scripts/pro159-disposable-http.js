@@ -20,8 +20,8 @@ let actor;
 const date = '2026-12-01';
 const amount = (value) => Math.round(value * 100) / 100 || 0;
 const model = (name) => mongoose.model(name);
-const http = async (method, url, body, status = 200) => {
-  const response = await request(app)[method](url).set('Authorization', `Bearer ${token}`).send(body);
+const http = async (method, url, body, status = 200, authToken = token) => {
+  const response = await request(app)[method](url).set('Authorization', `Bearer ${authToken}`).send(body);
   assert.equal(response.status, status, `${method} ${url}: ${JSON.stringify(response.body)}`);
   return response.body.data;
 };
@@ -158,6 +158,9 @@ const main = async () => {
     product = goods,
     taxes = [vat._id, pph._id],
     extra = [],
+    extraPrices = [],
+    discountType = null,
+    discountValue = 0,
   } = {}) => {
     const doc = await model('PurchaseRequest').create({
       site: site._id,
@@ -172,11 +175,12 @@ const main = async () => {
       vendor: String(vendor._id),
       paymentTerm: String(terms[term]._id),
       withReceipt: true,
+      ...(discountType ? { discountType, discountValue } : {}),
       shippingAmount: shipping,
       shippingMode: mode,
       lines: doc.items.map((item, index) => ({
         requestItem: String(item._id),
-        unitPrice: index ? 40000 : price,
+        unitPrice: index ? extraPrices[index - 1] || 40000 : price,
         taxes: (index ? [vat._id] : taxes).map(String),
       })),
     };
@@ -336,6 +340,13 @@ const main = async () => {
     let netAccrual = 0;
     let inventoryPosted = 0;
     for (const quantity of [2, 2, 1]) {
+      if (billIds.length === 2) {
+        // Existing separate-freight FPBs predate the new ledger; residual fallback must retain the exact cents.
+        await model('GoodsReceipt').collection.updateMany(
+          { purchaseOrder: order._id },
+          { $unset: { freightAllowance: 1, freightOrdinal: 1 } }
+        );
+      }
       const receipt = await http(
         'post',
         '/v1/goods-receipts',
@@ -352,17 +363,14 @@ const main = async () => {
       netAccrual += await journalNet(gr.journalTransaction, accounts.purchase_unbilled_payable);
       inventoryPosted += await journalNet(gr.journalTransaction, accounts.inventory);
       const payload = { source: 'RECEIPT', transactionDate: date, goodsReceipts: [String(gr._id)] };
-      if (!billIds.length)
-        await http(
-          'post',
-          '/v1/purchase-bills/preview',
-          {
-            source: 'RECEIPT',
-            transactionDate: date,
-            items: [{ goodsReceipt: String(gr._id), goodsReceiptItem: String(gr.items[0]._id), quantity: 1 }],
-          },
-          409
-        );
+      if (!billIds.length) {
+        const part = await http('post', '/v1/purchase-bills/preview', {
+          source: 'RECEIPT',
+          transactionDate: date,
+          items: [{ goodsReceipt: String(gr._id), goodsReceiptItem: String(gr.items[0]._id), quantity: 1 }],
+        });
+        assert.equal(part.freightAmount, mode === 'once' ? 320000 : mode === 'split' ? 53333.34 : 160000);
+      }
       const preview = await http('post', '/v1/purchase-bills/preview', payload);
       const made = await http('post', '/v1/purchase-bills', { ...payload, vendorInvoiceTotal: preview.grossTotal }, 201);
       const bill = await verify(made.id);
@@ -634,6 +642,47 @@ const main = async () => {
     test: 'mixed tax DP30 retention5 preview HTTP',
     order: String(dpOrder._id),
     preview: { dpp: dpPreview.subtotal, gross: dpPreview.grossTotal, net: dpPreview.finalAmount },
+  });
+  await require('./pro159-freight-http.scenarios')({
+    http,
+    fixture,
+    orderOf,
+    verify,
+    model,
+    journalNet,
+    accounts,
+    goods,
+    site,
+    actor,
+    tokenOf: (user) => jwt.sign({ sub: String(user._id), type: 'access' }, process.env.JWT_SECRET, { expiresIn: '1h' }),
+    reports,
+    date,
+  });
+  const sourceBills = await model('PurchaseBill')
+    .find({ freightSeparate: true, 'items.purchaseOrderItem': { $ne: null } })
+    .setOptions({ autopopulate: false })
+    .lean();
+  let dppChecks = 0;
+  sourceBills.forEach((row) =>
+    row.items
+      .filter((item) => item.purchaseOrderItem)
+      .forEach((item) =>
+        (item.taxDetails || []).forEach((tax) => {
+          const retained = tax.impact === 'deduct' ? Number(item.retentionAmount || 0) : 0;
+          assert.equal(
+            tax.dppAmount,
+            amount(
+              (Math.max(0, item.amount - item.discountAmount - retained) * Number(tax.dppNumerator || 1)) /
+                Number(tax.dppDenominator || 1)
+            )
+          );
+          dppChecks += 1;
+        })
+      )
+  );
+  reports.push({
+    test: 'every source bill tax DPP snapshot matches actual post-discount/retention line, freight excluded',
+    dppChecks,
   });
   console.log(JSON.stringify({ result: 'PASS', reports }, null, 2));
 };

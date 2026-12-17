@@ -18,6 +18,10 @@ const purchaseOrderPriceChangeSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', required: true, autopopulate: false },
+    previousShippingStops: Number,
+    newShippingStops: Number,
+    previousFreightAmount: Number,
+    newFreightAmount: Number,
     reason: { type: String, trim: true, required: true },
     vendorInvoiceNumber: { type: String, trim: true, default: '' },
     vendorInvoiceTotal: { type: Number, min: 0 },

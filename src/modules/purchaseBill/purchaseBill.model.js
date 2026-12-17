@@ -27,6 +27,7 @@ const attachmentKindSchema = mongoose.Schema(
 const billItemSchema = mongoose.Schema({
   // the order line this line bills (none for a bill without order)
   purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+  priceRevision: { type: Number, default: 0 },
   purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId, default: null },
   // the receipt line (FPB/BAPP) this line bills (none for a line billed from the order)
   goodsReceipt: { type: mongoose.Schema.Types.ObjectId, ref: 'GoodsReceipt', autopopulate: false, default: null },
@@ -140,8 +141,19 @@ const purchaseBillSchema = mongoose.Schema(
     dueDate: { type: Date, required: true },
     isPriceIncludeTax: { type: Boolean, default: false },
     items: { type: [billItemSchema], default: [] },
+    idempotencyKey: String,
+    idempotencyHash: { type: String, private: true },
     freightSeparate: { type: Boolean },
-    shipping: [{ _id: false, poId: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder' }, amount: Number }],
+    shipping: [
+      {
+        _id: false,
+        poId: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder' },
+        receiptId: { type: mongoose.Schema.Types.ObjectId, ref: 'GoodsReceipt' },
+        allowanceAmount: Number,
+        baseAmount: Number,
+        amount: Number,
+      },
+    ],
     retentionTaxDetails: [
       {
         _id: false,
@@ -155,6 +167,9 @@ const purchaseBillSchema = mongoose.Schema(
         impact: String,
         amount: Number,
       },
+    ],
+    shippingAllocations: [
+      { _id: false, poId: mongoose.Schema.Types.ObjectId, itemId: mongoose.Schema.Types.ObjectId, amount: Number },
     ],
     shippingClearings: [
       { _id: false, poId: mongoose.Schema.Types.ObjectId, itemId: mongoose.Schema.Types.ObjectId, amount: Number },
@@ -253,6 +268,10 @@ const purchaseBillSchema = mongoose.Schema(
   { timestamps: true }
 );
 
+purchaseBillSchema.index(
+  { site: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 purchaseBillSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseBillSchema.index({ site: 1, type: 1, expenseStage: 1, transactionDate: -1 });
 purchaseBillSchema.index({ site: 1, type: 1, expenseStage: 1, bookedAt: -1 });
