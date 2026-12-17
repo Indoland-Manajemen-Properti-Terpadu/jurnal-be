@@ -189,6 +189,12 @@ const compute = async (
   const accountById = new Map(accounts.map((a) => [String(a._id), a]));
 
   let varianceType = VARIANCE_TYPE.BALANCED;
+  if (Number(bankAccount.amount) < totalAmount) {
+    warnings.push({
+      code: 'INSUFFICIENT_BANK_BALANCE',
+      message: 'Saldo rekening sumber tidak cukup. Isi saldo atau pilih rekening lain saat pencairan.',
+    });
+  }
   if (varianceAmount < 0) varianceType = VARIANCE_TYPE.SHORT;
   if (varianceAmount > 0) varianceType = VARIANCE_TYPE.OVER;
 

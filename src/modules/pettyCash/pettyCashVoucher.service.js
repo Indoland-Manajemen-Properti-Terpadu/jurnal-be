@@ -84,6 +84,7 @@ const getVoucher = async (voucherId, site, actor) => {
       : await attachmentService.listAttachments(ATTACHMENT_OWNER.VOUCHER, voucher._id, site);
   return common.withApprovalView(voucher, actor, { attachments, warnings: await duplicateReceiptWarnings(voucher) }, [
     voucher.requestedBy,
+    ...(voucher.status === VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION ? [voucher.fund.custodian] : []),
   ]);
 };
 
@@ -445,7 +446,10 @@ const financeVerifyVoucher = async (voucherId, body, ctx) => {
     const isLast = await common.recordApproval(
       voucher,
       fund,
-      [[voucher.requestedBy, 'Pembuat voucher tidak boleh memverifikasi voucher sendiri']],
+      [
+        [voucher.requestedBy, 'Pembuat voucher tidak boleh memverifikasi voucher sendiri'],
+        [fund.custodian, 'Pemegang kas tidak boleh melakukan verifikasi Finance untuk dananya sendiri'],
+      ],
       txCtx
     );
     if (isLast) {
@@ -480,6 +484,13 @@ const financeReturnVoucher = async (voucherId, reason, ctx) => {
       voucher.requestedBy,
       ctx.actor.id,
       'Pembuat voucher tidak boleh memeriksa sendiri',
+      txCtx
+    );
+    await common.assertDifferentUsers(
+      fund,
+      fund.custodian,
+      ctx.actor.id,
+      'Pemegang kas tidak boleh melakukan verifikasi Finance untuk dananya sendiri',
       txCtx
     );
     common.recordRejection(voucher, reason, ctx);
@@ -544,6 +555,8 @@ const voidVoucher = async (voucherId, reason, ctx) => {
   await withLockedVoucher(voucherId, ctx, async (voucher, fund, txCtx) => {
     if (
       ![
+        VOUCHER_STATUS.DRAFT,
+        VOUCHER_STATUS.REJECTED,
         VOUCHER_STATUS.PENDING_APPROVAL,
         VOUCHER_STATUS.PENDING_FINANCE_VERIFICATION,
         VOUCHER_STATUS.FINANCE_RETURNED,

@@ -10,4 +10,14 @@ const canDecide = (doc, actor, fund, excluded = []) => {
   return !participants.some((user) => user && idOf(user) === idOf(actor));
 };
 
-module.exports = { canDecide };
+/** A strict fund cannot hand cash to its own sole custodian. Reject this before approval. */
+const canRequestAdvance = (fund, actor) =>
+  !!actor && (fund.singleUserOverride === true || idOf(fund.custodian) !== idOf(actor));
+
+/** Custodian checks are separate from Finance's canVerify flag and still enforce separation. */
+const canCheckAdvance = (fund, actor, requester) =>
+  !!actor &&
+  (actor.role === 'superadmin' || idOf(fund.custodian) === idOf(actor)) &&
+  (fund.singleUserOverride === true || idOf(requester) !== idOf(actor));
+
+module.exports = { canDecide, canRequestAdvance, canCheckAdvance };

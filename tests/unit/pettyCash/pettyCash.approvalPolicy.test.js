@@ -1,4 +1,4 @@
-const { canDecide } = require('../../../src/modules/pettyCash/pettyCash.approvalPolicy');
+const { canDecide, canRequestAdvance, canCheckAdvance } = require('../../../src/modules/pettyCash/pettyCash.approvalPolicy');
 
 const actor = { id: 'requester', accessRole: ['finance'] };
 const pending = (extra = {}) => ({
@@ -35,4 +35,20 @@ test('Finance cannot verify a settlement checked by the same custodian', () => {
 test('missing fund settings and unauthenticated actors cannot bypass separation', () => {
   expect(canDecide(pending(), actor, null, ['requester'])).toBe(false);
   expect(canDecide(pending(), null, { singleUserOverride: true })).toBe(false);
+});
+
+test('a sole custodian cannot request their own cash under strict separation, but an explicit override allows it', () => {
+  const fund = { custodian: { id: 'requester' }, singleUserOverride: false };
+  expect(canRequestAdvance(fund, actor)).toBe(false);
+  expect(canRequestAdvance({ ...fund, singleUserOverride: true }, actor)).toBe(true);
+  expect(canRequestAdvance(fund, { id: 'staff' })).toBe(true);
+});
+
+test('custodian decisions are independent from Finance flags and follow fund separation', () => {
+  const fund = { custodian: 'cashier' };
+  expect(canCheckAdvance(fund, { id: 'cashier' }, 'staff')).toBe(true);
+  expect(canCheckAdvance(fund, { id: 'staff' }, 'staff')).toBe(false);
+  expect(canCheckAdvance(fund, { id: 'cashier' }, 'cashier')).toBe(false);
+  expect(canCheckAdvance({ ...fund, singleUserOverride: true }, { id: 'cashier' }, 'cashier')).toBe(true);
+  expect(canCheckAdvance(fund, { id: 'admin', role: 'superadmin' }, 'staff')).toBe(true);
 });
