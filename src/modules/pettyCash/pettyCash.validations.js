@@ -180,7 +180,7 @@ const voucherBody = {
   receiptNumber: Joi.string().trim().max(100).allow('', null),
   taxInvoiceNumber: Joi.string().trim().max(50).allow('', null),
   vendorTaxId: Joi.string().trim().max(30).allow('', null),
-  pphDeclaration: Joi.string().valid('NOT_REQUIRED', 'REQUIRED').required(),
+  pphDeclaration: Joi.string().valid('NOT_REQUIRED', 'REQUIRED').allow(null),
   lines: Joi.array().items(expenseLine).min(1).required(),
   submit: Joi.boolean().default(false),
 };

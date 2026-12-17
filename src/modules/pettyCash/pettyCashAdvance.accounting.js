@@ -32,4 +32,20 @@ const cashSettlementLines = ({ advanceAccount, fundAccount, delta }) => {
 const expectedFundGl = ({ pagu, postedAdvanceAmount = 0, postedVoucherAmount = 0, pendingPocketAdjustment = 0 }) =>
   calc.round2(pagu - postedAdvanceAmount - postedVoucherAmount - pendingPocketAdjustment);
 
-module.exports = { isAdvanceAccount, cashSettlementLines, expectedFundGl };
+/** Only an open, unposted legacy advance can acquire an opening advance balance. */
+const legacyAdvanceBalance = (advance) => {
+  if (
+    !['DISBURSED', 'SETTLEMENT_SUBMITTED', 'CUSTODIAN_VERIFIED'].includes(advance.status) ||
+    advance.disbursementJournal ||
+    advance.settlementJournal ||
+    advance.voucher
+  )
+    return null;
+  const amount = Number(advance.amount);
+  const returned = Number(advance.cashSettledNet || 0);
+  if (!Number.isFinite(amount) || !Number.isFinite(returned)) return null;
+  const outstanding = calc.round2(amount - returned);
+  return outstanding > 0 ? outstanding : null;
+};
+
+module.exports = { isAdvanceAccount, cashSettlementLines, expectedFundGl, legacyAdvanceBalance };

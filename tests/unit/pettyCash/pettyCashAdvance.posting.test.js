@@ -113,6 +113,30 @@ test('disbursement posts and snapshots the mapping, linking the same journal to 
   expect(common.postJournal).toHaveBeenCalledTimes(1);
 });
 
+test('legacy backfill posts only the remaining advance and never repeats physical cash movements or posting', async () => {
+  Object.assign(advance, { status: 'CUSTODIAN_VERIFIED', amount: 120000, cashSettledNet: 10000 });
+  const body = { date: '2026-12-17', reason: 'PRO-167' };
+  await expect(service.backfillLegacyAdvance('advance', body, ctx)).resolves.toMatchObject({ posted: true, amount: 110000 });
+  expect(common.postJournal.mock.calls[0][0].lines).toEqual([
+    { account: 'ADV', debit: 110000 },
+    { account: 'CASH', credit: 110000 },
+  ]);
+  expect(common.appendCashBook).not.toHaveBeenCalled();
+  expect(advance.cashSettledNet).toBe(10000);
+  await expect(service.backfillLegacyAdvance('advance', body, ctx)).resolves.toMatchObject({ posted: false });
+  expect(common.postJournal).toHaveBeenCalledTimes(1);
+});
+
+test('legacy backfill refuses a locked posting date before making writes', async () => {
+  advance.status = 'DISBURSED';
+  common.assertDateAllowed.mockRejectedValueOnce(new Error('Periode terkunci'));
+  await expect(service.backfillLegacyAdvance('advance', { date: '2026-12-17', reason: 'QA' }, ctx)).rejects.toThrow(
+    'Periode terkunci'
+  );
+  expect(common.postJournal).not.toHaveBeenCalled();
+  expect(advance.save).not.toHaveBeenCalled();
+});
+
 test('missing mapping or failed journal prevents handing out cash', async () => {
   common.mappedAccount.mockRejectedValueOnce(new Error('Mapping belum diatur'));
   await expect(service.disburseAdvance('advance', {}, ctx)).rejects.toThrow('Mapping belum diatur');
