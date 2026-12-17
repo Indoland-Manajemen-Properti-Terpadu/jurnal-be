@@ -8,7 +8,7 @@ const taxRowsOf = (items, money) => {
       const id = String(detail.tax && (detail.tax._id || detail.tax.id || detail.tax));
       const setting = named.find((tax) => String(tax._id || tax.id || tax) === id);
       const ratio = Number(detail.dppNumerator || 1) / Number(detail.dppDenominator || 1);
-      const label = (setting && setting.name) || `Pajak ${detail.rate}%`;
+      const label = detail.name || (setting && setting.name) || `Pajak ${detail.rate}%`;
       const key = `${id}:${detail.impact}:${ratio}`;
       const old = rows.get(key) || {
         label,

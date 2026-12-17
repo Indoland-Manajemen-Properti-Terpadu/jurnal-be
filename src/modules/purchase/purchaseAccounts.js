@@ -18,7 +18,7 @@ const idOf = (value) => (value && value._id ? value._id : value) || null;
  * @returns {Promise<Array<{expenseAccount, taxAccount, isInventory: boolean}>>} in the order of `items`
  * @throws {ApiError} 400 when an account mapping has no account yet
  */
-const resolveItemAccounts = async (items, site, session) => {
+const resolveItemAccounts = async (items, site, session, { freight = false } = {}) => {
   const productIds = items.map((i) => idOf(i.product)).filter(Boolean);
   const taxIds = items
     .flatMap((i) => [idOf(i.tax), ...(i.taxDetails || []).map((detail) => idOf(detail.tax))])
@@ -56,7 +56,7 @@ const resolveItemAccounts = async (items, site, session) => {
     } else {
       const purchaseAccount = idOf(product && product.buyingInfo && product.buyingInfo.purchaseAccount);
       // eslint-disable-next-line no-await-in-loop
-      expenseAccount = purchaseAccount || (await mapped('purchase_cogs'));
+      expenseAccount = purchaseAccount || (await mapped(freight ? 'purchase_shipping' : 'purchase_cogs'));
     }
     const details = (item.taxDetails || []).filter((detail) => Number(detail.amount) !== 0);
     const taxAccounts = [];

@@ -1,3 +1,4 @@
+/* eslint-disable no-param-reassign, no-restricted-syntax, no-await-in-loop */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
@@ -29,7 +30,9 @@ const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
 const { snapshotOf } = require('../paymentTerm/paymentTerm.schedule');
 const { APPLIES_TO } = require('../paymentTerm/paymentTerm.constant');
-const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
+const { receiptPolicyErrors, directTerm } = require('../purchase/purchase.receiptPolicy');
+const { Product } = require('../product/product.model');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { Tax } = require('../tax/tax.model');
 const { refsOf, usersOf, pick } = require('../purchase/purchase.refs');
 const { buildPlan } = require('../approval/approval.engine');
@@ -610,6 +613,10 @@ const buildQuotes = async (doc, quotes, site) => {
   const vendors = new Set();
   const taxIds = new Set();
   const result = [];
+  const products = await Product.find({
+    _id: { $in: doc.items.map((item) => idOf(item.product)).filter(Boolean) },
+    site,
+  }).setOptions({ autopopulate: false });
   // eslint-disable-next-line no-restricted-syntax
   for (const [index, q] of quotes.entries()) {
     const label = `Penawaran ${index + 1}`;
@@ -628,8 +635,7 @@ const buildQuotes = async (doc, quotes, site) => {
         throw new ApiError(httpStatus.BAD_REQUEST, `${label}: satu item hanya boleh punya satu harga`);
       }
       lineItems.add(String(line.requestItem));
-      if (line.tax) taxIds.add(String(line.tax));
-      (line.taxes || []).forEach((tax) => taxIds.add(String(tax)));
+
       if (line.tax && line.taxes && line.taxes.length) {
         throw new ApiError(httpStatus.BAD_REQUEST, `${label}: gunakan taxes saja untuk beberapa pajak`);
       }
@@ -649,15 +655,11 @@ const buildQuotes = async (doc, quotes, site) => {
       }
       const { value, errors } = snapshotOf(term, q.termOverrides || {});
       if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${errors.join('; ')}`);
-      if (!isService && !isGoodsCompatibleTerm(value)) {
-        throw new ApiError(
-          httpStatus.BAD_REQUEST,
-          `${label}: permintaan yang memuat barang hanya mendukung sekali tagih atau DP + pelunasan`
-        );
-      }
-      termSnapshot = value;
+      termSnapshot = directTerm(value, q.withReceipt);
     }
 
+    const policyErrors = receiptPolicyErrors(doc.items, { ...q, termSnapshot }, products);
+    if (policyErrors.length) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${policyErrors.join('; ')}`);
     const kept = q.id && existing.get(String(q.id));
     const { termOverrides, id, ...fields } = q;
     const vendorChanged =
@@ -668,6 +670,7 @@ const buildQuotes = async (doc, quotes, site) => {
     const candidate = {
       ...(kept ? { _id: kept._id, attachments: kept.attachments.map((a) => idOf(a)) } : {}),
       ...fields,
+      shippingAmount: q.shippingAmount === undefined ? q.shipping || 0 : q.shippingAmount,
       paymentTerm: q.paymentTerm || null,
       termSnapshot,
       lines: q.lines.map((l) => ({
@@ -686,6 +689,20 @@ const buildQuotes = async (doc, quotes, site) => {
     }
     result.push(candidate);
   }
+  result.forEach((quote) => {
+    const prior = existing.get(String(quote._id || '')) || existingByVendor.get(String(quote.vendor));
+    quote.lines.forEach((line) => {
+      const old = prior && rules.quoteLineOf(prior, line.requestItem);
+      const idsOf = (value) => {
+        let selected = value.taxes && value.taxes.length ? value.taxes : [value.tax].filter(Boolean);
+        if (value.taxRules && value.taxRules.length) selected = value.taxRules.map((rule) => rule.tax);
+        return selected.map((tax) => String(idOf(tax))).sort();
+      };
+      if (old && old.taxRules && old.taxRules.length && JSON.stringify(idsOf(old)) === JSON.stringify(idsOf(line)))
+        line.taxRules = old.taxRules.map((rule) => (rule.toObject ? rule.toObject() : { ...rule }));
+      else idsOf(line).forEach((tax) => taxIds.add(tax));
+    });
+  });
   const taxes =
     taxIds.size > 0 ? await Tax.find({ _id: { $in: [...taxIds] }, site }).setOptions({ autopopulate: false }) : [];
   if (taxes.length !== taxIds.size) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada pajak yang tidak ditemukan');
@@ -694,10 +711,15 @@ const buildQuotes = async (doc, quotes, site) => {
     quote.lines.forEach((line) => {
       const ids = line.taxes && line.taxes.length ? line.taxes : [line.tax].filter(Boolean);
       // eslint-disable-next-line no-param-reassign
+      if (line.taxRules && line.taxRules.length) return;
       line.taxRules = ids.map((id) => {
         const tax = taxOf.get(String(id));
+        if (tax.isActive === false)
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Pajak nonaktif tidak dapat dipilih pada transaksi baru');
         return {
           tax: tax._id,
+          name: tax.name,
+          account: idOf(tax.purchaseAccount),
           rate: tax.rate,
           dppNumerator: tax.dppNumerator || 1,
           dppDenominator: tax.dppDenominator || 1,
@@ -705,6 +727,9 @@ const buildQuotes = async (doc, quotes, site) => {
         };
       });
     })
+  );
+  await assertPostableAccounts(
+    result.flatMap((quote) => quote.lines.flatMap((line) => line.taxRules.map((rule) => rule.account)))
   );
   return result;
 };

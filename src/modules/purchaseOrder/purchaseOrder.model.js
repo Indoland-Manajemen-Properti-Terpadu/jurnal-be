@@ -9,6 +9,7 @@ const { PO_STATUS } = require('./purchaseOrder.constant');
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
 const orderItemSchema = mongoose.Schema({
+  kind: { type: String, enum: ['GOODS', 'SERVICE'] },
   reorderSourceItem: { type: mongoose.Schema.Types.ObjectId },
   previousUnitPrice: { type: Number, min: 0 },
   // the request item this line came from (null for the shipping line)
@@ -28,6 +29,7 @@ const orderItemSchema = mongoose.Schema({
       _id: false,
       tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: false },
       account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+      name: String,
       rate: Number,
       dppNumerator: Number,
       dppDenominator: Number,
@@ -127,6 +129,9 @@ const purchaseOrderSchema = mongoose.Schema(
     discountValue: { type: Number, default: 0, min: 0 },
     discountAmount: { type: Number, default: 0 },
     // freight the vendor charges for the goods, part of the cost of the stock (see the freight policy)
+    freightSeparate: { type: Boolean },
+    shippingMode: { type: String, enum: ['once', 'split', 'perTerm'] },
+    shippingStops: { type: Number, min: 1, max: 24 },
     freightAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     total: { type: Number, default: 0 },

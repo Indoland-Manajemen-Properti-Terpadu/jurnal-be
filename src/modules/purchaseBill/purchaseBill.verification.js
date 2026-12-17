@@ -21,7 +21,11 @@ const verificationErrors = (bill) => {
   if (!hasAttachmentOfKind(bill, ATTACHMENT_KIND.VENDOR_INVOICE)) {
     errors.push({ field: 'vendorInvoiceFile', message: 'Unggah berkas invoice vendor' });
   }
-  if (bill.taxAmount > 0 && !hasAttachmentOfKind(bill, ATTACHMENT_KIND.TAX_INVOICE)) {
+  if (
+    (bill.taxAmount > 0 ||
+      (bill.items || []).some((item) => (item.taxDetails || []).some((tax) => tax.impact !== 'deduct' && tax.amount > 0))) &&
+    !hasAttachmentOfKind(bill, ATTACHMENT_KIND.TAX_INVOICE)
+  ) {
     errors.push({ field: 'taxInvoiceFile', message: 'Unggah berkas faktur pajak karena faktur ini ada PPN' });
   }
   return errors;

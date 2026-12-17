@@ -1,0 +1,22 @@
+{
+  "workspace": {
+    "name": "Accounting",
+    "id": "7b83344e-a6b2-472d-802b-c928a3912300"
+  },
+  "sourceCollection": {
+    "uid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+    "name": "All Features",
+    "updatedAt": "2026-12-16T04:13:14Z"
+  },
+  "sourceRequests": {
+    "quotation": "c6b4283e-de3e-4faa-be7c-ce78bd724708",
+    "billPreview": "5d27fd33-1a93-40f7-999e-1b77218f9d8d"
+  },
+  "publication": "LOCAL ONLY; no shared Postman mutations",
+  "contract": "docs/PRO-159.md",
+  "regression": "scripts/pro159-disposable-http.js",
+  "proposedDescriptionUpdates": {
+    "quotation": "Keep termSchedule.amount/dpp as post-discount item DPP; total is after signed taxes without freight. shippingAmount tariff input; shipping alias accepted. shippingMode/stops are inherited, procurementView shippingAmount is total and shippingRate is tariff. withReceipt must satisfy stock/mixed/term guards. Tax name/account/rate/DPP/effect are immutable snapshots.",
+    "billPreview": "Preview and create share server pricing. taxBase excludes freight. grossTotal is vendor comparison before PPh, retention, DP. finalAmount remains payable before legacy advance applications. shipping[] and freightSeparate are server derived, drafts reserve freight, void releases it. Partial invoices of one freight-bearing FPB are guarded pending allowance."
+  }
+}

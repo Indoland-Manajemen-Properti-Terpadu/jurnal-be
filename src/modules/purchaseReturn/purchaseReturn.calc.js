@@ -47,6 +47,8 @@ const calculateReturn = (bill, lines, precision = 2) => {
         precision
       );
     const taxDetails = (billItem.taxDetails || []).map((detail) => ({
+      ...(detail.toObject ? detail.toObject() : detail),
+      dppAmount: part(detail.dppAmount || 0),
       tax: detail.tax,
       account: detail.account,
       amount: part(detail.amount || 0),

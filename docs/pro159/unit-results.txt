@@ -1,0 +1,65 @@
+PASS tests/unit/paymentTerm/paymentTerm.schedule.test.js
+PASS tests/unit/purchase/purchaseDocuments.pdf.test.js
+PASS tests/unit/purchase/procurement.rules.test.js
+PASS tests/unit/purchase/purchaseJournal.test.js
+PASS tests/unit/paymentTerm/paymentTerm.rules.test.js
+PASS tests/unit/purchase/purchaseOrderAdvance.test.js
+PASS tests/unit/purchase/purchaseRetention.test.js
+PASS tests/unit/purchase/purchaseOrder.status.test.js
+PASS tests/unit/purchase/purchaseDashboard.chain.test.js
+PASS tests/unit/purchase/purchaseDashboard.logic.test.js
+PASS tests/unit/purchase/purchase.required.test.js
+PASS tests/unit/purchase/purchaseOrder.pdf.test.js
+PASS tests/unit/purchase/pro159.rules.test.js
+PASS tests/unit/purchase/purchaseBill.sources.test.js
+PASS tests/unit/purchase/paymentRequestVouchers.test.js
+PASS tests/unit/purchase/purchaseSignatures.test.js
+PASS tests/unit/purchase/purchaseReturn.calc.test.js
+PASS tests/unit/purchase/purchase.calc.test.js
+PASS tests/unit/purchaseBill/purchaseBill.paymentRequestRefs.test.js
+PASS tests/unit/purchaseBill/purchaseBill.journal.test.js
+PASS tests/unit/tax/tax.rules.test.js
+PASS tests/unit/purchase/purchaseActivity.entry.test.js
+PASS tests/unit/purchase/purchaseOrder.advancePlanCancellation.test.js
+PASS tests/unit/purchase/purchaseMultipleTaxes.test.js
+PASS tests/unit/purchase/purchaseBillFreight.test.js
+PASS tests/unit/purchase/purchaseRequestApproval.test.js
+PASS tests/unit/purchase/purchaseOrder.advanceCancellation.test.js
+PASS tests/unit/purchase/purchaseFreight.test.js
+PASS tests/unit/purchase/purchaseCbdReceipt.test.js
+PASS tests/unit/purchase/purchaseOrder.email.test.js
+PASS tests/unit/purchaseBill/purchaseBill.expense.accounts.test.js
+PASS tests/unit/purchaseBill/purchaseBill.verification.test.js
+PASS tests/unit/purchase/purchaseBill.attachments.test.js
+PASS tests/unit/purchase/purchaseStatusLabels.test.js
+PASS tests/unit/purchase/purchaseOrder.reorderRules.test.js
+PASS tests/unit/purchase/purchaseOrderAdvanceMigration.test.js
+PASS tests/unit/purchaseBill/purchaseBill.expense.pricing.test.js
+PASS tests/unit/purchase/purchaseJournalView.test.js
+PASS tests/unit/purchase/paymentRequest.create.test.js
+PASS tests/unit/purchase/purchaseOrder.priceChangeEligibility.test.js
+PASS tests/unit/purchase/purchaseOrder.cbdPresentation.test.js
+PASS tests/unit/purchase/paymentRequest.vendorOptions.test.js
+PASS tests/unit/purchasePayment/paymentRequest.refundVoucher.test.js
+PASS tests/unit/purchaseBill/purchaseBill.expense.tags.test.js
+PASS tests/unit/purchaseBill/purchaseBill.expense.name.test.js
+PASS tests/unit/purchaseBill/purchaseBill.expense.calc.test.js
+PASS tests/unit/purchase/purchaseOrder.priceChange.calc.test.js
+PASS tests/unit/purchase/purchaseNumber.test.js
+PASS tests/unit/purchase/purchaseBillAccrual.test.js
+PASS tests/unit/purchase/purchaseTaxReference.test.js
+PASS tests/unit/purchasePayment/purchasePayment.fee.test.js
+PASS tests/unit/purchaseBill/purchaseBill.retentionValidation.test.js
+PASS tests/unit/tax/tax.validations.test.js
+PASS tests/unit/purchasePayment/purchasePayment.workflow.test.js
+PASS tests/unit/purchasePayment/paymentRequest.funding.test.js
+PASS tests/unit/tax/tax.type.test.js
+PASS tests/unit/purchase/purchaseRequest.listValidation.test.js
+PASS tests/unit/purchasePayment/paymentRequest.amountReservation.test.js
+PASS tests/unit/purchase/purchaseReport.test.js
+
+Test Suites: 59 passed, 59 total
+Tests:       486 passed, 486 total
+Snapshots:   0 total
+Time:        3.384 s
+Ran all test suites matching /tests\/unit\/paymentTerm|tests\/unit\/purchase|tests\/unit\/purchaseBill|tests\/unit\/purchaseOrder|tests\/unit\/tax/i.

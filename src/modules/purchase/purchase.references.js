@@ -17,6 +17,7 @@ const applyTaxRates = (items, taxes) => {
           return (
             setting && {
               tax: id,
+              name: setting.name,
               account: idOf(setting.purchaseAccount),
               rate: setting.rate,
               dppNumerator: setting.dppNumerator || 1,

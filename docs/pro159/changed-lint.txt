@@ -1,0 +1,11 @@
+
+/Users/user/.codex/worktrees/pro159-purchasing/jurnal-be/scripts/pro159-disposable-http.js
+  44:10  warning  Found statSync from package "fs" with non literal argument at index 0     security/detect-non-literal-fs-filename
+  45:24  warning  Found readdirSync from package "fs" with non literal argument at index 0  security/detect-non-literal-fs-filename
+  45:91  warning  Found non-literal argument in require                                     security/detect-non-literal-require
+
+/Users/user/.codex/worktrees/pro159-purchasing/jurnal-be/src/modules/account/account.references.js
+  157:5  warning  Found non-literal argument in require  security/detect-non-literal-require
+
+✖ 4 problems (0 errors, 4 warnings)
+
