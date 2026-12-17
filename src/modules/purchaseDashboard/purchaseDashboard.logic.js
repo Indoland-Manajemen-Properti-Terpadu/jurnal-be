@@ -125,6 +125,7 @@ const purchaseActionCounts = (items) => {
     goodsReceipt: 'receipts',
     purchaseBill: 'bills',
     paymentRequest: 'payments',
+    purchasePayment: 'payments',
   };
   items.forEach((item) => {
     const menu = menuByTarget[item.target?.type];
