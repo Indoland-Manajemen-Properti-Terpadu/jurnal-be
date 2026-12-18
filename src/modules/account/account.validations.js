@@ -2,14 +2,25 @@ const Joi = require('joi');
 const { ASSET_ACCOUNT_CATEGORIES } = require('../asset/asset.constant');
 const { PRODUCT_ACCOUNT_RULES } = require('../product/product.accounts');
 const { objectId } = require('../../validations/custom.validation');
+const { MAX_ACCOUNT_NAME_LENGTH } = require('./account.constant');
+
+const name = Joi.string()
+  .trim()
+  .max(MAX_ACCOUNT_NAME_LENGTH)
+  .messages({
+    'string.empty': 'Nama akun wajib diisi',
+    'string.max': `Nama akun maksimal ${MAX_ACCOUNT_NAME_LENGTH} karakter`,
+  });
 
 module.exports.createAccount = {
   body: Joi.object().keys({
-    name: Joi.string().trim().required().messages({ 'string.empty': 'Nama akun wajib diisi' }),
+    name: name.required(),
     accountNumber: Joi.string().required(),
     category: Joi.string().custom(objectId),
     // derived from the category (Kas & Bank); client input is ignored
     isBankAndCash: Joi.any().strip(),
+    depositMaturityDate: Joi.date().iso().allow(null),
+    isBankAccount: Joi.boolean(),
     isContra: Joi.boolean().default(false),
     defaultTax: Joi.string().custom(objectId).allow('', null),
     desc: Joi.string().allow('', null),
@@ -29,11 +40,13 @@ module.exports.updateAccount = {
     accountId: Joi.string().custom(objectId).required(),
   }),
   body: Joi.object().keys({
-    name: Joi.string().trim().messages({ 'string.empty': 'Nama akun wajib diisi' }),
+    name,
     accountNumber: Joi.string(),
     category: Joi.string().custom(objectId),
     // derived from the category (Kas & Bank); client input is ignored
     isBankAndCash: Joi.any().strip(),
+    depositMaturityDate: Joi.date().iso().allow(null),
+    isBankAccount: Joi.boolean(),
     isContra: Joi.boolean(),
     defaultTax: Joi.string().custom(objectId).allow('', null),
     desc: Joi.string().allow('', null),

@@ -14,6 +14,7 @@ const ROW = {
   TOTAL: 'total',
   GRAND: 'grand',
   BLANK: 'blank',
+  WARNING: 'warning',
 };
 
 const rangeLabel = (startDate, endDate) => `${formatDateId(startDate)} s.d. ${formatDateId(endDate)}`;
@@ -163,16 +164,38 @@ const buildRows = (report) => {
   rows.push({ type: ROW.TOTAL, depth: 0, code: '', label: 'Total liabilitas', amounts: amountsOf(totals.liabilities) });
   rows.push({ type: ROW.BLANK });
 
-  rows.push({ type: ROW.SECTION, depth: 0, code: '', label: 'Ekuitas (Modal)', amounts: null });
+  rows.push({
+    type: ROW.SECTION,
+    depth: 0,
+    code: '',
+    label: report.entityMode === 'nonprofit' ? 'Aset neto' : 'Ekuitas (Modal)',
+    amounts: null,
+  });
   rows.push(...groupBody(GROUP.EQUITY));
-  rows.push({ type: ROW.TOTAL, depth: 0, code: '', label: 'Total ekuitas', amounts: amountsOf(totals.equity) });
+  rows.push({
+    type: ROW.TOTAL,
+    depth: 0,
+    code: '',
+    label: report.entityMode === 'nonprofit' ? 'Total aset neto' : 'Total ekuitas',
+    amounts: amountsOf(totals.equity),
+  });
   rows.push({ type: ROW.BLANK });
   rows.push({
     type: ROW.GRAND,
     depth: 0,
     code: '',
-    label: 'Total liabilitas + ekuitas',
+    label: report.entityMode === 'nonprofit' ? 'Total liabilitas + aset neto' : 'Total liabilitas + ekuitas',
     amounts: amountsOf(totals.liabilitiesAndEquity),
+  });
+  (report.warnings || []).forEach((warning) => {
+    const key = warning.period === 'comparison' ? 'compareBalance' : 'balance';
+    rows.push({
+      type: ROW.WARNING,
+      depth: 0,
+      code: warning.accountNumber,
+      label: [warning.status, warning.date, warning.accountName].filter(Boolean).join(' · '),
+      amounts: { [key]: warning.balance },
+    });
   });
   return rows;
 };

@@ -1,0 +1,42 @@
+{
+  "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+  "requestId": "854e3e37-406f-4e10-8f4a-d14140325797",
+  "request": {
+    "collectionId": "e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+    "folder": "672fc693-a846-4540-9820-97e07ccc1157",
+    "name": "Diagnostik route reset dev — tanpa token, tidak menghapus data",
+    "method": "POST",
+    "url": "{{base_url}}/v1/dev/reset-data",
+    "auth": {
+      "type": "noauth"
+    },
+    "dataMode": "raw",
+    "rawModeData": "{}",
+    "dataOptions": {
+      "raw": {
+        "language": "json"
+      }
+    },
+    "headerData": [
+      {
+        "key": "Content-Type",
+        "value": "application/json"
+      }
+    ],
+    "description": "Request aman untuk memeriksa route pada dev: tanpa token DAN tanpa confirmation. Tidak dapat menghapus data. Harus 401 ketika route tersedia (NODE_ENV=development atau ENABLE_SITE_RESET=true). 404 berarti router belum dibuka atau base_url salah. Tidak menggunakan allowSiteReset karena tidak membawa autentikasi/konfirmasi reset.",
+    "events": [
+      {
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('Route reset tersedia dan mewajibkan login', () => {",
+            "  pm.response.to.have.status(401);",
+            "  pm.expect(pm.response.json().code).to.eql(401);",
+            "});"
+          ]
+        }
+      }
+    ]
+  }
+}

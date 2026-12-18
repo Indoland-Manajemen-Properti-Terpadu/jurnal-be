@@ -119,8 +119,8 @@ describe('purchaseActionCounts', () => {
       { target: { type: 'purchaseReturn', id: 'return-1' } },
     ]);
 
-    expect(counts).toEqual({ requests: 1, orders: 2, receipts: 1, bills: 1, payments: 1 });
-    expect(Object.values(counts).reduce((total, count) => total + count, 0)).toBe(6);
+    expect(counts).toEqual({ requests: 1, orders: 2, receipts: 1, bills: 1, payments: 2 });
+    expect(Object.values(counts).reduce((total, count) => total + count, 0)).toBe(7);
   });
 
   test('returns zero counts when no purchase list actions exist', () => {

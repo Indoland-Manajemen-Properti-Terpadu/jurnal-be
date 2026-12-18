@@ -208,10 +208,22 @@ const data = [
       create: 'Membuat retur (draf) atas faktur yang sudah terbit.',
       read: 'Melihat daftar dan detail retur (termasuk riwayat aktivitas), ringkasan retur dan saldo kredit pelanggan, serta mengunduh PDF retur.',
       update:
-        'Mengubah retur draf dan menerbitkan retur (membuat jurnal pembalik dan mengurangi tagihan faktur atau menambah saldo kredit pelanggan).',
+        'Mengubah retur draf atau ditolak dan mengajukan retur ke Alur Persetujuan. Jurnal terbentuk setelah persetujuan terakhir.',
       delete: 'Membatalkan retur, termasuk membalik jurnal retur yang sudah terbit.',
     },
     enabled: allEnabled,
+  },
+  {
+    menuId: MENU.SALES_RETURN_APPROVAL,
+    name: 'Persetujuan Retur Penjualan',
+    parentMenuId: MENU.SALES_RETURN,
+    description:
+      'Menyetujui atau menolak retur sesuai Alur Persetujuan. Persetujuan terakhir membentuk jurnal dan memperbarui faktur.',
+    actions: {
+      read: 'Melihat retur dan tingkat persetujuannya.',
+      update: 'Menyetujui atau menolak tingkat persetujuan retur yang sedang menunggu.',
+    },
+    enabled: ['r', 'u'],
   },
   {
     menuId: MENU.SALES_REPORT,
@@ -319,7 +331,7 @@ const data = [
       'Identitas perusahaan yang dicetak di kepala dokumen (PDF PO/SPK, FPPBJ, FPB/BAPP, faktur pembelian): nama, alamat, NPWP, telepon, email, dan logo.',
     actions: {
       read: 'Melihat profil perusahaan.',
-      update: 'Mengubah nama, alamat, NPWP, dan kontak perusahaan, serta mengunggah atau menghapus logo.',
+      update: 'Mengubah identitas, status laba atau nirlaba, dan kontak perusahaan, serta mengunggah atau menghapus logo.',
     },
     enabled: ['r', 'u'],
   },

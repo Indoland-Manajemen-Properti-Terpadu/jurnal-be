@@ -1,3 +1,4 @@
+/* eslint-disable no-param-reassign, no-restricted-syntax, no-await-in-loop */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
@@ -20,7 +21,6 @@ const common = require('../purchase/purchase.common');
 const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const rules = require('../purchaseRequest/procurement.rules');
 const { SCHEDULE_KIND, expandOrderLine, advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
-const { isGoodsCompatibleTerm } = require('../paymentTerm/paymentTerm.rules');
 const { Warehouse } = require('../warehouse/warehouse.model');
 const config = require('../../config/config');
 const settingService = require('../setting/setting.service');
@@ -29,6 +29,9 @@ const { describeEmailError } = require('../sale/sale.email');
 const { emailFailureStatus } = require('../saleQuote/saleQuote.email');
 const { resolveOrderRecipients, invalidEmails, buildOrderEmail } = require('./purchaseOrder.email');
 const { refsOf, pick } = require('../purchase/purchase.refs');
+const { Product } = require('../product/product.model');
+const { receiptPolicyErrors, directTerm, priceChangePolicyError } = require('../purchase/purchase.receiptPolicy');
+const { quotationFreight, freightShares } = require('../purchase/purchase.freight');
 const { round } = require('../../utils/math');
 const { balanceOf } = require('../purchase/purchase.retention');
 const { GR_KIND } = require('../goodsReceipt/goodsReceipt.constant');
@@ -273,7 +276,7 @@ const toView = async (doc, site, actor) => {
     ...summary,
     ...related,
     paymentStages: paymentStagesForOrder(doc),
-    advanceOnlyPriceChangeEligible: advanceOnlyPriceChangeEligible(doc),
+    advanceOnlyPriceChangeEligible: !priceChangePolicyError(doc) && advanceOnlyPriceChangeEligible(doc),
     ...approvalView(doc, canApprove ? actor : null, { segregation }),
     items,
     // CBD's accounting advance and physical lines are one contracted item on screen.
@@ -304,16 +307,22 @@ const createFromProcurement = async (request, site, userId, session) => {
   await common.getSupplier(idOf(quote.vendor), site);
   const precision = await common.getPrecision(site);
   const isService = rules.isServiceOrder(request.items);
-  const snapshot = quote.termSnapshot || null;
-  if (!isService && !isGoodsCompatibleTerm(snapshot)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'PO yang memuat barang hanya mendukung sekali tagih atau DP + pelunasan');
-  }
+  const snapshot = directTerm(quote.termSnapshot || null, quote.withReceipt);
+  const products = await Product.find({
+    _id: { $in: request.items.map((item) => idOf(item.product)).filter(Boolean) },
+    site,
+  })
+    .setOptions({ autopopulate: false })
+    .session(session);
+  const policyErrors = receiptPolicyErrors(request.items, quote, products);
+  if (policyErrors.length) throw new ApiError(httpStatus.BAD_REQUEST, policyErrors.join('; '));
   const today = new Date();
 
   const items = request.items.flatMap((item) => {
     const line = rules.quoteLineOf(quote, item._id);
     return expandOrderLine(
       {
+        kind: item.kind,
         requestItem: item._id,
         product: idOf(item.product),
         description: item.description || (item.product && item.product.name) || '',
@@ -322,23 +331,24 @@ const createFromProcurement = async (request, site, userId, session) => {
         unit: idOf(item.unit),
         unitPrice: rules.priceOfLine(line),
         tax: idOf(line.tax),
+        taxes:
+          line.taxRules && line.taxRules.length ? line.taxRules.map((rule) => idOf(rule.tax)) : (line.taxes || []).map(idOf),
+        taxRules: (line.taxRules || []).map((rule) => ({
+          tax: idOf(rule.tax),
+          name: rule.name,
+          account: idOf(rule.account),
+          rate: rule.rate,
+          dppNumerator: rule.dppNumerator,
+          dppDenominator: rule.dppDenominator,
+          impact: rule.impact,
+        })),
       },
       snapshot,
       { startDate: today, precision }
     );
   });
-  // the freight of a goods order is shared over the goods (PSAK 14); a work order has no stock, so its freight stays a line
-  const freightAmount = !isService && quote.shippingAmount > 0 ? quote.shippingAmount : 0;
-  if (quote.shippingAmount > 0 && !freightAmount) {
-    items.push({
-      description: 'Ongkos kirim',
-      quantity: 1,
-      unitPrice: quote.shippingAmount,
-      account: await common.getMappedAccount(site, 'purchase_shipping'),
-      billOnly: true,
-      schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1 },
-    });
-  }
+  const shipping = quotationFreight(quote, precision);
+  const freightAmount = shipping.total;
   items.forEach((item) => {
     // eslint-disable-next-line no-param-reassign
     if (item.schedule.kind === SCHEDULE_KIND.ADVANCE) item.billOnly = true;
@@ -356,6 +366,31 @@ const createFromProcurement = async (request, site, userId, session) => {
     site
   );
 
+  // Allocate freight only to physical lines, including zero-value CBD lines whose price lives on the DP line.
+  priced.items.forEach((item) => {
+    item.freightAmount = 0;
+  });
+  freightShares({ items: priced.items }, freightAmount, precision).forEach(({ item, amount }) => {
+    if (item) item.freightAmount = amount;
+  });
+  priced.items.forEach((item) => {
+    const rawBase = item.quantity * item.unitPrice;
+    if (item.schedule && item.schedule.retentionAmount > 0 && rawBase > 0)
+      item.schedule.retentionAmount = round(
+        ((item.amount - item.discountAmount) * item.schedule.retentionAmount) / rawBase,
+        precision
+      );
+  });
+  for (const item of priced.items) {
+    for (const tax of item.taxDetails || []) {
+      if (!tax.account) {
+        tax.account = await common.getMappedAccount(
+          site,
+          tax.impact === 'deduct' ? 'purchase_withholding_payable' : 'purchase_tax'
+        );
+      }
+    }
+  }
   const withReceipt = quote.withReceipt !== false;
   const advanceAmount = advanceAmountOfPriced(priced, snapshot, precision);
   const transactionNumber = await generatePurchaseNumber(site, isService ? 'workOrder' : 'purchaseOrder', { session });
@@ -374,6 +409,9 @@ const createFromProcurement = async (request, site, userId, session) => {
         // goods go where the request says; a work order has no stock, so no warehouse
         warehouse: isService ? null : idOf(request.deliveryWarehouse),
         withReceipt,
+        freightSeparate: true,
+        shippingMode: shipping.mode,
+        shippingStops: shipping.stops,
         paymentTerm: quote.paymentTerm || null,
         termSnapshot: snapshot,
         warranty: quote.warranty || '',
@@ -387,7 +425,7 @@ const createFromProcurement = async (request, site, userId, session) => {
           maintenanceDuration: snapshot && snapshot.hasRetention ? snapshot.maintenanceDuration : null,
           maintenanceUnit: snapshot && snapshot.hasRetention ? snapshot.maintenanceUnit : null,
           totalAmount: round(
-            items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),
+            priced.items.reduce((sum, item) => sum + ((item.schedule && item.schedule.retentionAmount) || 0), 0),
             precision
           ),
         },

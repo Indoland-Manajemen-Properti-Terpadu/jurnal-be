@@ -1,6 +1,8 @@
 /** A return is posted (journal made) from a draft; a draft is deleted, a posted one is voided. */
 const RETURN_STATUS = {
   DRAFT: 'DRAFT',
+  PENDING_APPROVAL: 'PENDING_APPROVAL',
+  REJECTED: 'REJECTED',
   POSTED: 'POSTED',
   VOID: 'VOID',
 };

@@ -1,6 +1,6 @@
 /* eslint-env browser */
 
-const PAGE_HEIGHT_PX = ((297 - 16) * 96) / 25.4;
+const PAGE_HEIGHT_PX = ((297 - 10 - 16) * 96) / 25.4;
 
 /**
  * Splits report tables into explicit A4 pages so continuation pages can use a compact running header.
@@ -24,12 +24,12 @@ const paginateReportPages = async (page, header) =>
 
       const style = document.createElement('style');
       style.textContent = `
-        @page { size: A4 portrait; margin: 0; }
-        .report-pdf-page { width: 210mm; height: 281mm; box-sizing: border-box; page-break-after: always; break-after: page; }
+        @page { size: A4 portrait; margin: 10mm 14mm 16mm; }
+        .report-pdf-page { width: 182mm; height: 271mm; box-sizing: border-box; page-break-after: always; break-after: page; }
         .report-pdf-page:last-child { page-break-after: auto; break-after: auto; }
         .report-pdf-continuation-header {
           display: flex; justify-content: space-between; align-items: baseline;
-          margin: 10mm 48px 12px; color: #14327a; font-family: Arial, Helvetica, sans-serif;
+          margin: 0 0 12px; color: #14327a; font-family: Arial, Helvetica, sans-serif;
           font-size: 12px; font-weight: bold; line-height: 1.2; box-sizing: border-box;
         }
         .report-pdf-continuation-header .period {

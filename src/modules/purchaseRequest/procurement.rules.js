@@ -2,9 +2,10 @@
  * Pure procurement rules of a purchase request (FPPBJ) (no mongoose, unit tested): quotation totals, how many
  * quotations a bidding needs, quotation scoring and what must be filled before the procurement goes to approval.
  */
-const { calculatePurchaseTotals, AMOUNT_TYPE } = require('../purchase/purchase.calc');
+const { calculatePurchaseTotals, AMOUNT_TYPE, allocate } = require('../purchase/purchase.calc');
 const { scheduleOf } = require('../paymentTerm/paymentTerm.schedule');
 const { quoteSubmitErrors } = require('../purchase/purchase.required');
+const { quotationFreight } = require('../purchase/purchase.freight');
 const { round } = require('../../utils/math');
 const {
   PROCUREMENT_ROUTE,
@@ -87,7 +88,13 @@ const quoteTotals = (items, quote, taxRateOf = () => 0, precision = 2) => {
     .map(({ item, line }) => ({
       quantity: Number(item.quantity),
       unitPrice: priceOfLine(line),
-      taxRate: line.tax ? Number(taxRateOf(line.tax)) || 0 : 0,
+      taxRules:
+        line.taxRules && line.taxRules.length
+          ? line.taxRules
+          : (line.taxes && line.taxes.length ? line.taxes : [line.tax].filter(Boolean)).map((tax) => {
+              const setting = taxRateOf(tax);
+              return typeof setting === 'number' ? { tax: idOf(tax), rate: setting, impact: 'add' } : setting;
+            }),
     }));
   const totals = calculatePurchaseTotals(
     {
@@ -98,20 +105,57 @@ const quoteTotals = (items, quote, taxRateOf = () => 0, precision = 2) => {
     },
     precision
   );
-  const shippingAmount = round(Number(quote.shippingAmount) || 0, precision);
+  const shipping = quotationFreight(quote, precision);
+  const shippingAmount = shipping.total;
+  const taxDetails = [
+    ...totals.items
+      .reduce((result, item) => {
+        item.taxDetails.forEach((detail) => {
+          const key = `${idOf(detail.tax)}:${detail.impact}`;
+          const current = result.get(key) || { ...detail, dppAmount: 0, amount: 0 };
+          current.dppAmount = round(current.dppAmount + detail.dppAmount, precision);
+          current.amount = round(current.amount + detail.amount, precision);
+          result.set(key, current);
+        });
+        return result;
+      }, new Map())
+      .values(),
+  ];
   return {
     complete: isQuoteComplete(items, quote),
     subtotal: totals.subtotal,
     discountAmount: totals.discountAmount,
+    dpp: round(totals.subtotal - totals.discountAmount, precision),
     taxAmount: totals.taxAmount,
+    taxDetails,
     shippingAmount,
+    shippingMode: shipping.mode,
+    shippingStops: shipping.stops,
+    shippingRate: shipping.tariff,
     total: round(totals.total + shippingAmount, precision),
   };
 };
 
 /** Preview the payment terms on the order's item base, before PPN and freight. */
-const quoteTermSchedule = (quote, totals, precision = 2) =>
-  quote.termSnapshot ? scheduleOf(quote.termSnapshot, totals.subtotal, { precision }) : null;
+const quoteTermSchedule = (quote, totals, precision = 2) => {
+  if (!quote.termSnapshot) return null;
+  const schedule = scheduleOf(quote.termSnapshot, round(totals.subtotal - totals.discountAmount, precision), { precision });
+  const rows = schedule.rows.map((row) => ({ ...row, dpp: row.amount, total: row.amount - (row.retentionAmount || 0) }));
+  (totals.taxDetails || []).forEach((detail) => {
+    const weights = rows.map((row) => {
+      if (detail.impact === 'deduct') return row.withheld ? row.amount : row.amount - (row.retentionAmount || 0);
+      return row.withheld ? 0 : row.amount;
+    });
+    const shares = allocate(Math.abs(detail.amount), weights, precision);
+    rows.forEach((row, index) => {
+      /* eslint-disable no-param-reassign */ row.total = round(
+        row.total + shares[index] * (detail.impact === 'deduct' ? -1 : 1),
+        precision
+      );
+    });
+  });
+  return { ...schedule, rows, dpp: schedule.amount, total: round(totals.total - totals.shippingAmount, precision) };
+};
 
 /**
  * Estimated value of the procurement: the winner's total, else the lowest complete quotation, else 0.
@@ -195,12 +239,24 @@ const quoteSnapshot = (quote) => ({
   discountValue: Number(quote.discountValue) || 0,
   discountAmount: Number(quote.discountAmount) || 0,
   shippingAmount: Number(quote.shippingAmount) || 0,
+  shippingMode: quote.shippingMode || 'once',
+  shippingStops: quote.shippingStops || 1,
   lines: (quote.lines || []).map((line) => ({
     requestItem: idOf(line.requestItem),
     unitPrice: Number(line.unitPrice),
     finalPrice: line.finalPrice == null ? null : Number(line.finalPrice),
     specification: line.specification || '',
     tax: idOf(line.tax),
+    taxes: (line.taxes || []).map(idOf),
+    taxRules: (line.taxRules || []).map((rule) => ({
+      tax: idOf(rule.tax),
+      name: rule.name,
+      account: idOf(rule.account),
+      rate: rule.rate,
+      dppNumerator: rule.dppNumerator,
+      dppDenominator: rule.dppDenominator,
+      impact: rule.impact,
+    })),
   })),
   scores: stableValue(quote.scores),
 });

@@ -143,6 +143,8 @@ module.exports.createJournal = {
         Joi.object()
           .keys({
             account: Joi.required().custom(objectId),
+            equityMovement: Joi.string().valid('capital_contribution', 'owner_distribution'),
+            isRestricted: Joi.boolean().strict(),
             description: Joi.string().allow('', null),
             debit: Joi.alternatives().conditional('credit', {
               is: Joi.exist(),

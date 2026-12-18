@@ -9,7 +9,12 @@ const { PO_STATUS } = require('./purchaseOrder.constant');
 const userRef = { type: mongoose.Schema.Types.ObjectId, ref: 'User', autopopulate: false };
 
 const orderItemSchema = mongoose.Schema({
+  kind: { type: String, enum: ['GOODS', 'SERVICE'] },
   reorderSourceItem: { type: mongoose.Schema.Types.ObjectId },
+  priceRevision: { type: Number, default: 0 },
+  billingBasis: mongoose.Schema.Types.Mixed,
+  freightAccruedAmount: Number,
+  freightBilledAmount: Number,
   previousUnitPrice: { type: Number, min: 0 },
   // the request item this line came from (null for the shipping line)
   requestItem: { type: mongoose.Schema.Types.ObjectId, default: null },
@@ -22,6 +27,21 @@ const orderItemSchema = mongoose.Schema({
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
   unitPrice: { type: Number, required: true, min: 0 },
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
+  taxes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true }],
+  taxDetails: [
+    {
+      _id: false,
+      tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: false },
+      account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+      name: String,
+      rate: Number,
+      dppNumerator: Number,
+      dppDenominator: Number,
+      dppAmount: Number,
+      impact: { type: String, enum: ['add', 'deduct'] },
+      amount: Number,
+    },
+  ],
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
   // share of the freight (ongkir) of the order, in proportion to the DPP of the line (goods only)
@@ -113,6 +133,9 @@ const purchaseOrderSchema = mongoose.Schema(
     discountValue: { type: Number, default: 0, min: 0 },
     discountAmount: { type: Number, default: 0 },
     // freight the vendor charges for the goods, part of the cost of the stock (see the freight policy)
+    freightSeparate: { type: Boolean },
+    shippingMode: { type: String, enum: ['once', 'split', 'perTerm'] },
+    shippingStops: { type: Number, min: 1, max: 24 },
     freightAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     total: { type: Number, default: 0 },

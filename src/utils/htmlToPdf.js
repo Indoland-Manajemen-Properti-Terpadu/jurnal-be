@@ -1,3 +1,4 @@
+/* global document */
 const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 const logger = require('../config/logger');
@@ -54,15 +55,25 @@ const getBrowser = () => {
  */
 const htmlToPdf = async (
   html,
-  { format = 'A4', landscape = false, margin = '15mm', footerTemplate, continuationHeader } = {}
+  { format = 'A4', landscape = false, margin = '15mm', headerTemplate, footerTemplate, continuationHeader } = {}
 ) => {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
-    if (continuationHeader) await page.setViewport({ width: 794, height: 1123 });
+    if (continuationHeader) await page.setViewport({ width: 688, height: 1024 });
     // a large table needs longer than the 30 seconds default of puppeteer
     await page.setContent(html, { waitUntil: 'load', timeout: RENDER_TIMEOUT_MS });
-    if (continuationHeader) {
+    if (landscape || format !== 'A4')
+      await page.addStyleTag({ content: `@page { size: ${format} ${landscape ? 'landscape' : 'portrait'}; }` });
+    if (headerTemplate) {
+      // Financial reports repeat the complete company letterhead on every page, including landscape and appendices.
+      await page.evaluate(() => {
+        document.querySelector('body > .banner')?.remove();
+        document.querySelector('body > .period')?.remove();
+      });
+      await page.addStyleTag({ content: '@page { margin: 60mm 14mm 16mm; } .content { padding-top: 0; }' });
+    }
+    if (continuationHeader && !landscape && !headerTemplate) {
       await page.emulateMediaType('print');
       await paginateReportPages(page, continuationHeader);
     }
@@ -71,7 +82,13 @@ const htmlToPdf = async (
       format,
       landscape,
       printBackground: true,
-      ...(footerTemplate ? { displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate } : {}),
+      ...(headerTemplate || footerTemplate
+        ? {
+            displayHeaderFooter: true,
+            headerTemplate: headerTemplate || '<span></span>',
+            footerTemplate: footerTemplate || '<span></span>',
+          }
+        : {}),
       margin: typeof margin === 'string' ? { top: margin, right: margin, bottom: margin, left: margin } : margin,
     });
     return Buffer.from(pdf);

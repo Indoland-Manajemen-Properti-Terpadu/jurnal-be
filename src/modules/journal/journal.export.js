@@ -9,6 +9,7 @@
  */
 const moment = require('moment');
 const { PDF_COLOR } = require('../../constant/pdf');
+const { REPORT_PDF_HEADER_STYLES, REPORT_PDF_THEME_STYLES, reportPdfHeaderHtml } = require('../../utils/reportPdfLayout');
 const { getSourceLabel } = require('./journal.source');
 const { roundMoney, formatMoney, DEFAULT_PRECISION } = require('../../utils/money');
 
@@ -33,7 +34,11 @@ const sourceLabel = (journal) => journal.sourceLabel || getSourceLabel(journal.s
 
 /** `code - name`, plus vendor and location when the asset has them. */
 const assetLine = (asset) =>
-  [`${asset.code} - ${asset.name}`, asset.vendor && asset.vendor.name && `Vendor ${asset.vendor.name}`, asset.location && `Lokasi ${asset.location}`]
+  [
+    `${asset.code} - ${asset.name}`,
+    asset.vendor && asset.vendor.name && `Vendor ${asset.vendor.name}`,
+    asset.location && `Lokasi ${asset.location}`,
+  ]
     .filter(Boolean)
     .join(' · ');
 
@@ -84,17 +89,7 @@ const buildJournalRows = (journals, precision = DEFAULT_PRECISION) => {
         ...assetCells,
       ]);
     });
-    rows.push([
-      ...base.slice(0, 5),
-      '',
-      '',
-      '',
-      'Total',
-      round(journal.totalDebit),
-      round(journal.totalCredit),
-      '',
-      '',
-    ]);
+    rows.push([...base.slice(0, 5), '', '', '', 'Total', round(journal.totalDebit), round(journal.totalCredit), '', '']);
   });
   return rows;
 };
@@ -111,7 +106,7 @@ const buildXlsxRows = (journals, startDate, endDate, precision = DEFAULT_PRECISI
 /** Rows for csv: header and data only, so it can be re-imported into other tools. */
 const buildCsvRows = (journals, precision = DEFAULT_PRECISION) => [HEADER, ...buildJournalRows(journals, precision)];
 
-const buildPdfHtml = (journals, startDate, endDate, precision = DEFAULT_PRECISION) => {
+const buildPdfHtml = (journals, startDate, endDate, precision = DEFAULT_PRECISION, company = '') => {
   const formatNumber = (n) => formatMoney(n, precision);
   let body = '';
   journals.forEach((journal) => {
@@ -153,16 +148,17 @@ const buildPdfHtml = (journals, startDate, endDate, precision = DEFAULT_PRECISIO
   .journal-header td { background: #f0f4fc; }
   .total-row td { background: #fafbff; }
   .number { text-align: right; }
+${REPORT_PDF_HEADER_STYLES}
+${REPORT_PDF_THEME_STYLES}
 </style>
 </head><body>
-<h2>Daftar Jurnal</h2>
-<div class="period">Periode: ${formatDate(startDate)} s.d. ${formatDate(endDate)}</div>
-<table>
+${reportPdfHeaderHtml(company, 'Daftar Jurnal', `${formatDate(startDate)} s.d. ${formatDate(endDate)}`)}
+<div class="content"><table>
   <thead>
     <tr><th>No. Akun</th><th>Nama Akun</th><th>Keterangan</th><th>Debit</th><th>Kredit</th></tr>
   </thead>
   <tbody>${body}</tbody>
-</table>
+</table></div>
 </body></html>`;
 };
 

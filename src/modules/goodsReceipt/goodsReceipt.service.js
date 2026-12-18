@@ -1,3 +1,5 @@
+/* Mongoose receipt snapshots are mutated inside the posting transaction. */
+/* eslint-disable no-param-reassign */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
@@ -168,23 +170,31 @@ const valueOf = (po, items, precision) =>
  * to the order amount exactly.
  */
 const postReceipt = async (receipt, po, site, userId, session) => {
-  receipt.items.forEach((line) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
-    poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
-    // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
-    if (isPrepaidPhysicalItem(po, poItem)) {
-      poItem.billedQty = poItem.receivedQty;
-      poItem.clearedQty = poItem.receivedQty;
-      // eslint-disable-next-line no-param-reassign
-      line.billedQty = line.receivedQty;
-    }
-    // the freight of the order line is part of what is owed for the goods it carries
-    const target = proportionalAmount(poItem.amount + (poItem.freightAmount || 0), poItem.quantity, poItem.receivedQty);
-    // eslint-disable-next-line no-param-reassign
-    line.accrualAmount = Math.max(0, round(target - poItem.accruedAmount, 2));
-    poItem.accruedAmount = round(poItem.accruedAmount + line.accrualAmount, 2);
-  });
-
+  if (po.freightSeparate && receipt.kind === GR_KIND.GOODS && receipt.freightOrdinal === undefined) {
+    const prior = await GoodsReceipt.find({
+      site,
+      purchaseOrder: po._id,
+      kind: GR_KIND.GOODS,
+      postedAt: { $exists: true },
+      _id: { $ne: receipt._id },
+    })
+      .setOptions({ autopopulate: false })
+      .session(session)
+      .lean();
+    receipt.freightOrdinal = prior.length + 1;
+    const reserved = prior.reduce(
+      (sum, old) =>
+        sum +
+        Number(
+          old.freightAllowance !== undefined
+            ? old.freightAllowance
+            : round((po.freightAmount || 0) / (po.shippingStops || 1), 2)
+        ),
+      0
+    );
+    const stages = Math.max(0, Number(po.shippingStops || 1) - prior.length);
+    receipt.freightAllowance = stages > 0 ? Math.max(0, round(((po.freightAmount || 0) - reserved) / stages, 2)) : 0;
+  }
   const accounts = await resolveItemAccounts(
     receipt.items.map((line) => {
       const poItem = po.items.id(line.purchaseOrderItem);
@@ -193,6 +203,44 @@ const postReceipt = async (receipt, po, site, userId, session) => {
     site,
     session
   );
+  receipt.items.forEach((line, index) => {
+    const poItem = po.items.id(line.purchaseOrderItem);
+    line.priceRevision = Number(poItem.priceRevision || 0);
+    const previousQty = Number(poItem.receivedQty || 0);
+    poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
+    // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
+    if (isPrepaidPhysicalItem(po, poItem) && !(po.freightSeparate && po.freightAmount > 0)) {
+      poItem.billedQty = poItem.receivedQty;
+      poItem.clearedQty = poItem.receivedQty;
+      // eslint-disable-next-line no-param-reassign
+      line.billedQty = line.receivedQty;
+    }
+    // Revised orders keep historical goods/freight accruals and allocate only the remaining cost.
+    if (po.freightSeparate && poItem.freightAccruedAmount !== undefined) {
+      const open = Math.max(0, poItem.quantity - previousQty);
+      const freight =
+        accounts[index].isInventory && open > 0
+          ? round(
+              (Math.max(0, Number(poItem.freightAmount || 0) - poItem.freightAccruedAmount) * line.receivedQty) / open,
+              2
+            )
+          : 0;
+      const goodsAccrued = round(poItem.accruedAmount - poItem.freightAccruedAmount, 2);
+      const goods = open > 0 ? round((Math.max(0, poItem.amount - goodsAccrued) * line.receivedQty) / open, 2) : 0;
+      line.freightAmount = freight;
+      line.accrualAmount = round(goods + freight, 2);
+      poItem.freightAccruedAmount = round(poItem.freightAccruedAmount + freight, 2);
+    } else {
+      const target = proportionalAmount(
+        poItem.amount + (po.freightSeparate && !accounts[index].isInventory ? 0 : poItem.freightAmount || 0),
+        poItem.quantity,
+        poItem.receivedQty
+      );
+      line.accrualAmount = Math.max(0, round(target - poItem.accruedAmount, 2));
+    }
+    poItem.accruedAmount = round(poItem.accruedAmount + line.accrualAmount, 2);
+  });
+
   const accrued = receipt.items.some((i) => i.accrualAmount > 0);
   const accrualAccount = accrued ? await common.getMappedAccount(site, 'purchase_unbilled_payable') : null;
   const description = `${GR_KIND_LABEL[receipt.kind]} ${receipt.transactionNumber} (hutang belum ditagih)`;
@@ -201,10 +249,10 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   const policy = ((await settingService.getGeneralSetting(site)) || {}).purchaseFreightPolicy || 'capitalize';
   const split = receipt.items.map((line, index) => {
     const poItem = po.items.id(line.purchaseOrderItem);
-    const freightPart =
-      poItem.freightAmount > 0
-        ? round((line.accrualAmount * poItem.freightAmount) / (poItem.amount + poItem.freightAmount), 2)
-        : 0;
+    let freightPart = 0;
+    if (po.freightSeparate && poItem.freightAccruedAmount !== undefined) freightPart = line.freightAmount;
+    else if (poItem.freightAmount > 0 && !(po.freightSeparate && !accounts[index].isInventory))
+      freightPart = round((line.accrualAmount * poItem.freightAmount) / (poItem.amount + poItem.freightAmount), 2);
     const expensed = policy === 'expense' && accounts[index].isInventory ? freightPart : 0;
     return { cost: round(line.accrualAmount - expensed, 2), expensed, freightInCost: freightPart - expensed };
   });
@@ -354,7 +402,10 @@ const createGoodsReceipt = async (data, site, userId, files = []) => {
     if (goodsBlockReason) throw new ApiError(httpStatus.BAD_REQUEST, goodsBlockReason);
     // an order with a down payment is received only after the DP is paid (faktur DP or DP payment request)
     await orderService.assertAdvancePaid(po, site, session);
-    const kind = po.isService ? GR_KIND.SERVICE : GR_KIND.GOODS;
+    const selected = data.items.map((line) => po.items.id(line.purchaseOrderItem)).filter(Boolean);
+    const kinds = new Set(selected.map((item) => item.kind || (po.isService ? 'SERVICE' : 'GOODS')));
+    if (kinds.size > 1) throw new ApiError(httpStatus.BAD_REQUEST, 'Pisahkan FPB barang dan BAPP jasa');
+    const kind = kinds.has('SERVICE') ? GR_KIND.SERVICE : GR_KIND.GOODS;
     common.assertComplete(
       required.receiptErrors({ isService: kind === GR_KIND.SERVICE, ...data, fileCount: files.length }),
       `Lengkapi ${kind === GR_KIND.SERVICE ? 'BAPP' : 'FPB'} terlebih dahulu`
@@ -517,6 +568,14 @@ const resubmitGoodsReceipt = async (receiptId, data, site, userId) => {
     common.assertStatus(receipt, [GR_STATUS.REJECTED], 'Hanya BAPP yang ditolak yang bisa diajukan ulang');
     const po = await getOrder(receipt.purchaseOrder, site, session);
     common.assertStatus(po, [...PO_RECEIVABLE_STATUSES, PO_STATUS.WAITING_ADVANCE], 'PO/SPK sudah ditutup atau dibatalkan');
+    if (
+      data.items &&
+      data.items.some((line) => {
+        const item = po.items.id(line.purchaseOrderItem);
+        return item && item.kind === 'GOODS';
+      })
+    )
+      throw new ApiError(httpStatus.BAD_REQUEST, 'BAPP hanya dapat memuat jasa; barang harus melalui FPB');
     if (data.items) receipt.items = buildLines(po, data.items);
     ['transactionDate', 'deliveryNote', 'warehouse', 'memo'].forEach((field) => {
       if (data[field] !== undefined) receipt[field] = data[field];
@@ -678,6 +737,11 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
       }
       receipt.items.forEach((line) => {
         const poItem = po.items.id(line.purchaseOrderItem);
+        if (po.freightSeparate && Number(line.priceRevision || 0) !== Number(poItem.priceRevision || 0))
+          throw new ApiError(
+            httpStatus.CONFLICT,
+            'FPB memakai revisi harga lama; pembatalan memerlukan koreksi jurnal perubahan harga terkait'
+          );
         const remaining = qty(poItem.receivedQty - line.receivedQty);
         const accrued = round(poItem.accruedAmount - line.accrualAmount, 2);
         const coveredQty = advanceCovered(line) ? qty(line.billedQty) : 0;
@@ -685,6 +749,8 @@ const voidGoodsReceipt = async (receiptId, reason, site, userId) => {
           throw new ApiError(httpStatus.BAD_REQUEST, 'Barang/jasa sudah difaktur. Batalkan fakturnya terlebih dahulu');
         }
         poItem.receivedQty = remaining;
+        if (poItem.freightAccruedAmount !== undefined)
+          poItem.freightAccruedAmount = Math.max(0, round(poItem.freightAccruedAmount - Number(line.freightAmount || 0), 2));
         if (coveredQty > 0) {
           poItem.billedQty = qty(poItem.billedQty - coveredQty);
           poItem.clearedQty = qty(poItem.clearedQty - coveredQty);

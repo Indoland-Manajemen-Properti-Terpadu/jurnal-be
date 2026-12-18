@@ -169,9 +169,12 @@ describe('getDisplayStatus', () => {
 });
 
 describe('assertTransition', () => {
-  test('update and post only from DRAFT', () => {
+  test('edit drafts or rejected returns and post only from pending approval', () => {
     expect(codeOf(() => assertTransition({ status: S.DRAFT }, A.UPDATE))).toBeNull();
-    expect(codeOf(() => assertTransition({ status: S.DRAFT }, A.POST))).toBeNull();
+    expect(codeOf(() => assertTransition({ status: S.DRAFT }, A.POST))).toBe('INVALID_STATUS');
+    expect(codeOf(() => assertTransition({ status: S.PENDING_APPROVAL }, A.POST))).toBeNull();
+    expect(codeOf(() => assertTransition({ status: S.REJECTED }, A.UPDATE))).toBeNull();
+    expect(codeOf(() => assertTransition({ status: S.PENDING_APPROVAL }, A.UPDATE))).toBe('INVALID_STATUS');
     expect(codeOf(() => assertTransition({ status: S.POSTED }, A.UPDATE))).toBe('INVALID_STATUS');
     expect(codeOf(() => assertTransition({ status: S.POSTED }, A.POST))).toBe('INVALID_STATUS');
   });
@@ -209,8 +212,15 @@ describe('assertTransition', () => {
 describe('tabFilter', () => {
   test('one filter per tab', () => {
     expect(tabFilter('draft')).toEqual({ status: S.DRAFT });
-    expect(tabFilter('issued')).toEqual({ status: S.POSTED, creditRemaining: { $gt: 0 } });
-    expect(tabFilter('completed')).toEqual({ status: S.POSTED, creditRemaining: { $not: { $gt: 0 } } });
+    expect(tabFilter('issued')).toEqual({
+      status: S.POSTED,
+      $or: [{ creditRemaining: { $gt: 0 } }, { refundHeld: { $gt: 0 } }],
+    });
+    expect(tabFilter('completed')).toEqual({
+      status: S.POSTED,
+      creditRemaining: { $not: { $gt: 0 } },
+      refundHeld: { $not: { $gt: 0 } },
+    });
     expect(tabFilter('cancelled')).toEqual({ status: S.VOID });
   });
 
@@ -233,6 +243,8 @@ describe('summarize', () => {
       [
         row(S.DRAFT, 50, 0),
         row(S.DRAFT, 25, 0),
+        row(S.PENDING_APPROVAL, 70, 0),
+        row(S.REJECTED, 90, 0),
         row(S.POSTED, 300, 100),
         row(S.POSTED, 200, 0),
         row(S.POSTED, 1000, 0, '2026-10-05T00:00:00Z'),
@@ -242,8 +254,8 @@ describe('summarize', () => {
     );
     expect(s.thisMonth).toEqual({ amount: 500, count: 2 });
     expect(s.credit).toEqual({ amount: 100, count: 1 });
-    expect(s.waiting).toEqual({ amount: 75, count: 2 });
-    expect(s.counts).toEqual({ draft: 2, issued: 1, completed: 2, cancelled: 1 });
+    expect(s.waiting).toEqual({ amount: 70, count: 1 });
+    expect(s.counts).toEqual({ draft: 2, pending: 1, rejected: 1, issued: 1, completed: 2, cancelled: 1 });
   });
 
   test('is all zero for no returns', () => {
@@ -251,7 +263,7 @@ describe('summarize', () => {
       thisMonth: { amount: 0, count: 0 },
       credit: { amount: 0, count: 0 },
       waiting: { amount: 0, count: 0 },
-      counts: { draft: 0, issued: 0, completed: 0, cancelled: 0 },
+      counts: { draft: 0, pending: 0, rejected: 0, issued: 0, completed: 0, cancelled: 0 },
     });
   });
 });

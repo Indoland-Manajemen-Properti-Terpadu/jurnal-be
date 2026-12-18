@@ -1,6 +1,12 @@
 const moment = require('moment');
 const XLSX = require('xlsx');
 const { stringify } = require('csv');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { formatSignedMoney, formatSheetMoney } = require('../../utils/money');
@@ -162,6 +168,7 @@ const tablesOf = (report) => {
 };
 
 const toHtml = (report, companyName) => {
+  const [title, , period, currency] = headerLines(report, companyName);
   const money = (value) => formatSignedMoney(value, report.precision, report.negativeFormat);
   const tables = tablesOf(report)
     .map(({ name, headers, rows, kinds }, i) => {
@@ -187,17 +194,18 @@ const toHtml = (report, companyName) => {
   tr { break-inside: avoid; } .details { font-size: 7px; table-layout: fixed; } .details th { overflow-wrap: anywhere; }
   tr.section td { font-weight: bold; background: #f0f4fc; }
   tr.subtotal td { font-weight: bold; } tr.total td { font-weight: bold; background: #e3eaf8; }
-</style></head><body><div class="head">${headerLines(report, companyName)
-    .map(escapeHtml)
-    .join('<br>')}</div>${tables}</body></html>`;
+${REPORT_PDF_HEADER_STYLES}
+${REPORT_PDF_THEME_STYLES}</style></head><body>
+${reportPdfHeaderHtml(companyName, title, period)}<div class="content"><p>${escapeHtml(currency)}</p>
+${tables}</div></body></html>`;
 };
 
 /** @returns {Promise<Buffer>} */
 const toPdf = (report, companyName) =>
   htmlToPdf(toHtml(report, companyName), {
+    ...reportPdfOptions(companyName, headerLines(report, companyName)[0], headerLines(report, companyName)[2]),
     format: report.months?.length > 6 ? 'A3' : 'A4',
     landscape: (report.months || report.years)?.length > 3 || report.detail === 'detailed' || report.includeTransactions,
-    margin: '10mm',
   });
 
 /** @returns {Buffer} */

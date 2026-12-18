@@ -1,0 +1,18 @@
+{
+  "base": "55706feedce90c96f16968eee2149cc11ef83fc5",
+  "http": "PASS",
+  "httpReportedCases": 11,
+  "unitSuites": 59,
+  "unitTests": 486,
+  "permissionsRoutes": 502,
+  "changedFileLint": "PASS (4 warnings)",
+  "fullLintErrors": 80,
+  "fullLintErrorsInChangedFiles": 0,
+  "limits": [
+    "No shared/live data or deployments",
+    "Bank/payment and approval state partly seeded in disposable fixtures",
+    "No real FE browser/PDF/upload verification",
+    "Partial FPB freight allowance and repricing of already billed new-policy orders guarded pending definition",
+    "Context Graph CLI unavailable: unauthenticated"
+  ]
+}

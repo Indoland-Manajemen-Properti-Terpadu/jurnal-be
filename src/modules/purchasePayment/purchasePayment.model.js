@@ -19,6 +19,7 @@ const paymentItemSchema = mongoose.Schema(
     kind: { type: String, enum: Object.values(PAYMENT_REQUEST_KIND), required: true },
     bill: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseBill', autopopulate: false, default: null },
     purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+    saleReturn: { type: mongoose.Schema.Types.ObjectId, ref: 'SaleReturn', autopopulate: false, default: null },
     amount: { type: Number, required: true, min: 0.01 },
   },
   { _id: false }
@@ -38,6 +39,11 @@ const purchasePaymentSchema = mongoose.Schema(
     paymentMethod: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentMethod', autopopulate: true, default: null },
     // cash or bank account the money leaves; the payment method's or the default deposit account when empty
     depositAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+    recipientBank: {
+      bankName: { type: String, trim: true },
+      accountNumber: { type: String, trim: true },
+      accountHolder: { type: String, trim: true },
+    },
     // Bank fee entered when the voucher is paid; separate from the vendor amount.
     adminFee: { type: Number, default: 0, min: 0 },
     // transfer reference of the payment

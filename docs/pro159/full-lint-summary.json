@@ -1,0 +1,32 @@
+{
+  "exit": "failed",
+  "errors": 80,
+  "errorsInChangedFiles": [],
+  "errorsByFile": {
+    "cleanup_subaccounts.js": 7,
+    "scripts/resync-proapps-status.js": 3,
+    "src/config/roles.js": 1,
+    "src/models/migrations/coa.migration.js": 3,
+    "src/modules/bankReconciliation/bankReconciliation.service.js": 6,
+    "src/modules/categoryAccount/categoryAccount.route.js": 1,
+    "src/modules/notification/notification.socket.js": 1,
+    "src/modules/purchase/purchase.print.js": 4,
+    "src/modules/purchase/purchase.signatures.js": 1,
+    "src/modules/purchasePayment/paymentRequest.model.js": 1,
+    "src/modules/purchasePayment/paymentRequest.vouchers.js": 11,
+    "src/modules/salePayment/salePayment.service.js": 13,
+    "src/modules/saleReturn/saleReturn.routes.js": 1,
+    "src/modules/tag/tag.service.js": 1,
+    "src/utils/csv.js": 1,
+    "src/utils/math.js": 1,
+    "src/utils/winstonTelegramTransport.js": 1,
+    "test-auth.js": 2,
+    "test_mongoose2.js": 1,
+    "tests/integration/assetSync.test.js": 2,
+    "tests/integration/auth.test.js": 1,
+    "tests/integration/user.test.js": 1,
+    "tests/unit/models/plugins/paginate.plugin.test.js": 1,
+    "tests/unit/sale/sale.calc.test.js": 15
+  },
+  "note": "Files with errors are unchanged from base origin/dev. Local runtime-only qrcode/socket.io are provided through NODE_PATH, whereas eslint import resolution still reports their absent repository installation."
+}

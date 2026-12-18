@@ -6,7 +6,8 @@ const { getCashFlow, getTransactions, updateMappings } = require('../../../src/m
 const { defaultMapping, resolveMappings } = require('../../../src/modules/cashFlow/cashFlow.mapping');
 const { buildJournalCashFlow, buildPeriodColumns } = require('../../../src/modules/cashFlow/cashFlow.statement');
 const { buildTable, detailRows } = require('../../../src/modules/cashFlow/cashFlow.table');
-const { toXlsx, toCsv, toHtml } = require('../../../src/modules/cashFlow/cashFlow.export');
+const { toXlsx, toCsv, toHtml, toPdf } = require('../../../src/modules/cashFlow/cashFlow.export');
+const { htmlToPdf } = require('../../../src/utils/htmlToPdf');
 
 const days = (range) => [range.startDate, range.endDate].map((date) => moment(date).format('YYYY-MM-DD'));
 const resolve = (query) => resolveCashPeriods(query, new Date(2026, 10, 4));
@@ -255,4 +256,27 @@ test('changes and subtotals use unrounded values even when both periods display 
   expect(rows.find((row) => row.key === 'customerReceipts').values).toEqual([1, 1, 0.001, 0]);
   expect(rows.find((row) => row.key === 'operating').values).toEqual([1, 1, 0.001, 0]);
   expect(JSON.stringify(result)).not.toContain('1.0004');
+});
+
+test('PDF combines profile identity and repeating headers with comparisons, attachments and site precision', async () => {
+  const result = report([entry('receipt', 'bank', 'ar', 1.234)], {
+    detail: 'detailed',
+    includeTransactions: true,
+    includeNonCash: true,
+  });
+  result.includeNonCash = true;
+  result.compare = report([entry('previous', 'bank', 'ar', 0.123)]);
+  const company = { name: 'PT <Contoh>', address: 'Jl. Contoh 1' };
+  await toPdf(result, company);
+  const [html, options] = htmlToPdf.mock.calls.at(-1);
+  expect(html).toContain('PT &lt;Contoh&gt;');
+  expect(html).toContain(company.address);
+  expect(html).toContain('Perubahan');
+  expect(html).toContain('1,234');
+  ['Saldo per rekening', 'Rekonsiliasi', 'Transaksi nonkas', 'Rincian Jurnal'].forEach((title) =>
+    expect(html).toContain(title)
+  );
+  expect(options).toMatchObject({ landscape: true, margin: { top: '60mm' } });
+  expect(options.headerTemplate).toContain(company.address);
+  expect(options.footerTemplate).toContain('pageNumber');
 });

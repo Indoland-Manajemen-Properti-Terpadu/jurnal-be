@@ -2,7 +2,12 @@
 const moment = require('moment-timezone');
 const ExcelJS = require('exceljs');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
-const { REPORT_PDF_HEADER_STYLES, reportPdfHeaderHtml, reportPdfOptions } = require('../../utils/reportPdfLayout');
+const {
+  REPORT_PDF_HEADER_STYLES,
+  REPORT_PDF_THEME_STYLES,
+  reportPdfHeaderHtml,
+  reportPdfOptions,
+} = require('../../utils/reportPdfLayout');
 const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { formatSignedMoney, excelSignedMoneyFormat } = require('../../utils/money');
 const { AGING_BUCKETS, APP_TIMEZONE } = require('../purchaseBill/purchaseBill.aging');
@@ -135,7 +140,7 @@ const toHtml = (report, companyName) => {
   @page {size: A4 landscape; margin: 10mm 14mm 16mm;}
   body{font-family:Arial,sans-serif;font-size:10px;color:#17253b;margin:0}
   table{border-collapse:collapse;width:100%;table-layout:fixed}thead{display:table-header-group}th{background:#244496;color:white;text-align:left;padding:5px 4px}td{padding:3px 4px;border-bottom:1px solid #dbe5f8;overflow-wrap:anywhere}tr{break-inside:avoid}.money{text-align:right;font-variant-numeric:tabular-nums;font-size:9px;overflow-wrap:anywhere}.negative{color:#b42318}th:first-child{width:23%}.detail th:first-child{width:16%}.detail{font-size:9px}.total{font-weight:bold;background:#f1f5fd}h3{break-after:avoid}.appendix{break-before:page}.note{padding:10px;background:#f1f5fd}.currency{margin:6px 0 8px}.content{padding:10px 0}.banner{padding:12px 16px}.banner b{font-size:17px}.banner span{font-size:12px}.period{padding:8px 16px;font-size:11px}.group{font-weight:bold;background:#e8eef8;break-after:avoid}.note{padding:4px 8px;font-size:9px}
-  </style></head><body>${reportPdfHeaderHtml(
+  ${REPORT_PDF_THEME_STYLES}</style></head><body>${reportPdfHeaderHtml(
     companyName || '',
     titleOf(report),
     `Per ${report.asOf}`

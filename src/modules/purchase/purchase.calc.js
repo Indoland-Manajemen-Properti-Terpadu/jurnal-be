@@ -81,11 +81,16 @@ const calculatePurchaseTotals = (data, precision = 2) => {
   const freight = Math.max(0, Number(data.freightAmount) || 0);
 
   const lines = items.map((item) => {
-    const rate = (Number(item.taxRate) || 0) / 100;
+    const taxRules = item.taxRules || (item.taxRate ? [{ rate: item.taxRate, impact: 'add' }] : []);
+    const effectiveRate = taxRules.reduce((sum, tax) => {
+      const ratio = Number(tax.dppNumerator || 1) / Number(tax.dppDenominator || 1);
+      return sum + ((tax.impact === 'deduct' ? -1 : 1) * (Number(tax.rate) || 0) * ratio) / 100;
+    }, 0);
     const gross = Number(item.quantity) * Number(item.unitPrice);
     // a price that already holds the tax: take the base amount out of it
-    const amount = isPriceIncludeTax && rate > 0 ? gross / (1 + rate) : gross;
-    return { item, rate, amount: round(amount, precision) };
+    if (isPriceIncludeTax && effectiveRate <= -1) throw new Error('Pajak membuat harga termasuk pajak tidak valid');
+    const amount = isPriceIncludeTax && effectiveRate !== 0 ? gross / (1 + effectiveRate) : gross;
+    return { item, taxRules, amount: round(amount, precision) };
   });
 
   const subtotal = round(
@@ -108,7 +113,31 @@ const calculatePurchaseTotals = (data, precision = 2) => {
 
   let taxAmount = 0;
   const calculatedItems = lines.map((line, index) => {
-    const tax = round((line.amount - shares[index]) * line.rate, precision);
+    const taxDetails = line.taxRules.map((rule) => {
+      const dppNumerator = Number(rule.dppNumerator) || 1;
+      const dppDenominator = Number(rule.dppDenominator) || 1;
+      const retained = rule.impact === 'deduct' ? Number(line.item.retentionAmount) || 0 : 0;
+      const dppAmount = round(
+        (Math.max(0, line.amount - shares[index] - retained) * dppNumerator) / dppDenominator,
+        precision
+      );
+      const impact = rule.impact === 'deduct' ? 'deduct' : 'add';
+      return {
+        name: rule.name || '',
+        tax: rule.tax || null,
+        account: rule.account || null,
+        rate: Number(rule.rate) || 0,
+        dppNumerator,
+        dppDenominator,
+        dppAmount,
+        impact,
+        amount: round((dppAmount * (Number(rule.rate) || 0) * (impact === 'deduct' ? -1 : 1)) / 100, precision),
+      };
+    });
+    const tax = round(
+      taxDetails.reduce((sum, detail) => sum + detail.amount, 0),
+      precision
+    );
     taxAmount += tax;
     return {
       ...line.item,
@@ -116,16 +145,15 @@ const calculatePurchaseTotals = (data, precision = 2) => {
       discountAmount: shares[index],
       freightAmount: freightShares[index],
       taxAmount: tax,
+      taxDetails,
       retentionAmount: Math.max(0, Number(line.item.retentionAmount) || 0),
     };
   });
   taxAmount = round(taxAmount, precision);
 
-  const freightAmount = round(
-    freightShares.reduce((sum, f) => sum + f, 0),
-    precision
-  );
+  const freightAmount = round(freight, precision);
   const total = round(subtotal - discountAmount + taxAmount + freightAmount, precision);
+  if (total < 0) throw new Error('Total pembelian tidak boleh negatif setelah pajak');
   // retention (retensi): held back from what is paid now and released later, with its own PPh then. The PPh of this
   // document is worked out on what is left of the base after it.
   const retentionAmount = Math.min(
@@ -140,6 +168,12 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     amountOf(withholdingType, withholdingValue, withholdingBase, precision),
     round(total - retentionAmount, precision)
   );
+  const deductedTax = calculatedItems.reduce(
+    (sum, item) =>
+      sum + item.taxDetails.filter((tax) => tax.impact === 'deduct').reduce((value, tax) => value - tax.amount, 0),
+    0
+  );
+  const grossTotal = round(total + deductedTax, precision);
   const finalAmount = round(total - retentionAmount - withholdingAmount, precision);
 
   return {
@@ -152,6 +186,7 @@ const calculatePurchaseTotals = (data, precision = 2) => {
     retentionAmount,
     withholdingAmount,
     finalAmount,
+    grossTotal,
   };
 };
 

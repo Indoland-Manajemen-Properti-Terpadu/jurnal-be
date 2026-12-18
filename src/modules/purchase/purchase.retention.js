@@ -99,16 +99,29 @@ const releaseAmounts = ({ amount, withholdingPercent }, precision = 2) => {
  *     Cr Hutang Usaha            what is paid to the vendor
  * @throws {Error} when an account is missing
  */
-const buildReleaseJournalLines = ({ amount, withholdingAmount, finalAmount, accounts, description }) => {
+const buildReleaseJournalLines = ({
+  amount,
+  withholdingAmount,
+  finalAmount,
+  accounts,
+  description,
+  taxWithholdings = [],
+  legacyWithholdingAmount,
+}) => {
   const missing = (what) => {
     throw new Error(`Akun ${what} belum ditentukan`);
   };
   if (!accounts.retention) missing('hutang retensi');
   if (!accounts.payable) missing('hutang usaha');
-  if (withholdingAmount > 0 && !accounts.withholding) missing('hutang PPh');
+  const legacy = legacyWithholdingAmount === undefined ? withholdingAmount : legacyWithholdingAmount;
+  if (legacy > 0 && !accounts.withholding) missing('hutang PPh');
   const lines = [
     { account: accounts.retention, description, debit: amount, credit: 0 },
-    ...(withholdingAmount > 0 ? [{ account: accounts.withholding, description, debit: 0, credit: withholdingAmount }] : []),
+    ...(legacy > 0 ? [{ account: accounts.withholding, description, debit: 0, credit: legacy }] : []),
+    ...taxWithholdings.map((tax) => {
+      if (!tax.account) missing('pajak retensi');
+      return { account: tax.account, description, debit: 0, credit: tax.amount };
+    }),
     { account: accounts.payable, description, debit: 0, credit: finalAmount },
   ].filter((l) => l.debit > 0 || l.credit > 0);
   const debit = lines.reduce((sum, l) => sum + l.debit, 0);

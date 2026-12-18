@@ -49,6 +49,7 @@ const dataAccessRole = [
 • Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, pelepasan retensi, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
 • Mengatur cakupan akun kas/kliring dan pemetaan penerimaan, pembayaran, serta penyesuaian nonkas laporan arus kas
+• Persetujuan retur penjualan ditentukan oleh Pengaturan > Alur Persetujuan
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
   {
@@ -118,6 +119,9 @@ const maskByEnabled = (rights, enabled = []) =>
 const setCRUD =
   (array) =>
   ({ menuId, parentMenuId, enabled }) => {
+    if (menuId === MENU.SALES_RETURN_APPROVAL && !array.some((entry) => entry.menuId === menuId)) {
+      return { menuId, create: false, read: false, update: false, delete: false };
+    }
     // a sub menu inherits the rights of its parent unless it is listed itself
     const found = array.findLast(
       ({ menuId: _m, parentMenuId: _p }) => (!!_m && _m === menuId) || (!!_p && _p === parentMenuId)
@@ -150,6 +154,7 @@ const dataPermission = [
     setCRUD([
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
       { menuId: MENU.SALES, parentMenuId: MENU.SALES, ...allTrue },
+      { menuId: MENU.SALES_RETURN_APPROVAL, read: tr, update: tr },
       { menuId: MENU.PRODUCT, parentMenuId: MENU.PRODUCT, ...allTrue },
       { menuId: MENU.CONTACT, parentMenuId: MENU.CONTACT, ...allTrue },
       { menuId: MENU.SETTING, parentMenuId: MENU.SETTING, ...allTrue },
@@ -383,6 +388,7 @@ const syncCustomRoles = async (menus) => {
           const inheritParent =
             menu.parentMenuId &&
             ![
+              MENU.SALES_RETURN_APPROVAL,
               MENU.SETTING_TRANSACTION_RESET,
               MENU.SETTING_SITE_RESET,
               MENU.PURCHASE_APPROVAL_REORDER,

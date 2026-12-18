@@ -31,6 +31,19 @@ const quoteLineSchema = mongoose.Schema(
     finalPrice: { type: Number, min: 0, default: null },
     specification: { type: String, trim: true, default: '' },
     tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
+    taxes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true }],
+    taxRules: [
+      {
+        _id: false,
+        tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: false },
+        name: String,
+        account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+        rate: Number,
+        dppNumerator: Number,
+        dppDenominator: Number,
+        impact: { type: String, enum: ['add', 'deduct'] },
+      },
+    ],
   },
   { _id: false }
 );
@@ -53,6 +66,8 @@ const quoteSchema = mongoose.Schema({
   // the discount as typed: rupiah or percent of the subtotal (`procurement.rules.quoteDiscountOf`)
   discountType: { type: String, enum: ['nominal', 'percentage', null], default: null },
   discountValue: { type: Number, min: 0, default: 0 },
+  shippingMode: { type: String, enum: ['once', 'split', 'perTerm'], default: 'once' },
+  shippingStops: { type: Number, min: 1, max: 24 },
   shippingAmount: { type: Number, min: 0, default: 0 },
   lines: { type: [quoteLineSchema], default: [] },
   // 1 (worst) to 5 (best) per criterion, see `SCORE_CRITERIA`

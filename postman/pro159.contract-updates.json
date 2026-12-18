@@ -1,0 +1,25 @@
+{
+  "workspace": {
+    "name": "Accounting",
+    "id": "7b83344e-a6b2-472d-802b-c928a3912300"
+  },
+  "sourceCollection": {
+    "uid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+    "name": "All Features",
+    "updatedAt": "2026-12-16T04:13:14Z"
+  },
+  "sourceRequests": {
+    "quotation": "c6b4283e-de3e-4faa-be7c-ce78bd724708",
+    "billPreview": "5d27fd33-1a93-40f7-999e-1b77218f9d8d"
+  },
+  "publication": "LOCAL ONLY; no shared Postman mutations",
+  "contract": "docs/PRO-159.md",
+  "regression": "scripts/pro159-disposable-http.js",
+  "proposedDescriptionUpdates": {
+    "quotation": "Keep termSchedule.amount/dpp as post-discount item DPP; total is after signed taxes without freight. shippingAmount tariff input; shipping alias accepted. shippingMode/stops are inherited, procurementView shippingAmount is total and shippingRate is tariff. withReceipt must satisfy stock/mixed/term guards. Tax name/account/rate/DPP/effect are immutable snapshots.",
+    "billPreview": "Preview and create share server pricing. taxBase excludes freight. grossTotal is vendor comparison before PPh, retention, DP. finalAmount remains payable before legacy advance applications. shipping[] and freightSeparate are server derived, drafts reserve freight, void releases it. Partial invoices share one physical FPB allowance proportional to server-priced net goods DPP; last FPB invoice takes residual. shipping rows may include receiptId/allowanceAmount/baseAmount. once takes all remaining on first invoice. Extra receipts do not create allowances; closing invoice sweeps PO remainder. Optional UUID idempotencyKey on create reserves once; payload mismatch409.",
+    "poPriceChange": "Existing PURCHASE_PRICE_CHANGE approval accepts optional freightAmount (new PO total) and shippingStops (1..24 <= total goods qty), with optional/empty items. Stops amendment must include PO total. Snapshot previous/new values; no effect before approval. Preserve posted allocations; allocate remainder only to future receipts. Safe unbilled price revision snapshots preserve prior DPP/taxes. Narrow409 guards remain for retroactive acquisition correction, total below booked allocations, used DP/retention repricing and cross-price-revision void. See latest local contract."
+  },
+  "latestDecision": "PRO-159 comment10566",
+  "latestContract": "docs/PRO-159-10566.md"
+}

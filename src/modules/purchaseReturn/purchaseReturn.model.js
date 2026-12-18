@@ -13,6 +13,20 @@ const returnItemSchema = mongoose.Schema({
   amount: { type: Number, default: 0 },
   discountAmount: { type: Number, default: 0 },
   taxAmount: { type: Number, default: 0 },
+  taxDetails: [
+    {
+      _id: false,
+      tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: false },
+      account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+      name: String,
+      rate: Number,
+      impact: String,
+      dppNumerator: Number,
+      dppDenominator: Number,
+      dppAmount: Number,
+      amount: Number,
+    },
+  ],
 });
 
 const purchaseReturnSchema = mongoose.Schema(

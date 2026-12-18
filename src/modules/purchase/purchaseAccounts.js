@@ -18,9 +18,11 @@ const idOf = (value) => (value && value._id ? value._id : value) || null;
  * @returns {Promise<Array<{expenseAccount, taxAccount, isInventory: boolean}>>} in the order of `items`
  * @throws {ApiError} 400 when an account mapping has no account yet
  */
-const resolveItemAccounts = async (items, site, session) => {
+const resolveItemAccounts = async (items, site, session, { freight = false } = {}) => {
   const productIds = items.map((i) => idOf(i.product)).filter(Boolean);
-  const taxIds = items.map((i) => idOf(i.tax)).filter(Boolean);
+  const taxIds = items
+    .flatMap((i) => [idOf(i.tax), ...(i.taxDetails || []).map((detail) => idOf(detail.tax))])
+    .filter(Boolean);
   const [products, taxes] = await Promise.all([
     Product.find({ _id: { $in: productIds }, site })
       .setOptions({ autopopulate: false })
@@ -54,12 +56,22 @@ const resolveItemAccounts = async (items, site, session) => {
     } else {
       const purchaseAccount = idOf(product && product.buyingInfo && product.buyingInfo.purchaseAccount);
       // eslint-disable-next-line no-await-in-loop
-      expenseAccount = purchaseAccount || (await mapped('purchase_cogs'));
+      expenseAccount = purchaseAccount || (await mapped(freight ? 'purchase_shipping' : 'purchase_cogs'));
     }
-    const needsTaxAccount = item.taxAmount > 0;
+    const details = (item.taxDetails || []).filter((detail) => Number(detail.amount) !== 0);
+    const taxAccounts = [];
+    // eslint-disable-next-line no-restricted-syntax
+    for (const detail of details) {
+      const setting = taxOf.get(String(idOf(detail.tax)));
+      const mappingKey = detail.impact === 'deduct' ? 'purchase_withholding_payable' : 'purchase_tax';
+      // eslint-disable-next-line no-await-in-loop
+      const account = idOf(detail.account) || idOf(setting && setting.purchaseAccount) || (await mapped(mappingKey));
+      taxAccounts.push({ account, amount: Number(detail.amount) });
+    }
+    const needsTaxAccount = details.length === 0 && Number(item.taxAmount) !== 0;
     // eslint-disable-next-line no-await-in-loop
     const taxAccount = needsTaxAccount ? idOf(tax && tax.purchaseAccount) || (await mapped('purchase_tax')) : null;
-    result.push({ expenseAccount, taxAccount, isInventory: isInventory && !idOf(item.account) });
+    result.push({ expenseAccount, taxAccount, taxAccounts, isInventory: isInventory && !idOf(item.account) });
   }
   return result;
 };

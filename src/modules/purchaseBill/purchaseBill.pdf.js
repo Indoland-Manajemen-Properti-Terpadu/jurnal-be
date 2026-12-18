@@ -7,6 +7,7 @@ const L = require('../purchase/purchase.pdfLayout');
 const { toneOf } = require('../purchase/purchase.statusTone');
 const { terbilang } = require('../../utils/terbilang');
 const { termDetail, taxLabelOf } = require('../purchaseOrder/purchaseOrder.pdf');
+const { taxRowsOf } = require('../purchase/purchase.taxDisplay');
 
 const { escapeHtml, longDate, qty } = L;
 
@@ -49,6 +50,9 @@ const buildBillHtml = ({
   const items = bill.items || [];
   const isExpense = bill.type === 'biaya';
   const dpp = (bill.subtotal || 0) - (bill.discountAmount || 0);
+  const hasCustomDpp = (bill.items || []).some((item) =>
+    (item.taxDetails || []).some((detail) => Number(detail.dppNumerator || 1) !== Number(detail.dppDenominator || 1))
+  );
   // what the vendor is owed after returns and the advance or credit applied to it
   const billed = (bill.finalAmount || 0) - (bill.returnedAmount || 0) - (bill.creditAppliedAmount || 0);
 
@@ -111,8 +115,9 @@ const buildBillHtml = ({
       tax.name,
       tax.effect === 'deduct' ? minus(tax.amount) : money(tax.amount),
     ]);
-  } else if (bill.taxAmount > 0) {
-    taxTotalRows = [[taxLabelOf(taxRates), money(bill.taxAmount)]];
+  } else {
+    taxTotalRows = taxRowsOf(items, money);
+    if (!taxTotalRows.length && bill.taxAmount) taxTotalRows = [[taxLabelOf(taxRates), money(bill.taxAmount)]];
   }
   const totals = [
     ...(bill.discountAmount > 0
@@ -121,7 +126,7 @@ const buildBillHtml = ({
           ['Diskon', minus(bill.discountAmount)],
         ]
       : []),
-    ['DPP', money(dpp)],
+    [hasCustomDpp ? 'Nilai setelah diskon' : 'DPP', money(dpp)],
     ...taxTotalRows,
     ...(bill.freightAmount > 0 ? [['Ongkos kirim', money(bill.freightAmount)]] : []),
     ...(bill.withholdingAmount > 0 && !expenseTaxTotals.some((tax) => tax.effect === 'deduct')

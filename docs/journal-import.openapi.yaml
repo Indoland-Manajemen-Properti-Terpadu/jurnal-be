@@ -29,11 +29,16 @@ paths:
     post:
       summary: Preview COA rows without creating accounts
       description: |
-        Requires create MENU.GENLEDGER. Multipart field attachments accepts .xlsx/.xls,
+        Requires create MENU.GENLEDGER. Multipart field attachments accepts .xlsx/.xls/.csv,
         maximum 5 MB and 5000 data rows. Columns are matched by name; blank rows are ignored.
+        CSV must be UTF-8 (optional BOM), with comma or semicolon delimiters; quoted
+        fields are supported. Use the same headers as the Excel template on the first row.
+        CSV uses the same validation, signed preview and all-or-nothing commit as Excel.
         Accepts the styled Account Template (headers on row 5) and legacy templates/exports
         (headers on row 1). rowNumber always refers to the actual Excel row.
-        Validates required fields, numeric account code format, category prefix,
+        Validates required fields, account codes in X-XXXXX format or legacy compact
+        numeric codes (4-50 digits), with no surrounding whitespace, category prefix,
+        and account names of at most 255 characters (same limit as create/update),
         duplicate codes/names, taxes, formulas and parent placement (cycles, depth,
         category, archive, journal history and account references). An invalid parent
         also invalidates its descendant rows. No accounts are written during preview.
@@ -55,7 +60,7 @@ paths:
             wrongMessages and summary. summary contains totalRows, validRows,
             invalidRows, canImport and previewToken. Each row has rowNumber.
         '400':
-          description: Unreadable or empty workbook; no accounts created
+          description: Unreadable or empty Excel/CSV file; no accounts created
         '409':
           description: This file already completed on the site
   /v1/accounts/commit/import:
@@ -93,6 +98,26 @@ paths:
           description: Invalid, expired or changed preview, or current data invalid; entire batch rejected
         '409':
           description: File already committed; no duplicates created
+  /v1/accounts/reset/status:
+    get:
+      summary: Check whether the current site can reset its chart of accounts
+      description: |
+        Requires read MENU.GENLEDGER. Read-only preflight for the reset modal.
+        Active journal headers or journal details on this site block reset;
+        journals from other sites do not. The POST rechecks inside its transaction.
+        Reset restores missing/deleted default accounts and removes extra accounts.
+        Existing default names and archive flags are preserved.
+      responses:
+        '200':
+          description: ApiResponse envelope with canReset and reason
+          content:
+            application/json:
+              example:
+                code: 200
+                message: Get account reset status success
+                data:
+                  canReset: false
+                  reason: Site ini sudah memiliki transaksi jurnal. Atur ulang akun hanya tersedia sebelum ada transaksi jurnal.
   /v1/journal/import/preview:
     post:
       summary: Preview journal groups without posting

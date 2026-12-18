@@ -149,6 +149,17 @@ const createCount = async (body, ctx) => {
     const txCtx = { ...ctx, session };
     const fund = await common.lockFund(body.fundId, site, session);
     common.assertFundActive(fund);
+    const openCount = await PettyCashCount.findOne({
+      site,
+      fund: fund._id,
+      status: { $in: [COUNT_STATUS.DRAFT, COUNT_STATUS.SUBMITTED] },
+    }).session(session);
+    if (openCount) {
+      throw new ApiError(
+        httpStatus.CONFLICT,
+        `Opname ${openCount.countNumber} masih terbuka. Selesaikan atau batalkan opname tersebut sebelum membuat yang baru.`
+      );
+    }
     await assertCountPeople(fund, ctx.actor.id, body.witnessedBy, txCtx);
 
     const balances = await common.fundBalances(fund, session);

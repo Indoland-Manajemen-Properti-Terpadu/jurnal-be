@@ -117,7 +117,49 @@ const previewRetentionRelease = async (data, site, { session } = {}) => {
   const precision = await common.getPrecision(site);
   const rate = retention.withholdingRateOf(order.retention.withheldWithholding, order.retention.withholdingBase);
   const amounts = retention.releaseAmounts({ amount: state.balance, withholdingPercent: rate }, precision);
-  return { order, state, withholdingPercent: round(rate, 4), ...amounts, precision };
+  const sourceBills = await PurchaseBill.find({
+    site,
+    'items.purchaseOrder': order._id,
+    status: { $nin: [BILL_STATUS.VOID, BILL_STATUS.DRAFT] },
+  })
+    .setOptions({ autopopulate: false })
+    .session(session || null)
+    .lean();
+  const taxOf = new Map();
+  sourceBills.forEach((bill) =>
+    (bill.items || [])
+      .filter((line) => String(line.purchaseOrder) === String(order._id))
+      .forEach((line) => {
+        (line.taxDetails || [])
+          .filter((tax) => tax.impact === 'deduct')
+          .forEach((tax) => {
+            const key = `${tax.tax}:${tax.account}`;
+            const held = Number(line.retentionAmount || 0);
+            const entry = taxOf.get(key) || { ...tax, dppAmount: 0, amount: 0 };
+            entry.dppAmount += (held * Number(tax.dppNumerator || 1)) / Number(tax.dppDenominator || 1);
+            taxOf.set(key, entry);
+          });
+      })
+  );
+  const taxWithholdings = [...taxOf.values()].map((tax) => ({
+    ...tax,
+    amount: round((tax.dppAmount * tax.rate) / 100, precision),
+  }));
+  const itemWithholding = round(
+    taxWithholdings.reduce((sum, tax) => sum + tax.amount, 0),
+    precision
+  );
+  amounts.withholdingAmount = round(amounts.withholdingAmount + itemWithholding, precision);
+  amounts.finalAmount = round(amounts.amount - amounts.withholdingAmount, precision);
+  return {
+    order,
+    state,
+    taxWithholdings,
+    legacyWithholdingAmount: round(amounts.withholdingAmount - itemWithholding, precision),
+    withholdingPercent: round(rate, 4),
+    ...amounts,
+    precision,
+  };
 };
 
 /**
@@ -146,7 +188,7 @@ const createRetentionRelease = async (data, site, actor) => {
         idOf(vendor && vendor.mappingAccount && vendor.mappingAccount.apAccount) ||
         (await common.getMappedAccount(site, 'accounts_payable')),
       withholding:
-        preview.withholdingAmount > 0
+        preview.legacyWithholdingAmount > 0
           ? withholding.account || (await common.getMappedAccount(site, 'purchase_withholding_payable'))
           : null,
     };
@@ -158,6 +200,8 @@ const createRetentionRelease = async (data, site, actor) => {
         withholdingAmount: preview.withholdingAmount,
         finalAmount: preview.finalAmount,
         accounts,
+        taxWithholdings: preview.taxWithholdings,
+        legacyWithholdingAmount: preview.legacyWithholdingAmount,
         description,
       });
     } catch (error) {
@@ -184,6 +228,7 @@ const createRetentionRelease = async (data, site, actor) => {
           withholdingType: preview.withholdingAmount > 0 ? 'nominal' : null,
           withholdingValue: preview.withholdingAmount,
           withholdingAmount: preview.withholdingAmount,
+          retentionTaxDetails: preview.taxWithholdings,
           withholdingAccount: withholding.account || null,
           withholdingTaxCode: withholding.taxCode,
           finalAmount: preview.finalAmount,

@@ -19,3 +19,6 @@ routes.json
 
 uploads
 private-uploads
+
+# Disposable PRO-159 MongoDB binaries, local-only test dependencies and logs
+.pro159-tools/

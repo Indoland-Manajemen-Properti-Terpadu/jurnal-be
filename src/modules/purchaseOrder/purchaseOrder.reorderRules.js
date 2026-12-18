@@ -42,6 +42,7 @@ const reorderItemsOf = (source, choices) => {
     if (!choice || choice.quantity === 0) return [];
     return [
       {
+        kind: item.kind,
         reorderSourceItem: item._id,
         previousUnitPrice: item.unitPrice,
         requestItem: item.requestItem,
@@ -53,6 +54,16 @@ const reorderItemsOf = (source, choices) => {
         unit: idOf(item.unit),
         unitPrice: choice.unitPrice,
         tax: idOf(item.tax),
+        taxes: (item.taxes || []).map(idOf),
+        taxRules: (item.taxDetails || []).map((detail) => ({
+          tax: idOf(detail.tax),
+          account: idOf(detail.account),
+          name: detail.name,
+          rate: detail.rate,
+          dppNumerator: detail.dppNumerator,
+          dppDenominator: detail.dppDenominator,
+          impact: detail.impact,
+        })),
         billOnly: item.billOnly,
         schedule: { kind: SCHEDULE_KIND.FULL, seq: 1, of: 1 },
       },

@@ -1,6 +1,6 @@
 jest.mock('mongoose', () => ({ default: { startSession: jest.fn() } }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: { find: jest.fn(), findOne: jest.fn() } }));
-jest.mock('../../../src/modules/account/accountDraft.model', () => ({ AccountDraft: {} }));
+jest.mock('../../../src/modules/account/accountDraft.model', () => ({ AccountDraft: { findOne: jest.fn() } }));
 jest.mock('../../../src/modules/account/accountDraftLog.model', () => ({ AccountDraftLog: {} }));
 jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({ CategoryAccount: {} }));
 jest.mock('../../../src/modules/categoryAccount/categoryAccount.service', () => ({ findByCategoryID: jest.fn() }));
@@ -9,7 +9,7 @@ jest.mock('../../../src/modules/setting/setting.model', () => ({ AccountMapping:
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: { find: jest.fn() } }));
 jest.mock('../../../src/modules/pettyCash/pettyCashFund.model', () => ({ PettyCashFund: {} }));
 jest.mock('../../../src/modules/journal', () => ({
-  model: { JournalTransaction: {} },
+  model: { JournalTransaction: { findOne: jest.fn() } },
   modelDetail: { JournalTransactionDetail: { findOne: jest.fn() } },
 }));
 jest.mock('../../../src/modules/account/account.references', () => ({
@@ -31,6 +31,12 @@ const ExcelJS = require('exceljs');
 const { createTemplateWorkbook } = require('../../../src/modules/account/account.importTemplate');
 const { Account } = require('../../../src/modules/account/account.model');
 const { Tax } = require('../../../src/modules/tax/tax.model');
+const { AccountDraft } = require('../../../src/modules/account/accountDraft.model');
+const {
+  model: { JournalTransaction },
+  modelDetail: { JournalTransactionDetail },
+} = require('../../../src/modules/journal');
+const accountValidation = require('../../../src/modules/account/account.validations');
 const categories = require('../../../src/modules/categoryAccount/categoryAccount.service');
 const { findReferencesTo } = require('../../../src/modules/account/account.references');
 const { readFile, removeFile } = require('../../../src/utils/multer');
@@ -69,6 +75,9 @@ beforeEach(() => {
   receipts.claim.mockReset();
   receipts.assertAvailable.mockReset();
   Account.find.mockReturnValue(query([]));
+  AccountDraft.findOne.mockReturnValue(query(null));
+  JournalTransaction.findOne.mockReturnValue(query(null));
+  JournalTransactionDetail.findOne.mockReturnValue(query(null));
   Tax.find.mockReturnValue(query([]));
   findReferencesTo.mockResolvedValue(new Map());
   categories.findByCategoryID.mockImplementation(async (categoryID) =>
@@ -170,6 +179,10 @@ test('data row limit excludes the styled title and headers', async () => {
 test.each([
   ['required name', [['1-19001', '', 'KB']], 'name'],
   ['malformed code', [['1-bad', 'Kas', 'KB']], 'accountNumber'],
+  ['short dashed code', [['1-1', 'Kas', 'KB']], 'accountNumber'],
+  ['trailing code whitespace', [['1-19702 ', 'Kas', 'KB']], 'accountNumber'],
+  ['leading code whitespace', [[' 1-19702', 'Kas', 'KB']], 'accountNumber'],
+  ['overlong name', [['1-19001', 'a'.repeat(256), 'KB']], 'name'],
   ['wrong category prefix', [['6-10001', 'Kas', 'KB']], 'accountNumber'],
   [
     'duplicate code',
@@ -300,4 +313,163 @@ test('duplicate file claims and later posting failures abort the complete transa
   await expect(service.confirmImportAccount(data, 'site-a', options)).rejects.toThrow('Account changed');
   expect(session.abortTransaction).toHaveBeenCalledTimes(2);
   expect(session.commitTransaction).not.toHaveBeenCalled();
+});
+
+test('accepts the 255-character name boundary and legacy compact codes without truncating', async () => {
+  setRows([['1101', 'a'.repeat(255), 'KB']]);
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'summary').canImport).toBe(true);
+  expect(part(preview, 'correctData')[0].name).toHaveLength(255);
+});
+
+test.each(['createAccount', 'updateAccount'])('%s uses the same name bounds as preview', (operation) => {
+  const schema = accountValidation[operation].body;
+  const payload = { name: 'a'.repeat(255), accountNumber: '1-19702' };
+  expect(schema.validate(payload).error).toBeUndefined();
+  expect(schema.validate({ ...payload, name: 'a'.repeat(256) }).error.message).toContain('255');
+  expect(schema.validate({ ...payload, name: 'a'.repeat(300) }).error.message).toContain('255');
+});
+
+test('mixed valid and invalid rows retain row messages but cannot get commit approval', async () => {
+  setRows([
+    ['1-19001', 'Kas valid', 'KB'],
+    ['1-19002', '', 'KB'],
+  ]);
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'summary')).toMatchObject({ validRows: 1, invalidRows: 1, canImport: false, previewToken: null });
+  expect(part(preview, 'wrongMessages')[1]).toEqual(['Row 3, Account name is required']);
+  await expect(
+    service.confirmImportAccount(part(preview, 'correctData'), 'site-a', {
+      performedBy: 'actor',
+      previewToken: null,
+    })
+  ).rejects.toThrow('Pratinjau tidak valid');
+  expect(mongoose.startSession).not.toHaveBeenCalled();
+  expect(service.createAccount).not.toHaveBeenCalled();
+});
+
+describe('COA CSV import', () => {
+  const csvFile = { ...file, originalname: 'akun.csv', mimetype: 'text/csv' };
+  const csv = (source) => readFile.mockReturnValue(Buffer.from(source, 'utf8'));
+
+  test.each([',', ';'])('previews and commits a %s-delimited UTF-8 CSV with BOM and quoted text', async (delimiter) => {
+    csv(
+      `\uFEFFAccount Number${delimiter}Account Name${delimiter}Category ID\r\n1-19001${delimiter}"Kas, proyek; café"${delimiter}KB\r\n`
+    );
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    expect(part(preview, 'summary')).toMatchObject({ canImport: true, validRows: 1, previewToken: expect.any(String) });
+    expect(part(preview, 'correctData')[0]).toMatchObject({
+      accountNumber: '1-19001',
+      name: 'Kas, proyek; café',
+      rowNumber: 2,
+    });
+    await service.confirmImportAccount(undefined, 'site-a', {
+      file: csvFile,
+      previewToken: part(preview, 'summary').previewToken,
+      performedBy: 'actor',
+    });
+    expect(service.createAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ accountNumber: '1-19001', name: 'Kas, proyek; café' }),
+      session
+    );
+    expect(session.commitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  test('matches reordered headers and preserves blank-row positions and compact codes', async () => {
+    csv('Nama Akun,Kode Kategori,Kode Akun\n\nKas proyek,KB,1101\n');
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    expect(part(preview, 'correctData')[0]).toMatchObject({ accountNumber: '1101', rowNumber: 3 });
+    expect(part(preview, 'summary')).toMatchObject({ totalRows: 1, canImport: true });
+  });
+
+  test('keeps validation and all-or-nothing preview for CSV', async () => {
+    csv(
+      'Account Number,Account Name,Category ID\n1-19001,Kas valid,KB\n1-1,Kas salah,KB\n1-19002 ,Kas spasi,KB\n1-19003,,KB\n'
+    );
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    expect(part(preview, 'summary')).toMatchObject({ validRows: 1, invalidRows: 3, canImport: false, previewToken: null });
+    expect(part(preview, 'wrongMessages').flat().join(' ')).toContain('Row 3,');
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
+
+  test('rejects a changed CSV after preview without creating accounts', async () => {
+    csv('Account Number,Account Name,Category ID\n1-19001,Kas awal,KB\n');
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    csv('Account Number,Account Name,Category ID\n1-19001,Kas diubah,KB\n');
+    await expect(
+      service.confirmImportAccount(undefined, 'site-a', {
+        file: csvFile,
+        previewToken: part(preview, 'summary').previewToken,
+        performedBy: 'actor',
+      })
+    ).rejects.toThrow('Pratinjau tidak valid');
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
+
+  test('rejects invalid UTF-8 rather than silently changing an account name', async () => {
+    readFile.mockReturnValue(
+      Buffer.concat([
+        Buffer.from('Account Number,Account Name,Category ID\n1-19001,Kas '),
+        Buffer.from([0xff]),
+        Buffer.from(',KB\n'),
+      ])
+    );
+    await expect(service.importAccount(csvFile, 'site-a', 'actor')).rejects.toThrow('CSV UTF-8');
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    'Account Number,Account Name,Category ID\n1-19001,"unclosed,KB',
+    'Nomor,Nama,Kategori\n1-19001,Kas,KB\n',
+    'Account Number,Account Name,Category ID\n',
+  ])('rejects malformed, wrong-header or empty CSV', async (source) => {
+    csv(source);
+    await expect(service.importAccount(csvFile, 'site-a', 'actor')).rejects.toMatchObject({ statusCode: 400 });
+    expect(service.createAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe('account reset preflight', () => {
+  test('queries only active journals of the current site and never starts a write transaction', async () => {
+    await expect(service.getAccountResetStatus('site-a')).resolves.toEqual({ canReset: true, reason: null });
+    expect(JournalTransaction.findOne).toHaveBeenCalledWith({ site: 'site-a', deleted: false });
+    expect(JournalTransactionDetail.findOne).toHaveBeenCalledWith({ site: 'site-a', deleted: false });
+    expect(mongoose.startSession).not.toHaveBeenCalled();
+  });
+
+  test.each(['header', 'detail'])('blocks on a site journal %s', async (kind) => {
+    const model = kind === 'header' ? JournalTransaction : JournalTransactionDetail;
+    model.findOne.mockReturnValue(query({ _id: 'journal' }));
+    await expect(service.getAccountResetStatus('site-a')).resolves.toMatchObject({
+      canReset: false,
+      reason: expect.any(String),
+    });
+    await expect(service.resetAccount('site-a')).rejects.toMatchObject({ statusCode: 400 });
+    expect(Account.find).not.toHaveBeenCalled();
+    expect(session.abortTransaction).toHaveBeenCalledTimes(1);
+    expect(session.commitTransaction).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  test('another site journal does not block an empty site', async () => {
+    JournalTransactionDetail.findOne.mockImplementation((filter) =>
+      query(filter?.site === 'site-a' ? null : { _id: 'other-site' })
+    );
+    jest.spyOn(service, 'migrateAccount').mockResolvedValue(undefined);
+    await expect(service.resetAccount('site-a')).resolves.toMatchObject({ deletedAccountsCount: 0 });
+    expect(session.commitTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  test('commit rechecks after a formerly successful preflight', async () => {
+    await expect(service.getAccountResetStatus('site-a')).resolves.toMatchObject({ canReset: true });
+    JournalTransaction.findOne.mockReturnValue(query({ _id: 'new-journal' }));
+    await expect(service.resetAccount('site-a')).rejects.toMatchObject({ statusCode: 400 });
+    expect(Account.find).not.toHaveBeenCalled();
+    expect(session.commitTransaction).not.toHaveBeenCalled();
+  });
+
+  test('requires an explicit site rather than running an unscoped query', async () => {
+    await expect(service.getAccountResetStatus(null)).rejects.toThrow('Site ID');
+    expect(JournalTransaction.findOne).not.toHaveBeenCalled();
+  });
 });

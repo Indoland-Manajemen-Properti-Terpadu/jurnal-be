@@ -5,6 +5,11 @@ on:
     branches:
       - main-backend
       - staging
+      - dev
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -25,11 +30,18 @@ jobs:
         run: |
           if [[ "${{ github.ref_name }}" == "main-backend" ]]; then
             echo "TAG=production" >> $GITHUB_ENV
-            echo "COMPOSE_SERVICES=backend" >> $GITHUB_ENV
+            echo "DEPLOY_DIR=/opt/jurnal" >> $GITHUB_ENV
+            echo "COMPOSE_FILE=docker-compose.yml" >> $GITHUB_ENV
+          elif [[ "${{ github.ref_name }}" == "dev" ]]; then
+            echo "TAG=dev" >> $GITHUB_ENV
+            echo "DEPLOY_DIR=/opt/jurnal-nonprod/dev" >> $GITHUB_ENV
+            echo "COMPOSE_FILE=compose.json" >> $GITHUB_ENV
           else
             echo "TAG=staging" >> $GITHUB_ENV
-            echo "COMPOSE_SERVICES=backend-staging" >> $GITHUB_ENV
+            echo "DEPLOY_DIR=/opt/jurnal-nonprod/staging" >> $GITHUB_ENV
+            echo "COMPOSE_FILE=compose.json" >> $GITHUB_ENV
           fi
+          echo "COMPOSE_SERVICES=backend" >> $GITHUB_ENV
 
       - name: Log in to Container Registry
         uses: docker/login-action@v3
@@ -56,7 +68,7 @@ jobs:
           command_timeout: 30m
           script: |
             set -e
-            cd /opt/jurnal
+            cd ${{ env.DEPLOY_DIR }}
             # Each deploy must keep its registry login separate from other workflows.
             export DOCKER_CONFIG="$(mktemp -d)"
             trap 'rm -rf "$DOCKER_CONFIG"' EXIT
@@ -64,7 +76,7 @@ jobs:
             # A cleanup in another deploy can remove an in-flight containerd pull lease.
             # Retry the pull before replacing any container; never continue with a stale image.
             pull_attempt=1
-            until docker compose pull ${{ env.COMPOSE_SERVICES }}; do
+            until docker compose -f ${{ env.COMPOSE_FILE }} pull ${{ env.COMPOSE_SERVICES }}; do
               if [ "$pull_attempt" -ge 3 ]; then
                 echo "Backend image pull failed after $pull_attempt attempts" >&2
                 exit 1
@@ -73,11 +85,12 @@ jobs:
               pull_attempt=$((pull_attempt + 1))
               sleep 10
             done
-            docker compose up -d ${{ env.COMPOSE_SERVICES }}
+            docker compose -f ${{ env.COMPOSE_FILE }} up -d --no-deps --wait --wait-timeout 180 ${{ env.COMPOSE_SERVICES }}
             # Target only reset menus/default Super Admin; never rerun the broad role migration.
-            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/sync-reset-permissions.js
-            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/sync-reset-permissions.js --apply
-            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/default-employee-advance-account.js
-            docker compose exec -T ${{ env.COMPOSE_SERVICES }} node scripts/default-employee-advance-account.js --apply
-            # Do not prune images here: shared-host pulls may still be using their leases.
-            echo "✅ Backend (${{ env.TAG }}) deployed successfully!"
+            docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/sync-reset-permissions.js
+            docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/sync-reset-permissions.js --apply
+            if [ "${{ env.TAG }}" = "production" ]; then
+              docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/default-employee-advance-account.js
+              docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/default-employee-advance-account.js --apply
+            fi
+            echo "Deployment ${{ env.TAG }} completed"

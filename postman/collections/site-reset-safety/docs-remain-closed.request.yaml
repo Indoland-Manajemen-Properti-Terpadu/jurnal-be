@@ -1,0 +1,12 @@
+$kind: http-request
+name: Production mode keeps docs closed
+method: GET
+url: '{{base_url}}/v1/docs/'
+order: 2000
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Enabling reset does not expose API docs', () => pm.response.to.have.status(404));

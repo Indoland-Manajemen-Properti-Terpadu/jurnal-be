@@ -11,6 +11,7 @@ const { Account } = require('../account/account.model');
 const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
 const { calculatePurchaseTotals } = require('./purchase.calc');
 const { uniqueIds, applyTaxRates } = require('./purchase.references');
+const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { approvalView } = require('../approval/approval.engine');
 
 /** Throw 400 unless the document is in one of `allowed` statuses. */
@@ -131,7 +132,7 @@ const getPrecision = async (site) => {
  * @throws {ApiError} 400 when a tax is not found in the site
  */
 const withTaxRates = async (items, site) => {
-  const taxIds = uniqueIds(items.map((i) => i.tax));
+  const taxIds = uniqueIds(items.flatMap((i) => (i.taxRules && i.taxRules.length ? [] : [i.tax, ...(i.taxes || [])])));
   const taxes = taxIds.length > 0 ? await Tax.find({ _id: { $in: taxIds }, site }) : [];
   if (taxes.length !== taxIds.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Ada pajak yang tidak ditemukan');
   return applyTaxRates(items, taxes);
@@ -144,11 +145,12 @@ const withTaxRates = async (items, site) => {
  */
 const priceDocument = async (data, site) => {
   const items = await withTaxRates(data.items, site);
+  await assertPostableAccounts(items.flatMap((item) => (item.taxRules || []).map((rule) => rule.account)));
   const precision = await getPrecision(site);
   const { items: priced, ...totals } = calculatePurchaseTotals({ ...data, items }, precision);
   return {
     // `taxRate` was only needed for the calculation
-    items: priced.map(({ taxRate, ...item }) => item),
+    items: priced.map(({ taxRate, taxRules, ...item }) => item),
     ...totals,
   };
 };

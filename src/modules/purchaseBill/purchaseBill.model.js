@@ -27,6 +27,7 @@ const attachmentKindSchema = mongoose.Schema(
 const billItemSchema = mongoose.Schema({
   // the order line this line bills (none for a bill without order)
   purchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', autopopulate: false, default: null },
+  priceRevision: { type: Number, default: 0 },
   purchaseOrderItem: { type: mongoose.Schema.Types.ObjectId, default: null },
   // the receipt line (FPB/BAPP) this line bills (none for a line billed from the order)
   goodsReceipt: { type: mongoose.Schema.Types.ObjectId, ref: 'GoodsReceipt', autopopulate: false, default: null },
@@ -47,6 +48,21 @@ const billItemSchema = mongoose.Schema({
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true, default: null },
   unitPrice: { type: Number, required: true, min: 0 },
   tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true, default: null },
+  taxes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: true }],
+  taxDetails: [
+    {
+      _id: false,
+      tax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax', autopopulate: false },
+      account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account', autopopulate: false, default: null },
+      name: String,
+      rate: Number,
+      dppNumerator: Number,
+      dppDenominator: Number,
+      dppAmount: Number,
+      impact: { type: String, enum: ['add', 'deduct'] },
+      amount: Number,
+    },
+  ],
   // share of the document discount (the tax is worked out after it)
   discountAmount: { type: Number, default: 0 },
   // share of the freight (ongkir) of the bill, in proportion to the base of the line after discount
@@ -125,6 +141,40 @@ const purchaseBillSchema = mongoose.Schema(
     dueDate: { type: Date, required: true },
     isPriceIncludeTax: { type: Boolean, default: false },
     items: { type: [billItemSchema], default: [] },
+    idempotencyKey: String,
+    idempotencyHash: { type: String, private: true },
+    freightSeparate: { type: Boolean },
+    shipping: [
+      {
+        _id: false,
+        poId: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder' },
+        receiptId: { type: mongoose.Schema.Types.ObjectId, ref: 'GoodsReceipt' },
+        allowanceAmount: Number,
+        baseAmount: Number,
+        amount: Number,
+      },
+    ],
+    retentionTaxDetails: [
+      {
+        _id: false,
+        tax: mongoose.Schema.Types.ObjectId,
+        name: String,
+        account: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
+        rate: Number,
+        dppNumerator: Number,
+        dppDenominator: Number,
+        dppAmount: Number,
+        impact: String,
+        amount: Number,
+      },
+    ],
+    shippingAllocations: [
+      { _id: false, poId: mongoose.Schema.Types.ObjectId, itemId: mongoose.Schema.Types.ObjectId, amount: Number },
+    ],
+    shippingClearings: [
+      { _id: false, poId: mongoose.Schema.Types.ObjectId, itemId: mongoose.Schema.Types.ObjectId, amount: Number },
+    ],
+    grossTotal: { type: Number },
     subtotal: { type: Number, default: 0 },
     discountType: { type: String, enum: [...Object.values(AMOUNT_TYPE), null], default: null },
     discountValue: { type: Number, default: 0, min: 0 },
@@ -218,6 +268,10 @@ const purchaseBillSchema = mongoose.Schema(
   { timestamps: true }
 );
 
+purchaseBillSchema.index(
+  { site: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 purchaseBillSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 purchaseBillSchema.index({ site: 1, type: 1, expenseStage: 1, transactionDate: -1 });
 purchaseBillSchema.index({ site: 1, type: 1, expenseStage: 1, bookedAt: -1 });

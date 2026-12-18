@@ -6,7 +6,7 @@ const logger = require('../../config/logger');
 const { CompanyProfile } = require('./companyProfile.model');
 const { logoFileError, toDataUri } = require('./companyProfile.logo');
 
-const PROFILE_FIELDS = ['name', 'address', 'city', 'postalCode', 'npwp', 'phone', 'email', 'website'];
+const PROFILE_FIELDS = ['name', 'is_profit', 'address', 'city', 'postalCode', 'npwp', 'phone', 'email', 'website'];
 
 /** Remove an uploaded file that was not kept (the logo was refused). */
 const discard = (file) => {

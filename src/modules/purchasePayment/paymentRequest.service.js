@@ -40,6 +40,7 @@ const { getDecimalPrecision } = require('../setting/setting.service');
 const { SCHEDULE_KIND } = require('../paymentTerm/paymentTerm.schedule');
 const { paymentStagesForLines, paymentStagesForOrder, mergePaymentStages } = require('../purchase/paymentStage');
 const funding = require('./paymentRequest.funding');
+const refundFlow = require('../saleReturn/saleReturn.refundFlow');
 
 const APPROVAL_KEY = 'PURCHASE_PAYMENT';
 const SORTABLE = ['transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'amount'];
@@ -61,7 +62,7 @@ const labels = (doc) => ({
 /** Numbers of the order, bills and voucher of several requests, by request id. */
 const linksOf = async (requests, site) => {
   const billIds = requests.flatMap((r) => (r.items || []).map((i) => i.bill));
-  const [orders, bills, vouchers, vendorDocs, billStageDocs] = await Promise.all([
+  const [orders, bills, vouchers, vendorDocs, billStageDocs, saleReturns] = await Promise.all([
     refsOf(
       'PurchaseOrder',
       requests.map((r) => r.purchaseOrder),
@@ -81,6 +82,11 @@ const linksOf = async (requests, site) => {
       .setOptions({ autopopulate: false })
       .select('items.purchaseOrder items.purchaseOrderItem')
       .lean(),
+    refsOf(
+      'SaleReturn',
+      requests.map((r) => r.saleReturn),
+      site
+    ),
   ]);
   const stageOrders = await PurchaseOrder.find({
     _id: {
@@ -115,6 +121,7 @@ const linksOf = async (requests, site) => {
       String(r._id),
       {
         purchaseOrderRef: pick(orders, r.purchaseOrder),
+        saleReturnRef: pick(saleReturns, r.saleReturn),
         paymentVoucherRef: pick(vouchers, r.paymentVoucher),
         paymentStages:
           r.kind === PAYMENT_REQUEST_KIND.DP
@@ -137,7 +144,10 @@ const linksOf = async (requests, site) => {
         vendorBankAccounts: vendorsOf(r).map((vendor) => ({
           vendor,
           vendorName: vendorName.get(vendor) || '',
-          bankAccounts: vendorBanks.get(vendor) || [],
+          bankAccounts:
+            r.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND
+              ? [r.recipientBank].filter(Boolean)
+              : vendorBanks.get(vendor) || [],
         })),
         vendorTotals: vendorTotalsOf(r).map((row) => ({
           vendor: row.vendor,
@@ -372,6 +382,9 @@ const resolveAdvanceAccount = async (account, site) => {
 
 /** Accounting asks to pay a down payment of an order or one or more bills of a vendor (DRAFT). */
 const createPaymentRequest = async (data, site, userId, files = []) => {
+  if (data.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Refund retur diajukan dari halaman retur penjualan');
+  }
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -491,6 +504,9 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
   session.startTransaction();
   try {
     const doc = await getPaymentRequestById(requestId, site, { session });
+    if (doc.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Pengajuan refund retur tidak dapat diubah; batalkan dan ajukan kembali');
+    }
     common.assertStatus(doc, PAYMENT_REQUEST_EDITABLE_STATUSES, 'Hanya payment request draf atau ditolak yang bisa diubah');
     const prepared = await prepare(
       doc.kind,
@@ -542,6 +558,9 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
 /** Send a draft or rejected request to approval; its bills or order are checked again. */
 const submitPaymentRequest = async (requestId, site, userId) => {
   const doc = await getPaymentRequestById(requestId, site);
+  if (doc.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengajuan refund retur sudah diajukan saat dibuat');
+  }
   common.assertStatus(doc, PAYMENT_REQUEST_EDITABLE_STATUSES, 'Hanya payment request draf atau ditolak yang bisa diajukan');
   if (!doc.paymentSchedule || !doc.depositAccount) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Isi jadwal pembayaran dan rekening Dibayarkan dari sebelum mengajukan PR');
@@ -600,49 +619,84 @@ const submitPaymentRequest = async (requestId, site, userId) => {
 
 /** Approve the waiting level; after the last level the cashier can pay it. */
 const approvePaymentRequest = async (requestId, site, actor, note) => {
-  const doc = await getPaymentRequestById(requestId, site);
-  common.assertStatus(doc, [PAYMENT_REQUEST_STATUS.PENDING_APPROVAL], 'Payment request tidak sedang menunggu persetujuan');
-  const isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
-  if (isLast && doc.depositAccount) {
-    const sourceAccount = await funding.getFundingAccount(doc.depositAccount, site);
-    funding.assertFundingAvailable(sourceAccount, doc.amount, await getDecimalPrecision(site));
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  let doc;
+  let isLast;
+  try {
+    doc = await getPaymentRequestById(requestId, site, { session });
+    common.assertStatus(doc, [PAYMENT_REQUEST_STATUS.PENDING_APPROVAL], 'Payment request tidak sedang menunggu persetujuan');
+    isLast = engine.recordApproval(doc, actor, note, { segregation: await common.getSegregationOfDuties(site) });
+    if (isLast && doc.depositAccount) {
+      const sourceAccount = await funding.getFundingAccount(doc.depositAccount, site, session);
+      funding.assertFundingAvailable(sourceAccount, doc.amount, await getDecimalPrecision(site));
+    }
+    if (isLast) {
+      doc.status = PAYMENT_REQUEST_STATUS.APPROVED;
+      doc.approvedAt = new Date();
+      if (doc.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) {
+        await refundFlow.approveRefund(doc, site, actor.id, session);
+      }
+    }
+    doc.updatedBy = actor.id;
+    await doc.save({ session });
+    await activity.recordApproval(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PAYMENT_REQUEST,
+        document: doc,
+        action: ACTIVITY_ACTION.APPROVE,
+        actor,
+        note,
+      },
+      { session }
+    );
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
   }
-  if (isLast) {
-    doc.status = PAYMENT_REQUEST_STATUS.APPROVED;
-    doc.approvedAt = new Date();
-  }
-  doc.updatedBy = actor.id;
-  await doc.save();
-  await activity.recordApproval({
-    site,
-    documentType: ACTIVITY_DOC_TYPE.PAYMENT_REQUEST,
-    document: doc,
-    action: ACTIVITY_ACTION.APPROVE,
-    actor,
-    note,
-  });
   logger.info('Payment request disetujui', { id: doc.id, by: actor.id, final: isLast });
   return doc;
 };
 
 /** Reject the request; it goes back to accounting. */
 const rejectPaymentRequest = async (requestId, site, actor, reason) => {
-  const doc = await getPaymentRequestById(requestId, site);
-  common.assertStatus(doc, [PAYMENT_REQUEST_STATUS.PENDING_APPROVAL], 'Payment request tidak sedang menunggu persetujuan');
-  const rejectionMeta = activity.rejectionMeta(doc, actor);
-  engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
-  doc.status = PAYMENT_REQUEST_STATUS.REJECTED;
-  doc.updatedBy = actor.id;
-  await doc.save();
-  await activity.record({
-    site,
-    documentType: ACTIVITY_DOC_TYPE.PAYMENT_REQUEST,
-    document: doc,
-    action: ACTIVITY_ACTION.REJECT,
-    actor,
-    note: reason,
-    ...rejectionMeta,
-  });
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  let doc;
+  try {
+    doc = await getPaymentRequestById(requestId, site, { session });
+    common.assertStatus(doc, [PAYMENT_REQUEST_STATUS.PENDING_APPROVAL], 'Payment request tidak sedang menunggu persetujuan');
+    const rejectionMeta = activity.rejectionMeta(doc, actor);
+    engine.recordRejection(doc, actor, reason, { segregation: await common.getSegregationOfDuties(site) });
+    doc.status = PAYMENT_REQUEST_STATUS.REJECTED;
+    doc.updatedBy = actor.id;
+    if (doc.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) {
+      await refundFlow.releaseRefund(doc, site, actor.id, session, await getDecimalPrecision(site));
+    }
+    await doc.save({ session });
+    await activity.record(
+      {
+        site,
+        documentType: ACTIVITY_DOC_TYPE.PAYMENT_REQUEST,
+        document: doc,
+        action: ACTIVITY_ACTION.REJECT,
+        actor,
+        note: reason,
+        ...rejectionMeta,
+      },
+      { session }
+    );
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
   logger.info('Payment request ditolak', { id: doc.id, by: actor.id });
   return doc;
 };
@@ -682,6 +736,9 @@ const cancelPaymentRequest = async (requestId, reason, site, userId) => {
     doc.cancelReason = reason;
     doc.updatedBy = userId;
     await doc.save({ session });
+    if (doc.kind === PAYMENT_REQUEST_KIND.SALE_RETURN_REFUND) {
+      await refundFlow.releaseRefund(doc, site, userId, session, await getDecimalPrecision(site));
+    }
     await activity.record(
       {
         site,

@@ -22,6 +22,16 @@ const APPROVAL_MODE = {
  * - `includeCustomHolders`: false for a new approval step with no previous menu-based approvers.
  */
 const APPROVAL_STEPS = {
+  SALES_RETURN: {
+    key: 'SALES_RETURN',
+    feature: 'SALES',
+    label: 'Retur Penjualan / Nota Kredit',
+    menuId: MENU.SALES_RETURN_APPROVAL,
+    parentMenuId: MENU.SALES_RETURN,
+    supportsAmount: true,
+    includeCustomHolders: false,
+    defaultRoles: [ACCESS_ROLE_DEFAULT.ACCOUNTANT],
+  },
   BUDGET: {
     key: 'BUDGET',
     feature: 'BUDGET',

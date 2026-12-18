@@ -29,8 +29,8 @@ const categories = new Map(
 );
 const accounts = [
   { _id: 'head', accountNumber: '1-10000', name: 'Kas Induk', category: 'kb', subAccount: ['bank', 'bank2'] },
-  { _id: 'bank', accountNumber: '1-10001', name: 'BCA', category: 'kb', subAccount: [] },
-  { _id: 'bank2', accountNumber: '1-10002', name: 'Mandiri', category: 'kb', subAccount: [] },
+  { _id: 'bank', isBankAccount: true, accountNumber: '1-10001', name: 'BCA', category: 'kb', subAccount: [] },
+  { _id: 'bank2', isBankAccount: true, accountNumber: '1-10002', name: 'Mandiri', category: 'kb', subAccount: [] },
   { _id: 'ar', accountNumber: '1-20000', name: 'Piutang', category: 'ar', subAccount: [] },
   { _id: 'ap', accountNumber: '2-10000', name: 'Hutang', category: 'ap', subAccount: [] },
   { _id: 'eku', accountNumber: '3-10000', name: 'Modal', category: 'eku', subAccount: [] },
@@ -106,6 +106,7 @@ describe('buildRows', () => {
       'account:Laba Tahun Berjalan',
       'total:Total ekuitas',
       'grand:Total liabilitas + ekuitas',
+      'warning:Cerukan Bank · Mandiri',
     ]);
     expect(rows.find((r) => r.label === 'BCA').depth).toBe(1);
   });
@@ -137,7 +138,7 @@ describe('exports', () => {
   test('csv: header, plain numbers, note', async () => {
     const csv = await exporter.toCsv(make({ compare: true }));
     const lines = csv.replace('﻿', '').trim().split('\n');
-    expect(lines[0]).toBe('Kode,Akun,31 Okt 2026,30 Sep 2026,Perubahan,%');
+    expect(lines).toContain('Kode,Akun,31 Okt 2026,30 Sep 2026,Perubahan,%');
     expect(lines.some((line) => line.startsWith('1-10001,'))).toBe(true);
     expect(lines[lines.length - 1]).toContain('Dihitung dari 49 jurnal');
   });

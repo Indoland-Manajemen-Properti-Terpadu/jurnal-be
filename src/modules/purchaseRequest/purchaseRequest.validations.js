@@ -94,6 +94,9 @@ const quote = Joi.object().keys({
     .min(0)
     .when('discountType', { is: 'percentage', then: Joi.number().max(100) }),
   discountAmount: Joi.number().min(0),
+  shippingMode: Joi.string().valid('once', 'split', 'perTerm'),
+  shippingStops: Joi.number().integer().min(1).max(24),
+  shipping: Joi.number().min(0),
   shippingAmount: Joi.number().min(0),
   lines: Joi.array()
     .items(
@@ -103,6 +106,7 @@ const quote = Joi.object().keys({
         finalPrice: Joi.number().min(0).allow(null),
         specification: text(1000),
         tax: id.allow(null),
+        taxes: Joi.array().items(id).unique().max(10),
       })
     )
     .required(),

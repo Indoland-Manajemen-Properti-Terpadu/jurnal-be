@@ -55,3 +55,22 @@ describe('journal.reversal', () => {
     expect(reversalTypeFixes(original, reversal)).toEqual([]);
   });
 });
+
+test('preserves explicit equity classification when reversing debit and credit', () => {
+  const [line] = buildReversalDetails(
+    [{ account: 'capital', description: 'Setoran', credit: 55, equityMovement: 'capital_contribution' }],
+    1
+  );
+  expect(line).toMatchObject({ equityMovement: 'capital_contribution', debit: 55, credit: 0 });
+});
+test('a reversal retains the fund restriction of each individual posting', () => {
+  const reversed = buildReversalDetails(
+    [
+      { account: 'income', credit: 4, isRestricted: true },
+      { account: 'cash', debit: 4 },
+    ],
+    7
+  );
+  expect(reversed[0]).toMatchObject({ debit: 4, isRestricted: true });
+  expect(reversed[1].isRestricted).toBeFalsy();
+});

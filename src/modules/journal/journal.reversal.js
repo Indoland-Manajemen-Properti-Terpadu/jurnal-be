@@ -17,6 +17,8 @@ const buildReversalDetails = (details, transactionNumber) =>
   details.map((jd) => ({
     account: (jd.account && jd.account._id) || jd.account,
     transactionType: jd.transactionType || 'DEFAULT',
+    ...(jd.equityMovement ? { equityMovement: jd.equityMovement } : {}),
+    ...(jd.isRestricted ? { isRestricted: true } : {}),
     description: `Pembalik jurnal #${transactionNumber} - ${jd.description}`,
     debit: jd.credit || 0,
     credit: jd.debit || 0,

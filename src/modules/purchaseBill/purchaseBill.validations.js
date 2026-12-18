@@ -44,6 +44,8 @@ const headerFields = {
   discountType: amountType.allow(null),
   discountValue: Joi.number().min(0),
   // freight (ongkir) of the vendor's invoice; default: the share of the orders' freight
+  freightSeparate: Joi.boolean(),
+  shipping: Joi.array().items(Joi.object({ poId: id.required(), amount: Joi.number().min(0).required() })),
   freightAmount: Joi.number().min(0),
   withholdingType: amountType.allow(null),
   withholdingValue: Joi.number().min(0),
@@ -60,6 +62,7 @@ const headerFields = {
  */
 const newBillFields = {
   ...headerFields,
+  idempotencyKey: Joi.string().guid(),
   source: Joi.string()
     .valid(...Object.values(BILL_SOURCE))
     .required(),
