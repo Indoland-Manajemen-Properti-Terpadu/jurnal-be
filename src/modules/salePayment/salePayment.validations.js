@@ -4,6 +4,8 @@ const { objectId } = require('../../validations/custom.validation');
 module.exports.createSalePayment = {
   body: Joi.object().keys({
     sale: Joi.string().required(),
+    idempotencyKey: Joi.string().trim().max(200),
+    previousPaymentKey: Joi.string().trim().max(250),
     depositAccount: Joi.string().allow('', null),
     paymentMethod: Joi.string().allow('', null),
     paymentDate: Joi.date().required(),
@@ -32,14 +34,28 @@ module.exports.createSalePayment = {
 };
 
 module.exports.createSaleAllocationPayment = {
-  body: Joi.object().keys({
-    sales: Joi.array().items(Joi.string().required()).min(1).required(),
-    paymentMethod: Joi.string().allow('', null),
-    paymentDate: Joi.date().required(),
-    memo: Joi.string().trim().allow('', null),
-    amount: Joi.number().min(0.01).required(),
-    idempotencyKey: Joi.string().trim().required(),
-  }),
+  body: Joi.object()
+    .keys({
+      sales: Joi.array().items(Joi.string().required()).unique().min(1),
+      allocations: Joi.array()
+        .min(1)
+        .items(
+          Joi.object().keys({
+            sale: Joi.string().required(),
+            previousPaymentKey: Joi.string().trim().max(250),
+            amount: Joi.number().min(0.01).required(),
+            lateFeeAmount: Joi.number().min(0).required(),
+            items: module.exports.createSalePayment.body.extract('items').required(),
+          })
+        )
+        .unique('sale'),
+      paymentMethod: Joi.string().allow('', null),
+      paymentDate: Joi.date().required(),
+      memo: Joi.string().trim().allow('', null),
+      amount: Joi.number().min(0.01).required(),
+      idempotencyKey: Joi.string().trim().required(),
+    })
+    .xor('sales', 'allocations'),
 };
 
 module.exports.getPaymentsBySale = {

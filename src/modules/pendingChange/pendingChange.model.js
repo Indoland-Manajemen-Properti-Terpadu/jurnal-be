@@ -55,6 +55,10 @@ const pendingChangeSchema = mongoose.Schema(
 );
 
 pendingChangeSchema.plugin(toJSON);
+pendingChangeSchema.index(
+  { site: 1, type: 1, 'payload.idempotencyKey': 1 },
+  { unique: true, partialFilterExpression: { 'payload.idempotencyKey': { $type: 'string' } } }
+);
 pendingChangeSchema.plugin(paginate);
 pendingChangeSchema.plugin(autoPopulate);
 pendingChangeSchema.plugin(mongooseDelete, {

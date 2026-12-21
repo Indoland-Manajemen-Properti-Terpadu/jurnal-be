@@ -18,6 +18,7 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { formatMoney } = require('../../utils/money');
+const { bookedFineReduction } = require('../salePayment/salePayment.recognition');
 const { API_ACTOR } = require('../../constant/actor');
 
 const isMidtransWithdrawalChange = (change) =>
@@ -33,13 +34,18 @@ const isMidtransWithdrawalChange = (change) =>
 const getPendingChangeSetting = async (siteId) => {
   let setting = await PendingChangeSetting.findOne({ site: siteId });
   if (!setting) {
-    setting = await PendingChangeSetting.create({
-      site: siteId,
-      autoApproveTypes: [],
-      executionType: EXECUTION_TYPE.IMMEDIATE,
-      scheduledTime: null,
-      hideAutoApproved: true,
-    });
+    try {
+      setting = await PendingChangeSetting.create({
+        site: siteId,
+        autoApproveTypes: [],
+        executionType: EXECUTION_TYPE.IMMEDIATE,
+        scheduledTime: null,
+        hideAutoApproved: true,
+      });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      setting = await PendingChangeSetting.findOne({ site: siteId });
+    }
   }
   return setting;
 };
@@ -188,7 +194,31 @@ const createPendingChange = async (data) => {
     )}`;
     pendingData = { ...data, notes, payload: { ...data.payload, notes } };
   }
-  const pendingChange = await PendingChange.create(pendingData);
+  let pendingChange;
+  if (pendingData.payload?.idempotencyKey) {
+    const query = {
+      site: pendingData.site,
+      type: pendingData.type,
+      'payload.idempotencyKey': pendingData.payload.idempotencyKey,
+    };
+    try {
+      pendingChange = await PendingChange.findOneAndUpdate(
+        query,
+        { $setOnInsert: pendingData },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      pendingChange = await PendingChange.findOne(query);
+      if (!pendingChange) throw error;
+    }
+    if (pendingChange.payload.requestFingerprint !== pendingData.payload.requestFingerprint) {
+      throw new ApiError(httpStatus.CONFLICT, 'Idempotency key sudah dipakai untuk payload berbeda');
+    }
+    if (pendingChange.status === PENDING_CHANGE_STATUS.APPROVED) return pendingChange;
+  } else {
+    pendingChange = await PendingChange.create(pendingData);
+  }
 
   try {
     const setting = await getPendingChangeSetting(data.site);
@@ -311,6 +341,10 @@ const _approveFineChange = async (pendingChange, siteId) => {
     throw new ApiError(httpStatus.NOT_FOUND, `Reference sale ${pendingChange.referenceId} not found`);
   }
 
+  if (sale.lateFeeRecognitionMode === 'ON_PAYMENT') {
+    throw new ApiError(httpStatus.CONFLICT, 'Denda invoice ini hanya diakui bersama pembayaran');
+  }
+
   const { newLateFeeAmount } = pendingChange.payload;
   if (newLateFeeAmount === undefined || newLateFeeAmount === null) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Payload must contain newLateFeeAmount');
@@ -420,6 +454,35 @@ const _approveSalePaymentAllocationChange = async (pendingChange, siteId) => {
   // eslint-disable-next-line global-require
   const salePaymentService = require('../salePayment/salePayment.service');
 
+  if (payload.allocations) {
+    const session = await mongoose.startSession();
+    let result;
+    try {
+      await session.withTransaction(async () => {
+        result = [];
+        for (const entry of payload.allocations) {
+          const payment = await salePaymentService.applySalePayment(
+            {
+              site: siteId,
+              ...entry,
+              paymentDate: payload.paymentDate,
+              paymentMethod: payload.paymentMethod,
+              memo: payload.memo,
+              idempotencyKey: `${payload.idempotencyKey}:${entry.sale}`,
+              requestFingerprint: payload.requestFingerprint,
+            },
+            API_ACTOR,
+            session
+          );
+          result.push({ externalId: entry.sale, amount: entry.amount, salePayment: payment._id });
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+    return { ...payload, allocations: payload.allocations, paymentAllocations: result, unallocatedAmount: 0 };
+  }
+
   const generalSetting = await settingService.getGeneralSetting(siteId);
   const precision = generalSetting.decimalPrecision ?? 2;
 
@@ -479,7 +542,57 @@ const _approveSalePaymentAllocationChange = async (pendingChange, siteId) => {
  * @param {PendingChange} pendingChange
  * @param {string} siteId
  */
+const _approveFineRemovalChange = async (pendingChange, siteId) => {
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const claim = await PendingChange.updateOne(
+        { _id: pendingChange._id, status: PENDING_CHANGE_STATUS.PENDING },
+        { $set: { status: PENDING_CHANGE_STATUS.APPROVED } },
+        { session }
+      );
+      if (!claim.modifiedCount) return;
+      const sale = await Sale.findOne({ _id: pendingChange.referenceId, site: siteId }).session(session);
+      if (!sale || sale.status === SALE_STATUS.VOID) throw new ApiError(httpStatus.BAD_REQUEST, 'Invoice tidak tersedia');
+      const reduction = bookedFineReduction(sale, pendingChange.payload.amount, pendingChange.payload.type);
+      if (reduction > 0) {
+        const revenue = await settingService.getAccountMappingByKey(siteId, 'late_fee_revenue');
+        const receivable = await settingService.getAccountMappingByKey(siteId, 'late_fee_receivable');
+        if (!revenue?.account || !receivable?.account)
+          throw new ApiError(httpStatus.BAD_REQUEST, 'Mapping denda belum lengkap');
+        await journalService.createJournalTransaction(
+          {
+            site: siteId,
+            transactionDate: new Date(),
+            sourceType: SOURCE.SALE_ADJUSTMENT,
+            sourceId: sale._id,
+            transactionDetail: [
+              { account: revenue.account, debit: reduction, credit: 0 },
+              { account: receivable.account, debit: 0, credit: reduction },
+            ],
+          },
+          session,
+          API_ACTOR
+        );
+        sale.lateFeeAmount -= reduction;
+        sale.finalAmount -= reduction;
+        sale.remainingAmount = Math.max(0, sale.finalAmount - sale.paidAmount);
+        if (sale.remainingAmount === 0) sale.status = SALE_STATUS.PAID;
+        await sale.save({ session });
+      }
+      await PendingChange.updateOne(
+        { _id: pendingChange._id },
+        { $set: { 'payload.bookedReduction': reduction } },
+        { session }
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+};
+
 const _approveSaleAdjustmentChange = async (pendingChange, siteId) => {
+  if (pendingChange.payload.fineRemoval) return _approveFineRemovalChange(pendingChange, siteId);
   const sale = await Sale.findOne({
     _id: pendingChange.referenceId,
     site: siteId,

@@ -254,6 +254,9 @@ const saleSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    lateFeeRecognitionMode: { type: String, enum: ['ACCRUAL', 'ON_PAYMENT'], default: 'ACCRUAL' },
+    lateFeeRecognitionActivatedAt: { type: Date, default: null },
+    lateFeeLegacyBaseline: { type: mongoose.Schema.Types.Mixed, default: null },
     lateFeePaidAmount: {
       type: Number,
       default: 0,
