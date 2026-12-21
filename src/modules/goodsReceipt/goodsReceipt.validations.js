@@ -80,3 +80,8 @@ module.exports.voidGoodsReceipt = {
 module.exports.exportList = {
   query: module.exports.getGoodsReceipts.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
+
+module.exports.exportDocument = {
+  ...module.exports.getGoodsReceipt,
+  query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};

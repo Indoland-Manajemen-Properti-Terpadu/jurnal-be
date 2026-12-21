@@ -1,5 +1,6 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
+const { exportDocument } = require('../purchase/purchase.document.controller');
 const { exportList } = require('../purchase/purchase.list.controller');
 const ApiResponse = require('../../utils/ApiResponse');
 const activity = require('../purchaseActivity/purchaseActivity.service');
@@ -114,3 +115,7 @@ module.exports.getPurchaseRequestActivity = catchAsync(async (req, res) => {
 });
 
 module.exports.exportList = exportList('requests');
+
+module.exports.exportDocument = exportDocument('requests', 'requestId');
+
+module.exports.exportProcurementDocument = exportDocument('procurement', 'requestId');

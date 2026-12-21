@@ -1,5 +1,6 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
+const { exportDocument } = require('../purchase/purchase.document.controller');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchasePayment.service');
 const { printPurchasePayment } = require('../purchase/purchase.print');
@@ -90,3 +91,5 @@ module.exports.printPurchasePayment = catchAsync(async (req, res) => {
   });
   return res.send(buffer);
 });
+
+module.exports.exportDocument = exportDocument('vouchers', 'paymentId');

@@ -41,6 +41,15 @@ router
 
 router.get('/export', ...read, validate(validation.exportList), controller.exportList);
 
+router.get('/:requestId/export', ...read, validate(validation.exportDocument), controller.exportDocument);
+
+router.get(
+  '/:requestId/procurement/export',
+  ...readProcurement,
+  validate(validation.exportDocument),
+  controller.exportProcurementDocument
+);
+
 router.get('/:requestId/print', ...read, validate(validation.getPurchaseRequest), controller.printPurchaseRequest);
 router.get(
   '/:requestId/procurement/print',

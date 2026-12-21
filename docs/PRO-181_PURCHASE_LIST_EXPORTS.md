@@ -4,6 +4,8 @@ Frontend production: Rizky Dwi Santoso, ditag pada [PRO-181](https://proapps1.at
 
 FE pribadi dikerjakan terpisah di [AccountingSandbox](https://github.com/Indoland-Manajemen-Properti-Terpadu/AccountingSandbox).
 
+Ekspor detail FPPBJ, pengadaan, PO/SPK, FPB/BAPP, tagihan, PR, dan PV: [panduan integrasi detail](PRO-181_PURCHASE_DETAIL_EXPORTS.md).
+
 ## Endpoint download
 
 | Daftar | Endpoint GET |

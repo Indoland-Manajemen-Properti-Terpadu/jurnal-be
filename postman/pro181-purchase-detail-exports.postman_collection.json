@@ -1,0 +1,542 @@
+{
+  "info": {
+    "name": "PRO-181 · Ekspor detail dokumen pembelian",
+    "description": "Salinan 21 request yang ditambahkan melalui Postman MCP ke Accounting / All Features. Tidak dieksekusi terhadap production. Panduan: https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "10. PRO-181 · Ekspor detail dokumen (XLSX, CSV, PDF)",
+      "item": [
+        {
+          "id": "290b941c-6223-4235-882a-7cdc47772d44",
+          "name": "PRO-181 · Detail FPPBJ · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('File attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap FPPBJ dalam XLSX, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. FPPBJ milik sendiri untuk pemohon; pembaca/verifikator mengikuti cakupan detail.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-requests/{{prId}}/export?format=xlsx"
+          }
+        },
+        {
+          "id": "3ba804e2-fc70-4a75-b4b0-fd125f97f41d",
+          "name": "PRO-181 · Detail FPPBJ · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('File attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap FPPBJ dalam CSV, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. FPPBJ milik sendiri untuk pemohon; pembaca/verifikator mengikuti cakupan detail.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-requests/{{prId}}/export?format=csv"
+          }
+        },
+        {
+          "id": "5e810d5d-1126-4c00-8ca6-b2a97ad16b71",
+          "name": "PRO-181 · Detail FPPBJ · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('File attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap FPPBJ dalam PDF, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. FPPBJ milik sendiri untuk pemohon; pembaca/verifikator mengikuti cakupan detail.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-requests/{{prId}}/export?format=pdf"
+          }
+        },
+        {
+          "id": "06b9b8ab-161e-430d-bddf-d3ddaad09bce",
+          "name": "PRO-181 · Detail Pengadaan / Bidding · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('File attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Pengadaan / Bidding dalam XLSX, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. READ pengadaan (Pembelian / approval pengadaan / verifikasi FPPBJ); bukan akses pemohon saja.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-requests/{{prId}}/procurement/export?format=xlsx"
+          }
+        },
+        {
+          "id": "15b64149-9b70-468f-9816-632fd43d3010",
+          "name": "PRO-181 · Detail Pengadaan / Bidding · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('File attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Pengadaan / Bidding dalam CSV, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. READ pengadaan (Pembelian / approval pengadaan / verifikasi FPPBJ); bukan akses pemohon saja.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-requests/{{prId}}/procurement/export?format=csv"
+          }
+        },
+        {
+          "id": "3e3e9f05-e8d7-4c17-beb2-17cf75154235",
+          "name": "PRO-181 · Detail Pengadaan / Bidding · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('File attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Pengadaan / Bidding dalam PDF, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. READ pengadaan (Pembelian / approval pengadaan / verifikasi FPPBJ); bukan akses pemohon saja.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-requests/{{prId}}/procurement/export?format=pdf"
+          }
+        },
+        {
+          "id": "ecf841ea-7184-45dd-a751-c5cf784e8d90",
+          "name": "PRO-181 · Detail PO / SPK · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('File attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap PO / SPK dalam XLSX, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Hak melihat harga sama dengan ekspor daftar; akses Gudang saja menghapus harga, total, dan terbilang.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-orders/{{poId}}/export?format=xlsx"
+          }
+        },
+        {
+          "id": "99e73e5e-ab39-4c90-a53c-9dadac9c3f7b",
+          "name": "PRO-181 · Detail PO / SPK · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('File attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap PO / SPK dalam CSV, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Hak melihat harga sama dengan ekspor daftar; akses Gudang saja menghapus harga, total, dan terbilang.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-orders/{{poId}}/export?format=csv"
+          }
+        },
+        {
+          "id": "5a1d87bc-1c8a-4879-a275-fc04f0c92f0f",
+          "name": "PRO-181 · Detail PO / SPK · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('File attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap PO / SPK dalam PDF, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Hak melihat harga sama dengan ekspor daftar; akses Gudang saja menghapus harga, total, dan terbilang.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-orders/{{poId}}/export?format=pdf"
+          }
+        },
+        {
+          "id": "3180ac65-684e-4662-a00b-ce0207e44d7b",
+          "name": "PRO-181 · Detail FPB / BAPP · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('File attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap FPB / BAPP dalam XLSX, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. FPB memisahkan total dipesan/diterima/ditolak per satuan; BAPP menampilkan nilai dan persetujuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/goods-receipts/{{grId}}/export?format=xlsx"
+          }
+        },
+        {
+          "id": "7179bf7c-f76d-4064-bca8-07a7c50f8989",
+          "name": "PRO-181 · Detail FPB / BAPP · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('File attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap FPB / BAPP dalam CSV, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. FPB memisahkan total dipesan/diterima/ditolak per satuan; BAPP menampilkan nilai dan persetujuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/goods-receipts/{{grId}}/export?format=csv"
+          }
+        },
+        {
+          "id": "7a66d1e7-f8ba-4d4a-9e35-6170010facb1",
+          "name": "PRO-181 · Detail FPB / BAPP · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('File attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap FPB / BAPP dalam PDF, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. FPB memisahkan total dipesan/diterima/ditolak per satuan; BAPP menampilkan nilai dan persetujuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/goods-receipts/{{grId}}/export?format=pdf"
+          }
+        },
+        {
+          "id": "d14161f4-419d-4479-8578-cf562706e829",
+          "name": "PRO-181 · Detail Tagihan Vendor · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('File attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Tagihan Vendor dalam XLSX, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Rincian item, sumber PO/FPB, pajak, pengurang, pembayaran, dan sisa hutang.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-bills/{{billId}}/export?format=xlsx"
+          }
+        },
+        {
+          "id": "1068cb5d-97e9-4d76-9291-d774b893f0a7",
+          "name": "PRO-181 · Detail Tagihan Vendor · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('File attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Tagihan Vendor dalam CSV, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Rincian item, sumber PO/FPB, pajak, pengurang, pembayaran, dan sisa hutang.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-bills/{{billId}}/export?format=csv"
+          }
+        },
+        {
+          "id": "d610337b-2c00-4ff5-9bb1-e4cb93e8ee43",
+          "name": "PRO-181 · Detail Tagihan Vendor · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('File attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Tagihan Vendor dalam PDF, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Rincian item, sumber PO/FPB, pajak, pengurang, pembayaran, dan sisa hutang.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-bills/{{billId}}/export?format=pdf"
+          }
+        },
+        {
+          "id": "68e37c4a-f195-476a-b5f0-1959a325cbc6",
+          "name": "PRO-181 · Detail Payment Request · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('File attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Payment Request dalam XLSX, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. PR DP/pelunasan/refund, rekening tiap vendor, referensi faktur/pesanan, dan saldo saat pengajuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-payment-requests/{{payRequestId}}/export?format=xlsx"
+          }
+        },
+        {
+          "id": "318afadf-7c76-4a81-98d9-682860236903",
+          "name": "PRO-181 · Detail Payment Request · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('File attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Payment Request dalam CSV, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. PR DP/pelunasan/refund, rekening tiap vendor, referensi faktur/pesanan, dan saldo saat pengajuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-payment-requests/{{payRequestId}}/export?format=csv"
+          }
+        },
+        {
+          "id": "e69a7af1-58eb-4673-a8c1-927c6e419639",
+          "name": "PRO-181 · Detail Payment Request · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('File attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Payment Request dalam PDF, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. PR DP/pelunasan/refund, rekening tiap vendor, referensi faktur/pesanan, dan saldo saat pengajuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-payment-requests/{{payRequestId}}/export?format=pdf"
+          }
+        },
+        {
+          "id": "2649ec68-005d-4f60-b0b7-41f911f04b04",
+          "name": "PRO-181 · Detail Payment Voucher · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('File attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Payment Voucher dalam XLSX, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Penerima, alokasi, biaya admin bank, total kas keluar, bukti pembayaran, dan persetujuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-payments/{{paymentId}}/export?format=xlsx"
+          }
+        },
+        {
+          "id": "c008570d-e540-4716-ae6b-38f2e9bd7a35",
+          "name": "PRO-181 · Detail Payment Voucher · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('File attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Payment Voucher dalam CSV, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Penerima, alokasi, biaya admin bank, total kas keluar, bukti pembayaran, dan persetujuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-payments/{{paymentId}}/export?format=csv"
+          }
+        },
+        {
+          "id": "fb94cbb0-882b-4ea6-b7f2-060e2ece95ce",
+          "name": "PRO-181 · Detail Payment Voucher · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk dokumen yang dapat diakses', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('File attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File tidak kosong', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Unduh satu dokumen lengkap Payment Voucher dalam PDF, dengan identitas perusahaan, metadata, rincian, total, lampiran, dan tanda tangan yang tersedia. Penerima, alokasi, biaya admin bank, total kas keluar, bukti pembayaran, dan persetujuan.\n\nAuth bearer diwarisi dari All Features; gunakan ID yang valid pada site aktif. Query hanya format=xlsx|csv|pdf, default xlsx. READ dan cakupan pemilik sama dengan detail/cetak. Presisi uang GeneralSetting.decimalPrecision (0–4); nomor rekening tetap teks. Respons file attachment, bukan JSON; 400 format/ID tidak valid, 403 hak ditolak, 404 dokumen/site tidak ditemukan. Gunakan Send and Download. Assertion tersimpan, belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_DETAIL_EXPORTS.md)",
+            "url": "{{base_url}}/v1/purchase-payments/{{paymentId}}/export?format=pdf"
+          }
+        }
+      ]
+    }
+  ]
+}

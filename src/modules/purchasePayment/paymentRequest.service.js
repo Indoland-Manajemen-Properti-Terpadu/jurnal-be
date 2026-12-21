@@ -163,11 +163,11 @@ const linksOf = async (requests, site) => {
   );
 };
 
-const toView = async (doc, actor, site) => ({
+const toView = async (doc, actor, site, options = {}) => ({
   ...(await common.withApprovalView(doc, actor, site)),
   ...labels(doc),
   ...(await linksOf([doc], site)).get(String(doc._id)),
-  ...(await funding.getFundingView(doc, site)),
+  ...(await funding.getFundingView(doc, site, options)),
 });
 
 /** Amount other open requests already hold of each bill. */

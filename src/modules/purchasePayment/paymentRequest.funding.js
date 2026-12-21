@@ -146,7 +146,7 @@ const getFundingOptions = async (site, amount = 0) => {
   };
 };
 
-const getFundingView = async (request, site) => {
+const getFundingView = async (request, site, options = {}) => {
   if (!request.depositAccount) return { funding: null, fundingTransferRefs: [] };
   const [account, journals, precision] = await Promise.all([
     Account.findOne({ _id: request.depositAccount, site })
@@ -157,7 +157,7 @@ const getFundingView = async (request, site) => {
       .setOptions({ autopopulate: false })
       .select('transactionNumber transactionDate status')
       .lean(),
-    getDecimalPrecision(site),
+    options.precision ?? getDecimalPrecision(site),
   ]);
   const journalOf = new Map(journals.map((journal) => [idOf(journal), journal]));
   return {

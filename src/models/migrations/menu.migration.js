@@ -585,7 +585,7 @@ const data = [
     actions: {
       create:
         'Mengajukan pesan ulang dari PO/SPK selesai dan mencatat faktur vendor dari penerimaan (FPB/BAPP), dari PO/SPK tanpa penerimaan, atau tanpa PO (tagihan rutin seperti listrik atau sewa).',
-      read: 'Melihat pengadaan, daftar dan detail PO/SPK beserta cetaknya, serta faktur vendor; mengekspor daftar PO/SPK dan faktur vendor ke Excel, CSV, atau PDF sesuai filter dan hak akses harga.',
+      read: 'Melihat pengadaan, daftar dan detail PO/SPK beserta cetaknya, serta faktur vendor; mengekspor detail pengadaan serta daftar dan detail PO/SPK dan faktur vendor ke Excel, CSV, atau PDF sesuai filter dan hak akses harga.',
       update:
         'Mengisi jalur pengadaan, penawaran, nilai, pemenang, dan harga final lalu mengajukannya untuk disetujui; mengubah PO/SPK draf, mengirimnya ke vendor, dan menutup PO (sisa barang tidak ditunggu lagi); memverifikasi faktur (dijurnal ke hutang usaha, PPN masukan, dan PPh; uang muka yang sudah dibayar dipotong otomatis).',
       delete:
@@ -601,7 +601,7 @@ const data = [
       'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan mengikuti verifikasi di Pengaturan > Alur Persetujuan sebelum masuk pengadaan.',
     actions: {
       create: 'Membuat permintaan pembelian (draf) beserta IOM dan lampirannya.',
-      read: 'Melihat dan mengekspor permintaan milik sendiri beserta status pengadaannya ke Excel, CSV, atau PDF sesuai filter.',
+      read: 'Melihat dan mengekspor daftar serta detail permintaan milik sendiri beserta status pengadaannya ke Excel, CSV, atau PDF sesuai filter.',
       update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke alur verifikasi.',
       delete: 'Membatalkan permintaan milik sendiri yang belum menjadi PO.',
     },
@@ -614,7 +614,7 @@ const data = [
     description:
       'Persetujuan verifikasi permintaan pembelian sebelum masuk pengadaan. Role dan tingkatnya diatur di Pengaturan > Alur Persetujuan. Pemegang hak ini melihat semua permintaan, bukan hanya miliknya.',
     actions: {
-      read: 'Melihat dan mengekspor semua permintaan pembelian dari semua pemohon ke Excel, CSV, atau PDF sesuai filter.',
+      read: 'Melihat dan mengekspor daftar serta detail semua permintaan pembelian dan dokumen pengadaan dari semua pemohon ke Excel, CSV, atau PDF sesuai filter.',
       update:
         'Menyetujui tingkat verifikasi yang menunggu; persetujuan terakhir memasukkan permintaan ke pengadaan. Bisa mengembalikan permintaan ke pemohon dengan catatan.',
       delete: 'Membatalkan permintaan siapa pun yang belum menjadi PO.',
@@ -630,7 +630,7 @@ const data = [
     actions: {
       create:
         'Mencatat FPB (qty diterima dan ditolak, surat jalan) atau mengajukan BAPP atas PO/SPK yang memang membutuhkan penerimaan.',
-      read: 'Melihat daftar dan detail FPB/BAPP, serta mengekspor daftar penerimaan ke Excel, CSV, atau PDF dengan jumlah diterima dan ditolak terpisah per satuan.',
+      read: 'Melihat daftar dan detail FPB/BAPP, serta mengekspor daftar dan detail penerimaan ke Excel, CSV, atau PDF dengan jumlah diterima dan ditolak terpisah per satuan.',
       update: 'Mengajukan ulang BAPP yang ditolak dan menambah lampiran (foto, surat jalan, berita acara).',
       delete: 'Membatalkan (void) FPB/BAPP yang belum difaktur; jurnal hutang belum ditagihnya dibalik.',
     },
@@ -659,7 +659,7 @@ const data = [
       'Pengajuan pembayaran ke vendor oleh Accounting: uang muka (DP/CBD) atas PO, atau pelunasan satu atau beberapa faktur. Harus disetujui (menu Persetujuan Payment Request) sebelum kasir menerbitkan payment voucher.',
     actions: {
       create: 'Membuat payment request uang muka atau pelunasan faktur.',
-      read: 'Melihat daftar dan detail payment request beserta status persetujuan dan pembayarannya; mengekspor daftar ke Excel, CSV, atau PDF dengan rincian PV dan ringkasan pengajuan, pembayaran aktual, sisa, serta penolakan.',
+      read: 'Melihat daftar dan detail payment request beserta status persetujuan dan pembayarannya; mengekspor daftar dan detail ke Excel, CSV, atau PDF dengan rincian PV dan ringkasan pengajuan, pembayaran aktual, sisa, serta penolakan.',
       update: 'Mengubah payment request draf atau ditolak dan mengajukannya untuk disetujui.',
       delete: 'Membatalkan payment request yang belum diterbitkan payment voucher-nya.',
     },
@@ -674,7 +674,7 @@ const data = [
     actions: {
       create:
         'Membuat payment voucher dari payment request yang disetujui; menjadi draf bila approval PV aktif. Juga mengalokasikan uang muka dan kredit vendor ke faktur.',
-      read: 'Melihat daftar dan detail payment voucher, mencetaknya, dan melihat saldo kredit vendor.',
+      read: 'Melihat daftar dan detail payment voucher, mencetak serta mengekspor detailnya ke Excel, CSV, atau PDF, dan melihat saldo kredit vendor.',
       update:
         'Mengubah PV, mengajukan dan menerbitkannya bila approval PV aktif, mencatat pembayaran, serta mengunggah bukti bayar.',
       delete:
@@ -711,7 +711,7 @@ const data = [
     description:
       'Persetujuan hasil pengadaan (pemenang bidding atau vendor tunggal) sebelum PO/SPK dibuat. Siapa yang menyetujui diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif, pemohon tidak bisa menyetujui permintaannya sendiri.',
     actions: {
-      read: 'Melihat pengadaan yang menunggu persetujuan beserta perbandingan penawarannya.',
+      read: 'Melihat pengadaan yang menunggu persetujuan beserta perbandingan penawarannya dan mengekspor detailnya ke Excel, CSV, atau PDF.',
       update:
         'Menyetujui atau menolak pengadaan. Setelah persetujuan terakhir PO/SPK dibuat otomatis; yang ditolak kembali ke Accounting untuk direvisi.',
     },

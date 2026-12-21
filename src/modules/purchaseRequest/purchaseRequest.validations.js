@@ -164,3 +164,8 @@ module.exports = {
 module.exports.exportList = {
   query: module.exports.getPurchaseRequests.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
+
+module.exports.exportDocument = {
+  ...module.exports.getPurchaseRequest,
+  query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};
