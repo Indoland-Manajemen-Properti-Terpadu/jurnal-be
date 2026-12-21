@@ -6,6 +6,7 @@ const report = require('./purchaseBill.report');
 const release = require('./purchaseBill.release');
 const credit = require('./purchaseBill.credit');
 const expenseService = require('./purchaseBill.expense.service');
+const expenseExport = require('./purchaseBill.expense.export');
 const { printPurchaseBill } = require('../purchase/purchase.print');
 
 module.exports.createPurchaseBill = catchAsync(async (req, res) => {
@@ -192,6 +193,17 @@ module.exports.createExpenseDraft = catchAsync(async (req, res) => {
 module.exports.getExpense = catchAsync(async (req, res) => {
   const doc = await expenseService.getExpense(req.params.expenseId, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Detail biaya berhasil diambil', doc);
+});
+
+module.exports.exportExpense = catchAsync(async (req, res) => {
+  const expense = await expenseService.getExpense(req.params.expenseId, req.site.id, req.user);
+  const { buffer, filename, contentType } = await expenseExport.build(expense, req.site.id, req.params.type);
+  res.set({
+    'Content-Type': contentType,
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Content-Length': buffer.length,
+  });
+  return res.send(buffer);
 });
 
 module.exports.updateExpenseDraft = catchAsync(async (req, res) => {

@@ -56,6 +56,12 @@ router.get('/expenses/tags', ...expenseRead, validate(validation.getExpenseTags)
 router.post('/expenses/tags', ...expenseCreate, validate(validation.createExpenseTag), controller.createExpenseTag);
 router.post('/expenses/preview', ...expenseCreate, validate(validation.previewExpenseDraft), controller.previewExpenseDraft);
 router.get('/expenses/:expenseId', ...expenseRead, validate(validation.getExpense), controller.getExpense);
+router.get(
+  '/expenses/:expenseId/export/:type',
+  ...expenseRead,
+  validate(validation.exportExpense),
+  controller.exportExpense
+);
 router.put('/expenses/:expenseId', ...expenseUpdate, validate(validation.updateExpenseDraft), controller.updateExpenseDraft);
 router.post('/expenses/:expenseId/submit', ...expenseUpdate, validate(validation.submitExpense), controller.submitExpense);
 router.post(

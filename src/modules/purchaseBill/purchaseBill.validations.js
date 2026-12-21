@@ -290,6 +290,12 @@ module.exports.createExpenseTag = {
 
 module.exports.createExpenseDraft = { body: Joi.object().keys(expenseDraftFields) };
 module.exports.getExpense = expenseParam;
+module.exports.exportExpense = {
+  params: Joi.object().keys({
+    expenseId: id.required(),
+    type: Joi.string().valid('pdf', 'xlsx', 'csv').required(),
+  }),
+};
 module.exports.updateExpenseDraft = {
   ...expenseParam,
   body: Joi.object().keys(expenseDraftFields),
