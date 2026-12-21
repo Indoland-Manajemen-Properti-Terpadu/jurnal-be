@@ -200,9 +200,9 @@ const approvalPreview = async (doc, amount, site) => {
  * The procurement as the frontend compares it: totals and score of each quotation, the cheapest one, how many
  * quotations the bidding needs and what still blocks submitting it.
  */
-const procurementView = async (doc, site, users = new Map()) => {
+const procurementView = async (doc, site, users = new Map(), options = {}) => {
   const proc = doc.procurement || {};
-  const precision = await common.getPrecision(site);
+  const precision = options.precision ?? (await common.getPrecision(site));
   const rateOf = await taxRatesOf(doc, site);
   const quotes = (proc.quotes || []).map((q) => {
     const totals = rules.quoteTotals(doc.items, q, rateOf, precision);
@@ -266,7 +266,7 @@ const procurementView = async (doc, site, users = new Map()) => {
 };
 
 /** A request as the frontend needs it: labels, the approval of the procurement and the comparison. */
-const toView = async (doc, actor, site) => {
+const toView = async (doc, actor, site, options = {}) => {
   const segregation = await common.getSegregationOfDuties(site);
   const [users, orders, warehouses, scheduleOrders] = await Promise.all([
     usersOf([
@@ -300,7 +300,7 @@ const toView = async (doc, actor, site) => {
     rejectedByInfo: pick(users, doc.rejectedBy),
     // approved and waiting for accounting to make its order
     readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
-    procurementView: await procurementView(doc, site, users),
+    procurementView: await procurementView(doc, site, users, options),
   };
 };
 

@@ -108,3 +108,8 @@ module.exports.cancelPaymentRequest = {
 module.exports.exportList = {
   query: module.exports.getPaymentRequests.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
+
+module.exports.exportDocument = {
+  ...module.exports.getPaymentRequest,
+  query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};

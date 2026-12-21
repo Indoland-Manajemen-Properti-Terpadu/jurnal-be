@@ -34,6 +34,8 @@ router
   .get(...read, validate(validation.getPurchasePayment), controller.getPurchasePayment)
   .put(...update, validate(validation.updatePurchasePayment), controller.updatePurchasePayment);
 
+router.get('/:paymentId/export', ...read, validate(validation.exportDocument), controller.exportDocument);
+
 router.get('/:paymentId/print', ...read, validate(validation.getPurchasePayment), controller.printPurchasePayment);
 router.post('/:paymentId/submit', ...update, validate(validation.getPurchasePayment), controller.submitPurchasePayment);
 router.post(

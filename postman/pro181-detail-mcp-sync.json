@@ -1,0 +1,164 @@
+{
+  "ticket": "PRO-181",
+  "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+  "collectionUid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+  "collectionName": "All Features",
+  "serverType": "full",
+  "folderId": "6fad56de-cbae-459c-9afc-975d84b13dbc",
+  "folderParentId": "ed297011-d603-457c-9e36-85dbc2ee0ed3",
+  "folderUpdatedAt": "2026-12-21T07:29:43.000Z",
+  "readBackVerified": true,
+  "requestCount": 21,
+  "existingRequestsPreserved": 551,
+  "collectionRequestCountAfter": 572,
+  "requests": [
+    {
+      "kind": "requests",
+      "format": "xlsx",
+      "id": "290b941c-6223-4235-882a-7cdc47772d44",
+      "name": "PRO-181 · Detail FPPBJ · XLSX",
+      "url": "{{base_url}}/v1/purchase-requests/{{prId}}/export?format=xlsx"
+    },
+    {
+      "kind": "requests",
+      "format": "csv",
+      "id": "3ba804e2-fc70-4a75-b4b0-fd125f97f41d",
+      "name": "PRO-181 · Detail FPPBJ · CSV",
+      "url": "{{base_url}}/v1/purchase-requests/{{prId}}/export?format=csv"
+    },
+    {
+      "kind": "requests",
+      "format": "pdf",
+      "id": "5e810d5d-1126-4c00-8ca6-b2a97ad16b71",
+      "name": "PRO-181 · Detail FPPBJ · PDF",
+      "url": "{{base_url}}/v1/purchase-requests/{{prId}}/export?format=pdf"
+    },
+    {
+      "kind": "procurement",
+      "format": "xlsx",
+      "id": "06b9b8ab-161e-430d-bddf-d3ddaad09bce",
+      "name": "PRO-181 · Detail Pengadaan / Bidding · XLSX",
+      "url": "{{base_url}}/v1/purchase-requests/{{prId}}/procurement/export?format=xlsx"
+    },
+    {
+      "kind": "procurement",
+      "format": "csv",
+      "id": "15b64149-9b70-468f-9816-632fd43d3010",
+      "name": "PRO-181 · Detail Pengadaan / Bidding · CSV",
+      "url": "{{base_url}}/v1/purchase-requests/{{prId}}/procurement/export?format=csv"
+    },
+    {
+      "kind": "procurement",
+      "format": "pdf",
+      "id": "3e3e9f05-e8d7-4c17-beb2-17cf75154235",
+      "name": "PRO-181 · Detail Pengadaan / Bidding · PDF",
+      "url": "{{base_url}}/v1/purchase-requests/{{prId}}/procurement/export?format=pdf"
+    },
+    {
+      "kind": "orders",
+      "format": "xlsx",
+      "id": "ecf841ea-7184-45dd-a751-c5cf784e8d90",
+      "name": "PRO-181 · Detail PO / SPK · XLSX",
+      "url": "{{base_url}}/v1/purchase-orders/{{poId}}/export?format=xlsx"
+    },
+    {
+      "kind": "orders",
+      "format": "csv",
+      "id": "99e73e5e-ab39-4c90-a53c-9dadac9c3f7b",
+      "name": "PRO-181 · Detail PO / SPK · CSV",
+      "url": "{{base_url}}/v1/purchase-orders/{{poId}}/export?format=csv"
+    },
+    {
+      "kind": "orders",
+      "format": "pdf",
+      "id": "5a1d87bc-1c8a-4879-a275-fc04f0c92f0f",
+      "name": "PRO-181 · Detail PO / SPK · PDF",
+      "url": "{{base_url}}/v1/purchase-orders/{{poId}}/export?format=pdf"
+    },
+    {
+      "kind": "receipts",
+      "format": "xlsx",
+      "id": "3180ac65-684e-4662-a00b-ce0207e44d7b",
+      "name": "PRO-181 · Detail FPB / BAPP · XLSX",
+      "url": "{{base_url}}/v1/goods-receipts/{{grId}}/export?format=xlsx"
+    },
+    {
+      "kind": "receipts",
+      "format": "csv",
+      "id": "7179bf7c-f76d-4064-bca8-07a7c50f8989",
+      "name": "PRO-181 · Detail FPB / BAPP · CSV",
+      "url": "{{base_url}}/v1/goods-receipts/{{grId}}/export?format=csv"
+    },
+    {
+      "kind": "receipts",
+      "format": "pdf",
+      "id": "7a66d1e7-f8ba-4d4a-9e35-6170010facb1",
+      "name": "PRO-181 · Detail FPB / BAPP · PDF",
+      "url": "{{base_url}}/v1/goods-receipts/{{grId}}/export?format=pdf"
+    },
+    {
+      "kind": "bills",
+      "format": "xlsx",
+      "id": "d14161f4-419d-4479-8578-cf562706e829",
+      "name": "PRO-181 · Detail Tagihan Vendor · XLSX",
+      "url": "{{base_url}}/v1/purchase-bills/{{billId}}/export?format=xlsx"
+    },
+    {
+      "kind": "bills",
+      "format": "csv",
+      "id": "1068cb5d-97e9-4d76-9291-d774b893f0a7",
+      "name": "PRO-181 · Detail Tagihan Vendor · CSV",
+      "url": "{{base_url}}/v1/purchase-bills/{{billId}}/export?format=csv"
+    },
+    {
+      "kind": "bills",
+      "format": "pdf",
+      "id": "d610337b-2c00-4ff5-9bb1-e4cb93e8ee43",
+      "name": "PRO-181 · Detail Tagihan Vendor · PDF",
+      "url": "{{base_url}}/v1/purchase-bills/{{billId}}/export?format=pdf"
+    },
+    {
+      "kind": "payments",
+      "format": "xlsx",
+      "id": "68e37c4a-f195-476a-b5f0-1959a325cbc6",
+      "name": "PRO-181 · Detail Payment Request · XLSX",
+      "url": "{{base_url}}/v1/purchase-payment-requests/{{payRequestId}}/export?format=xlsx"
+    },
+    {
+      "kind": "payments",
+      "format": "csv",
+      "id": "318afadf-7c76-4a81-98d9-682860236903",
+      "name": "PRO-181 · Detail Payment Request · CSV",
+      "url": "{{base_url}}/v1/purchase-payment-requests/{{payRequestId}}/export?format=csv"
+    },
+    {
+      "kind": "payments",
+      "format": "pdf",
+      "id": "e69a7af1-58eb-4673-a8c1-927c6e419639",
+      "name": "PRO-181 · Detail Payment Request · PDF",
+      "url": "{{base_url}}/v1/purchase-payment-requests/{{payRequestId}}/export?format=pdf"
+    },
+    {
+      "kind": "vouchers",
+      "format": "xlsx",
+      "id": "2649ec68-005d-4f60-b0b7-41f911f04b04",
+      "name": "PRO-181 · Detail Payment Voucher · XLSX",
+      "url": "{{base_url}}/v1/purchase-payments/{{paymentId}}/export?format=xlsx"
+    },
+    {
+      "kind": "vouchers",
+      "format": "csv",
+      "id": "c008570d-e540-4716-ae6b-38f2e9bd7a35",
+      "name": "PRO-181 · Detail Payment Voucher · CSV",
+      "url": "{{base_url}}/v1/purchase-payments/{{paymentId}}/export?format=csv"
+    },
+    {
+      "kind": "vouchers",
+      "format": "pdf",
+      "id": "fb94cbb0-882b-4ea6-b7f2-060e2ece95ce",
+      "name": "PRO-181 · Detail Payment Voucher · PDF",
+      "url": "{{base_url}}/v1/purchase-payments/{{paymentId}}/export?format=pdf"
+    }
+  ],
+  "productionRequestsExecuted": false
+}
