@@ -13,6 +13,7 @@ const { htmlToPdf } = require('../../utils/htmlToPdf');
 const {
   Sale
 } = require('./sale.model');
+const { SalePayment } = require('../salePayment/salePayment.model');
 const {
   Tax
 } = require('../tax/tax.model');
@@ -831,8 +832,21 @@ const getSales = async (
     Sale.countDocuments(filter),
   ]);
 
+  // Read the actual payment date (including ProApps payments), never its creation/approval timestamp.
+  // One query for this page also keeps old invoices and cancelled payments accurate without a backfill.
+  const paymentDates = data.length
+    ? await SalePayment.aggregate([
+        { $match: { site: filter.site, sale: { $in: data.map((sale) => sale._id) }, deleted: false } },
+        { $group: { _id: '$sale', paymentDate: { $max: '$paymentDate' } } },
+      ])
+    : [];
+  const paymentDateBySale = new Map(paymentDates.map((payment) => [String(payment._id), payment.paymentDate]));
+
   return {
-    data,
+    data: data.map((sale) => ({
+      ...sale.toJSON(),
+      paymentDate: paymentDateBySale.get(String(sale._id)) || null,
+    })),
     pagination: {
       total,
       page,
