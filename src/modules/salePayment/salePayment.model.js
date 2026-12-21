@@ -16,6 +16,10 @@ const salePaymentSchema = mongoose.Schema(
     attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Medias', autopopulate: true }],
     amount: { type: Number, required: true, min: 0 },
     lateFeeAmount: { type: Number, default: 0 },
+    idempotencyKey: { type: String },
+    requestFingerprint: { type: String },
+    recognizedLateFeeAmount: { type: Number, default: 0 },
+    lateFeeRecognitionJournal: { type: mongoose.Schema.Types.ObjectId, ref: 'JournalTransaction', default: null },
     // Bagian dari `amount` yang melebihi sisa invoice, dijurnal ke mapping `sales_overpayment`.
     overpaymentAmount: { type: Number, default: 0, min: 0 },
     items: [
@@ -44,6 +48,10 @@ salePaymentSchema.plugin(autoPopulate);
 salePaymentSchema.plugin(mongooseDelete, { deletedAt: true });
 
 salePaymentSchema.index({ site: 1, sale: 1, paymentDate: 1 });
+salePaymentSchema.index(
+  { site: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 
 salePaymentSchema.pre('find', function () {
   this.where({ deleted: false });

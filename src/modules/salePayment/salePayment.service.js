@@ -19,6 +19,7 @@ const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
 const { roundMoney } = require('../../utils/money');
+const { ON_PAYMENT, newLateFee, fingerprint } = require('./salePayment.recognition');
 const { Contact } = require('../contact/contact.model');
 const { Tag } = require('../tag/tag.model');
 const { jakartaMonthRange } = require('./salePayment.summary');
@@ -104,7 +105,30 @@ const toPaymentItem = (sale) => (it) => {
  * @param {ClientSession} session
  * @returns {Promise<SalePayment>}
  */
-const applySalePayment = async (data, performedBy, session) => {
+const applySalePayment = async (input, performedBy, session) => {
+  const data = { ...input, items: input.items?.map((item) => ({ ...item })) };
+  const requestFingerprint = data.requestFingerprint || fingerprint(data);
+  if (data.idempotencyKey) {
+    const existing = await SalePayment.collection.findOne(
+      { site: toObjectId(data.site, 'site'), idempotencyKey: data.idempotencyKey },
+      { session }
+    );
+    if (existing) {
+      if (existing.requestFingerprint !== requestFingerprint) {
+        throw new ApiError(httpStatus.CONFLICT, 'Idempotency key sudah dipakai untuk payload berbeda');
+      }
+      return SalePayment.hydrate(existing);
+    }
+  }
+  if (
+    data.previousPaymentKey &&
+    !(await SalePayment.collection.findOne(
+      { site: toObjectId(data.site, 'site'), idempotencyKey: data.previousPaymentKey },
+      { session }
+    ))
+  ) {
+    throw new ApiError(httpStatus.CONFLICT, 'Setujui pembayaran sebelumnya pada invoice ini terlebih dahulu');
+  }
   // Get the sale
   let saleQuery;
   if (mongoose.Types.ObjectId.isValid(data.sale)) {
@@ -119,7 +143,25 @@ const applySalePayment = async (data, performedBy, session) => {
     throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
   }
 
-  if (sale.status === SALE_STATUS.PAID) {
+  const onPayment = sale.lateFeeRecognitionMode === ON_PAYMENT;
+  if (onPayment && (!data.idempotencyKey || !Array.isArray(data.items))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pembayaran monthly wajib menyertakan idempotencyKey dan rincian alokasi');
+  }
+  if (onPayment && performedBy !== API_ACTOR) {
+    throw new ApiError(httpStatus.FORBIDDEN, 'Pembayaran invoice ini dikelola melalui Proapps');
+  }
+  const precision = onPayment ? await settingService.getDecimalPrecision(data.site) : 2;
+  const recognizedLateFeeAmount = newLateFee(sale, Number(data.lateFeeAmount || 0), precision);
+  if (onPayment) {
+    const sum = (data.items || []).reduce((total, item) => total + Number(item.amount), 0);
+    if (roundMoney(sum + Number(data.lateFeeAmount || 0) - data.amount, precision) !== 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Total alokasi pokok dan denda harus sama dengan pembayaran');
+    }
+  }
+  sale.lateFeeAmount = (sale.lateFeeAmount || 0) + recognizedLateFeeAmount;
+  sale.finalAmount += recognizedLateFeeAmount;
+  sale.remainingAmount += recognizedLateFeeAmount;
+  if (sale.status === SALE_STATUS.PAID && recognizedLateFeeAmount <= 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Sale is already fully paid');
   }
   if (sale.status === SALE_STATUS.VOID) {
@@ -307,12 +349,13 @@ const applySalePayment = async (data, performedBy, session) => {
 
     data.items = itemsToPay.map(toPaymentItem(sale));
     data.lateFeeAmount = allocatedLateFee;
-  } else if (isPartialPayment) {
-    if (!data.items || data.items.length === 0) {
+  } else if (isPartialPayment || onPayment) {
+    if ((!data.items || data.items.length === 0) && !(data.lateFeeAmount > 0)) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Produk yang dibayar harus dipilih untuk pembayaran parsial');
     }
 
     allocatedLateFee = data.lateFeeAmount || 0;
+    data.items = data.items || [];
     const sumItems = data.items.reduce((acc, item) => acc + item.amount, 0);
 
     // Validate total amount
@@ -445,6 +488,31 @@ const applySalePayment = async (data, performedBy, session) => {
     });
   }
 
+  let lateFeeRecognitionJournal = null;
+  if (recognizedLateFeeAmount > 0) {
+    const receivable = await settingService.getAccountMappingByKey(data.site, 'late_fee_receivable');
+    const revenue = await settingService.getAccountMappingByKey(data.site, 'late_fee_revenue');
+    if (!receivable?.account || !revenue?.account) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Mapping piutang dan pendapatan denda belum lengkap');
+    }
+    const recognition = await journalService.createJournalTransaction(
+      {
+        site: data.site,
+        transactionDate: data.paymentDate,
+        sourceType: SOURCE.SALE_PAYMENT,
+        sourceId: sale._id,
+        notes: `Pengakuan denda saat pembayaran ${sale.transactionNumber}`,
+        transactionDetail: [
+          { account: receivable.account, debit: recognizedLateFeeAmount, credit: 0 },
+          { account: revenue.account, debit: 0, credit: recognizedLateFeeAmount },
+        ],
+      },
+      session,
+      performedBy
+    );
+    lateFeeRecognitionJournal = recognition._id;
+  }
+
   // Generate journal transaction number
   const journalTrxNumber = await journalService.generateTransactionNumber(data.site);
 
@@ -468,11 +536,15 @@ const applySalePayment = async (data, performedBy, session) => {
 
   const paymentData = {
     ...data,
+    sale: sale._id,
     depositAccount: debitAccount,
     paymentMethod: data.paymentMethod || null,
     attachments,
     overpaymentAmount,
     journalTransaction: journalTrx._id,
+    recognizedLateFeeAmount,
+    lateFeeRecognitionJournal,
+    requestFingerprint,
   };
 
   const [salePayment] = await SalePayment.create([paymentData], { session });
@@ -508,20 +580,14 @@ const applySalePayment = async (data, performedBy, session) => {
  */
 const createSalePayment = async (data, performedBy = null) => {
   const session = await mongoose.startSession();
-  session.startTransaction();
-
   try {
-    const salePayment = await applySalePayment(data, performedBy, session);
-
-    await session.commitTransaction();
-    logger.info(`Sale payment created: ${salePayment.transactionNumber}`, { id: salePayment._id });
-
-    return salePayment;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
+    let payment;
+    await session.withTransaction(async () => {
+      payment = await applySalePayment(data, performedBy, session);
+    });
+    return payment;
   } finally {
-    session.endSession();
+    await session.endSession();
   }
 };
 
@@ -530,7 +596,23 @@ const createSalePayment = async (data, performedBy = null) => {
  * @param {Object} data
  * @returns {Promise<PendingChange>}
  */
-const createExternalSalePayment = async (data) => {
+const createExternalSalePayment = async (input) => {
+  const data = { ...input, requestFingerprint: fingerprint(input) };
+  if (data.idempotencyKey) {
+    // eslint-disable-next-line global-require
+    const { PendingChange } = require('../pendingChange/pendingChange.model');
+    const existing = await PendingChange.findOne({
+      site: data.site,
+      type: PENDING_CHANGE_TYPE.SALE_PAYMENT,
+      'payload.idempotencyKey': data.idempotencyKey,
+    });
+    if (existing) {
+      if (existing.payload.requestFingerprint !== data.requestFingerprint) {
+        throw new ApiError(httpStatus.CONFLICT, 'Idempotency key sudah dipakai untuk payload berbeda');
+      }
+      return existing;
+    }
+  }
   // Get the sale
   let saleQuery;
   if (mongoose.Types.ObjectId.isValid(data.sale)) {
@@ -545,7 +627,10 @@ const createExternalSalePayment = async (data) => {
     throw new ApiError(httpStatus.NOT_FOUND, 'Sale not found');
   }
 
-  if (sale.status === SALE_STATUS.PAID) {
+  if (sale.lateFeeRecognitionMode === ON_PAYMENT && !data.idempotencyKey) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'idempotencyKey wajib untuk pembayaran monthly');
+  }
+  if (sale.status === SALE_STATUS.PAID && !(sale.lateFeeRecognitionMode === ON_PAYMENT && data.lateFeeAmount > 0)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Sale is already fully paid');
   }
   if (sale.status === SALE_STATUS.VOID) {
@@ -631,7 +716,8 @@ const createExternalSalePayment = async (data) => {
  * @param {Object} data
  * @returns {Promise<PendingChange>}
  */
-const createExternalSaleAllocationPayment = async (data) => {
+const createExternalSaleAllocationPayment = async (input) => {
+  const data = { ...input, requestFingerprint: fingerprint(input) };
   // eslint-disable-next-line global-require
   const { PendingChange } = require('../pendingChange/pendingChange.model');
 
@@ -641,11 +727,20 @@ const createExternalSaleAllocationPayment = async (data) => {
     'payload.idempotencyKey': data.idempotencyKey,
   });
   if (existing) {
+    if (existing.payload.requestFingerprint && existing.payload.requestFingerprint !== data.requestFingerprint) {
+      throw new ApiError(httpStatus.CONFLICT, 'Idempotency key sudah dipakai untuk payload berbeda');
+    }
     logger.info(`Sale payment allocation already requested for idempotencyKey ${data.idempotencyKey}`);
     return existing;
   }
 
-  const saleExternalIds = data.sales.map(String);
+  const saleExternalIds = (data.allocations ? data.allocations.map((entry) => entry.sale) : data.sales).map(String);
+  if (
+    data.allocations &&
+    roundMoney(data.allocations.reduce((sum, entry) => sum + entry.amount, 0) - data.amount, 4) !== 0
+  ) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Total alokasi invoice harus sama dengan nominal pembayaran');
+  }
   const sales = await Sale.find({ externalId: { $in: saleExternalIds }, site: data.site }).select('externalId status');
   const foundIds = new Set(sales.map((s) => s.externalId));
   const missing = saleExternalIds.filter((id) => !foundIds.has(id));
@@ -686,6 +781,8 @@ const createExternalSaleAllocationPayment = async (data) => {
 
   const payload = {
     sales: saleExternalIds,
+    allocations: data.allocations,
+    requestFingerprint: data.requestFingerprint,
     amount: data.amount,
     paymentMethod: data.paymentMethod || null,
     paymentDate: data.paymentDate,
@@ -808,9 +905,19 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null, reason =
       });
     }
 
+    if (payment.lateFeeRecognitionJournal) {
+      await journalService.voidJournalTransaction(
+        payment.lateFeeRecognitionJournal._id || payment.lateFeeRecognitionJournal,
+        performedBy,
+        { session, bypassSourceBlock: true, reason }
+      );
+    }
+
     // Update sale
     const sale = await Sale.findById(payment.sale._id || payment.sale).session(session);
     if (sale) {
+      sale.lateFeeAmount -= payment.recognizedLateFeeAmount || 0;
+      sale.finalAmount -= payment.recognizedLateFeeAmount || 0;
       sale.paidAmount -= appliedAmount(payment);
       sale.remainingAmount = sale.finalAmount - sale.paidAmount;
       sale.lateFeePaidAmount = (sale.lateFeePaidAmount || 0) - (payment.lateFeeAmount || 0);
@@ -832,7 +939,7 @@ const deleteSalePayment = async (paymentId, siteId, performedBy = null, reason =
         const isOverdue = sale.dueDate && moment(sale.dueDate).isBefore(moment(), 'day');
         sale.status = isOverdue ? SALE_STATUS.OVERDUE : SALE_STATUS.SENT;
       } else {
-        sale.status = SALE_STATUS.PARTIAL_PAID;
+        sale.status = sale.remainingAmount <= 0 ? SALE_STATUS.PAID : SALE_STATUS.PARTIAL_PAID;
       }
       await sale.save({ session });
     }
