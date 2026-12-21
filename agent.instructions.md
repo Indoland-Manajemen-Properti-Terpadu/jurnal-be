@@ -242,9 +242,11 @@ Template import account memiliki kolom:
 | 4  | isContra        | String | Ya/Tidak (default Tidak)              |
 | 5  | defaultTax      | String | Pilihan nama pajak dari Settings > Tax pada site aktif (opsional) |
 | 6  | desc            | String | Keterangan                            |
-| 7  | headAccountNumber | String | Nomor akun induk (opsional, akun di DB atau baris lain di file) |
+| 7  | headAccountNumber | String | Pilihan nomor induk dari Account References atau nomor induk baru pada baris lain di file (opsional) |
 
 Import memakai `createAccount` yang sama dengan form create (satu transaksi). Category dan Default Tax memakai dropdown dengan validasi Excel serta validasi ulang saat import. Label Category dibuat oleh `categoryImportLabel`; sumber dropdown berada di kolom tersembunyi pada guide, tanpa sheet Category Reference. Saldo awal tidak diimpor, gunakan menu Saldo Awal. Template lama tetap diterima dengan nama kategori tanpa awalan atau kode pada kolom Category ID (termasuk export); kolom dibaca berdasarkan nama header, bukan posisi. Export mempertahankan kolom lama di depan, ditambah info (saldo normal, tipe akun, saldo).
+
+Sheet Account References memuat nomor, nama, dan kategori akun site aktif yang dapat dijadikan induk: tidak diarsip, belum memiliki riwayat jurnal, tidak dipakai referensi akun, dan masih dapat menampung anak dalam batas kedalaman hierarki. Dropdown Head Account Number memakai referensi ini dan mengizinkan nomor induk baru pada baris lain di file; seluruh aturan hierarki tetap divalidasi saat import.
 
 ## 13. Permission (RBAC)
 

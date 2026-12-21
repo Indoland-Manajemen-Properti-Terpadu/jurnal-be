@@ -27,7 +27,7 @@ const styleCell = (cell, header, color = 'FFFFFFFF') => {
 };
 
 /** Generate a blank COA template with the same layout and styling as the journal import template. */
-const createTemplateWorkbook = (categories = [], taxes = []) => {
+const createTemplateWorkbook = (categories = [], taxes = [], headAccounts = []) => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(SHEET_NAME);
   sheet.columns = COLUMNS.map((column) => ({ width: column.width }));
@@ -77,6 +77,7 @@ const createTemplateWorkbook = (categories = [], taxes = []) => {
     'AccountCategories'
   );
   workbook.definedNames.add(`'Tax Reference'!$A$2:$A$${Math.max(2, taxes.length + 1)}`, 'AccountTaxes');
+  workbook.definedNames.add(`'Account References'!$A$2:$A$${Math.max(2, headAccounts.length + 1)}`, 'ImportHeadAccounts');
   [
     { column: 'A', formula: 'AccountCategories', allowBlank: false, error: 'Pilih nama kategori dari daftar Category.' },
     { column: 'D', formula: '"Ya,Tidak"', allowBlank: true, error: 'Pilih Ya atau Tidak.' },
@@ -86,14 +87,23 @@ const createTemplateWorkbook = (categories = [], taxes = []) => {
       allowBlank: true,
       error: 'Pilih pajak dari daftar Default Tax atau kosongkan. Pilihan berasal dari Settings > Tax pada site ini.',
     },
-  ].forEach(({ column, formula, allowBlank, error }) => {
+    {
+      column: 'G',
+      formula: 'ImportHeadAccounts',
+      allowBlank: true,
+      errorStyle: 'warning',
+      errorTitle: 'Periksa akun induk',
+      error:
+        'Pilih nomor dari Account References atau isi nomor akun induk baru pada baris lain di file. Kategori harus sama.',
+    },
+  ].forEach(({ column, formula, allowBlank, error, errorStyle = 'stop', errorTitle = 'Pilihan tidak valid' }) => {
     sheet.dataValidations.add(`${column}6:${column}${HEADER_ROW + MAX_IMPORT_ROWS}`, {
       type: 'list',
       allowBlank,
       formulae: [formula],
       showErrorMessage: true,
-      errorStyle: 'stop',
-      errorTitle: 'Pilihan tidak valid',
+      errorStyle,
+      errorTitle,
       error,
     });
   });
@@ -136,7 +146,7 @@ const createTemplateWorkbook = (categories = [], taxes = []) => {
     ['Description', 'Opsional. Keterangan akun.', 'Kas operasional proyek'],
     [
       'Head Account Number',
-      `Opsional. Nomor induk di database atau baris lain di file, harus satu kategori. Induk tidak boleh diarsip, sudah diposting, atau sedang dipakai pengaturan/dokumen. Maksimal ${MAX_ACCOUNT_DEPTH} level tanpa siklus. Induk hanya mengelompokkan sub akun.`,
+      `Opsional. Pilih nomor induk dari daftar; lihat nama dan kategori pada Account References. Nomor induk baru pada baris lain di file juga boleh diisi. Harus satu kategori. Induk tidak boleh diarsip, sudah diposting, atau sedang dipakai pengaturan/dokumen. Maksimal ${MAX_ACCOUNT_DEPTH} level tanpa siklus.`,
       '1-19000',
     ],
     ['Saldo awal', 'Saldo awal tidak diimport di sini. Gunakan menu Saldo Awal.', ''],
@@ -207,6 +217,25 @@ const createTemplateWorkbook = (categories = [], taxes = []) => {
   });
   taxReference.views = [{ state: 'frozen', ySplit: 1 }];
   taxReference.autoFilter = 'A1:B1';
+
+  const accountReference = workbook.addWorksheet('Account References');
+  accountReference.columns = [
+    { header: 'Account Number', width: 26 },
+    { header: 'Account Name', width: 48 },
+    { header: 'Category', width: 44 },
+  ];
+  accountReference.getRow(1).height = 26;
+  accountReference.getRow(1).eachCell((cell) => styleCell(cell, true, 'FF1E3A8A'));
+  headAccounts.forEach((account) => {
+    const row = accountReference.addRow([account.accountNumber, account.name, categoryImportLabel(account.category)]);
+    row.height = 24;
+    row.eachCell((cell) => {
+      styleCell(cell, false, row.number % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC');
+      cell.numFmt = '@';
+    });
+  });
+  accountReference.views = [{ state: 'frozen', ySplit: 1 }];
+  accountReference.autoFilter = 'A1:C1';
   return workbook;
 };
 

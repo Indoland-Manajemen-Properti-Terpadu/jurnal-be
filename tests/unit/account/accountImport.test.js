@@ -11,7 +11,7 @@ jest.mock('../../../src/modules/pettyCash/pettyCashFund.model', () => ({ PettyCa
 jest.mock('../../../src/modules/cashFlow/cashFlow.model', () => ({ CashFlowConfig: {} }));
 jest.mock('../../../src/modules/journal', () => ({
   model: { JournalTransaction: { findOne: jest.fn() } },
-  modelDetail: { JournalTransactionDetail: { findOne: jest.fn() } },
+  modelDetail: { JournalTransactionDetail: { findOne: jest.fn(), distinct: jest.fn() } },
 }));
 jest.mock('../../../src/modules/account/account.references', () => ({
   findReferencesTo: jest.fn(),
@@ -87,6 +87,7 @@ beforeEach(() => {
   AccountDraft.findOne.mockReturnValue(query(null));
   JournalTransaction.findOne.mockReturnValue(query(null));
   JournalTransactionDetail.findOne.mockReturnValue(query(null));
+  JournalTransactionDetail.distinct.mockResolvedValue([]);
   Tax.find.mockReturnValue(query([]));
   CategoryAccount.find.mockReturnValue(query(categoryOptions));
   findReferencesTo.mockResolvedValue(new Map());
@@ -176,6 +177,7 @@ test('styled template stays blank and round-trips entered rows with actual Excel
     'Account Template',
     'Reference & Options Guide',
     'Tax Reference',
+    'Account References',
   ]);
   expect(saved.getWorksheet('Tax Reference').getCell('A2').value).toBe('PPN 11%');
   readFile.mockReturnValue(bytes);
@@ -205,6 +207,82 @@ test('styled template stays blank and round-trips entered rows with actual Excel
     expect.objectContaining({ category: 'category-KB', defaultTax: 'tax-ppn' }),
     session
   );
+});
+
+test('account references list eligible site accounts and a selected head round-trips through import', async () => {
+  const chain = Array.from({ length: 5 }, (_, index) => ({
+    _id: `depth-${index + 1}`,
+    accountNumber: `1-${10000 + index * 10}`,
+    name: `Kas tingkat ${index + 1}`,
+    category: 'category-KB',
+    subAccount: index < 4 ? [`depth-${index + 2}`] : [],
+  }));
+  const accounts = [
+    ...chain,
+    { _id: 'available', accountNumber: '1-10050', name: 'Kas tersedia', category: 'category-KB' },
+    { _id: 'archived', accountNumber: '1-10060', name: 'Kas arsip', category: 'category-KB', isArchived: true },
+    { _id: 'posted', accountNumber: '1-10070', name: 'Kas terpakai jurnal', category: 'category-KB' },
+    { _id: 'mapped', accountNumber: '1-10080', name: 'Kas terpakai mapping', category: 'category-KB' },
+  ];
+  Account.find.mockImplementation(({ site }) => query(site === 'site-a' ? accounts : []));
+  JournalTransactionDetail.distinct.mockResolvedValue(['posted']);
+  findReferencesTo.mockResolvedValue(new Map([['mapped', [{ model: 'AccountMapping' }]]]));
+
+  const bytes = await service.downloadImportTemplate('site-a');
+  expect(Account.find).toHaveBeenCalledWith({ site: 'site-a' }, 'accountNumber name category subAccount isArchived');
+  const candidateIds = accounts.filter((account) => !account.isArchived).map((account) => account._id);
+  expect(JournalTransactionDetail.distinct).toHaveBeenCalledWith('account', { account: { $in: candidateIds } });
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(bytes);
+  const reference = workbook.getWorksheet('Account References');
+  expect(reference.getRow(1).values.slice(1)).toEqual(['Account Number', 'Account Name', 'Category']);
+  expect(reference.getColumn('A').values.slice(2)).toEqual(['1-10000', '1-10010', '1-10020', '1-10030', '1-10050']);
+  expect(reference.getRow(2).values.slice(1)).toEqual(['1-10000', 'Kas tingkat 1', '1-XXXX Kas & Bank']);
+  expect(reference.getCell('A2').numFmt).toBe('@');
+  expect(reference.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
+  expect(reference.autoFilter).toBe('A1:C1');
+  expect(workbook.definedNames.model).toEqual(
+    expect.arrayContaining([{ name: 'ImportHeadAccounts', ranges: ["'Account References'!$A$2:$A$6"] }])
+  );
+  const sheet = workbook.getWorksheet('Account Template');
+  expect(sheet.getCell('G5005').dataValidation).toMatchObject({
+    type: 'list',
+    formulae: ['ImportHeadAccounts'],
+    allowBlank: true,
+    showErrorMessage: true,
+    errorStyle: 'warning',
+  });
+  templateInput.forEach((value, index) => {
+    sheet.getCell(6, index + 1).value = value;
+  });
+  sheet.getCell('G6').value = reference.getCell('A2').value;
+  readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'summary')).toMatchObject({ canImport: true, totalRows: 1 });
+  expect(part(preview, 'correctData')[0]).toMatchObject({ headAccountNumber: '1-10000', headAccountId: 'depth-1' });
+  expect(service.createAccount).not.toHaveBeenCalled();
+  expect(mongoose.startSession).not.toHaveBeenCalled();
+});
+
+test('head references can be empty while new parent accounts in the same workbook remain valid', async () => {
+  const bytes = await service.downloadImportTemplate('site-a');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(bytes);
+  expect(workbook.getWorksheet('Account References').getCell('A2').value).toBeNull();
+  const sheet = workbook.getWorksheet('Account Template');
+  [
+    ['1-XXXX Kas & Bank', '1-19000', 'Kas induk baru', 'Tidak', '', '', ''],
+    templateInput.slice(0, 6).concat('1-19000'),
+  ].forEach((values, row) => {
+    values.forEach((value, col) => {
+      sheet.getCell(row + 6, col + 1).value = value;
+    });
+  });
+  readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'summary')).toMatchObject({ canImport: true, totalRows: 2 });
+  expect(part(preview, 'correctData')[1]).toMatchObject({ headAccountNumber: '1-19000', headAccountId: null });
+  expect(JournalTransactionDetail.distinct).not.toHaveBeenCalled();
 });
 
 test('styled template errors and formulas point to the entered row and cannot be approved', async () => {

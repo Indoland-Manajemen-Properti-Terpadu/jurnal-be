@@ -1975,17 +1975,41 @@ module.exports.exportAccounts = async (siteId) => {
 };
 
 /**
- * Generate the styled COA workbook with blank input rows, a guide and current category/tax choices.
+ * Generate the styled COA workbook with category/tax choices and eligible head accounts of the current site.
  * @param {ObjectId} site
  * @returns {Promise<Buffer>}
  */
 module.exports.downloadImportTemplate = async (site) => {
   if (!site) throw new ApiError(httpStatus.BAD_REQUEST, 'Site ID is required');
-  const [categories, taxes] = await Promise.all([
+  const [categories, taxes, accounts] = await Promise.all([
     CategoryAccount.find({}).setOptions({ autopopulate: false }).sort({ categoryID: 1 }).lean(),
     Tax.find({ site }, 'name taxCode').setOptions({ autopopulate: false }).sort({ name: 1 }).lean(),
+    Account.find({ site }, 'accountNumber name category subAccount isArchived')
+      .setOptions({ autopopulate: false })
+      .sort({ accountNumber: 1 })
+      .lean(),
   ]);
-  return createTemplateWorkbook(categories, taxes).xlsx.writeBuffer();
+  const categoriesById = new Map(categories.map((category) => [idOf(category), category]));
+  const candidates = accounts.filter((account) => !account.isArchived && categoriesById.has(idOf(account.category)));
+  let headAccounts = [];
+  if (candidates.length) {
+    const candidateIds = candidates.map((account) => account._id);
+    const [usedAccounts, postedIds] = await Promise.all([
+      findReferencesTo(candidateIds),
+      JournalTransactionDetail.distinct('account', { account: { $in: candidateIds } }),
+    ]);
+    const posted = new Set(postedIds.map(String));
+    const hierarchy = { childrenOf: buildAccountTree(accounts).childrenOf, headOf: buildHeadOf(accounts) };
+    headAccounts = candidates
+      .filter(
+        (account) =>
+          !(usedAccounts.get(idOf(account)) || []).length &&
+          !posted.has(idOf(account)) &&
+          !checkHeadPlacement({ headId: idOf(account), ...hierarchy })
+      )
+      .map((account) => ({ ...account, category: categoriesById.get(idOf(account.category)) }));
+  }
+  return createTemplateWorkbook(categories, taxes, headAccounts).xlsx.writeBuffer();
 };
 
 /** Read-only reset preflight, scoped to the same site used by the reset transaction. */
