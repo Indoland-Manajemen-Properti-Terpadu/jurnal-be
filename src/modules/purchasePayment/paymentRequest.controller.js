@@ -1,5 +1,6 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
+const { exportList } = require('../purchase/purchase.list.controller');
 const ApiResponse = require('../../utils/ApiResponse');
 const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
@@ -81,3 +82,5 @@ module.exports.getPaymentRequestActivity = catchAsync(async (req, res) => {
   const log = await activity.listFor(req.site.id, ACTIVITY_DOC_TYPE.PAYMENT_REQUEST, doc._id);
   return ApiResponse.success(res, httpStatus.OK, 'Riwayat tindakan payment request', log);
 });
+
+module.exports.exportList = exportList('payments');

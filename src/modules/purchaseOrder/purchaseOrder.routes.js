@@ -35,6 +35,8 @@ const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
 
 router.get('/', ...read, validate(validation.getPurchaseOrders), controller.getPurchaseOrders);
+router.get('/export', ...read, validate(validation.exportList), controller.exportList);
+
 router.get('/reorder-sources', ...read, validate(validation.listReorderSources), controller.listReorderSources);
 router.get('/price-changes', ...read, validate(validation.getPriceChanges), controller.getPriceChanges);
 router.post(

@@ -18,6 +18,7 @@ const { deriveOrderStatus, initialOrderStatus, isBillOnly, spkItemStatusOf } = r
 const { advanceStateOf } = require('./purchaseOrder.advance');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const common = require('../purchase/purchase.common');
+const { queryList } = require('../purchase/purchase.listQuery');
 const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const rules = require('../purchaseRequest/procurement.rules');
 const { SCHEDULE_KIND, expandOrderLine, advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
@@ -181,9 +182,9 @@ const serviceItemReceiptsOf = async (orders, site) => {
   return byItem;
 };
 
-const summariesOf = async (orders, site) => {
+const summariesOf = async (orders, site, options = {}) => {
   const ids = orders.map((o) => o._id);
-  const precision = await common.getPrecision(site);
+  const precision = options.precision ?? (await common.getPrecision(site));
   const [requests, related, itemReceipts] = await Promise.all([
     refsOf(
       'PurchaseRequest',
@@ -224,7 +225,7 @@ const summariesOf = async (orders, site) => {
       ...(plainItems ? { items: plainItems } : {}),
       purchaseRequestRef: pick(requests, order.purchaseRequest),
       billedAmount: round(billed, precision),
-      payableAmount: round(payable, precision),
+      payableAmount: options.all ? payable : round(payable, precision),
       advance: {
         amount: order.advanceAmount || 0,
         requested: round(requested, precision),
@@ -446,7 +447,7 @@ const createFromProcurement = async (request, site, userId, session) => {
 };
 
 /** List orders with filters and pagination. */
-const getPurchaseOrders = async (site, query = {}) => {
+const getPurchaseOrders = async (site, query = {}, options = {}) => {
   const scope = { site };
   if (query.vendor) scope.vendor = query.vendor;
   if (query.purchaseRequest) scope.purchaseRequest = query.purchaseRequest;
@@ -468,17 +469,22 @@ const getPurchaseOrders = async (site, query = {}) => {
     completed: countStatus(PO_STATUS.COMPLETED),
   };
   const [result, summary] = await Promise.all([
-    PurchaseOrder.paginate(filter, {
-      sortBy,
-      page: query.page,
-      limit: query.limit,
-      // vendor, department, products and units as objects, like the detail
-      autopopulate: true,
-    }),
+    queryList(
+      PurchaseOrder,
+      filter,
+      {
+        sortBy,
+        page: query.page,
+        limit: query.limit,
+        // vendor, department, products and units as objects, like the detail
+        autopopulate: true,
+      },
+      options.all
+    ),
     summarizePurchaseList(PurchaseOrder, scope, metrics),
   ]);
   const [summaries, sourceRefs] = await Promise.all([
-    summariesOf(result.results, site),
+    summariesOf(result.results, site, options),
     reorder.sourceRefs(result.results, site),
   ]);
   result.results = result.results.map((doc) => ({ ...baseView(doc, sourceRefs), ...summaries.get(String(doc._id)) }));

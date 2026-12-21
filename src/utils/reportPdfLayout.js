@@ -33,7 +33,7 @@ const REPORT_PDF_THEME_STYLES = `
   tr {break-inside:avoid;} thead {display:table-header-group;}
   tr.section, tr.category, tr.account, tr.opening, tr.journal, tr.journal-header {break-after:avoid;page-break-after:avoid;}
 `;
-const reportPdfHeaderHtml = (company, title, period) => {
+const reportPdfHeaderHtml = (company, title, period, section = 'Laporan keuangan') => {
   const identity = identityOf(company);
   const logo = /^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(identity.logo || '')
     ? `<img class="report-brand-logo" src="${identity.logo}" alt="${escapeHtml(identity.name)}">`
@@ -42,17 +42,18 @@ const reportPdfHeaderHtml = (company, title, period) => {
     identity.name
   )}</div><div class="report-brand-address">${escapeHtml(
     identity.address
-  )}</div><div class="report-brand-caption">Laporan keuangan</div></div></div><div class="report-title">${escapeHtml(
+  )}</div><div class="report-brand-caption">${escapeHtml(section)}</div></div></div><div class="report-title">${escapeHtml(
     title
   )}</div></div><div class="period">${escapeHtml(period)}</div>`;
 };
-const reportPdfOptions = (company, title, period) => ({
+const reportPdfOptions = (company, title, period, section) => ({
   format: 'A4',
   margin: { top: '60mm', right: '14mm', bottom: '16mm', left: '14mm' },
   headerTemplate: `<style>${REPORT_PDF_HEADER_STYLES}</style><div style="width:100%;padding:5mm 14mm 0;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;color:${PDF_COLOR};">${reportPdfHeaderHtml(
     company,
     title,
-    period
+    period,
+    section
   )}</div>`,
   footerTemplate: reportPdfFooterTemplate(identityOf(company).name, title),
 });

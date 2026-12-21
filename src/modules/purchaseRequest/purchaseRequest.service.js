@@ -25,6 +25,7 @@ const engine = require('../approval/approval.engine');
 const verification = require('./purchaseRequest.verification');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const { queryList } = require('../purchase/purchase.listQuery');
 const { countStatus, countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const departmentService = require('../department/department.service');
 const paymentTermService = require('../paymentTerm/paymentTerm.service');
@@ -350,7 +351,7 @@ const createPurchaseRequest = async (data, site, actor) => {
 };
 
 /** List requests: everyone's for verifiers and procurement, else only the actor's own. */
-const getPurchaseRequests = async (site, query, actor) => {
+const getPurchaseRequests = async (site, query, actor, options = {}) => {
   const scope = { site };
   if (!seesAll(actor) || query.mine) {
     scope.$or = [{ requester: actorId(actor) }, { createdBy: actorId(actor) }];
@@ -406,13 +407,18 @@ const getPurchaseRequests = async (site, query, actor) => {
     }),
   };
   const [result, summary] = await Promise.all([
-    PurchaseRequest.paginate(filter, {
-      sortBy,
-      page: query.page,
-      limit: query.limit,
-      // vendor, department, products and units as objects, like the detail
-      autopopulate: true,
-    }),
+    queryList(
+      PurchaseRequest,
+      filter,
+      {
+        sortBy,
+        page: query.page,
+        limit: query.limit,
+        // vendor, department, products and units as objects, like the detail
+        autopopulate: true,
+      },
+      options.all
+    ),
     summarizePurchaseList(PurchaseRequest, scope, metrics),
   ]);
   const [users, orders, warehouses, scheduleOrders] = await Promise.all([

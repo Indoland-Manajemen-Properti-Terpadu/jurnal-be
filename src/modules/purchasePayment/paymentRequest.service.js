@@ -29,6 +29,7 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const engine = require('../approval/approval.engine');
 const approvalService = require('../approval/approval.service');
 const common = require('../purchase/purchase.common');
+const { queryList } = require('../purchase/purchase.listQuery');
 const { countStatus, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const required = require('../purchase/purchase.required');
 const { refsOf, pick } = require('../purchase/purchase.refs');
@@ -461,7 +462,7 @@ const createPaymentRequest = async (data, site, userId, files = []) => {
 };
 
 /** List requests. `ready` lists the approved ones a voucher can pay. */
-const getPaymentRequests = async (site, query = {}) => {
+const getPaymentRequests = async (site, query = {}, options = {}) => {
   const scope = { site };
   if (query.kind) scope.kind = query.kind;
   if (query.vendor) scope.$or = [{ vendor: query.vendor }, { vendors: query.vendor }];
@@ -484,13 +485,18 @@ const getPaymentRequests = async (site, query = {}) => {
     waitingPayment: countStatus(PAYMENT_REQUEST_STATUS.PROCESSED),
   };
   const [result, summary] = await Promise.all([
-    PurchasePaymentRequest.paginate(filter, {
-      sortBy,
-      page: query.page,
-      limit: query.limit,
-      // vendor, department, products and units as objects, like the detail
-      autopopulate: true,
-    }),
+    queryList(
+      PurchasePaymentRequest,
+      filter,
+      {
+        sortBy,
+        page: query.page,
+        limit: query.limit,
+        // vendor, department, products and units as objects, like the detail
+        autopopulate: true,
+      },
+      options.all
+    ),
     summarizePurchaseList(PurchasePaymentRequest, scope, metrics),
   ]);
   const links = await linksOf(result.results, site);
