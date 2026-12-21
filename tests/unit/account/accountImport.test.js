@@ -2,12 +2,13 @@ jest.mock('mongoose', () => ({ default: { startSession: jest.fn() } }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: { find: jest.fn(), findOne: jest.fn() } }));
 jest.mock('../../../src/modules/account/accountDraft.model', () => ({ AccountDraft: { findOne: jest.fn() } }));
 jest.mock('../../../src/modules/account/accountDraftLog.model', () => ({ AccountDraftLog: {} }));
-jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({ CategoryAccount: {} }));
+jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({ CategoryAccount: { find: jest.fn() } }));
 jest.mock('../../../src/modules/categoryAccount/categoryAccount.service', () => ({ findByCategoryID: jest.fn() }));
 jest.mock('../../../src/modules/accountingPeriod/accountingPeriod.model', () => ({ AccountingPeriod: {} }));
 jest.mock('../../../src/modules/setting/setting.model', () => ({ AccountMapping: {} }));
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: { find: jest.fn() } }));
 jest.mock('../../../src/modules/pettyCash/pettyCashFund.model', () => ({ PettyCashFund: {} }));
+jest.mock('../../../src/modules/cashFlow/cashFlow.model', () => ({ CashFlowConfig: {} }));
 jest.mock('../../../src/modules/journal', () => ({
   model: { JournalTransaction: { findOne: jest.fn() } },
   modelDetail: { JournalTransactionDetail: { findOne: jest.fn() } },
@@ -31,6 +32,7 @@ const ExcelJS = require('exceljs');
 const { createTemplateWorkbook } = require('../../../src/modules/account/account.importTemplate');
 const { Account } = require('../../../src/modules/account/account.model');
 const { Tax } = require('../../../src/modules/tax/tax.model');
+const { CategoryAccount } = require('../../../src/modules/categoryAccount/categoryAccount.model');
 const { AccountDraft } = require('../../../src/modules/account/accountDraft.model');
 const {
   model: { JournalTransaction },
@@ -54,17 +56,24 @@ const headers = [
   'Head Account Number',
 ];
 const input = [['1-19001', 'Kas proyek', 'KB', 'Tidak', '', '', '']];
+const templateInput = ['1-XXXX Kas & Bank', '1-19001', 'Kas proyek', 'Tidak', '', '', ''];
+const categoryOptions = [
+  { _id: 'category-KB', categoryID: 'KB', name: 'Kas & Bank', isDebit: true },
+  { _id: 'category-BOP', categoryID: 'BOP', name: 'Beban Operasional', isDebit: true },
+  { _id: 'category-AT', categoryID: 'AT', name: 'Aktiva Tetap', isDebit: true },
+];
 const file = { path: '/uploads/account.xlsx', originalname: 'account.xlsx' };
 const query = (value) => ({
   setOptions: jest.fn().mockReturnThis(),
   select: jest.fn().mockReturnThis(),
   session: jest.fn().mockReturnThis(),
+  sort: jest.fn().mockReturnThis(),
   lean: jest.fn().mockResolvedValue(value),
   then: (resolve) => Promise.resolve(value).then(resolve),
 });
-const setRows = (rows) => {
+const setRows = (rows, columnHeaders = headers) => {
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headers, ...rows]), 'Template');
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([columnHeaders, ...rows]), 'Template');
   readFile.mockReturnValue(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }));
 };
 const part = (preview, key) => preview.find((value) => key in value)[key];
@@ -79,6 +88,7 @@ beforeEach(() => {
   JournalTransaction.findOne.mockReturnValue(query(null));
   JournalTransactionDetail.findOne.mockReturnValue(query(null));
   Tax.find.mockReturnValue(query([]));
+  CategoryAccount.find.mockReturnValue(query(categoryOptions));
   findReferencesTo.mockResolvedValue(new Map());
   categories.findByCategoryID.mockImplementation(async (categoryID) =>
     ['KB', 'BOP'].includes(categoryID) ? { _id: `category-${categoryID}`, categoryID, name: categoryID } : null
@@ -111,38 +121,96 @@ test('previews accounts without saving, returning counts and signed approval', a
 });
 
 test('styled template stays blank and round-trips entered rows with actual Excel line numbers', async () => {
-  const workbook = createTemplateWorkbook([{ categoryID: 'KB', name: 'Kas dan Bank', isDebit: true }]);
-  const bytes = await workbook.xlsx.writeBuffer();
+  Tax.find.mockReturnValue(query([{ _id: 'tax-ppn', name: 'PPN 11%', taxCode: 'PPN11' }]));
+  const bytes = await service.downloadImportTemplate('site-a');
+  expect(Tax.find).toHaveBeenCalledWith({ site: 'site-a' }, 'name taxCode');
   const saved = new ExcelJS.Workbook();
   await saved.xlsx.load(bytes);
   const sheet = saved.getWorksheet('Account Template');
   expect(sheet.getCell('A1').font).toMatchObject({ name: 'Calibri', size: 14, bold: true, color: { argb: 'FF1E3A8A' } });
   expect(sheet.getCell('A4').fill.fgColor.argb).toBe('FF002B7F');
-  expect(sheet.getCell('C4').fill.fgColor.argb).toBe('FF0284C7');
-  expect(sheet.getCell('A5').value).toBe('Account Number *');
+  expect(sheet.getCell('D4').fill.fgColor.argb).toBe('FF0284C7');
+  expect(sheet.getRow(5).values.slice(1)).toEqual([
+    'Category *',
+    'Account Number *',
+    'Account Name *',
+    'Is Contra (Ya/Tidak)',
+    'Default Tax',
+    'Description',
+    'Head Account Number',
+  ]);
   expect(sheet.getCell('A6').value).toBeNull();
   expect(sheet.getCell('A6').numFmt).toBe('@');
   expect(sheet.getCell('A7').fill.fgColor.argb).toBe('FFF8FAFC');
   expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 5 });
-  expect(sheet.getCell('C6').dataValidation.formulae[0]).toContain("'Category Reference'!");
+  expect(sheet.getCell('A6').dataValidation).toMatchObject({
+    type: 'list',
+    formulae: ['AccountCategories'],
+    showErrorMessage: true,
+    errorStyle: 'stop',
+  });
+  expect(sheet.getCell('A5005').dataValidation.formulae).toEqual(['AccountCategories']);
+  expect(sheet.getCell('E5005').dataValidation).toMatchObject({
+    type: 'list',
+    formulae: ['AccountTaxes'],
+    allowBlank: true,
+    showErrorMessage: true,
+    errorStyle: 'stop',
+  });
+  expect(saved.definedNames.model).toEqual(
+    expect.arrayContaining([
+      { name: 'AccountCategories', ranges: ["'Reference & Options Guide'!$E$4:$E$6"] },
+      { name: 'AccountTaxes', ranges: ["'Tax Reference'!$A$2"] },
+    ])
+  );
   expect(sheet.getCell('D6').dataValidation.formulae).toEqual(['"Ya,Tidak"']);
-  expect(saved.getWorksheet('Reference & Options Guide')).toBeDefined();
-  expect(saved.getWorksheet('Category Reference').getCell('D2').value).toBe('1');
+  const guide = saved.getWorksheet('Reference & Options Guide');
+  expect(guide.getColumn('E').hidden).toBe(true);
+  expect(['E4', 'E5', 'E6'].map((address) => guide.getCell(address).value)).toEqual([
+    '1-XXXX Kas & Bank',
+    '6-XXXX Beban Operasional',
+    '1-XXXX Aktiva Tetap',
+  ]);
+  expect(saved.getWorksheet('Category Reference')).toBeUndefined();
+  expect(saved.worksheets.map((worksheet) => worksheet.name)).toEqual([
+    'Account Template',
+    'Reference & Options Guide',
+    'Tax Reference',
+  ]);
+  expect(saved.getWorksheet('Tax Reference').getCell('A2').value).toBe('PPN 11%');
   readFile.mockReturnValue(bytes);
   await expect(service.importAccount(file, 'site-a', 'actor')).rejects.toThrow('File belum berisi');
-  input[0].forEach((value, index) => {
+  templateInput.forEach((value, index) => {
     sheet.getCell(7, index + 1).value = value;
   });
+  sheet.getCell('E7').value = 'PPN 11%';
   readFile.mockReturnValue(await saved.xlsx.writeBuffer());
   const preview = await service.importAccount(file, 'site-a', 'actor');
-  expect(part(preview, 'correctData')[0]).toMatchObject({ accountNumber: '1-19001', rowNumber: 7 });
+  expect(part(preview, 'correctData')[0]).toMatchObject({
+    accountNumber: '1-19001',
+    rowNumber: 7,
+    category: 'category-KB',
+    categoryID: 'KB',
+    categoryName: 'Kas & Bank',
+    defaultTax: 'tax-ppn',
+    defaultTaxName: 'PPN 11%',
+  });
   expect(part(preview, 'summary')).toMatchObject({ totalRows: 1, canImport: true });
+  await service.confirmImportAccount(undefined, 'site-a', {
+    file,
+    previewToken: part(preview, 'summary').previewToken,
+    performedBy: 'actor',
+  });
+  expect(service.createAccount).toHaveBeenCalledWith(
+    expect.objectContaining({ category: 'category-KB', defaultTax: 'tax-ppn' }),
+    session
+  );
 });
 
 test('styled template errors and formulas point to the entered row and cannot be approved', async () => {
   const workbook = createTemplateWorkbook();
   const sheet = workbook.getWorksheet('Account Template');
-  input[0].forEach((value, index) => {
+  templateInput.forEach((value, index) => {
     sheet.getCell(6, index + 1).value = value;
   });
   sheet.getCell('F6').value = { formula: '1+1', result: 2 };
@@ -157,11 +225,65 @@ test('styled template rejects duplicate headers instead of silently reading the 
   const workbook = createTemplateWorkbook();
   const sheet = workbook.getWorksheet('Account Template');
   sheet.getCell('H5').value = 'Account Number';
-  input[0].forEach((value, index) => {
+  templateInput.forEach((value, index) => {
     sheet.getCell(6, index + 1).value = value;
   });
   readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
   await expect(service.importAccount(file, 'site-a', 'actor')).rejects.toThrow('Kolom ganda');
+});
+
+test.each([
+  ['unknown category', 'Kategori bebas', '', 'categoryID'],
+  ['category code under the new header', 'KB', '', 'categoryID'],
+  ['wrong prefix in the category choice', '2-XXXX Kas & Bank', '', 'categoryID'],
+  ['unknown prefixed category', '1-XXXX Kategori bebas', '', 'categoryID'],
+  ['missing category', '', '', 'categoryID'],
+  ['unknown tax', 'Kas & Bank', 'Pajak bebas', 'defaultTax'],
+])('rejects %s even when spreadsheet validation is bypassed', async (_, category, tax, field) => {
+  setRows([[category, '1-19001', 'Kas proyek', tax]], ['Category', 'Account Number', 'Account Name', 'Default Tax']);
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'wrongData')[0].errorItem).toContain(field);
+  expect(part(preview, 'summary')).toMatchObject({ canImport: false, previewToken: null });
+  expect(service.createAccount).not.toHaveBeenCalled();
+});
+
+test('validates hierarchy by resolved category when names use different casing', async () => {
+  setRows(
+    [
+      ['1-XXXX Kas & Bank', '1-19000', 'Kas induk', ''],
+      ['kas & bank', '1-19001', 'Kas anak', '1-19000'],
+      ['6-XXXX Beban Operasional', '6-19001', 'Beban anak', '1-19000'],
+    ],
+    ['Category', 'Account Number', 'Account Name', 'Head Account Number']
+  );
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'summary')).toMatchObject({ validRows: 2, invalidRows: 1, canImport: false });
+  expect(part(preview, 'wrongData')[0]).toMatchObject({
+    item: { accountNumber: '6-19001' },
+    errorItem: ['headAccountNumber'],
+  });
+});
+
+test('a site without tax settings has no tax choices and rejects tax from another site', async () => {
+  Tax.find.mockImplementation(({ site }) => query(site === 'other-site' ? [{ name: 'PPN 11%', taxCode: 'PPN11' }] : []));
+  const bytes = await service.downloadImportTemplate('site-a');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(bytes);
+  expect(workbook.getWorksheet('Tax Reference').getCell('A2').value).toBeNull();
+  const sheet = workbook.getWorksheet('Account Template');
+  templateInput.forEach((value, index) => {
+    sheet.getCell(6, index + 1).value = value;
+  });
+  readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
+  const noTaxPreview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(noTaxPreview, 'summary').canImport).toBe(true);
+  sheet.getCell('E6').value = 'PPN 11%';
+  readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'wrongData')[0].errorItem).toContain('defaultTax');
+  expect(part(preview, 'summary').canImport).toBe(false);
+  expect(Tax.find.mock.calls.every(([filter]) => filter.site === 'site-a')).toBe(true);
+  await expect(service.downloadImportTemplate()).rejects.toThrow('Site ID is required');
 });
 
 test('data row limit excludes the styled title and headers', async () => {
@@ -351,6 +473,14 @@ test('mixed valid and invalid rows retain row messages but cannot get commit app
 describe('COA CSV import', () => {
   const csvFile = { ...file, originalname: 'akun.csv', mimetype: 'text/csv' };
   const csv = (source) => readFile.mockReturnValue(Buffer.from(source, 'utf8'));
+
+  test('accepts category names and configured default taxes using the current template columns', async () => {
+    Tax.find.mockReturnValue(query([{ _id: 'tax-ppn', name: 'PPN 11%', taxCode: 'PPN11' }]));
+    csv('Category,Account Number,Account Name,Default Tax\nKas & Bank,1-19001,Kas proyek,PPN 11%\n');
+    const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+    expect(part(preview, 'summary').canImport).toBe(true);
+    expect(part(preview, 'correctData')[0]).toMatchObject({ category: 'category-KB', defaultTax: 'tax-ppn' });
+  });
 
   test.each([',', ';'])('previews and commits a %s-delimited UTF-8 CSV with BOM and quoted text', async (delimiter) => {
     csv(

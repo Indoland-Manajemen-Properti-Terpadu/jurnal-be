@@ -89,7 +89,7 @@ module.exports.confirmImportAccount = catchAsync(async (req, res) => {
 });
 
 module.exports.downloadImportTemplate = catchAsync(async (req, res) => {
-  const buffer = await accountService.downloadImportTemplate();
+  const buffer = await accountService.downloadImportTemplate(getSiteId(req));
   res.setHeader('Content-Disposition', 'attachment; filename="account-import-template.xlsx"');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   return res.send(buffer);
