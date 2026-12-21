@@ -33,6 +33,25 @@ Kode `paymentStatus`:
 
 `GET /v1/sales/status-counts` mengembalikan juga `PARTIAL_PAID` dan `RETURNED`. Keduanya tidak ikut dijumlahkan ke `sent` dan `all`.
 
+### Tanggal bayar (PRO-178)
+
+Setiap baris `data.data[]` pada `GET /v1/sales` dan `GET /v1/sales/customer/:customerId` membawa
+`paymentDate`: tanggal pembayaran terakhir yang masih aktif, dalam ISO 8601, atau `null` bila tidak ada pembayaran aktif.
+Contoh: `"paymentDate": "2026-12-18T03:00:00.000Z"`.
+
+- Berlaku untuk pembayaran lunas maupun sebagian; bila ada beberapa pembayaran, dipakai tanggal bayar terbesar,
+  bukan waktu pencatatan atau persetujuan.
+- Pembayaran dari ProApps memakai `paymentDate` yang dikirim melalui alur sinkronisasi pembayaran yang sudah ada.
+  Untuk jalur pending change, tanggal tampil setelah pembayaran disetujui dan tercatat; permintaan yang masih menunggu
+  atau ditolak belum dianggap pembayaran.
+- Pembayaran yang dihapus/dibatalkan tidak ikut. Jika pembayaran terakhir dibatalkan, tanggal kembali ke pembayaran
+  aktif sebelumnya; jika semuanya dibatalkan, menjadi `null`.
+- Status lunas karena retur/saldo kredit saja tidak menghasilkan tanggal bayar. Data lama memakai riwayat pembayaran
+  yang sudah tersimpan; tanggal tidak ditebak dari `updatedAt` atau tanggal faktur.
+
+Frontend: tambahkan kolom **Tanggal Bayar** dengan nilai `paymentDate` sesuai format tanggal aplikasi; tampilkan `—`
+untuk `null`. Gunakan field ini langsung agar FE tidak perlu meminta riwayat pembayaran per baris.
+
 ## Aksi per faktur
 
 Setiap faktur membawa aturan tombolnya, jangan disalin ke frontend:

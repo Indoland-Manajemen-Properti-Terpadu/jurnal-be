@@ -28,6 +28,7 @@ const mockChain = (result) => {
 };
 
 jest.mock('../../../src/modules/sale/sale.model', () => ({ Sale: { findOne: jest.fn() } }));
+jest.mock('../../../src/modules/salePayment/salePayment.model', () => ({ SalePayment: {} }));
 jest.mock('../../../src/modules/saleReturn/saleReturn.model', () => ({ SaleReturn: { exists: jest.fn() } }));
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: {} }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: {} }));
