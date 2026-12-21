@@ -4,6 +4,7 @@
  * work with its value and the approvals.
  */
 const L = require('../purchase/purchase.pdfLayout');
+const { receiptQuantities } = require('./goodsReceipt.quantities');
 
 const { escapeHtml, longDate, qty } = L;
 
@@ -50,8 +51,7 @@ const buildReceiptHtml = ({
   const nameOf = (item) => item.description || (item.product && item.product.name) || '-';
 
   const goodsTable = () => {
-    const received = items.reduce((sum, i) => sum + (i.receivedQty || 0), 0);
-    const rejected = items.reduce((sum, i) => sum + (i.rejectedQty || 0), 0);
+    const groups = receiptQuantities(items, orderLines);
     return `<table>
     <thead><tr><th class="no">No</th><th>Barang</th><th class="r">Dipesan</th><th class="r">Diterima</th><th class="r">Ditolak</th></tr></thead>
     <tbody>${items
@@ -66,9 +66,14 @@ const buildReceiptHtml = ({
       </tr>`;
       })
       .join('')}</tbody>
-    <tfoot><tr><td></td><td></td><td class="r muted">Total diterima</td><td class="r">${escapeHtml(
-      qty(received)
-    )}</td><td class="r">${escapeHtml(qty(rejected))}</td></tr></tfoot>
+    <tfoot>${groups
+      .map(
+        (group) => `<tr><td></td><td>Total (${escapeHtml(group.unit)})</td>
+      <td class="r muted">${escapeHtml(qty(group.ordered))}</td>
+      <td class="r">${escapeHtml(qty(group.received))}</td>
+      <td class="r">${escapeHtml(qty(group.rejected))}</td></tr>`
+      )
+      .join('')}</tfoot>
   </table>`;
   };
 

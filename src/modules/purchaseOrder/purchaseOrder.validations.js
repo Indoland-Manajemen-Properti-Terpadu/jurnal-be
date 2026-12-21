@@ -142,3 +142,8 @@ module.exports = {
   uploadAttachments: idParam,
   printPurchaseOrder: idParam,
 };
+
+/** Export accepts exactly the list filters; pagination is ignored by the export service. */
+module.exports.exportList = {
+  query: module.exports.getPurchaseOrders.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};

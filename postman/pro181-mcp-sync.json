@@ -1,0 +1,121 @@
+{
+  "ticket": "PRO-181",
+  "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+  "collectionUid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+  "collectionName": "All Features",
+  "serverType": "full",
+  "toolsetEvidence": "getEnabledTools",
+  "folderId": "a75700a6-5bb9-401d-9ad6-32c11b1fa43e",
+  "folderParentId": "ed297011-d603-457c-9e36-85dbc2ee0ed3",
+  "folderUpdatedAt": "2026-12-21T06:51:53.000Z",
+  "readBackVerified": true,
+  "requestCount": 17,
+  "requests": [
+    {
+      "kind": "requests",
+      "format": "xlsx",
+      "id": "01702efb-5502-4e9c-bba5-e6af68e1aeb2",
+      "name": "PRO-181 · Permintaan Pembelian (FPPBJ) · XLSX"
+    },
+    {
+      "kind": "requests",
+      "format": "csv",
+      "id": "d989e66d-effe-441c-ab0e-66d52baebc9b",
+      "name": "PRO-181 · Permintaan Pembelian (FPPBJ) · CSV"
+    },
+    {
+      "kind": "requests",
+      "format": "pdf",
+      "id": "2ba790a5-b9ef-47e9-aa73-f102b308d955",
+      "name": "PRO-181 · Permintaan Pembelian (FPPBJ) · PDF"
+    },
+    {
+      "kind": "orders",
+      "format": "xlsx",
+      "id": "24f8b3f2-a09b-4c6d-a741-a5cb23f165dc",
+      "name": "PRO-181 · Pesanan Pembelian (PO/SPK) · XLSX"
+    },
+    {
+      "kind": "orders",
+      "format": "csv",
+      "id": "5e38b586-70dc-4c9c-b351-fd0ccac5f67c",
+      "name": "PRO-181 · Pesanan Pembelian (PO/SPK) · CSV"
+    },
+    {
+      "kind": "orders",
+      "format": "pdf",
+      "id": "cbef7dfd-d5df-47d1-9844-ab5fb8d35554",
+      "name": "PRO-181 · Pesanan Pembelian (PO/SPK) · PDF"
+    },
+    {
+      "kind": "receipts",
+      "format": "xlsx",
+      "id": "4474d0a7-a91c-4f04-940d-b15479856af7",
+      "name": "PRO-181 · Penerimaan Barang/Jasa · XLSX"
+    },
+    {
+      "kind": "receipts",
+      "format": "csv",
+      "id": "b8dd6324-2b23-4525-bb00-8128ffa24fd6",
+      "name": "PRO-181 · Penerimaan Barang/Jasa · CSV"
+    },
+    {
+      "kind": "receipts",
+      "format": "pdf",
+      "id": "604aae9e-8724-47d8-bc6c-67dcc2ada553",
+      "name": "PRO-181 · Penerimaan Barang/Jasa · PDF"
+    },
+    {
+      "kind": "bills",
+      "format": "xlsx",
+      "id": "a8486a6a-8f57-446f-9dd0-3816862c3507",
+      "name": "PRO-181 · Tagihan Vendor · XLSX"
+    },
+    {
+      "kind": "bills",
+      "format": "csv",
+      "id": "600cb556-1909-41a0-bd7b-45e249fdec37",
+      "name": "PRO-181 · Tagihan Vendor · CSV"
+    },
+    {
+      "kind": "bills",
+      "format": "pdf",
+      "id": "ea517793-06ae-4b9b-a231-898868f3ee06",
+      "name": "PRO-181 · Tagihan Vendor · PDF"
+    },
+    {
+      "kind": "payments",
+      "format": "xlsx",
+      "id": "90ac49cb-02b2-4ef5-b50d-1c4b1144753b",
+      "name": "PRO-181 · Pembayaran Pembelian (PR) · XLSX"
+    },
+    {
+      "kind": "payments",
+      "format": "csv",
+      "id": "5e58888d-d103-4e08-853e-7c2e1e6145b8",
+      "name": "PRO-181 · Pembayaran Pembelian (PR) · CSV"
+    },
+    {
+      "kind": "payments",
+      "format": "pdf",
+      "id": "da3c2e51-91ba-4813-a613-bf46fe791548",
+      "name": "PRO-181 · Pembayaran Pembelian (PR) · PDF"
+    },
+    {
+      "kind": "receipt-list",
+      "format": "json",
+      "id": "f32b7409-0beb-4224-8204-ccf4cb57aef1",
+      "name": "PRO-181 · Penerimaan · Daftar per satuan"
+    },
+    {
+      "kind": "receipt-detail",
+      "format": "json",
+      "id": "48526289-e8aa-4197-b983-3dd4f6884fb2",
+      "name": "PRO-181 · Penerimaan · Detail per satuan"
+    }
+  ],
+  "execution": {
+    "productionRequestsExecuted": false,
+    "note": "Stored contract assertions; no API requests run against production."
+  }
+}

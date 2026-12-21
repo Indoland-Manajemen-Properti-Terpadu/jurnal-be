@@ -1,0 +1,1966 @@
+{
+  "info": {
+    "name": "PRO-181 · Ekspor lima daftar pembelian",
+    "description": "Salinan request yang ditambahkan melalui Postman MCP ke Accounting / All Features. Seluruh request GET; tidak dieksekusi terhadap production. Panduan: https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "9. PRO-181 · Ekspor lima daftar (XLSX, CSV, PDF)",
+      "description": "PRO-181: ekspor lima daftar pembelian ke XLSX/CSV/PDF serta kontrak kuantitas per satuan di daftar/detail penerimaan. Semua request GET; export mengharapkan hasil filter tidak kosong. Auth diwarisi dari All Features. Skrip assertion tersimpan, bukan bukti eksekusi production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+      "item": [
+        {
+          "id": "01702efb-5502-4e9c-bba5-e6af68e1aeb2",
+          "name": "PRO-181 · Permintaan Pembelian (FPPBJ) · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('Nama file attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Permintaan Pembelian (FPPBJ) ke XLSX, seluruh hasil filter lintas halaman. Cakupan pemilik tetap mengikuti hak aktor; satu baris per FPPBJ.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-requests/export?format=xlsx&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-requests",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "xlsx",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "SUBMITTED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "procurementStatus",
+                  "value": "APPROVED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "route",
+                  "value": "BIDDING",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "department",
+                  "value": "{{departmentId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "mine",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "readyForOrder",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "hasPO",
+                  "value": "false",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "d989e66d-effe-441c-ab0e-66d52baebc9b",
+          "name": "PRO-181 · Permintaan Pembelian (FPPBJ) · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('Nama file attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('CSV memuat header dokumen', () => pm.expect(pm.response.text()).to.include('NOMOR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Permintaan Pembelian (FPPBJ) ke CSV, seluruh hasil filter lintas halaman. Cakupan pemilik tetap mengikuti hak aktor; satu baris per FPPBJ.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-requests/export?format=csv&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-requests",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "SUBMITTED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "procurementStatus",
+                  "value": "APPROVED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "route",
+                  "value": "BIDDING",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "department",
+                  "value": "{{departmentId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "mine",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "readyForOrder",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "hasPO",
+                  "value": "false",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "2ba790a5-b9ef-47e9-aa73-f102b308d955",
+          "name": "PRO-181 · Permintaan Pembelian (FPPBJ) · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('Nama file attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Permintaan Pembelian (FPPBJ) ke PDF, seluruh hasil filter lintas halaman. Cakupan pemilik tetap mengikuti hak aktor; satu baris per FPPBJ.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-requests/export?format=pdf&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-requests",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "pdf",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "SUBMITTED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "procurementStatus",
+                  "value": "APPROVED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "route",
+                  "value": "BIDDING",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "department",
+                  "value": "{{departmentId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "mine",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "readyForOrder",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "hasPO",
+                  "value": "false",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "24f8b3f2-a09b-4c6d-a741-a5cb23f165dc",
+          "name": "PRO-181 · Pesanan Pembelian (PO/SPK) · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('Nama file attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Pesanan Pembelian (PO/SPK) ke XLSX, seluruh hasil filter lintas halaman. Harga dan hutang vendor dihilangkan bagi hak Gudang saja; satu baris per PO/SPK.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-orders/export?format=xlsx&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-orders",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "xlsx",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "WAITING_RECEIPT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseRequest",
+                  "value": "{{prId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "isService",
+                  "value": "false",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "withReceipt",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "5e38b586-70dc-4c9c-b351-fd0ccac5f67c",
+          "name": "PRO-181 · Pesanan Pembelian (PO/SPK) · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('Nama file attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('CSV memuat header dokumen', () => pm.expect(pm.response.text()).to.include('NOMOR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Pesanan Pembelian (PO/SPK) ke CSV, seluruh hasil filter lintas halaman. Harga dan hutang vendor dihilangkan bagi hak Gudang saja; satu baris per PO/SPK.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-orders/export?format=csv&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-orders",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "WAITING_RECEIPT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseRequest",
+                  "value": "{{prId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "isService",
+                  "value": "false",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "withReceipt",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "cbef7dfd-d5df-47d1-9844-ab5fb8d35554",
+          "name": "PRO-181 · Pesanan Pembelian (PO/SPK) · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('Nama file attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Pesanan Pembelian (PO/SPK) ke PDF, seluruh hasil filter lintas halaman. Harga dan hutang vendor dihilangkan bagi hak Gudang saja; satu baris per PO/SPK.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-orders/export?format=pdf&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-orders",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "pdf",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "WAITING_RECEIPT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseRequest",
+                  "value": "{{prId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "isService",
+                  "value": "false",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "withReceipt",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "4474d0a7-a91c-4f04-940d-b15479856af7",
+          "name": "PRO-181 · Penerimaan Barang/Jasa · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('Nama file attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Penerimaan Barang/Jasa ke XLSX, seluruh hasil filter lintas halaman. Jumlah diterima dipisahkan per satuan (100 pcs / 10 rim); kuantitas ditolak tidak menambah yang diterima.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/goods-receipts/export?format=xlsx&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "goods-receipts",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "xlsx",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "UNBILLED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "GOODS",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "billable",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "b8dd6324-2b23-4525-bb00-8128ffa24fd6",
+          "name": "PRO-181 · Penerimaan Barang/Jasa · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('Nama file attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('CSV memuat header dokumen', () => pm.expect(pm.response.text()).to.include('NOMOR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Penerimaan Barang/Jasa ke CSV, seluruh hasil filter lintas halaman. Jumlah diterima dipisahkan per satuan (100 pcs / 10 rim); kuantitas ditolak tidak menambah yang diterima.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/goods-receipts/export?format=csv&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "goods-receipts",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "UNBILLED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "GOODS",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "billable",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "604aae9e-8724-47d8-bc6c-67dcc2ada553",
+          "name": "PRO-181 · Penerimaan Barang/Jasa · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('Nama file attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Penerimaan Barang/Jasa ke PDF, seluruh hasil filter lintas halaman. Jumlah diterima dipisahkan per satuan (100 pcs / 10 rim); kuantitas ditolak tidak menambah yang diterima.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/goods-receipts/export?format=pdf&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "goods-receipts",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "pdf",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "UNBILLED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "GOODS",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "billable",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "a8486a6a-8f57-446f-9dd0-3816862c3507",
+          "name": "PRO-181 · Tagihan Vendor · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('Nama file attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Tagihan Vendor ke XLSX, seluruh hasil filter lintas halaman. Nomor invoice vendor lengkap; hutang, terbayar dan sisa hutang memakai presisi site.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-bills/export?format=xlsx&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-bills",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "xlsx",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "VERIFIED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "displayStatus",
+                  "value": "UNPAID",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "faktur",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "source",
+                  "value": "RECEIPT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "tag",
+                  "value": "{{tagId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "goodsReceipt",
+                  "value": "{{grId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "overdue",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "payable",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "bookedThisMonth",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "600cb556-1909-41a0-bd7b-45e249fdec37",
+          "name": "PRO-181 · Tagihan Vendor · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('Nama file attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('CSV memuat header dokumen', () => pm.expect(pm.response.text()).to.include('NOMOR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Tagihan Vendor ke CSV, seluruh hasil filter lintas halaman. Nomor invoice vendor lengkap; hutang, terbayar dan sisa hutang memakai presisi site.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-bills/export?format=csv&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-bills",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "VERIFIED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "displayStatus",
+                  "value": "UNPAID",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "faktur",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "source",
+                  "value": "RECEIPT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "tag",
+                  "value": "{{tagId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "goodsReceipt",
+                  "value": "{{grId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "overdue",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "payable",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "bookedThisMonth",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "ea517793-06ae-4b9b-a231-898868f3ee06",
+          "name": "PRO-181 · Tagihan Vendor · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('Nama file attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Tagihan Vendor ke PDF, seluruh hasil filter lintas halaman. Nomor invoice vendor lengkap; hutang, terbayar dan sisa hutang memakai presisi site.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-bills/export?format=pdf&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-bills",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "pdf",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "VERIFIED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "displayStatus",
+                  "value": "UNPAID",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "faktur",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "source",
+                  "value": "RECEIPT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "tag",
+                  "value": "{{tagId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "goodsReceipt",
+                  "value": "{{grId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "overdue",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "payable",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "bookedThisMonth",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "90ac49cb-02b2-4ef5-b50d-1c4b1144753b",
+          "name": "PRO-181 · Pembayaran Pembelian (PR) · XLSX",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type XLSX', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));",
+                  "pm.test('Nama file attachment xlsx', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.xlsx'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature ZIP XLSX', () => pm.expect(pm.response.text().slice(0, 2)).to.eql('PK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Pembayaran Pembelian (PR) ke XLSX, seluruh hasil filter lintas halaman. Satu baris per PR dengan nomor/vendor/status/nominal setiap PV. Total dibayar hanya alokasi PV PAID; pengajuan ditolak/dibatalkan dipisahkan dari belum dibayar.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-payment-requests/export?format=xlsx&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-payment-requests",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "xlsx",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "PROCESSED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "ready",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "SETTLEMENT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "bill",
+                  "value": "{{billId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "5e58888d-d103-4e08-853e-7c2e1e6145b8",
+          "name": "PRO-181 · Pembayaran Pembelian (PR) · CSV",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type CSV', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('text/csv'));",
+                  "pm.test('Nama file attachment csv', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.csv'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('CSV memuat header dokumen', () => pm.expect(pm.response.text()).to.include('NOMOR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Pembayaran Pembelian (PR) ke CSV, seluruh hasil filter lintas halaman. Satu baris per PR dengan nomor/vendor/status/nominal setiap PV. Total dibayar hanya alokasi PV PAID; pengajuan ditolak/dibatalkan dipisahkan dari belum dibayar.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-payment-requests/export?format=csv&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-payment-requests",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "PROCESSED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "ready",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "SETTLEMENT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "bill",
+                  "value": "{{billId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "da3c2e51-91ba-4813-a613-bf46fe791548",
+          "name": "PRO-181 · Pembayaran Pembelian (PR) · PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200 untuk hasil tidak kosong', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type PDF', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/pdf'));",
+                  "pm.test('Nama file attachment pdf', () => { const value = pm.response.headers.get('Content-Disposition') || ''; pm.expect(value).to.include('attachment'); pm.expect(value).to.include('.pdf'); });",
+                  "pm.test('File berisi data', () => pm.expect(pm.response.text().length).to.be.greaterThan(0));",
+                  "pm.test('Signature PDF', () => pm.expect(pm.response.text().slice(0, 5)).to.eql('%PDF-'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Ekspor Pembayaran Pembelian (PR) ke PDF, seluruh hasil filter lintas halaman. Satu baris per PR dengan nomor/vendor/status/nominal setiap PV. Total dibayar hanya alokasi PV PAID; pengajuan ditolak/dibatalkan dipisahkan dari belum dibayar.\n\nAuth dan permission READ mengikuti daftar asal. Presisi uang dari site, tanggal ekspor aktual Asia/Jakarta. Hasil kosong: HTTP 400. Gunakan Send and Download untuk menyimpan file. Skrip mengharapkan data cocok tidak kosong; belum dieksekusi terhadap production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/purchase-payment-requests/export?format=pdf&sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "purchase-payment-requests",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "pdf",
+                  "description": "xlsx | csv | pdf",
+                  "disabled": false
+                },
+                {
+                  "key": "sortBy",
+                  "value": "transactionDate",
+                  "disabled": false
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-30",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "PROCESSED",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "ready",
+                  "value": "true",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "SETTLEMENT",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "purchaseOrder",
+                  "value": "{{poId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "bill",
+                  "value": "{{billId}}",
+                  "description": "Opsional; mengikuti filter daftar asal.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "3",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Diabaikan saat ekspor; tetap mengambil seluruh hasil.",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "f32b7409-0beb-4224-8204-ccf4cb57aef1",
+          "name": "PRO-181 · Penerimaan · Daftar per satuan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "const rows = Array.isArray(data.results) ? data.results : [data];",
+                  "pm.test('Kuantitas terpisah per satuan', () => rows.forEach(row => { pm.expect(row.quantitySummary).to.be.an('array'); ['orderedQuantityLabel','receivedQuantityLabel','rejectedQuantityLabel'].forEach(key => pm.expect(row[key]).to.be.a('string')); row.quantitySummary.forEach(group => { pm.expect(group.unit).to.be.a('string'); ['ordered','received','rejected'].forEach(key => pm.expect(group[key]).to.be.a('number')); }); }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Daftar/detail FPB-BAPP dengan quantitySummary dan label jumlah dipesan, diterima, ditolak per satuan. Detail membutuhkan grId yang valid dari site aktif. Assertion adalah kontrak tersimpan, belum dieksekusi ke production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/goods-receipts?sortBy=transactionDate&sortOrder=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "goods-receipts"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "id": "48526289-e8aa-4197-b983-3dd4f6884fb2",
+          "name": "PRO-181 · Penerimaan · Detail per satuan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "const rows = Array.isArray(data.results) ? data.results : [data];",
+                  "pm.test('Kuantitas terpisah per satuan', () => rows.forEach(row => { pm.expect(row.quantitySummary).to.be.an('array'); ['orderedQuantityLabel','receivedQuantityLabel','rejectedQuantityLabel'].forEach(key => pm.expect(row[key]).to.be.a('string')); row.quantitySummary.forEach(group => { pm.expect(group.unit).to.be.a('string'); ['ordered','received','rejected'].forEach(key => pm.expect(group[key]).to.be.a('number')); }); }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Daftar/detail FPB-BAPP dengan quantitySummary dan label jumlah dipesan, diterima, ditolak per satuan. Detail membutuhkan grId yang valid dari site aktif. Assertion adalah kontrak tersimpan, belum dieksekusi ke production.\n\n[Panduan integrasi](https://github.com/Indoland-Manajemen-Properti-Terpadu/jurnal-be/blob/main-backend/docs/PRO-181_PURCHASE_LIST_EXPORTS.md)",
+            "url": {
+              "raw": "{{base_url}}/v1/goods-receipts/{{grId}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "goods-receipts",
+                "{{grId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

@@ -159,3 +159,8 @@ module.exports = {
     body: Joi.object().keys({ target: Joi.string().valid('request', 'iom', 'quote', 'negotiation'), quoteId: id }),
   },
 };
+
+/** Export accepts exactly the list filters; pagination is ignored by the export service. */
+module.exports.exportList = {
+  query: module.exports.getPurchaseRequests.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};

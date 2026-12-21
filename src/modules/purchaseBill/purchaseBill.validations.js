@@ -361,3 +361,8 @@ module.exports.cancelExpense = {
   body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(1000).required() }),
 };
 module.exports.uploadExpenseAttachments = expenseParam;
+
+/** Export accepts exactly the list filters; pagination is ignored by the export service. */
+module.exports.exportList = {
+  query: module.exports.getPurchaseBills.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};

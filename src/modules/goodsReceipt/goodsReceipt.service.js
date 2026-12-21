@@ -51,6 +51,8 @@ const stockService = require('../stock/stock.service');
 const { STOCK_SOURCE } = require('../stock/stock.constant');
 const { paymentStagesForLines } = require('../purchase/paymentStage');
 
+const { receiptQuantityFields } = require('./goodsReceipt.quantities');
+
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber'];
 // quantities may have decimals; compare them with a tolerance
 const QTY_PRECISION = 4;
@@ -80,7 +82,8 @@ const linksOf = async (receipts, site) => {
       .lean(),
     PurchaseOrder.find({ _id: { $in: orderIds }, site })
       .setOptions({ autopopulate: false })
-      .select('transactionNumber termSnapshot.periodUnit items._id items.schedule')
+      .select('transactionNumber termSnapshot.periodUnit items._id items.schedule items.quantity items.unit')
+      .populate('items.unit')
       .lean(),
   ]);
   const scheduleOrdersById = new Map(scheduleOrders.map((order) => [String(order._id), order]));
@@ -89,6 +92,12 @@ const linksOf = async (receipts, site) => {
       String(r._id),
       {
         purchaseOrderRef: pick(orders, r.purchaseOrder),
+        ...receiptQuantityFields(
+          r.items,
+          Object.fromEntries(
+            (scheduleOrdersById.get(String(idOf(r.purchaseOrder)))?.items || []).map((item) => [String(item._id), item])
+          )
+        ),
         paymentStages: paymentStagesForLines(
           (r.items || []).map((item) => ({ ...(item.toJSON ? item.toJSON() : item), purchaseOrder: r.purchaseOrder })),
           scheduleOrdersById
@@ -629,7 +638,7 @@ const hasBillableQuantity = {
 };
 
 /** List receipts. A billable receipt still has quantity available after draft reservations. */
-const getGoodsReceipts = async (site, query = {}) => {
+const getGoodsReceipts = async (site, query = {}, options = {}) => {
   const siteId = new mongoose.Types.ObjectId(site);
   const filter = { site: siteId, deleted: false };
   const statuses = [].concat(query.status || []).flatMap((raw) => {
@@ -669,7 +678,7 @@ const getGoodsReceipts = async (site, query = {}) => {
     ...displayStages,
     {
       $facet: {
-        rows: [listFilter, { $skip: (page - 1) * limit }, { $limit: limit }],
+        rows: [listFilter, ...(options.all ? [] : [{ $skip: (page - 1) * limit }, { $limit: limit }])],
         totals: [listFilter, { $count: 'count' }],
         summary: listSummaryStages(metrics),
       },

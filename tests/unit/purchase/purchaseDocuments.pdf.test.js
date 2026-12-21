@@ -108,8 +108,9 @@ describe('receipt PDF', () => {
     expect(html).toContain('FORMULIR PENERIMAAN BARANG');
     expect(html).toContain('No. surat jalan');
     expect(html).toContain('102 pcs');
-    expect(html).toContain('Total diterima');
-    expect(html).toContain('>110<');
+    expect(html).toContain('Total (pcs)');
+    expect(html).toContain('Total (rim)');
+    expect(html).not.toContain('>110<');
     expect(html).toContain('2 baris barang');
     expect(html).toContain('Ongkir ditagih terpisah');
     expect(html).not.toContain('Diserahkan vendor');
