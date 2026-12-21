@@ -61,6 +61,7 @@ const { JournalTransaction } = require('../journal/journal.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { assertDifferentUser } = require('../approval/approval.engine');
 const common = require('../purchase/purchase.common');
+const { queryList } = require('../purchase/purchase.listQuery');
 const { countWhen, summarizePurchaseList } = require('../purchase/purchase.listSummary');
 const { getDecimalPrecision } = require('../setting/setting.service');
 const { refsOf, pick } = require('../purchase/purchase.refs');
@@ -1434,7 +1435,7 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
 };
 
 /** List bills. `overdue` lists unpaid bills past their due date; `payable` the ones that can still be paid. */
-const getPurchaseBills = async (site, query = {}) => {
+const getPurchaseBills = async (site, query = {}, options = {}) => {
   const scope = { site };
   if (query.type && query.type !== 'all') {
     scope.type = query.type;
@@ -1501,13 +1502,13 @@ const getPurchaseBills = async (site, query = {}) => {
   const open = { $and: [{ $in: ['$status', BILL_PAYABLE_STATUSES] }, { $gt: ['$remainingAmount', 0] }] };
   const overdue = { $and: [open, { $eq: [{ $type: '$dueDate' }, 'date'] }, { $lt: ['$dueDate', today] }] };
   const [result, summary, precision] = await Promise.all([
-    PurchaseBill.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
+    queryList(PurchaseBill, filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }, options.all),
     summarizePurchaseList(PurchaseBill, filter, {
       unpaid: countWhen(open),
       overdue: countWhen(overdue),
       remainingPayable: { $sum: { $cond: [open, '$remainingAmount', 0] } },
     }),
-    getDecimalPrecision(site),
+    options.precision === undefined ? getDecimalPrecision(site) : options.precision,
   ]);
   const links = await linksOf(result.results, site);
   result.results = result.results.map((doc) => ({ ...baseView(doc, now), ...links.get(String(doc._id)) }));

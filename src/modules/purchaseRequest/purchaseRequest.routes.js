@@ -39,6 +39,8 @@ router
   .post(...create, validate(validation.createPurchaseRequest), controller.createPurchaseRequest)
   .get(...read, validate(validation.getPurchaseRequests), controller.getPurchaseRequests);
 
+router.get('/export', ...read, validate(validation.exportList), controller.exportList);
+
 router.get('/:requestId/print', ...read, validate(validation.getPurchaseRequest), controller.printPurchaseRequest);
 router.get(
   '/:requestId/procurement/print',
