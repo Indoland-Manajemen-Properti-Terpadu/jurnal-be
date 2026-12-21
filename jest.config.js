@@ -1,5 +1,6 @@
 module.exports = {
   testEnvironment: 'node',
+  setupFiles: ['<rootDir>/tests/setupNodeGlobals.js'],
   testEnvironmentOptions: {
     NODE_ENV: 'test',
   },

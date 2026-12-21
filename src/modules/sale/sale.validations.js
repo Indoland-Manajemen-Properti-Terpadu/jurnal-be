@@ -33,6 +33,10 @@ module.exports.createSale = {
   body: Joi.object()
     .keys({
       externalId: Joi.string().trim().allow('', null),
+      lateFeeRecognitionMode: Joi.string().valid('ACCRUAL', 'ON_PAYMENT').when('$isApiToken', {
+        is: true,
+        otherwise: Joi.forbidden(),
+      }),
       // the confirmed sale order this invoice is made from (it becomes "Selesai")
       saleOrder: Joi.string().custom(objectId).allow('', null),
       customer: Joi.string().required(),
@@ -166,6 +170,7 @@ module.exports.syncLateFee = {
 module.exports.syncSaleAdjustment = {
   params: Joi.object().keys({ externalId: Joi.string().required() }),
   body: Joi.object().keys({
+    idempotencyKey: Joi.string().trim().max(200),
     type: Joi.string().valid(SALE_ADJUSTMENT_TYPE.INCREASE, SALE_ADJUSTMENT_TYPE.DECREASE).required(),
     amount: Joi.number().positive().required(),
     reason: Joi.string().trim().allow('', null),
