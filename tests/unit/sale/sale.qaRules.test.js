@@ -21,14 +21,17 @@ jest.mock('mongoose', () => ({
 
 const mockChain = (result) => {
   const chain = {};
-  ['setOptions', 'populate', 'select', 'lean', 'sort'].forEach((m) => {
+  ['setOptions', 'populate', 'select', 'lean', 'sort', 'skip', 'limit'].forEach((m) => {
     chain[m] = jest.fn(() => chain);
   });
   chain.then = (resolve, reject) => Promise.resolve(result).then(resolve, reject);
   return chain;
 };
 
-jest.mock('../../../src/modules/sale/sale.model', () => ({ Sale: { findOne: jest.fn(), countDocuments: jest.fn() } }));
+jest.mock('../../../src/modules/sale/sale.model', () => ({
+  Sale: { find: jest.fn(), findOne: jest.fn(), countDocuments: jest.fn() },
+}));
+jest.mock('../../../src/modules/salePayment/salePayment.model', () => ({ SalePayment: { aggregate: jest.fn() } }));
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: { find: jest.fn() } }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: { findById: jest.fn() } }));
 jest.mock('../../../src/modules/product/product.model', () => ({ Product: {} }));
@@ -49,10 +52,11 @@ jest.mock('../../../src/config/config', () => ({}));
 jest.mock('../../../src/config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 
 const { Sale } = require('../../../src/modules/sale/sale.model');
+const { SalePayment } = require('../../../src/modules/salePayment/salePayment.model');
 const { Tax } = require('../../../src/modules/tax/tax.model');
 const settingService = require('../../../src/modules/setting/setting.service');
 const journalService = require('../../../src/modules/journal/journal.service');
-const { sendSale, getStatusCounts, trySendInvoiceEmail } = require('../../../src/modules/sale/sale.service');
+const { sendSale, getSales, getStatusCounts, trySendInvoiceEmail } = require('../../../src/modules/sale/sale.service');
 const { describeEmailError } = require('../../../src/modules/sale/sale.email');
 
 // queued findOne results must not leak into the next test
@@ -157,6 +161,89 @@ describe('getStatusCounts', () => {
     expect(counts.all).toBe(2769);
     expect(counts.PARTIAL_PAID).toBe(7);
     expect(counts.RETURNED).toBe(7);
+  });
+});
+
+describe('sales list payment date (PRO-178)', () => {
+  const paymentDate = new Date('2026-12-18T03:00:00.000Z');
+  const saleRow = (id, fields = {}) => ({
+    _id: { toString: () => id },
+    toJSON: () => ({ id, transactionNumber: `INV-${id}`, ...fields }),
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Sale.countDocuments.mockResolvedValue(4);
+    SalePayment.aggregate.mockResolvedValue([]);
+  });
+
+  test('returns paymentDate for paid and partially paid invoices, preserving the sale response fields', async () => {
+    const paid = { status: 'PAID', externalId: 'proapps-123', displayStatus: { code: 'PAID', label: 'Lunas' } };
+    const partial = { status: 'PARTIAL_PAID', isPartiallyPaid: true };
+    Sale.find.mockReturnValue(
+      mockChain([
+        saleRow('paid', paid),
+        saleRow('partial', partial),
+        saleRow('unpaid', { status: 'SENT' }),
+        saleRow('credit-only', { status: 'PAID' }),
+      ])
+    );
+    SalePayment.aggregate.mockResolvedValue([
+      { _id: { toString: () => 'partial' }, paymentDate },
+      { _id: { toString: () => 'paid' }, paymentDate },
+    ]);
+
+    const result = await getSales('site1');
+
+    expect(result.data).toEqual([
+      { id: 'paid', transactionNumber: 'INV-paid', ...paid, paymentDate },
+      { id: 'partial', transactionNumber: 'INV-partial', ...partial, paymentDate },
+      { id: 'unpaid', transactionNumber: 'INV-unpaid', status: 'SENT', paymentDate: null },
+      { id: 'credit-only', transactionNumber: 'INV-credit-only', status: 'PAID', paymentDate: null },
+    ]);
+    expect(JSON.parse(JSON.stringify(result)).data[0].paymentDate).toBe('2026-12-18T03:00:00.000Z');
+  });
+
+  test('loads the latest non-deleted payment date once for only this site and page', async () => {
+    const rows = [saleRow('sale11'), saleRow('sale12')];
+    const query = mockChain(rows);
+    Sale.find.mockReturnValue(query);
+    Sale.countDocuments.mockResolvedValue(25);
+
+    const result = await getSales('site1', { customer: 'customer1', page: 2, limit: 10 });
+
+    expect(query.skip).toHaveBeenCalledWith(10);
+    expect(query.limit).toHaveBeenCalledWith(10);
+    expect(SalePayment.aggregate).toHaveBeenCalledTimes(1);
+    const [match, group] = SalePayment.aggregate.mock.calls[0][0];
+    const { site } = Sale.find.mock.calls[0][0];
+    expect(match.$match).toEqual({ site, sale: { $in: rows.map((sale) => sale._id) }, deleted: false });
+    expect(match.$match.site).toBe(site);
+    expect(group.$group).toEqual({ _id: '$sale', paymentDate: { $max: '$paymentDate' } });
+    expect(result.pagination).toEqual({ total: 25, page: 2, limit: 10, totalPages: 3 });
+  });
+
+  test('reads dates again after cancellations, falling back to the remaining payment or null', async () => {
+    Sale.find.mockReturnValue(mockChain([saleRow('paid', { status: 'PAID' })]));
+    const earlierDate = new Date('2026-12-15T03:00:00.000Z');
+    SalePayment.aggregate
+      .mockResolvedValueOnce([{ _id: 'paid', paymentDate }])
+      .mockResolvedValueOnce([{ _id: 'paid', paymentDate: earlierDate }])
+      .mockResolvedValueOnce([]);
+
+    expect((await getSales('site1')).data[0].paymentDate).toEqual(paymentDate);
+    expect((await getSales('site1')).data[0].paymentDate).toEqual(earlierDate);
+    expect((await getSales('site1')).data[0].paymentDate).toBeNull();
+  });
+
+  test('does not query payments for an empty page', async () => {
+    Sale.find.mockReturnValue(mockChain([]));
+    Sale.countDocuments.mockResolvedValue(0);
+
+    const result = await getSales('site1');
+
+    expect(result.data).toEqual([]);
+    expect(SalePayment.aggregate).not.toHaveBeenCalled();
   });
 });
 
