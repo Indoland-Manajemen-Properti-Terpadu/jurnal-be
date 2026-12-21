@@ -10,7 +10,7 @@ const validate = (schema) => async (req, res, next) => {
   try {
     const value = await Joi.compile(validSchema)
       .prefs({ errors: { label: 'key' }, abortEarly: false })
-      .validateAsync(object);
+      .validateAsync(object, { context: { isApiToken: req.user?.isApiToken === true } });
 
     Object.assign(req, value);
     return next();
