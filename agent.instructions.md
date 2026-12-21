@@ -236,15 +236,15 @@ schema.pre('findOne', function () {
 Template import account memiliki kolom:
 | No | Nama Kolom      | Tipe   | Keterangan                            |
 |----|-----------------|--------|---------------------------------------|
-| 1  | accountNumber   | String | Nomor akun (wajib, unik)              |
-| 2  | name            | String | Nama akun (wajib)                     |
-| 3  | categoryID      | String | ID kategori (wajib, harus ada di DB)  |
+| 1  | category        | String | Pilihan awalan nomor + nama kategori, contoh `1-XXXX Kas & Bank` (wajib) |
+| 2  | accountNumber   | String | Nomor akun (wajib, unik)              |
+| 3  | name            | String | Nama akun (wajib)                     |
 | 4  | isContra        | String | Ya/Tidak (default Tidak)              |
-| 5  | defaultTax      | String | Nama/kode pajak dari setting Tax      |
+| 5  | defaultTax      | String | Pilihan nama pajak dari Settings > Tax pada site aktif (opsional) |
 | 6  | desc            | String | Keterangan                            |
 | 7  | headAccountNumber | String | Nomor akun induk (opsional, akun di DB atau baris lain di file) |
 
-Import memakai `createAccount` yang sama dengan form create (satu transaksi). Saldo awal tidak diimpor, gunakan menu Saldo Awal. Export memakai kolom yang sama di depan, ditambah info (saldo normal, tipe akun, saldo).
+Import memakai `createAccount` yang sama dengan form create (satu transaksi). Category dan Default Tax memakai dropdown dengan validasi Excel serta validasi ulang saat import. Label Category dibuat oleh `categoryImportLabel`; sumber dropdown berada di kolom tersembunyi pada guide, tanpa sheet Category Reference. Saldo awal tidak diimpor, gunakan menu Saldo Awal. Template lama tetap diterima dengan nama kategori tanpa awalan atau kode pada kolom Category ID (termasuk export); kolom dibaca berdasarkan nama header, bukan posisi. Export mempertahankan kolom lama di depan, ditambah info (saldo normal, tipe akun, saldo).
 
 ## 13. Permission (RBAC)
 

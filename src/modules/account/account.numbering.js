@@ -29,6 +29,12 @@ const CATEGORY_NUMBER_PREFIX = {
  */
 const expectedNumberPrefix = (categoryID) => CATEGORY_NUMBER_PREFIX[categoryID] || null;
 
+/** Build a category dropdown label with its account-number prefix. */
+const categoryImportLabel = (category) => {
+  const prefix = expectedNumberPrefix(category.categoryID);
+  return prefix ? `${prefix}-XXXX ${category.name}` : category.name;
+};
+
 /**
  * @param {string} accountNumber
  * @param {{categoryID: string, name?: string}} category
@@ -46,9 +52,14 @@ const accountNumberCategoryError = (accountNumber, category) => {
 
 // Import columns, found by header name (not by position). The first name of each list is the template header.
 const IMPORT_COLUMNS = [
+  {
+    // Keep the legacy key for the import preview API; the current template accepts category names.
+    key: 'categoryID',
+    required: true,
+    names: ['Category', 'Kategori', 'Category ID', 'Kategori ID', 'ID Kategori', 'Kode Kategori'],
+  },
   { key: 'accountNumber', required: true, names: ['Account Number', 'Nomor Akun', 'Kode Akun', 'No Akun'] },
   { key: 'name', required: true, names: ['Account Name', 'Nama Akun'] },
-  { key: 'categoryID', required: true, names: ['Category ID', 'Kategori ID', 'ID Kategori', 'Kode Kategori'] },
   { key: 'isContraText', names: ['Is Contra', 'Kontra', 'Akun Kontra'] },
   { key: 'defaultTaxText', names: ['Default Tax', 'Pajak Default'] },
   { key: 'desc', names: ['Description', 'Deskripsi', 'Keterangan'] },
@@ -70,7 +81,7 @@ IMPORT_COLUMNS.forEach((column) => column.names.forEach((name) => HEADER_TO_KEY.
  * Map the header row of an import file to column indexes. Unknown columns (such as the information columns of an
  * export) are ignored.
  * @param {Array} headerRow first row of the sheet
- * @returns {{columns: Object<string, number>, error: string|null}}
+ * @returns {{columns: Object<string, number>, categoryByName: boolean, error: string|null}}
  */
 const resolveImportColumns = (headerRow) => {
   const columns = {};
@@ -93,7 +104,8 @@ const resolveImportColumns = (headerRow) => {
   } else if (duplicated.length > 0) {
     error = `Header file tidak sesuai template. Kolom ganda: ${duplicated.join(', ')}`;
   }
-  return { columns, error };
+  const categoryByName = ['category', 'kategori'].includes(normalizeHeader((headerRow || [])[columns.categoryID]));
+  return { columns, categoryByName, error };
 };
 
 /**
@@ -116,6 +128,7 @@ module.exports = {
   CATEGORY_NUMBER_PREFIX,
   IMPORT_COLUMNS,
   expectedNumberPrefix,
+  categoryImportLabel,
   accountNumberCategoryError,
   normalizeHeader,
   resolveImportColumns,

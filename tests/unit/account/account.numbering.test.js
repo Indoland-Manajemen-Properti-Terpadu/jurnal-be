@@ -1,12 +1,25 @@
 const {
   CATEGORY_NUMBER_PREFIX,
   accountNumberCategoryError,
+  categoryImportLabel,
   resolveImportColumns,
   cellOf,
 } = require('../../../src/modules/account/account.numbering');
 const accountList = require('../../../src/models/migrations/account_migrations_data.json');
 
 const BOP = { categoryID: 'BOP', name: 'Beban' };
+
+describe('categoryImportLabel', () => {
+  test.each([
+    ['KB', 'Kas & Bank', '1-XXXX Kas & Bank'],
+    ['AT', 'Aktiva Tetap', '1-XXXX Aktiva Tetap'],
+    ['AP', 'Akun Hutang', '2-XXXX Akun Hutang'],
+    ['EKU', 'Ekuitas', '3-XXXX Ekuitas'],
+    ['BOP', 'Beban', '6-XXXX Beban'],
+  ])('shows the account-number prefix for %s', (categoryID, name, label) => {
+    expect(categoryImportLabel({ categoryID, name })).toBe(label);
+  });
+});
 
 describe('accountNumberCategoryError', () => {
   test('rejects a number whose first digit is not the class of the category', () => {
@@ -36,9 +49,9 @@ describe('accountNumberCategoryError', () => {
 
 describe('resolveImportColumns', () => {
   const TEMPLATE = [
+    'Category',
     'Account Number',
     'Account Name',
-    'Category ID',
     'Is Contra (Ya/Tidak)',
     'Default Tax (nama/kode pajak)',
     'Description',
@@ -49,9 +62,9 @@ describe('resolveImportColumns', () => {
     const { columns, error } = resolveImportColumns(TEMPLATE);
     expect(error).toBeNull();
     expect(columns).toEqual({
-      accountNumber: 0,
-      name: 1,
-      categoryID: 2,
+      categoryID: 0,
+      accountNumber: 1,
+      name: 2,
       isContraText: 3,
       defaultTaxText: 4,
       desc: 5,
@@ -73,7 +86,7 @@ describe('resolveImportColumns', () => {
 
   test('rejects a file without the required columns', () => {
     const { error } = resolveImportColumns(['Kode', 'Nama', 'Saldo Awal']);
-    expect(error).toMatch(/Account Number, Account Name, Category ID/);
+    expect(error).toMatch(/Category, Account Number, Account Name/);
     expect(resolveImportColumns(undefined).error).not.toBeNull();
   });
 
@@ -85,5 +98,13 @@ describe('resolveImportColumns', () => {
   test('accepts the export header (template columns followed by information columns)', () => {
     const { error } = resolveImportColumns([...TEMPLATE, 'Category Name', 'Account Type', 'Balance']);
     expect(error).toBeNull();
+  });
+
+  test('distinguishes category names in new headers from codes in legacy headers', () => {
+    expect(resolveImportColumns(TEMPLATE).categoryByName).toBe(true);
+    expect(resolveImportColumns(['Nama Akun', 'Kategori *', 'Nomor Akun']).categoryByName).toBe(true);
+    const legacy = resolveImportColumns(['Account Number', 'Account Name', 'Category ID']);
+    expect(legacy.error).toBeNull();
+    expect(legacy.categoryByName).toBe(false);
   });
 });
