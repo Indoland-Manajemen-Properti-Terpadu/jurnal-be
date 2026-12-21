@@ -1,7 +1,6 @@
 const httpStatus = require('http-status');
 const ApiError = require('../../utils/ApiError');
-const menuAccess = require('../../middlewares/menuAccess');
-const { MENU, ACCESS_METHOD } = require('../../constant/roles');
+const { canReadPrices } = require('./purchase.access');
 const settingService = require('../setting/setting.service');
 const companyProfileService = require('../companyProfile/companyProfile.service');
 const requestService = require('../purchaseRequest/purchaseRequest.service');
@@ -12,23 +11,6 @@ const paymentService = require('../purchasePayment/paymentRequest.service');
 const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
 const { buildPurchaseList, idOf } = require('./purchase.list.calc');
 const builders = require('./purchase.list.export');
-
-/** Warehouse-only access to orders does not confer access to their prices or vendor debt. */
-const canReadPrices = (actor) =>
-  menuAccess.can(actor, MENU.PURCHASE, ACCESS_METHOD.CREATE) ||
-  menuAccess.can(actor, MENU.PURCHASE, ACCESS_METHOD.UPDATE) ||
-  menuAccess.can(
-    actor,
-    [
-      MENU.PURCHASE_APPROVAL_PROC,
-      MENU.PURCHASE_APPROVAL_REORDER,
-      MENU.PURCHASE_APPROVAL_PRICE,
-      MENU.PURCHASE_PAYMENT_REQUEST,
-      MENU.PURCHASE_PAYMENT,
-      MENU.PURCHASE_REPORT,
-    ],
-    ACCESS_METHOD.READ
-  );
 
 /** Load vouchers once, including each PR allocation and the vendor, without expanding unrelated documents. */
 const vouchersFor = async (requests, site) => {

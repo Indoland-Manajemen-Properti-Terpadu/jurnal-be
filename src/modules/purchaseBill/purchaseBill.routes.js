@@ -110,6 +110,8 @@ router.get(
   controller.exportPayablesBySupplier
 );
 
+router.get('/:billId/export', ...read, validate(validation.exportDocument), controller.exportDocument);
+
 router.get('/:billId/print', ...read, validate(validation.getPurchaseBill), controller.printPurchaseBill);
 router.patch('/:billId/tags', ...update, validate(validation.updatePurchaseBillTags), controller.updatePurchaseBillTags);
 router

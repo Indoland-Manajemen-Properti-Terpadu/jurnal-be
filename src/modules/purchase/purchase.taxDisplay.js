@@ -1,5 +1,5 @@
 /** Summarize the tax components saved on purchase lines for print documents. */
-const taxRowsOf = (items, money) => {
+const taxRowsOf = (items, money, { raw = false } = {}) => {
   const rows = new Map();
   (items || []).forEach((item) => {
     const named = [...(item.taxes || []), item.tax].filter(Boolean);
@@ -23,10 +23,10 @@ const taxRowsOf = (items, money) => {
       rows.set(key, old);
     });
   });
-  return [...rows.values()].map(({ label, ratio, numerator, denominator, dpp, amount }) => [
-    ratio === 1 ? label : `${label} (DPP ${numerator}/${denominator}: ${money(dpp)})`,
-    amount < 0 ? `-${money(-amount)}` : money(amount),
-  ]);
+  return [...rows.values()].map(({ label, ratio, numerator, denominator, dpp, amount }) => {
+    const formatted = amount < 0 ? `-${money(-amount)}` : money(amount);
+    return [ratio === 1 ? label : `${label} (DPP ${numerator}/${denominator}: ${money(dpp)})`, raw ? amount : formatted];
+  });
 };
 
 module.exports = { taxRowsOf };

@@ -366,3 +366,8 @@ module.exports.uploadExpenseAttachments = expenseParam;
 module.exports.exportList = {
   query: module.exports.getPurchaseBills.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
+
+module.exports.exportDocument = {
+  ...module.exports.getPurchaseBill,
+  query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};
