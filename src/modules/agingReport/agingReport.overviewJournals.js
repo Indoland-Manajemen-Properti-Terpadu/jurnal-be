@@ -10,6 +10,7 @@ const overviewJournalPlan = ({
   end,
   excludedDetailIds,
   detailCollection,
+  objectId = (value) => value,
 }) => {
   const settlementIds = [
     ...payments.map((row) => row.journalTransaction),
@@ -19,10 +20,19 @@ const overviewJournalPlan = ({
       ...(row.applications || []).map((item) => item.journalTransaction),
     ]),
   ].filter(Boolean);
+  const owners = new Map();
+  documents.forEach((doc) =>
+    [doc.journalTransaction, ...(doc.items || []).map((item) => item.journalTransaction)].filter(Boolean).forEach((id) => {
+      if (!owners.has(idOf(id))) owners.set(idOf(id), doc._id);
+    })
+  );
+  const baseIds = [...owners.keys()].map(objectId);
+  const ownerIds = [...owners.values()];
+  const documentIds = documents.map((doc) => doc._id);
+  const sourced = { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: documentIds } };
   const compactMatch = {
     site,
-    sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] },
-    sourceId: { $in: documents.map((doc) => doc._id) },
+    $or: [sourced, { _id: { $in: baseIds } }],
     _id: { $nin: settlementIds },
     reversedBy: null,
     reverses: null,
@@ -31,7 +41,19 @@ const overviewJournalPlan = ({
   const pipeline = [
     { $match: compactMatch },
     { $limit: 100001 },
-    { $group: { _id: '$sourceId', detailArrays: { $push: '$transactionDetail' }, journalCount: { $sum: 1 } } },
+    {
+      $group: {
+        _id: {
+          $cond: [
+            { $and: [{ $in: ['$sourceType', ['SALE', 'SALE_ADJUSTMENT']] }, { $in: ['$sourceId', documentIds] }] },
+            '$sourceId',
+            { $arrayElemAt: [ownerIds, { $indexOfArray: [baseIds, '$_id'] }] },
+          ],
+        },
+        detailArrays: { $push: '$transactionDetail' },
+        journalCount: { $sum: 1 },
+      },
+    },
     {
       $project: {
         journalCount: 1,

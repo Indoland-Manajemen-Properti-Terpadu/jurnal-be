@@ -179,6 +179,7 @@ const getSnapshot = async (site, kind, options = {}) => {
           end: bounds.end,
           excludedDetailIds: superseded.detailIds,
           detailCollection: JournalTransactionDetail.collection.collectionName,
+          objectId: (id) => new mongoose.Types.ObjectId(id),
         })
       : null;
   const [journals, compactGroups] = await Promise.all([
