@@ -123,6 +123,7 @@ const getSaleOverview = async (site, asOf = new Date()) => {
       asOf: moment(asOf).tz('Asia/Jakarta').format('YYYY-MM-DD'),
       projections: agingSnapshotProjections,
       profile: true,
+      invoiceJournalsOnly: true,
     }),
   ]);
   const customerNames = Object.fromEntries(
