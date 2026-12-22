@@ -19,6 +19,7 @@ beforeEach(() => jest.clearAllMocks());
 const accountQuery = (accounts) => ({
   setOptions: jest.fn().mockReturnThis(),
   populate: jest.fn().mockReturnThis(),
+  session: jest.fn().mockReturnThis(),
   lean: jest.fn().mockResolvedValue(accounts),
 });
 
@@ -39,6 +40,10 @@ test('update clears fee reference when admin fee becomes zero', async () => {
 });
 
 test('explicit null is preserved on create without injecting AR mapping', async () => {
+  PaymentMethod.findOne.mockReturnValue({
+    collation: jest.fn().mockReturnThis(),
+    session: jest.fn().mockResolvedValue(null),
+  });
   await service.createPaymentMethod({ site: 'demo', defaultAccount: null });
   expect(PaymentMethod.create).toHaveBeenCalledWith({ site: 'demo', defaultAccount: null, feeAccount: null });
   expect(Account.find).not.toHaveBeenCalled();

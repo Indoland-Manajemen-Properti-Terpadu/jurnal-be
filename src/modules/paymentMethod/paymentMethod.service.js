@@ -2,18 +2,20 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { PaymentMethod } = require('./paymentMethod.model');
 const { Account } = require('../account/account.model');
+const { assertUniqueName } = require('../settingsImport/settingsImport.unique');
 const ApiError = require('../../utils/ApiError');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const { normalizePaymentAccounts, paymentAccountErrors } = require('./paymentMethod.accounts');
 
 /** Validate the supplied payment account references against the site's chart of accounts. */
-const assertPaymentAccounts = async (payload, site, method = payload) => {
+const assertPaymentAccounts = async (payload, site, method = payload, session = null) => {
   const ids = [payload.defaultAccount, payload.feeAccount].filter(Boolean);
   if (!ids.length) return;
-  await assertPostableAccounts(ids);
+  await assertPostableAccounts(ids, { session });
   const accounts = await Account.find({ _id: { $in: ids }, site, deleted: false })
     .setOptions({ autopopulate: false })
     .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .session(session)
     .lean();
   const errors = paymentAccountErrors(payload, accounts, site, method);
   if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('; '));
@@ -33,10 +35,11 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @param {Object} payload
  * @returns {Promise<PaymentMethod>}
  */
-const createPaymentMethod = async (payload) => {
+const createPaymentMethod = async (payload, session = null) => {
+  await assertUniqueName(PaymentMethod, payload.site, payload.name, session);
   const normalized = normalizePaymentAccounts(payload);
-  await assertPaymentAccounts(normalized, payload.site);
-  const pm = await PaymentMethod.create(normalized);
+  await assertPaymentAccounts(normalized, payload.site, normalized, session);
+  const pm = session ? (await PaymentMethod.create([normalized], { session }))[0] : await PaymentMethod.create(normalized);
   return pm;
 };
 

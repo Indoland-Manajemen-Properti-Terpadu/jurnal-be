@@ -10,6 +10,10 @@ const settingValidation = require('./setting.validations');
 const resetController = require('../transactionReset/transactionReset.controller');
 const resetValidation = require('../transactionReset/transactionReset.validations');
 
+const { upload } = require('../../utils/multer');
+const importController = require('../settingsImport/settingsImport.controller')('NUMBER_FORMAT');
+const importValidation = require('../productImport/productImport.validations');
+
 const router = express.Router();
 
 router.delete(
@@ -27,6 +31,26 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   update: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
   delete: [auth(), menuAccess(MENU.SETTING, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
+
+router.route('/number-formats/import/template').get(accessMiddleware(importController.template).read);
+router
+  .route('/number-formats/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      importValidation.validateUpload(importValidation.preview),
+      importController.preview
+    ).create
+  );
+router
+  .route('/number-formats/commit/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      importValidation.validateUpload(importValidation.commit),
+      importController.commit
+    ).create
+  );
 
 // Number Format routes
 router

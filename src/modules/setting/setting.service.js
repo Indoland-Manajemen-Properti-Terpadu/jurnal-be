@@ -30,8 +30,15 @@ const toObjectId = (value, fieldName = 'id') => {
  * @param {Object} payload
  * @returns {Promise<NumberFormat>}
  */
-const createNumberFormat = async (payload) => {
-  const nf = await NumberFormat.create(payload);
+const createNumberFormat = async (payload, session = null) => {
+  const existing = await NumberFormat.findOne({
+    site: payload.site,
+    deleted: { $ne: true },
+    $or: [{ type: payload.type }, { prefix: payload.prefix, suffix: payload.suffix || '' }],
+  }).session(session);
+  if (existing) throw new ApiError(409, 'Jenis dokumen atau kombinasi prefix dan suffix sudah dipakai.');
+  const values = { ...payload, currentNumber: payload.startNumber || 1 };
+  const nf = session ? (await NumberFormat.create([values], { session }))[0] : await NumberFormat.create(values);
   return nf;
 };
 
