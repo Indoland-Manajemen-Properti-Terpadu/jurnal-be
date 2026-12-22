@@ -10,6 +10,12 @@ const { SalePayment } = require('./salePayment.model');
 const { Sale } = require('../sale/sale.model');
 const salePaymentController = require('./salePayment.controller');
 const salePaymentValidation = require('./salePayment.validations');
+const paymentLedger = require('./salePayment.ledger');
+const { exportList } = require('../sale/saleList.export.controller');
+
+const salePaymentService = require('./salePayment.service');
+const saleService = require('../sale/sale.service');
+const { exportDocument } = require('../sale/saleDocument.export.controller');
 
 const router = express.Router();
 
@@ -18,6 +24,14 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   read: [auth(), menuAccess(MENU.SALES, ACCESS_METHOD.READ), ...additionalMiddlewares],
   delete: [auth(), menuAccess(MENU.SALES, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
+
+router.get(
+  '/export/:format',
+  ...accessMiddleware(
+    validate(salePaymentValidation.getSalePayments),
+    exportList('payments', paymentLedger.getPaymentLedger)
+  ).read
+);
 
 // Pre-fetch middleware to set req.journalDate before period lock check on DELETE
 const prefetchPaymentDate = async (req, _, next) => {
@@ -101,6 +115,9 @@ router
 
 // before `/:paymentId`, or "summary" would be read as a payment id
 router.route('/summary').get(accessMiddleware(salePaymentController.getSalePaymentSummary).read);
+router
+  .route('/ledger')
+  .get(accessMiddleware(validate(salePaymentValidation.getSalePayments), salePaymentController.getPaymentLedger).read);
 
 router
   .route('/by-sale/:saleId')
@@ -137,5 +154,20 @@ router
 router
   .route('/:paymentId/receipt')
   .get(accessMiddleware(validate(salePaymentValidation.printReceipt), salePaymentController.printReceipt).read);
+
+router.get(
+  '/:paymentId/export/:format',
+  ...accessMiddleware(
+    exportDocument(
+      'payment',
+      async (id, req) => {
+        const payment = await salePaymentService.getSalePaymentById(id, req.site.id);
+        const sale = await saleService.getSaleById(payment.sale._id || payment.sale, req.site.id);
+        return { ...payment.toJSON(), sale: sale.toJSON() };
+      },
+      'paymentId'
+    )
+  ).read
+);
 
 module.exports = router;

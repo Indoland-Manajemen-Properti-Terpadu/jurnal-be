@@ -8,8 +8,20 @@ const { upload } = require('../../utils/multer');
 const saleController = require('./sale.controller');
 const saleValidation = require('./sale.validations');
 const saleReceivables = require('./sale.receivables.controller');
+const saleService = require('./sale.service');
+const { exportList } = require('./saleList.export.controller');
+
+const { exportDocument } = require('./saleDocument.export.controller');
 
 const router = express.Router();
+
+router.get(
+  '/export/:format',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+  validate(saleValidation.getSales),
+  exportList('invoices', saleService.getSales)
+);
 
 router
   .route('/')
@@ -296,6 +308,19 @@ router
     validate(saleValidation.printSalePdf),
     saleController.printSalePdf
   );
+router.get(
+  '/:saleId/export/:format',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+  exportDocument(
+    'invoice',
+    async (id, req) => {
+      const doc = await saleService.getSaleById(id, req.site.id);
+      return doc.toJSON();
+    },
+    'saleId'
+  )
+);
 
 router
   .route('/:saleId/invoice-link')
