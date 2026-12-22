@@ -86,6 +86,32 @@ const summarize = (rows) => {
   return { awaiting, ready, partial, invoiced, counts };
 };
 
+/** Same order-list KPIs from database-grouped totals, without loading every order into application memory. */
+const summarizeGroups = (groups) => {
+  const awaiting = { amount: 0, count: 0 };
+  const ready = { amount: 0, count: 0 };
+  const partial = { amount: 0, count: 0 };
+  const invoiced = { amount: 0, count: 0 };
+  const counts = { running: 0, finished: 0, cancelled: 0 };
+  const add = (bucket, group) => {
+    // eslint-disable-next-line no-param-reassign
+    bucket.amount += Number(group.amount) || 0;
+    // eslint-disable-next-line no-param-reassign
+    bucket.count += Number(group.count) || 0;
+  };
+  groups.forEach((group) => {
+    const status = group._id;
+    if (status === ORDER_STATUS.WAITING_CONFIRMATION) add(awaiting, group);
+    if (status === ORDER_STATUS.CONFIRMED) add(ready, group);
+    if (status === ORDER_STATUS.PARTIALLY_INVOICED) add(partial, group);
+    if (status === ORDER_STATUS.COMPLETED) add(invoiced, group);
+    if (RUNNING_STATUSES.includes(status)) counts.running += Number(group.count) || 0;
+    else if (status === ORDER_STATUS.COMPLETED) counts.finished += Number(group.count) || 0;
+    else if (status === ORDER_STATUS.CANCELLED) counts.cancelled += Number(group.count) || 0;
+  });
+  return { awaiting, ready, partial, invoiced, counts };
+};
+
 const QTY_SCALE = 10000;
 const roundQty = (value) => Math.round((Number(value) || 0) * QTY_SCALE) / QTY_SCALE;
 
@@ -183,6 +209,7 @@ module.exports = {
   assertTransition,
   tabFilter,
   summarize,
+  summarizeGroups,
   getDisplayStatus,
   roundQty,
   remainingQty,
