@@ -42,4 +42,4 @@ const main = async () => {
  process.stdout.write('[sales-parity] '+JSON.stringify({baselineMs,optimizedMs,baselineRows:baseline.rawInvoices.length,optimizedRows:optimized.rawInvoices.length,mismatches,maxDifference})+'\n');
  } finally {await mongoose.disconnect();}
 };
-main().catch(()=>{process.stderr.write('Sales parity diagnostic failed.\n');process.exitCode=1;});
+main().catch((error)=>{process.stderr.write(JSON.stringify({name:error.name,code:error.code,message:String(error.message).replace(/mongodb(?:\+srv)?:\/\/[^\s]+/g,'[redacted]').slice(0,500)})+'\n');process.exitCode=1;});
