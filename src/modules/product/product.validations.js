@@ -12,6 +12,7 @@ const productBody = Joi.object().keys({
   productCategory: Joi.string().custom(objectId).allow('', null),
   unit: Joi.string().custom(objectId).allow('', null),
   name: Joi.string().trim().required(),
+  description: Joi.string().trim().max(500).allow('', null),
   productType,
   sku: Joi.string().trim().max(100).allow('', null),
   image: Joi.string().allow('', null),
@@ -19,6 +20,7 @@ const productBody = Joi.object().keys({
   buyingInfo: Joi.object()
     .keys({
       isPurchased: Joi.boolean().default(false),
+      unit: Joi.string().custom(objectId).allow('', null),
       unitPrice,
       purchaseAccount: Joi.string().custom(objectId).allow('', null),
       purchaseTax: Joi.string().custom(objectId).allow('', null),
@@ -28,6 +30,7 @@ const productBody = Joi.object().keys({
   sellingInfo: Joi.object()
     .keys({
       isSold: Joi.boolean().default(false),
+      unit: Joi.string().custom(objectId).allow('', null),
       unitPrice,
       salesAccount: Joi.string().custom(objectId).allow('', null),
       salesTax: Joi.string().custom(objectId).allow('', null),

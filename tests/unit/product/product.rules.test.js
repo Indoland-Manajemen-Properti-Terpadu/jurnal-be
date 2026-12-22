@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const {
+  preserveProductUnits,
   MAX_UNIT_PRICE,
   DUPLICATE_MESSAGES,
   exactTextMatcher,
@@ -72,4 +73,15 @@ describe('product unit price validation', () => {
   test('rejects negative prices', () => {
     expect(validate(-1).error.details[0].message).toBe('Harga tidak boleh negatif');
   });
+});
+
+test('partial edits from older forms preserve imported sale/purchase units and explicit unit changes still work', () => {
+  const existing = { buyingInfo: { unit: 'box' }, sellingInfo: { unit: 'pcs' } };
+  const input = { buyingInfo: { isPurchased: true }, sellingInfo: { isSold: true, unit: null } };
+  expect(preserveProductUnits(input, existing)).toEqual({
+    buyingInfo: { isPurchased: true, unit: 'box' },
+    sellingInfo: { isSold: true, unit: null },
+  });
+  expect(input.buyingInfo.unit).toBeUndefined();
+  expect(preserveProductUnits({ name: 'Rename' }, existing)).toEqual({ name: 'Rename' });
 });
