@@ -53,7 +53,7 @@ const { AccountMapping } = require('../../../src/modules/setting/setting.model')
 const { JournalTransaction } = require('../../../src/modules/journal/journal.model');
 const { JournalTransactionDetail } = require('../../../src/modules/journal/journalDetail.model');
 const settings = require('../../../src/modules/setting/setting.service');
-const { getReport, selectAccounts } = require('../../../src/modules/agingReport/agingReport.service');
+const { getReport, getSnapshot, selectAccounts } = require('../../../src/modules/agingReport/agingReport.service');
 
 const models = [
   Sale,
@@ -255,4 +255,16 @@ test('no data produces zero percentages rather than NaN, with precision supplied
   expect(report.percentages.total).toBe(0);
   expect(report.reconciliation.status).toBe('MATCHED');
   expect(settings.getDecimalPrecision).not.toHaveBeenCalled();
+});
+
+test('invoice-only snapshot preserves invoice positions while excluding the ledger-owner scan', async () => {
+  const full = await getSnapshot('site-a', 'receivable', { asOf: '2026-09-30' });
+  JournalTransaction.collection.find.mockClear();
+  JournalTransactionDetail.collection.find.mockClear();
+  const linked = await getSnapshot('site-a', 'receivable', { asOf: '2026-09-30', invoiceJournalsOnly: true });
+  expect(linked.rawInvoices).toEqual(full.rawInvoices);
+  const journalFilter = JournalTransaction.collection.find.mock.calls[0][0];
+  expect(journalFilter.$or.some((clause) => clause.transactionDetail)).toBe(false);
+  expect(JournalTransactionDetail.collection.find).toHaveBeenCalledTimes(1);
+  expect(JournalTransactionDetail.collection.find.mock.calls[0][0]._id).toEqual({ $in: ['d', 'm'] });
 });
