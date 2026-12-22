@@ -3,7 +3,9 @@ const mongoose = require('mongoose');
 const moment = require('moment-timezone');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
-const { roundMoney } = require('../../utils/money');
+const { roundMoney, roundAll } = require('../../utils/money');
+const { queryList } = require('../purchase/purchase.listQuery');
+const { expenseAmounts } = require('./purchaseBill.expense.presentation');
 const { PurchaseBill } = require('./purchaseBill.model');
 const { Tax } = require('../tax/tax.model');
 const { taxTypeForExpense, effectiveTaxRate } = require('../tax/tax.type');
@@ -1079,6 +1081,14 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
         .lean()
     : [];
   const accountByIdMap = new Map(accounts.map((account) => [String(account._id), account]));
+  const tagIds = [...new Set(docs.flatMap((doc) => (doc.tags || []).map(String)))];
+  const tags = tagIds.length
+    ? await Tag.find({ _id: { $in: tagIds }, site, deleted: false })
+        .setOptions({ autopopulate: false })
+        .select('_id name')
+        .lean()
+    : [];
+  const tagNames = new Map(tags.map((tag) => [String(tag._id), tag.name]));
   const segregation = actor ? await common.getSegregationOfDuties(site) : false;
   const hasLegacyPendingVerification =
     actor &&
@@ -1139,6 +1149,7 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
         ...base,
         type: BILL_TYPE.EXPENSE,
         expenseStage: doc.expenseStage,
+        tagNames: (doc.tags || []).map((tag) => tagNames.get(String(tag))).filter(Boolean),
         statusLabel: expenseStatusLabel(doc),
         expenseReturnNote: doc.expenseReturnNote,
         department: doc.department
@@ -1277,7 +1288,7 @@ const summaryFor = async (site, precision) => {
   };
 };
 
-const getExpenses = async (site, query = {}, actor = null) => {
+const getExpenses = async (site, query = {}, actor = null, options = {}) => {
   const today = moment.tz(APP_TIMEZONE).startOf('day').toDate();
   const filter = { site, type: BILL_TYPE.EXPENSE };
   const statuses = query.status ? [].concat(query.status) : [];
@@ -1326,19 +1337,27 @@ const getExpenses = async (site, query = {}, actor = null) => {
   const sortField = ['transactionDate', 'createdAt', 'transactionNumber', 'total', 'dueDate'].includes(query.sortBy)
     ? query.sortBy
     : 'transactionDate';
-  const precision = await settingService.getDecimalPrecision(site);
+  const precision = options.precision ?? (await settingService.getDecimalPrecision(site));
   const [result, summary] = await Promise.all([
-    PurchaseBill.paginate(filter, {
-      sortBy: `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`,
-      page: query.page || 1,
-      limit: query.limit || 10,
-      autopopulate: true,
-    }),
-    summaryFor(site, precision),
+    queryList(
+      PurchaseBill,
+      filter,
+      {
+        sortBy: `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'},_id:asc`,
+        page: query.page || 1,
+        limit: query.limit || 10,
+        autopopulate: true,
+      },
+      options.all
+    ),
+    options.all ? null : summaryFor(site, precision),
   ]);
   const items = await toExpenseViews(result.results, { site, actor });
   return {
-    items,
+    items: items.map((item) => {
+      const { lines, ...amounts } = expenseAmounts(item);
+      return { ...item, displayAmounts: roundAll(amounts, precision) };
+    }),
     page: result.page,
     limit: result.limit,
     totalPages: result.totalPages,
@@ -1383,10 +1402,12 @@ const createExpenseTag = async (name, site) => {
   return expenseTagView(created);
 };
 
-const getExpense = async (expenseId, site, actor = null) => {
+const getExpense = async (expenseId, site, actor = null, options = {}) => {
   const doc = await getExpenseById(expenseId, site);
   const [view] = await toExpenseViews([doc], { site, actor, detailed: true });
-  return view;
+  const precision = options.precision ?? (await settingService.getDecimalPrecision(site));
+  const { lines, ...amounts } = expenseAmounts(view);
+  return { ...view, displayAmounts: roundAll(amounts, precision), precision };
 };
 
 module.exports = {

@@ -371,3 +371,11 @@ module.exports.exportDocument = {
   ...module.exports.getPurchaseBill,
   query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
+
+module.exports.exportExpenseList = {
+  query: module.exports.getExpenses.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};
+module.exports.exportExpenseDocument = {
+  ...expenseParam,
+  query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};
