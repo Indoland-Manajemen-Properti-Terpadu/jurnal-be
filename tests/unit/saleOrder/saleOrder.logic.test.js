@@ -1,5 +1,10 @@
 const { ORDER_STATUS: S, ORDER_ACTION: A } = require('../../../src/modules/saleOrder/saleOrder.constant');
-const { assertTransition, tabFilter, summarize } = require('../../../src/modules/saleOrder/saleOrder.logic');
+const {
+  assertTransition,
+  tabFilter,
+  summarize,
+  summarizeGroups,
+} = require('../../../src/modules/saleOrder/saleOrder.logic');
 
 const codeOf = (fn) => {
   try {
@@ -81,6 +86,31 @@ describe('saleOrder.logic', () => {
         invoiced: { amount: 0, count: 0 },
         counts: { running: 0, finished: 0, cancelled: 0 },
       });
+    });
+
+    test('grouped database totals preserve the same KPI values', () => {
+      const rows = [
+        { status: S.DRAFT, total: 1 },
+        { status: S.WAITING_CONFIRMATION, total: 10 },
+        { status: S.WAITING_CONFIRMATION, finalAmount: 20, total: 200 },
+        { status: S.CONFIRMED, total: 100 },
+        { status: S.PARTIALLY_INVOICED, total: 80 },
+        { status: S.COMPLETED, total: 1000 },
+        { status: S.CANCELLED, total: 5 },
+      ];
+      const groups = [
+        ...rows
+          .reduce((result, entry) => {
+            const group = result.get(entry.status) || { _id: entry.status, count: 0, amount: 0 };
+            group.count += 1;
+            group.amount += entry.finalAmount ?? entry.total;
+            result.set(entry.status, group);
+            return result;
+          }, new Map())
+          .values(),
+      ];
+
+      expect(summarizeGroups(groups)).toEqual(summarize(rows));
     });
   });
 });
