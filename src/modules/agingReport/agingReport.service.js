@@ -246,6 +246,10 @@ const getSnapshot = async (site, kind, options = {}) => {
       httpStatus.BAD_REQUEST,
       'Data laporan melebihi batas aman. Hubungi administrator untuk ekspor arsip.'
     );
+  if (profile) {
+    profile.compactedJournals = compactGroups.reduce((sum, group) => sum + group.journalCount, 0);
+    profile.compactGroups = compactGroups.length;
+  }
   const compactRows = compactJournalRows(compactGroups, [...selected][0], bounds.end);
   journals.push(...compactRows.journals);
   postings.push(...compactRows.postings);
