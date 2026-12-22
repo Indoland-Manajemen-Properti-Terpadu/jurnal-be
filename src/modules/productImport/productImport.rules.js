@@ -1,43 +1,128 @@
+/* eslint-disable no-param-reassign */
 const { roundMoney } = require('../../utils/money');
-const { productTypeViolation } = require('../product/product.rules');
 const productValidation = require('../product/product.validations');
 const categoryValidation = require('../productCategory/productCategory.validations');
 const unitValidation = require('../unit/unit.validations');
-const { referenceOptions } = require('./productImport.columns');
+const warehouseValidation = require('../warehouse/warehouse.validations');
+const contactValidation = require('../contact/contact.validations');
+const { getIdentityError } = require('../contact/contact.rules');
+const { nextCode } = require('../warehouse/warehouse.rules');
+const { referenceOptions, columnsOf, REGIONS } = require('./productImport.columns');
 
 const SCHEMAS = {
   PRODUCT: productValidation.createProduct.body,
   PRODUCT_CATEGORY: categoryValidation.createProductCategory.body,
   UNIT: unitValidation.createUnit.body,
+  WAREHOUSE: warehouseValidation.createWarehouse.body,
+  CONTACT: contactValidation.createContact.body,
 };
 const cellText = (value) => String(value ?? '').trim();
 const keyOf = (value) => cellText(value).toLowerCase();
+const contactKey = (name, email) => JSON.stringify([keyOf(name), keyOf(email)]);
 const setPath = (target, path, value) => {
   const keys = path.split('.');
-  const last = keys.pop();
-  const parent = keys.reduce((obj, key) => {
-    // Paths come only from the fixed column definitions.
-    // eslint-disable-next-line no-param-reassign
-    if (!obj[key]) obj[key] = {};
-    return obj[key];
-  }, target);
-  parent[last] = value;
+  let parent = target;
+  keys.slice(0, -1).forEach((key, index) => {
+    if (!parent[key]) parent[key] = /^\d+$/.test(keys[index + 1]) ? [] : {};
+    parent = parent[key];
+  });
+  parent[keys[keys.length - 1]] = value;
 };
 
-/** Inspect all rows without any database writes. Keep raw prices in payloads and round display values only. */
+const checkProduct = (payload, raw, fail) => {
+  const sold = payload.sellingInfo.isSold;
+  const purchased = payload.buyingInfo.isPurchased;
+  const tracked = payload.inventoryInfo.isTracked ?? payload.productType === 'goods';
+  payload.inventoryInfo.isTracked = tracked;
+  if (!sold && !purchased) fail('isSold', 'Minimal salah satu Dijual atau Dibeli harus Ya.');
+  if (payload.productType === 'service' && tracked) fail('isTracked', 'Produk Jasa tidak boleh dilacak stoknya.');
+  const requireField = (field, value, condition) => {
+    if (!value) fail(field, `Wajib diisi bila ${condition} = Ya.`);
+  };
+  if (sold) {
+    if (raw.salesUnit === undefined) payload.sellingInfo.unit = payload.sellingInfo.unit || payload.unit;
+    requireField('salesPrice', payload.sellingInfo.unitPrice > 0, 'Dijual');
+    requireField('salesUnit', payload.sellingInfo.unit, 'Dijual');
+    requireField('salesAccount', payload.sellingInfo.salesAccount, 'Dijual');
+    requireField('accountReceivable', payload.sellingInfo.accountReceivable, 'Dijual');
+  }
+  if (purchased) {
+    if (raw.purchaseUnit === undefined) payload.buyingInfo.unit = payload.buyingInfo.unit || payload.unit;
+    payload.buyingInfo.unitPrice = payload.buyingInfo.unitPrice ?? 0;
+    requireField('purchaseUnit', payload.buyingInfo.unit, 'Dibeli');
+    requireField('purchaseAccount', payload.buyingInfo.purchaseAccount, 'Dibeli');
+  }
+  [
+    [sold, ['salesPrice', 'salesUnit', 'salesTax', 'salesAccount', 'accountReceivable'], 'Dijual'],
+    [purchased, ['purchasePrice', 'purchaseUnit', 'purchaseTax', 'purchaseAccount', 'accountPayable'], 'Dibeli'],
+    [tracked, ['unit', 'inventoryAccount', 'minStock'], 'Lacak Stok'],
+  ].forEach(([enabled, fields, label]) => {
+    if (!enabled)
+      fields.forEach((field) => {
+        const value = cellText(raw[field]);
+        if (value && !(['salesPrice', 'purchasePrice', 'minStock'].includes(field) && Number(value) === 0))
+          fail(field, `Kosongkan karena ${label} = Tidak.`);
+      });
+  });
+  if (tracked) {
+    payload.unit = payload.unit || payload.buyingInfo.unit || payload.sellingInfo.unit;
+    requireField('unit', payload.unit, 'Lacak Stok');
+    requireField('inventoryAccount', payload.inventoryInfo.inventoryAccount, 'Lacak Stok');
+  } else payload.unit = null;
+};
+
+const checkContact = (payload, raw, context, fail) => {
+  const identityError = getIdentityError(payload.identity);
+  if (identityError) fail('identityNumber', identityError);
+  ['billing', 'shipping'].forEach((prefix) => {
+    const { detail } = payload.addresses[prefix];
+    if (detail.city) {
+      const provinces = Object.entries(REGIONS)
+        .filter(([, names]) => names.some((name) => keyOf(name) === keyOf(detail.city)))
+        .map(([name]) => name);
+      if (detail.province && !provinces.includes(detail.province))
+        fail(`${prefix}City`, 'Kota / Kabupaten tidak sesuai dengan provinsi.');
+      if (!detail.province && provinces.length === 1) [detail.province] = provinces;
+      if (!detail.province && provinces.length > 1)
+        fail(`${prefix}Province`, 'Isi provinsi untuk membedakan kota yang bernama sama.');
+    }
+  });
+  const same = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingZip'].every((key) => !cellText(raw[key]));
+  payload.addresses.shipping.isSameAsBilling = same;
+  if (same)
+    payload.addresses.shipping = {
+      ...payload.addresses.billing,
+      detail: { ...payload.addresses.billing.detail },
+      isSameAsBilling: true,
+    };
+  ['arAccount', 'apAccount'].forEach((key) => {
+    if (!payload.mappingAccount[key] && context.defaults?.[key]) {
+      const column = { source: key === 'arAccount' ? 'receivable' : 'payable' };
+      const id = String(context.defaults[key]);
+      if (!referenceOptions(column, context).some((option) => option.id === id))
+        fail(key, 'Mapping akun default tidak dapat dipakai. Perbaiki pengaturan mapping akun.');
+      else payload.mappingAccount[key] = id;
+    }
+  });
+};
+
+/** Pure, site-scoped batch validation. Prices stay raw in payloads; only preview values are rounded. */
 const inspectRows = (kind, definition, rows, context, precision) => {
+  const columns = columnsOf(definition);
   const indexes = new Map();
-  definition.columns
+  columns
     .filter((column) => column.source)
     .forEach((column) => {
       const index = new Map();
       referenceOptions(column, context).forEach((option) => {
-        const key = keyOf(option.value);
-        index.set(key, [...(index.get(key) || []), option.id]);
+        [option.value, ...(option.aliases || [])].forEach((alias) => {
+          const key = keyOf(alias);
+          index.set(key, [...new Set([...(index.get(key) || []), option.id])]);
+        });
       });
       indexes.set(column.key, index);
     });
-  const uniqueFields = kind === 'PRODUCT' ? ['name', 'sku'] : ['name'];
+  const uniqueFields = { CONTACT: [], PRODUCT: ['name', 'sku'], WAREHOUSE: ['name', 'code'] }[kind] || ['name'];
   const existing = new Map(
     uniqueFields.map((field) => [field, new Set((context.existing || []).map((item) => keyOf(item[field])).filter(Boolean))])
   );
@@ -51,62 +136,115 @@ const inspectRows = (kind, definition, rows, context, precision) => {
       }, new Map()),
     ])
   );
+  const contactCounts = new Map();
+  const existingContacts = new Set(
+    (context.existing || []).flatMap((item) => (item.emails || []).map((email) => contactKey(item.displayName, email)))
+  );
+  rows.forEach((row) => {
+    const key = contactKey(row.values.displayName, row.values.email);
+    contactCounts.set(key, (contactCounts.get(key) || 0) + 1);
+  });
+  const codes = [...(context.codes || []), ...rows.map((row) => cellText(row.values.code).toUpperCase()).filter(Boolean)];
+  const defaultCount = rows.filter((row) => ['ya', 'yes', 'true', '1'].includes(keyOf(row.values.isDefault))).length;
   return rows.map((row) => {
-    const errors = [...row.errors];
+    const errors = [...(row.errors || [])];
     const payload = {};
     const values = {};
     const fail = (field, message) => errors.push({ field, message });
-    definition.columns.forEach((column) => {
+    columns.forEach((column) => {
+      if (definition.legacyColumns?.includes(column) && row.values[column.key] === undefined) return;
       const raw = cellText(row.values[column.key]);
       let value = raw || null;
       values[column.key] = raw;
+      if (column.required && !raw) fail(column.key, `${column.title} wajib diisi.`);
+      if (column.maxLength && raw.length > column.maxLength) fail(column.key, `Maksimal ${column.maxLength} karakter.`);
       if (column.type === 'boolean') {
         const lookup = { ya: true, yes: true, true: true, 1: true, tidak: false, no: false, false: false, 0: false };
         value = raw ? lookup[keyOf(raw)] : column.defaultValue;
-        if (value === undefined) fail(column.key, 'Pilih Ya atau Tidak.');
+        if (raw && value === undefined) fail(column.key, 'Pilih Ya atau Tidak.');
         if (typeof value === 'boolean') values[column.key] = value ? 'Ya' : 'Tidak';
       } else if (column.type === 'productType') {
-        value = raw ? { barang: 'goods', jasa: 'service', goods: 'goods', service: 'service' }[keyOf(raw)] : 'goods';
-        if (!value) fail(column.key, 'Pilih Barang atau Jasa.');
-        if (value === 'goods') values[column.key] = 'Barang';
-        if (value === 'service') values[column.key] = 'Jasa';
+        value = { barang: 'goods', jasa: 'service', goods: 'goods', service: 'service' }[keyOf(raw)];
+        if (raw && !value) fail(column.key, 'Pilih Barang atau Jasa.');
+        values[column.key] = { goods: 'Barang', service: 'Jasa' }[value] || raw;
       } else if (['money', 'number'].includes(column.type)) {
         value = raw ? Number(raw) : column.defaultValue ?? null;
         if (raw && (!/^\d+[.]?\d*$/.test(raw) || !Number.isFinite(value) || value < 0))
           fail(column.key, 'Isi angka nol atau positif tanpa pemisah ribuan (contoh 1000.25).');
-        if (column.max !== undefined && value > column.max) fail(column.key, 'Harga melebihi batas yang diizinkan.');
+        if (column.max !== undefined && value > column.max) fail(column.key, `Maksimal ${column.max}.`);
+        if (column.integer && !Number.isInteger(value)) fail(column.key, 'Isi bilangan bulat.');
         values[column.key] = value ?? '';
-        if (value !== null && column.type === 'money') values[column.key] = roundMoney(value, precision);
-      } else if (column.source && raw) {
-        const matches = indexes.get(column.key).get(keyOf(raw)) || [];
-        if (matches.length !== 1)
-          fail(
-            column.key,
-            matches.length
-              ? 'Nama referensi tidak unik. Perbaiki data master terlebih dahulu.'
-              : 'Pilihan tidak ditemukan atau tidak dapat digunakan pada site ini.'
-          );
-        value = matches.length === 1 ? matches[0] : null;
+        if (column.type === 'money' && Number.isFinite(value)) values[column.key] = roundMoney(value, precision);
+      } else if (column.source) {
+        const parts = column.multi ? raw.split(',').map(cellText).filter(Boolean) : [raw].filter(Boolean);
+        const ids = parts
+          .map((part) => {
+            const matches = indexes.get(column.key).get(keyOf(part)) || [];
+            if (matches.length !== 1)
+              fail(
+                column.key,
+                matches.length
+                  ? `Referensi "${part}" tidak unik. Gunakan label lengkap atau perbaiki data master.`
+                  : `Pilihan "${part}" tidak ditemukan atau tidak dapat dipakai pada site ini.`
+              );
+            return matches.length === 1 ? matches[0] : null;
+          })
+          .filter(Boolean);
+        value = column.multi ? [...new Set(ids)] : ids[0] || null;
+        // Cities may occur in several provinces; resolve against the separately supplied province.
+        if (column.source === 'cities' && raw) {
+          const city = referenceOptions(column, context).find((option) => keyOf(option.value) === keyOf(raw));
+          if (city) value = city.id;
+        }
+      } else if (column.type === 'email') {
+        value = raw ? [raw.toLowerCase()] : [];
+      } else if (column.options) {
+        value = raw ? column.options.find((option) => keyOf(option) === keyOf(raw)) : column.defaultValue || null;
+        if (raw && !value) fail(column.key, `Pilih ${column.options.join(', ')}.`);
       }
-      setPath(payload, column.path, value);
+      if (column.digits && raw) {
+        value = raw.replace(/[\s.()+-]/g, '');
+        if (!/^\d+$/.test(value) || value.length > column.digits)
+          fail(column.key, `Isi digit angka${Number.isFinite(column.digits) ? ` maksimal ${column.digits} digit` : ''}.`);
+        values[column.key] = value;
+      }
+      if (kind === 'WAREHOUSE' && column.key === 'code') {
+        value = raw.toUpperCase();
+        if (raw && !/^[A-Z0-9-]+$/.test(value)) fail('code', 'Kode hanya boleh berisi huruf, angka, dan tanda hubung.');
+        if (!raw) {
+          value = nextCode(codes);
+          codes.push(value);
+        }
+        values.code = value;
+      }
+      if (value !== undefined) setPath(payload, column.path, value);
       if (uniqueFields.includes(column.key) && raw) {
         if (existing.get(column.key).has(keyOf(raw))) fail(column.key, `${column.title} sudah terdaftar pada site ini.`);
         if (counts.get(column.key).get(keyOf(raw)) > 1) fail(column.key, `${column.title} berulang dalam file.`);
       }
     });
+    if (kind === 'PRODUCT') {
+      checkProduct(payload, row.values, fail);
+      values.isTracked = payload.inventoryInfo.isTracked ? 'Ya' : 'Tidak';
+    }
+    if (kind === 'WAREHOUSE') {
+      if (defaultCount > 1 && payload.isDefault) fail('isDefault', 'Maksimal satu gudang utama per file.');
+      if (payload.phone && !/^[\d\s+-]+$/.test(payload.phone))
+        fail('phone', 'Telepon hanya boleh berisi angka, spasi, +, dan -.');
+    }
+    if (kind === 'CONTACT') {
+      const key = contactKey(payload.displayName, row.values.email);
+      if (existingContacts.has(key)) fail('email', 'Kombinasi nama tampilan dan email sudah terdaftar.');
+      if (contactCounts.get(key) > 1) fail('email', 'Kombinasi nama tampilan dan email berulang dalam file.');
+      checkContact(payload, row.values, context, fail);
+    }
     const validated = SCHEMAS[kind].validate(payload, { abortEarly: false });
-    if (validated.error) {
+    if (validated.error)
       validated.error.details.forEach((detail) => {
-        const column = definition.columns.find((item) => item.path === detail.path.join('.'));
+        const column = columns.find((item) => item.path === detail.path.join('.'));
         fail(column?.key || detail.path[0], detail.message);
       });
-    }
-    if (kind === 'PRODUCT') {
-      const violation = productTypeViolation(payload);
-      if (violation) fail('isTracked', violation);
-    }
     return { rowNumber: row.rowNumber, values, errors, payload: validated.value };
   });
 };
-
 module.exports = { inspectRows };

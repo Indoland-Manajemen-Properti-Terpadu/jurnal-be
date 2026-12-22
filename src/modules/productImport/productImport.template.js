@@ -11,41 +11,81 @@ const styleCell = (cell, header = false, color = 'FFFFFFFF') => {
   );
   cell.alignment = { vertical: 'middle', wrapText: true };
 };
-
+const SPECIAL_RULES = {
+  sku: 'Opsional, unik pada site dan file tanpa membedakan huruf. Kosong dibuat otomatis.',
+  code: 'Opsional, unik, maksimal 20 huruf/angka/tanda hubung. Kosong dibuat otomatis (GDG-###).',
+  displayName: 'Wajib. Kombinasi nama tampilan dan email harus unik, tanpa membedakan huruf besar/kecil.',
+  email: 'Wajib satu alamat email yang valid. Kombinasi nama tampilan dan email harus unik.',
+  contactType: 'Wajib. Pilih tipe pada Referensi Tipe. Boleh lebih dari satu, pisahkan dengan koma.',
+  contactGroups: 'Opsional, maksimal 3 grup yang sudah terdaftar. Pisahkan dengan koma; lihat Referensi Grup.',
+  isSold: 'Ya/Tidak, kosong = Tidak. Minimal salah satu Dijual atau Dibeli harus Ya.',
+  salesPrice: 'Wajib lebih dari 0 bila Dijual = Ya. Gunakan titik untuk desimal tanpa pemisah ribuan.',
+  salesUnit: 'Wajib bila Dijual = Ya. Pilih satuan yang sudah terdaftar.',
+  salesAccount: 'Wajib bila Dijual = Ya. Pilih akun penjualan yang dapat diposting.',
+  accountReceivable: 'Wajib bila Dijual = Ya. Pilih akun piutang yang dapat diposting.',
+  isPurchased: 'Ya/Tidak, kosong = Tidak. Minimal salah satu Dijual atau Dibeli harus Ya.',
+  purchasePrice: 'Angka nol atau positif bila Dibeli = Ya, kosong = 0. Gunakan titik desimal tanpa pemisah ribuan.',
+  purchaseUnit: 'Wajib bila Dibeli = Ya. Pilih satuan yang sudah terdaftar.',
+  purchaseAccount: 'Wajib bila Dibeli = Ya. Pilih akun pembelian yang dapat diposting.',
+  isTracked:
+    'Ya/Tidak. Kosong = Ya untuk Barang, Tidak untuk Jasa. Jasa tidak boleh dilacak stoknya. Stok awal tidak diimpor di sini.',
+  unit: 'Satuan dasar bila Lacak Stok = Ya. Kosong memakai Satuan Beli, lalu Satuan Jual. Bukan konversi satuan.',
+  inventoryAccount: 'Wajib bila Lacak Stok = Ya. Pilih akun persediaan yang dapat diposting.',
+  isDefault:
+    'Ya/Tidak, kosong = Tidak. Maksimal satu Ya per file; mengganti gudang utama sebelumnya. Gudang pertama otomatis menjadi utama.',
+  termDays: 'Opsional. Bilangan bulat 0–365 hari, kosong = 30.',
+  bankName: 'Opsional. Satu rekening per baris. Jika diisi, nama bank, nomor rekening, dan atas nama wajib lengkap.',
+  identityNumber: 'Opsional. KTP harus tepat 16 digit. Format Teks menjaga angka nol di depan.',
+  billingCity: 'Opsional. Harus sesuai provinsi, lihat Referensi Wilayah. Provinsi dapat dikosongkan jika nama kota unik.',
+  shippingCity: 'Opsional. Harus sesuai provinsi. Jika seluruh alamat pengiriman kosong, salin alamat penagihan.',
+  arAccount: 'Opsional. Akun piutang yang dapat diposting. Kosong mengikuti mapping default pada site.',
+  apAccount: 'Opsional. Akun hutang yang dapat diposting. Kosong mengikuti mapping default pada site.',
+};
 const ruleFor = (column) => {
-  if (column.type === 'money')
-    return 'Opsional. Angka nol atau positif tanpa pemisah ribuan; gunakan titik untuk desimal. Harga tidak dibulatkan saat disimpan.';
-  if (column.type === 'number')
-    return 'Opsional. Angka nol atau positif. Kosong berarti 0. Stok awal diisi melalui menu stok.';
-  if (column.type === 'boolean') return `Pilih Ya/Tidak. Kosong berarti ${column.defaultValue ? 'Ya' : 'Tidak'}.`;
-  if (column.type === 'productType')
-    return 'Pilih Barang/Jasa. Kosong berarti Barang. Produk jasa tidak boleh dilacak stoknya.';
-  if (column.source)
-    return 'Opsional. Pilih dari daftar site aktif. Kategori, satuan, dan pajak memakai nama; akun memakai nomor akun yang dapat diposting sesuai jenisnya.';
-  if (column.key === 'sku') return 'Opsional. Unik pada site dan file, maksimal 100 karakter. Kosong akan dibuat otomatis.';
-  return column.required ? 'Wajib. Nama harus unik pada site dan file (huruf besar/kecil dianggap sama).' : 'Opsional.';
+  let rule = SPECIAL_RULES[column.key];
+  if (!rule && column.digits)
+    rule = `Opsional. Maksimal ${
+      Number.isFinite(column.digits) ? column.digits : 'tanpa batas'
+    } digit angka. Gunakan format Teks agar nol di depan tetap utuh.`;
+  if (!rule && column.type === 'productType') rule = 'Wajib. Pilih Barang atau Jasa.';
+  if (!rule && column.type === 'boolean') rule = `Pilih Ya/Tidak, kosong = ${column.defaultValue ? 'Ya' : 'Tidak'}.`;
+  if (!rule && column.source)
+    rule = `${
+      column.required ? 'Wajib' : 'Opsional'
+    }. Pilih dari referensi site aktif. Akun memakai nomor · nama; nomor akun saja juga diterima.`;
+  if (!rule)
+    rule = column.required ? 'Wajib. Nama unik pada site dan file tanpa membedakan huruf besar/kecil.' : 'Opsional.';
+  return `${rule}${column.maxLength ? ` Maksimal ${column.maxLength} karakter.` : ''}`;
 };
 
-/** Styled blank workbook matching the COA layout, with hidden dropdown sources and an account reference sheet. */
+const referenceOptionsSafe = (column, context) => (column.source ? referenceOptions(column, context) : []);
+
+/** Indonesian PRO-186 workbook: grouped form, instructions, examples and separate live reference sheets. */
 const createTemplateWorkbook = (definition, context = {}, precision) => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(definition.sheet);
   const count = definition.columns.length;
-  sheet.columns = definition.columns.map((column) => ({ width: column.key === 'name' ? 40 : 28 }));
+  sheet.columns = definition.columns.map((column) => ({ width: column.width || 28 }));
   sheet.mergeCells(1, 1, 1, count);
-  sheet.getCell('A1').value = `PROAPPS — ${definition.title} BATCH IMPORT TEMPLATE`;
-  sheet.getCell('A1').font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF1E3A8A' } };
+  sheet.getCell('A1').value = `PROAPPS — TEMPLATE IMPOR ${definition.title}`;
+  sheet.getCell('A1').font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF002B7F' } };
   sheet.getRow(1).height = 26;
   sheet.mergeCells(2, 1, 2, count);
   sheet.getCell('A2').value =
-    'Isi mulai baris 6. Kolom (*) wajib. Satu baris = satu data baru. Lihat petunjuk. Periksa pratinjau sebelum menyimpan.';
+    'Isi mulai baris 6. Kolom (*) wajib. Satu baris = satu data baru. Lihat Petunjuk Pengisian dan sheet referensi sebelum mengunggah.';
   sheet.getCell('A2').font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
   sheet.getCell('A2').alignment = { vertical: 'middle', wrapText: true };
   sheet.getRow(2).height = 32;
-  (definition.groups || [{ from: 1, to: count, title: `STEP 1: ${definition.title}` }]).forEach((group, index) => {
+  const groups = [];
+  definition.columns.forEach((column, index) => {
+    const last = groups[groups.length - 1];
+    if (last?.title === column.group) last.to = index + 1;
+    else groups.push({ title: column.group, from: index + 1, to: index + 1 });
+  });
+  groups.forEach((group, index) => {
     const color = index % 2 ? 'FF0284C7' : 'FF002B7F';
-    sheet.mergeCells(4, group.from, 4, group.to);
-    sheet.getCell(4, group.from).value = group.title;
+    if (group.from !== group.to) sheet.mergeCells(4, group.from, 4, group.to);
+    sheet.getCell(4, group.from).value = `LANGKAH ${index + 1}: ${group.title}`;
     for (let col = group.from; col <= group.to; col += 1) {
       [4, HEADER_ROW].forEach((row) => {
         styleCell(sheet.getCell(row, col), true, color);
@@ -53,54 +93,119 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
       });
     }
   });
-  sheet.getRow(4).height = 24;
-  sheet.getRow(HEADER_ROW).height = 32;
-  const guide = workbook.addWorksheet('Reference & Options Guide');
-  guide.columns = [{ width: 28 }, { width: 100 }, { width: 32 }];
+  sheet.getRow(4).height = 28;
+  sheet.getRow(HEADER_ROW).height = 36;
+  const guide = workbook.addWorksheet('Petunjuk Pengisian');
+  guide.columns = [{ width: 30 }, { width: 100 }, { width: 48 }];
   guide.mergeCells('A1:C1');
-  guide.getCell('A1').value = `PROAPPS — ${definition.title} OPTIONS & VALIDATION REFERENCE`;
-  guide.getCell('A1').font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FF1E3A8A' } };
-  guide.getRow(1).height = 26;
-  [
-    ['Field Name', 'Input Rule', 'Example Value'],
+  guide.getCell('A1').value = `PROAPPS — PETUNJUK PENGISIAN ${definition.title}`;
+  guide.getCell('A1').font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF002B7F' } };
+  guide.getRow(1).height = 28;
+  const instructions = [
+    ['Nama Kolom', 'Aturan Pengisian', 'Contoh Isian'],
     ...definition.columns.map((column) => [
       column.title,
       ruleFor(column),
-      column.options?.[0] || (column.type === 'money' ? '1000.25' : '—'),
+      column.options?.[0] || referenceOptionsSafe(column, context)[0]?.value || (column.type === 'money' ? '1000.25' : '—'),
     ]),
+    ...(definition.sheet === 'Template Gudang'
+      ? [
+          ['Stok', 'Jumlah stok tidak diimpor di sini. Stok berasal dari transaksi, pindah barang, dan stok opname.', '—'],
+          ['Status', 'Gudang baru langsung berstatus Aktif.', '—'],
+        ]
+      : []),
+    ...(definition.sheet === 'Template Kontak' ? [['Nomor kontak', 'Dibuat otomatis saat disimpan.', '—']] : []),
     [
       'Cara mengisi',
-      'Data mulai baris 6. Baris kosong diabaikan. Gunakan nilai, bukan rumus Excel. Format 100 baris pertama dapat disalin sampai batas 5000 baris. CSV UTF-8 dengan header yang sama juga diterima.',
+      'Isi data baru mulai baris 6. Baris kosong diabaikan. Maksimal 5000 baris. Gunakan nilai, bukan rumus. Salin format baris bila perlu.',
       '',
     ],
     [
-      'Hasil import',
-      'Semua baris harus valid. Seluruh data disimpan dalam satu transaksi. Jika satu baris gagal, tidak ada data tersimpan. Jangan unggah ulang file yang sudah berhasil.',
+      'CSV',
+      'CSV UTF-8 diterima dengan header kolom yang sama. Jangan sertakan sheet petunjuk/referensi. Simpan telepon, NPWP, NIK, rekening, dan kode pos sebagai teks agar nol di depan tidak hilang.',
+      '',
+    ],
+    [
+      'Hasil impor',
+      'Periksa pratinjau. Semua baris harus valid sebelum disimpan. Jika ada kesalahan, tidak ada data tersimpan. File yang sudah berhasil tidak boleh diimpor ulang.',
       '',
     ],
     [
       'Referensi',
-      'Untuk produk, buat kategori dan satuan terlebih dahulu. Pilihan mengikuti Settings pada site aktif. Gambar dan stok awal tidak diimport melalui template ini.',
+      'Pilihan diambil dari data terbaru site aktif. Produk: kategori dan satuan harus dibuat lebih dahulu. Kosongkan bagian penjualan/pembelian/persediaan yang tidak diaktifkan. Gambar dan stok awal tidak diimpor di sini.',
       '',
     ],
-  ].forEach((values, index) => {
+  ];
+  instructions.forEach((values, index) => {
     const row = guide.getRow(index + 3);
     row.values = values;
-    row.height = index === 0 ? 26 : 60;
-    const bodyColor = index % 2 ? 'FFFFFFFF' : 'FFF8FAFC';
-    row.eachCell((cell) => styleCell(cell, index === 0, index === 0 ? 'FF1E3A8A' : bodyColor));
+    row.height = index ? 62 : 26;
+    row.eachCell((cell) => styleCell(cell, !index, !index ? 'FF002B7F' : ['FFF8FAFC', 'FFFFFFFF'][index % 2]));
+  });
+  const exampleRow = instructions.length + 6;
+  guide.mergeCells(exampleRow, 1, exampleRow, 3);
+  guide.getCell(exampleRow, 1).value = 'CONTOH SAJA — ganti sesuai data Anda';
+  styleCell(guide.getCell(exampleRow, 1), true, 'FF0284C7');
+  (definition.examples || []).forEach((values, index) => {
+    const row = guide.getRow(exampleRow + index + 1);
+    row.values = values;
+    row.height = 48;
+    row.eachCell((cell) => styleCell(cell, false, index % 2 ? 'FFF8FAFC' : 'FFFFFFFF'));
   });
   guide.views = [{ state: 'frozen', ySplit: 3 }];
+  const references = new Map();
+  definition.columns
+    .filter((column) => column.ref)
+    .forEach((column) => {
+      const { ref } = column;
+      if (!references.has(ref.sheet)) references.set(ref.sheet, new Map());
+      const fields = references.get(ref.sheet);
+      if (!fields.has(ref.label)) {
+        const options = referenceOptions(column, context);
+        fields.set(
+          ref.label,
+          options.map((option) => option.value)
+        );
+        (ref.extra || []).forEach((extra) => {
+          if (!fields.has(extra.label))
+            fields.set(
+              extra.label,
+              options.map((option) => option[extra.key] || '')
+            );
+        });
+      }
+    });
+  references.forEach((fields, name) => {
+    const refSheet = workbook.addWorksheet(name);
+    refSheet.columns = [...fields.keys()].map((header) => ({ header, width: 48 }));
+    fields.forEach((values, label) => {
+      const col = [...fields.keys()].indexOf(label) + 1;
+      values.forEach((value, index) => {
+        refSheet.getCell(index + 2, col).value = value;
+      });
+    });
+    refSheet.eachRow((row, index) => {
+      row.height = index === 1 ? 30 : 24;
+      row.eachCell((cell) => {
+        styleCell(cell, index === 1, index === 1 ? 'FF002B7F' : ['FFFFFFFF', 'FFF8FAFC'][index % 2]);
+        cell.numFmt = '@';
+      });
+    });
+    refSheet.views = [{ state: 'frozen', ySplit: 1 }];
+    refSheet.autoFilter = { from: 'A1', to: { row: 1, column: fields.size } };
+  });
   definition.columns.forEach((column, index) => {
     const number = index + 1;
-    sheet.getCell(HEADER_ROW, number).value = `${column.title}${column.required ? ' *' : ''}`;
+    sheet.getCell(HEADER_ROW, number).value = `${column.title}${column.required ? ' *' : ''}${
+      column.hint ? ` (${column.hint})` : ''
+    }`;
     for (let row = 6; row <= 105; row += 1) {
       const cell = sheet.getCell(row, number);
       sheet.getRow(row).height = 24;
       styleCell(cell, false, row % 2 ? 'FFF8FAFC' : 'FFFFFFFF');
       cell.numFmt = column.type === 'money' ? excelMoneyFormat(precision) : '@';
     }
-    if (column.options || column.source) {
+    if (!column.multi && (column.options || column.source)) {
       const options = column.options || referenceOptions(column, context).map((option) => option.value);
       const sourceColumn = guide.getColumn(index + 5);
       sourceColumn.hidden = true;
@@ -109,50 +214,24 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
       });
       const name = `ImportOptions${number}`;
       workbook.definedNames.add(
-        `'Reference & Options Guide'!$${sourceColumn.letter}$4:$${sourceColumn.letter}$${Math.max(4, options.length + 3)}`,
+        `'Petunjuk Pengisian'!$${sourceColumn.letter}$4:$${sourceColumn.letter}$${Math.max(4, options.length + 3)}`,
         name
       );
       const { letter } = sheet.getColumn(number);
       sheet.dataValidations.add(`${letter}6:${letter}${HEADER_ROW + MAX_IMPORT_ROWS}`, {
         type: 'list',
-        allowBlank: true,
+        allowBlank: !column.required,
         formulae: [name],
         showErrorMessage: true,
         errorStyle: 'stop',
         errorTitle: 'Pilihan tidak valid',
-        error: 'Pilih nilai dari daftar atau kosongkan jika opsional.',
+        error: 'Pilih nilai dari daftar; kosongkan hanya bila opsional.',
       });
     }
   });
   sheet.views = [{ state: 'frozen', xSplit: 1, ySplit: HEADER_ROW, topLeftCell: 'B6' }];
   sheet.autoFilter = { from: { row: HEADER_ROW, column: 1 }, to: { row: HEADER_ROW, column: count } };
-  if (definition.title === 'PRODUCT') {
-    const accounts = workbook.addWorksheet('Account References');
-    accounts.columns = [
-      { header: 'Account Number', width: 26 },
-      { header: 'Account Name', width: 48 },
-      { header: 'Category', width: 36 },
-    ];
-    accounts.getRow(1).eachCell((cell) => styleCell(cell, true, 'FF1E3A8A'));
-    const acceptedIds = new Set(
-      definition.columns
-        .filter((column) => column.source && !['categories', 'units', 'taxes'].includes(column.source))
-        .flatMap((column) => referenceOptions(column, context).map((option) => option.id))
-    );
-    (context.accounts || [])
-      .filter((account) => acceptedIds.has(String(account._id)))
-      .forEach((account) => {
-        const row = accounts.addRow([account.accountNumber, account.name, account.category?.name || '']);
-        row.height = 24;
-        row.eachCell((cell) => {
-          styleCell(cell, false, row.number % 2 ? 'FFF8FAFC' : 'FFFFFFFF');
-          cell.numFmt = '@';
-        });
-      });
-    accounts.views = [{ state: 'frozen', ySplit: 1 }];
-    accounts.autoFilter = 'A1:C1';
-  }
+  sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   return workbook;
 };
-
 module.exports = { createTemplateWorkbook };

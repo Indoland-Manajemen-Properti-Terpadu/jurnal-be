@@ -6,6 +6,9 @@ const { hideStockValues } = require('../stock/stock.values.guard');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./warehouse.controller');
 const validation = require('./warehouse.validations');
+const { upload } = require('../../utils/multer');
+const importController = require('../productImport/productImport.controller')('WAREHOUSE');
+const importValidation = require('../productImport/productImport.validations');
 
 const router = express.Router();
 // a role without Nilai Persediaan (STOCK_VALUE) gets these answers without any money field
@@ -24,6 +27,22 @@ router
   .get(...read, validate(validation.getWarehouses), controller.getWarehouses);
 
 // before `/:warehouseId`, so "options" is not read as an id
+router.get('/import/template', ...read, importController.template);
+router.post(
+  '/import',
+  ...create,
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.preview),
+  importController.preview
+);
+router.post(
+  '/commit/import',
+  ...create,
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.commit),
+  importController.commit
+);
+
 router.get('/options', ...options, controller.getWarehouseOptions);
 router.get('/pic-options', ...read, controller.getPicOptions);
 

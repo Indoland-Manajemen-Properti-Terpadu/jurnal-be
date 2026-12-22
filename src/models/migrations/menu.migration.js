@@ -817,8 +817,8 @@ const data = [
     description:
       'Daftar gudang tempat barang disimpan. Stok per gudang akan mengikuti penerimaan barang, retur, dan penjualan; laporan, transfer, dan penyesuaian stok menyusul sebagai menu tersendiri.',
     actions: {
-      create: 'Menambah gudang baru.',
-      read: 'Melihat daftar gudang, detail, stok per produk di gudang, nilai persediaan, dan riwayat perubahannya.',
+      create: 'Menambah gudang baru dan mengimpor gudang melalui pratinjau file.',
+      read: 'Melihat daftar gudang, detail, stok per produk di gudang, nilai persediaan, riwayat perubahan, dan mengunduh template impor.',
       update:
         'Mengubah data gudang (nama, kode, alamat, penanggung jawab), menjadikannya gudang utama, mengatur stok minimum, dan menonaktifkan atau mengaktifkan gudang (hanya bila sudah kosong).',
       delete:

@@ -6,7 +6,9 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { upload } = require('../../utils/multer');
 const contactController = require('./contact.controller');
 const contactValidation = require('./contact.validations');
-const { FILE_UPLOAD_FIELD } = require('./contact.constant');
+
+const importController = require('../productImport/productImport.controller')('CONTACT');
+const importValidation = require('../productImport/productImport.validations');
 
 const router = express.Router();
 
@@ -17,8 +19,26 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   delete: [auth(), menuAccess(MENU.CONTACT, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
 
-router.route('/template/download').get(accessMiddleware(contactController.downloadTemplate).read);
-router.route('/import').post(accessMiddleware(upload.single(FILE_UPLOAD_FIELD), contactController.importContacts).create);
+router.route('/import/template').get(accessMiddleware(importController.template).read);
+router.route('/template/download').get(accessMiddleware(importController.template).read);
+router
+  .route('/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      importValidation.validateUpload(importValidation.preview),
+      importController.preview
+    ).create
+  );
+router
+  .route('/commit/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      importValidation.validateUpload(importValidation.commit),
+      importController.commit
+    ).create
+  );
 router.route('/export').get(accessMiddleware(contactController.exportContacts).read);
 router.route('/sync').post(accessMiddleware(validate(contactValidation.syncContact), contactController.syncContact).create);
 

@@ -54,9 +54,9 @@ const assertNameFree = async (site, name, exceptId, session) => {
   }
 };
 
-const assertPic = async (site, picUserId) => {
+const assertPic = async (site, picUserId, session = null) => {
   if (!picUserId) return;
-  if (!(await User.exists({ _id: picUserId, site }))) {
+  if (!(await User.exists({ _id: picUserId, site }).session(session))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Penanggung jawab tidak ditemukan');
   }
 };
@@ -80,7 +80,8 @@ const loadUsers = async (ids) => {
 const FIELDS = ['code', 'name', 'address', 'city', 'postalCode', 'phone', 'notes', 'picUserId'];
 
 /** Run `work(session)` in a transaction. */
-const inTransaction = async (work) => {
+const inTransaction = async (work, externalSession = null) => {
+  if (externalSession) return work(externalSession);
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -159,8 +160,8 @@ const allCodesOf = async (site, session) =>
  * @param {string} userId
  * @returns {Promise<Warehouse>}
  */
-const createWarehouse = async (data, site, userId) => {
-  await assertPic(site, data.picUserId);
+const createWarehouse = async (data, site, userId, externalSession = null) => {
+  await assertPic(site, data.picUserId, externalSession);
   const doc = await inTransaction(async (session) => {
     const code = data.code || nextCode(await allCodesOf(site, session));
     await assertCodeFree(site, code, null, session);
@@ -176,8 +177,8 @@ const createWarehouse = async (data, site, userId) => {
     }
     await log(created, 'CREATE', changedFields({}, created, FIELDS), userId, session);
     return created;
-  });
-  logger.info('Gudang dibuat', { id: doc.id, code: doc.code, by: userId });
+  }, externalSession);
+  if (!externalSession) logger.info('Gudang dibuat', { id: doc.id, code: doc.code, by: userId });
   return doc;
 };
 
@@ -626,6 +627,7 @@ const resolveWarehouse = async (site, warehouseId, session) => {
 };
 
 module.exports = {
+  getUsedWarehouseCodes: allCodesOf,
   getWarehouseById,
   createWarehouse,
   getWarehouses,
