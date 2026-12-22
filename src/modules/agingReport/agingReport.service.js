@@ -133,15 +133,16 @@ const getSnapshot = async (site, kind, options = {}) => {
   const superseded = await loadSupersededOpeningBalance(JournalTransaction, siteId);
   if (profile) profile.openingBalanceMs = Date.now() - stageStartedAt;
   stageStartedAt = Date.now();
-  const postings = ledgerIds.size
-    ? await read(JournalTransactionDetail, {
-        ...filter,
-        deleted: { $ne: true },
-        ...postingFilter(superseded.detailIds),
-        account: { $in: [...ledgerIds].map((id) => new mongoose.Types.ObjectId(id)) },
-        transactionDate: { $lte: bounds.end },
-      })
-    : [];
+  let postings =
+    ledgerIds.size && !options.invoiceJournalsOnly
+      ? await read(JournalTransactionDetail, {
+          ...filter,
+          deleted: { $ne: true },
+          ...postingFilter(superseded.detailIds),
+          account: { $in: [...ledgerIds].map((id) => new mongoose.Types.ObjectId(id)) },
+          transactionDate: { $lte: bounds.end },
+        })
+      : [];
   if (profile) {
     profile.controlPostingsMs = Date.now() - stageStartedAt;
     profile.controlPostings = postings.length;
@@ -172,7 +173,7 @@ const getSnapshot = async (site, kind, options = {}) => {
       $or: [
         { _id: { $in: [...refs].map((id) => new mongoose.Types.ObjectId(id)) } },
         { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: allDocuments.map((doc) => doc._id) } },
-        { transactionDetail: { $in: postings.map((posting) => posting._id) } },
+        ...(!options.invoiceJournalsOnly ? [{ transactionDetail: { $in: postings.map((posting) => posting._id) } }] : []),
       ],
     },
     {
@@ -197,6 +198,31 @@ const getSnapshot = async (site, kind, options = {}) => {
   if (profile) {
     profile.journalsMs = Date.now() - stageStartedAt;
     profile.journals = journals.length;
+  }
+  // The sales workbench needs invoice positions, not unrelated manual control-account entries.
+  // Resolve all document journals and their reversals first, then read only their control postings.
+  if (options.invoiceJournalsOnly) {
+    stageStartedAt = Date.now();
+    const detailIds = journals.flatMap((journal) => journal.transactionDetail || []);
+    postings =
+      ledgerIds.size && detailIds.length
+        ? await read(
+            JournalTransactionDetail,
+            {
+              ...filter,
+              _id: { $in: detailIds },
+              deleted: { $ne: true },
+              ...postingFilter(superseded.detailIds),
+              account: { $in: [...ledgerIds].map((id) => new mongoose.Types.ObjectId(id)) },
+              transactionDate: { $lte: bounds.end },
+            },
+            { account: 1, debit: 1, credit: 1, transactionDate: 1 }
+          )
+        : [];
+  }
+  if (profile && options.invoiceJournalsOnly) {
+    profile.controlPostingsMs = Date.now() - stageStartedAt;
+    profile.controlPostings = postings.length;
   }
   const ownerByDetail = new Map(
     journals.flatMap((journal) => (journal.transactionDetail || []).map((id) => [idOf(id), journal]))
