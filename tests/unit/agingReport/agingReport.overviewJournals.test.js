@@ -57,9 +57,9 @@ test('compaction plan leaves reversals, future events and settlement references 
     detailCollection: 'details',
   });
   expect(plan.compactMatch).toMatchObject({ reversedBy: null, reverses: null, _id: { $nin: ['p', 'r', 'a'] } });
-  const lookup = plan.pipeline.find((stage) => stage.$lookup).$lookup;
-  expect(lookup).toMatchObject({ localField: 'details', foreignField: '_id' });
-  expect(lookup.pipeline).toBeUndefined();
+  const detailRead = plan.pipeline.find((stage) => stage.$unionWith).$unionWith;
+  expect(detailRead.coll).toBe('details');
+  expect(detailRead.pipeline[0].$match._id).toEqual({ $nin: ['superseded'] });
   expect(compactJournalRows([{ _id: 'i', amount: 0, postingCount: 0 }], 'ar', new Date()).journals).toEqual([]);
 });
 

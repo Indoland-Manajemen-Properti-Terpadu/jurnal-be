@@ -44,77 +44,85 @@ const overviewJournalPlan = ({
     reverses: null,
     transactionDate: { $type: 'date', $lte: end },
   };
+  // Co-group two sequential reads by detail ID instead of random lookups for every invoice.
   const pipeline = [
     { $match: compactMatch },
     { $limit: 100001 },
     {
-      $group: {
-        _id: {
+      $project: {
+        owner: {
           $cond: [
             { $and: [{ $in: ['$sourceType', ['SALE', 'SALE_ADJUSTMENT']] }, { $in: ['$sourceId', documentIds] }] },
             '$sourceId',
             { $arrayElemAt: [ownerIds, { $indexOfArray: [baseIds, '$_id'] }] },
           ],
         },
-        detailArrays: { $push: '$transactionDetail' },
-        references: {
-          $push: {
-            $cond: [{ $in: ['$_id', documentJournalIds] }, { _id: '$_id', transactionDate: '$transactionDate' }, '$$REMOVE'],
-          },
+        reference: {
+          $cond: [{ $in: ['$_id', documentJournalIds] }, { _id: '$_id', transactionDate: '$transactionDate' }, '$$REMOVE'],
         },
-        journalCount: { $sum: 1 },
+        transactionDetail: 1,
       },
     },
+    { $unwind: { path: '$transactionDetail', includeArrayIndex: 'detailIndex', preserveNullAndEmptyArrays: true } },
     {
       $project: {
-        journalCount: 1,
-        references: 1,
-        details: {
-          $reduce: {
-            input: '$detailArrays',
-            initialValue: [],
-            in: { $concatArrays: ['$$value', { $ifNull: ['$$this', []] }] },
-          },
-        },
+        _id: { $ifNull: ['$transactionDetail', { $concat: ['missing:', { $toString: '$_id' }] }] },
+        owner: 1,
+        reference: 1,
+        journalCount: { $cond: [{ $eq: [{ $ifNull: ['$detailIndex', 0] }, 0] }, 1, 0] },
       },
     },
     {
-      $lookup: {
-        from: detailCollection,
-        localField: 'details',
-        foreignField: '_id',
-        as: 'control',
-      },
-    },
-    {
-      $project: {
-        journalCount: 1,
-        references: 1,
-        control: {
-          $map: {
-            input: {
-              $filter: {
-                input: '$control',
-                as: 'row',
-                cond: {
-                  $and: [
-                    { $eq: ['$$row.site', site] },
-                    { $in: ['$$row.account', accountIds] },
-                    { $ne: [{ $ifNull: ['$$row.deleted', false] }, true] },
-                    { $eq: [{ $type: '$$row.transactionDate' }, 'date'] },
-                    { $lte: ['$$row.transactionDate', end] },
-                    { $not: [{ $in: ['$$row._id', excludedDetailIds] }] },
-                  ],
-                },
-              },
+      $unionWith: {
+        coll: detailCollection,
+        pipeline: [
+          {
+            $match: {
+              site,
+              account: { $in: accountIds },
+              deleted: { $ne: true },
+              transactionDate: { $lte: end },
+              _id: { $nin: excludedDetailIds },
             },
-            as: 'row',
-            in: { $subtract: [{ $ifNull: ['$$row.debit', 0] }, { $ifNull: ['$$row.credit', 0] }] },
           },
-        },
+          { $limit: 100001 },
+          {
+            $project: {
+              amount: { $subtract: [{ $ifNull: ['$debit', 0] }, { $ifNull: ['$credit', 0] }] },
+              postingCount: { $literal: 1 },
+            },
+          },
+        ],
       },
     },
-    { $project: { journalCount: 1, references: 1, amount: { $sum: '$control' }, postingCount: { $size: '$control' } } },
+    {
+      $group: {
+        _id: '$_id',
+        owners: { $push: '$owner' },
+        references: { $push: '$reference' },
+        amount: { $sum: '$amount' },
+        postingCount: { $sum: '$postingCount' },
+        journalCount: { $sum: '$journalCount' },
+      },
+    },
+    { $match: { 'owners.0': { $exists: true } } },
+    {
+      $group: {
+        _id: { $arrayElemAt: ['$owners', -1] },
+        amount: { $sum: '$amount' },
+        postingCount: { $sum: '$postingCount' },
+        journalCount: { $sum: '$journalCount' },
+        references: { $push: '$references' },
+      },
+    },
+    {
+      $project: {
+        amount: 1,
+        postingCount: 1,
+        journalCount: 1,
+        references: { $reduce: { input: '$references', initialValue: [], in: { $concatArrays: ['$$value', '$$this'] } } },
+      },
+    },
   ];
   return { compactMatch, pipeline };
 };
