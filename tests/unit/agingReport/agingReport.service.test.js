@@ -36,6 +36,7 @@ jest.mock('../../../src/modules/journal/journalDetail.model', () => ({
   JournalTransactionDetail: { collection: { find: jest.fn() } },
 }));
 jest.mock('../../../src/modules/setting/setting.service', () => ({ getDecimalPrecision: jest.fn() }));
+jest.mock('../../../src/config/logger', () => ({ warn: jest.fn() }));
 
 const { Sale } = require('../../../src/modules/sale/sale.model');
 const { SalePayment } = require('../../../src/modules/salePayment/salePayment.model');
