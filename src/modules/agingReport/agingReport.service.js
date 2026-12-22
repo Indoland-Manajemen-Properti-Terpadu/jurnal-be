@@ -182,31 +182,43 @@ const getSnapshot = async (site, kind, options = {}) => {
           objectId: (id) => new mongoose.Types.ObjectId(id),
         })
       : null;
+  const measured = async (key, task) => {
+    const started = Date.now();
+    const result = await task();
+    if (profile) profile[key] = Date.now() - started;
+    return result;
+  };
   const [journals, compactGroups] = await Promise.all([
-    read(
-      JournalTransaction,
-      {
-        ...filter,
-        ...(compactPlan ? { $nor: [compactPlan.compactMatch] } : {}),
-        $or: [
-          { _id: { $in: [...refs].map((id) => new mongoose.Types.ObjectId(id)) } },
-          { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: allDocuments.map((doc) => doc._id) } },
-          ...(!options.invoiceJournalsOnly ? [{ transactionDetail: { $in: postings.map((posting) => posting._id) } }] : []),
-        ],
-      },
-      {
-        transactionDate: 1,
-        ...(!options.invoiceJournalsOnly ? { transactionNumber: 1, referenceNumber: 1 } : {}),
-        transactionDetail: 1,
-        sourceType: 1,
-        sourceId: 1,
-        reversedBy: 1,
-        reverses: 1,
-        status: 1,
-        deleted: 1,
-      }
+    measured('journalReadMs', () =>
+      read(
+        JournalTransaction,
+        {
+          ...filter,
+          ...(compactPlan ? { $nor: [compactPlan.compactMatch] } : {}),
+          $or: [
+            { _id: { $in: [...refs].map((id) => new mongoose.Types.ObjectId(id)) } },
+            { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: allDocuments.map((doc) => doc._id) } },
+            ...(!options.invoiceJournalsOnly
+              ? [{ transactionDetail: { $in: postings.map((posting) => posting._id) } }]
+              : []),
+          ],
+        },
+        {
+          transactionDate: 1,
+          ...(!options.invoiceJournalsOnly ? { transactionNumber: 1, referenceNumber: 1 } : {}),
+          transactionDetail: 1,
+          sourceType: 1,
+          sourceId: 1,
+          reversedBy: 1,
+          reverses: 1,
+          status: 1,
+          deleted: 1,
+        }
+      )
     ),
-    compactPlan ? JournalTransaction.collection.aggregate(compactPlan.pipeline, { maxTimeMS: 30000 }).toArray() : [],
+    measured('compactionMs', () =>
+      compactPlan ? JournalTransaction.collection.aggregate(compactPlan.pipeline, { maxTimeMS: 30000 }).toArray() : []
+    ),
   ]);
   const loadedJournalIds = new Set(journals.map(idOf));
   const missingReversals = journals

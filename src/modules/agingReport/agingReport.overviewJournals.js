@@ -19,7 +19,9 @@ const overviewJournalPlan = ({
       row.refundJournal,
       ...(row.applications || []).map((item) => item.journalTransaction),
     ]),
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .map((id) => objectId(idOf(id)));
   const owners = new Map();
   documents.forEach((doc) =>
     [doc.journalTransaction, ...(doc.items || []).map((item) => item.journalTransaction)].filter(Boolean).forEach((id) => {
@@ -29,6 +31,10 @@ const overviewJournalPlan = ({
   const baseIds = [...owners.keys()].map(objectId);
   const ownerIds = [...owners.values()];
   const documentIds = documents.map((doc) => doc._id);
+  const documentJournalIds = documents
+    .map((doc) => doc.journalTransaction)
+    .filter(Boolean)
+    .map((id) => objectId(idOf(id)));
   const sourced = { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: documentIds } };
   const compactMatch = {
     site,
@@ -51,12 +57,18 @@ const overviewJournalPlan = ({
           ],
         },
         detailArrays: { $push: '$transactionDetail' },
+        references: {
+          $push: {
+            $cond: [{ $in: ['$_id', documentJournalIds] }, { _id: '$_id', transactionDate: '$transactionDate' }, '$$REMOVE'],
+          },
+        },
         journalCount: { $sum: 1 },
       },
     },
     {
       $project: {
         journalCount: 1,
+        references: 1,
         details: {
           $reduce: {
             input: '$detailArrays',
@@ -77,6 +89,7 @@ const overviewJournalPlan = ({
     {
       $project: {
         journalCount: 1,
+        references: 1,
         control: {
           $map: {
             input: {
@@ -101,7 +114,7 @@ const overviewJournalPlan = ({
         },
       },
     },
-    { $project: { journalCount: 1, amount: { $sum: '$control' }, postingCount: { $size: '$control' } } },
+    { $project: { journalCount: 1, references: 1, amount: { $sum: '$control' }, postingCount: { $size: '$control' } } },
   ];
   return { compactMatch, pipeline };
 };
@@ -110,6 +123,7 @@ const overviewJournalPlan = ({
 const compactJournalRows = (groups, account, end) => {
   const journals = [];
   const postings = [];
+  groups.forEach((group) => journals.push(...(group.references || [])));
   groups
     .filter((group) => group.postingCount > 0)
     .forEach((group) => {

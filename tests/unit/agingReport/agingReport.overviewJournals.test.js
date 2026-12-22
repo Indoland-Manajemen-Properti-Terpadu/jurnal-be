@@ -62,3 +62,31 @@ test('compaction plan leaves reversals, future events and settlement references 
   expect(lookup.pipeline).toBeUndefined();
   expect(compactJournalRows([{ _id: 'i', amount: 0, postingCount: 0 }], 'ar', new Date()).journals).toEqual([]);
 });
+
+test('retains invoice journal metadata when control postings are missing on archived legacy documents', () => {
+  const end = new Date('2026-12-22');
+  const journal = { _id: 'j', transactionDate: new Date('2026-01-01') };
+  const doc = {
+    _id: 'i',
+    customer: 'c',
+    status: 'SENT',
+    journalTransaction: 'j',
+    transactionDate: '2026-01-01',
+    finalAmount: 100,
+    deleted: true,
+  };
+  const shared = {
+    kind: 'receivable',
+    documents: [doc],
+    payments: [],
+    returns: [],
+    contacts: [],
+    accountIds: new Set(['ar']),
+    bounds: { start: end, end },
+  };
+  const baseline = reconstructInvoices({ ...shared, journals: [journal], postings: [] });
+  const compact = compactJournalRows([{ _id: 'i', postingCount: 0, amount: 0, references: [journal] }], 'ar', end);
+  const optimized = reconstructInvoices({ ...shared, ...compact });
+  expect(optimized.invoices).toEqual(baseline.invoices);
+  expect(optimized.invoices).toHaveLength(1);
+});
