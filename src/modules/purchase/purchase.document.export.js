@@ -170,6 +170,11 @@ const toHtml = (model) => {
     .section-title { margin-top:7mm; } .kv .v { white-space:pre-line; }
     .document-status { margin-top:2mm; color:#52606d; font-size:10px; }
     ${model.orientation === 'landscape' ? '.brand-info { max-width:225mm; }' : ''}
+    ${
+      model.kind === 'expenses'
+        ? '.bottom { grid-template-columns:1fr 48%;gap:6mm; } .grand { font-size:13px;padding:3.5mm 4mm;gap:2mm; }'
+        : ''
+    }
   </style>${L.watermark(
     L.inactiveWatermark(
       model.doc.status,

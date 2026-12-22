@@ -249,3 +249,26 @@ module.exports.uploadExpenseAttachments = catchAsync(async (req, res) => {
 module.exports.exportList = exportList('bills');
 
 module.exports.exportDocument = exportDocument('bills', 'billId');
+
+const expenseExports = require('./purchaseBill.expense.export');
+
+const exportExpense = (detail) =>
+  catchAsync(async (req, res) => {
+    const format = req.query.format || 'xlsx';
+    const result = detail
+      ? await expenseExports.exportExpenseDocument(req.params.expenseId, req.site.id, req.user, format)
+      : await expenseExports.exportExpenseList(req.site.id, req.query, req.user);
+    const types = {
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      csv: 'text/csv; charset=utf-8',
+      pdf: 'application/pdf',
+    };
+    res.set({
+      'Content-Type': types[format],
+      'Content-Disposition': `attachment; filename="${result.filename}"`,
+      'Content-Length': result.buffer.length,
+    });
+    return res.send(result.buffer);
+  });
+module.exports.exportExpenseList = exportExpense(false);
+module.exports.exportExpenseDocument = exportExpense(true);

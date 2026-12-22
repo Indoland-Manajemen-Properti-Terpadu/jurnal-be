@@ -962,7 +962,7 @@ const data = [
     actions: {
       create:
         'Mengajukan biaya baru. Setelah disetujui: jika dibayar langsung, uang keluar dari kas/bank saat itu juga; jika dibayar nanti, dicatat sebagai hutang usaha. Dijurnal otomatis saat disetujui (debit akun biaya dan pajak, kredit kas/bank atau hutang).',
-      read: 'Melihat daftar dan detail biaya beserta status bayar, jatuh tempo, dan pembayarannya.',
+      read: 'Melihat daftar dan detail biaya beserta status bayar, jatuh tempo, dan pembayarannya; mengekspor detail dan seluruh hasil filter daftar ke PDF, Excel, atau CSV.',
       update:
         'Mengubah keterangan, nomor referensi, tag, dan lampiran biaya. Nominal dan akun tidak bisa diubah setelah diajukan; batalkan lalu catat ulang.',
       delete:
@@ -991,7 +991,7 @@ const data = [
     description:
       'Persetujuan biaya sebelum dibukukan. Biaya yang baru dicatat menunggu persetujuan dan belum dijurnal. Role penyetuju dan batas nominalnya diatur di Pengaturan > Alur Persetujuan. Bila pemisahan tugas aktif (Pengaturan > Umum), tidak bisa menyetujui biaya yang dicatat sendiri.',
     actions: {
-      read: 'Melihat biaya yang menunggu persetujuan.',
+      read: 'Melihat biaya yang menunggu persetujuan dan mengekspor daftar serta detailnya ke PDF, Excel, atau CSV.',
       update: 'Menyetujui biaya (biaya dijurnal dan dibukukan) atau menolaknya dengan alasan.',
     },
     enabled: ['r', 'u'],

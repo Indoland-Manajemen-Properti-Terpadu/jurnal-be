@@ -15,6 +15,7 @@ const { PAYMENT_REQUEST_STATUS_LABEL } = require('../purchasePayment/paymentRequ
 const { PAYMENT_STATUS_LABEL } = require('../purchasePayment/purchasePayment.constant');
 const { receiptQuantities } = require('../goodsReceipt/goodsReceipt.quantities');
 const { taxRowsOf } = require('./purchase.taxDisplay');
+const { expenseAmounts } = require('../purchaseBill/purchaseBill.expense.presentation');
 
 const idOf = (value) => String(value?._id || value?.id || value || '');
 const nameOf = (item) => item.description || item.product?.name || '-';
@@ -643,11 +644,111 @@ const procurementBlocks = (data) => {
   };
 };
 
+/** Expense detail follows the same blocks as the prototype, including unposted submissions. */
+const expenseBlocks = (data) => {
+  const { expense: d, precision } = data;
+  const amounts = expenseAmounts(d);
+  const taxMap = new Map();
+  amounts.lines.forEach((line) => {
+    [
+      [line.tax?.name || 'PPN', line.add],
+      [line.expenseWithholdingTax?.name || d.withholdingTaxCode || 'PPh', -line.deduct],
+    ].forEach(([label, amount]) => {
+      if (amount) taxMap.set(label, (taxMap.get(label) || 0) + amount);
+    });
+  });
+  const taxes = [...taxMap.entries()];
+  if (!taxes.some(([, value]) => value < 0) && amounts.deduct)
+    taxes.push([d.withholdingTaxCode || 'PPh dipotong', -amounts.deduct]);
+  const taxDescription = (line) =>
+    [
+      line.add ? `${line.tax?.name || 'PPN'} +Rp ${formatMoney(line.add, precision)}` : '',
+      line.deduct
+        ? `${line.expenseWithholdingTax?.name || d.withholdingTaxCode || 'PPh'} -Rp ${formatMoney(line.deduct, precision)}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n') || 'Tanpa pajak';
+  const attachmentKind = new Map((d.attachmentKinds || []).map((entry) => [idOf(entry.media), entry.kind]));
+  const files = (kind) =>
+    filesOf((d.attachments || []).filter((file) => (attachmentKind.get(idOf(file)) === 'TAX_INVOICE') === (kind === 'tax')));
+  const accountLabel = (account) =>
+    account ? [account.accountNumber, account.name].filter(Boolean).join(' · ') || 'Belum ditetapkan' : 'Belum ditetapkan';
+  return {
+    title: 'PENGAJUAN BIAYA',
+    sheet: 'Biaya',
+    doc: { ...d, status: d.expenseStage === 'CANCELLED' ? 'CANCELLED' : d.status },
+    status: d.statusLabel || d.expenseStage || d.status,
+    blocks: [
+      strip(
+        field('TANGGAL TAGIHAN', date(d.transactionDate)),
+        field('NO. TAGIHAN', d.vendorInvoiceNumber || '-'),
+        d.paidDirect
+          ? field('DIBAYAR', date(d.paidDirect.date), d.paidDirect.source)
+          : field('JATUH TEMPO', date(d.dueDate)),
+        field('STATUS', d.statusLabel || d.expenseStage || d.status)
+      ),
+      panels(
+        panel('PENERIMA', d.vendor?.companyName || d.vendor?.displayName || d.vendor?.name, [
+          [
+            'Rekening',
+            (d.vendor?.bankAccounts || [])
+              .map((bank) => [bank.bankName, bank.accountNumber, bank.accountHolder].filter(Boolean).join(' · '))
+              .join('\n'),
+          ],
+          ['NPWP', d.vendor?.npwp],
+          ['Bukti', files('proof')],
+        ]),
+        panel('KEPERLUAN', d.memo || `${amounts.lines.length} baris tagihan`, [
+          ['Departemen', d.department?.name],
+          ['No. faktur pajak', d.taxInvoiceNumber],
+          ['Berkas faktur pajak', files('tax')],
+          ['Tag', d.exportTags],
+        ])
+      ),
+      table(
+        [
+          col('NO', 1),
+          col('NAMA BIAYA / KETERANGAN', 6),
+          col('AKUN BEBAN', 5),
+          col('DPP', 4, 'money'),
+          col('PAJAK', 4),
+          col('JUMLAH', 4, 'money'),
+        ],
+        amounts.lines.map((line, i) => [
+          i + 1,
+          text(line.name, line.description !== line.name ? line.description : ''),
+          accountLabel(line.account),
+          line.dpp,
+          taxDescription(line),
+          line.gross,
+        ])
+      ),
+      totals(
+        [
+          ['Nilai sebelum pajak', money(amounts.dpp)],
+          ...taxes.filter(([, value]) => value > 0).map(([label, value]) => [label, money(value)]),
+          ['Jumlah tagihan', money(amounts.gross)],
+          ...taxes.filter(([, value]) => value < 0).map(([label, value]) => [label, money(value)]),
+        ],
+        ['Total pembayaran', money(amounts.net)],
+        [['TERBILANG', terbilang(Math.round(amounts.net))]]
+      ),
+      ...(d.expenseStage && d.expenseStage !== 'POSTED' && d.expenseStage !== 'CANCELLED'
+        ? [note('Nilai pengajuan sesuai dokumen. Biaya belum dibukukan.')]
+        : []),
+      ...(d.expenseReturnNote ? [note(d.expenseReturnNote, 'CATATAN VERIFIKASI')] : []),
+    ],
+    signatures: data.signatures || [],
+  };
+};
+
 /** Build a complete document without flattening its typed money, dates, quantities or bank account text. */
 const buildPurchaseDocument = (kind, data, exportedAt = new Date()) => {
   const precision = normalizePrecision(data.precision);
   const builders = {
     requests: requestBlocks,
+    expenses: expenseBlocks,
     procurement: procurementBlocks,
     orders: orderBlocks,
     receipts: receiptBlocks,

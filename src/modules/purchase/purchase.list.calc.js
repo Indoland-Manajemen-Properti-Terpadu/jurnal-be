@@ -22,6 +22,7 @@ const TITLES = {
   receipts: 'Penerimaan Barang dan Jasa',
   bills: 'Tagihan Vendor',
   payments: 'Pembayaran Pembelian',
+  expenses: 'Biaya',
 };
 
 /** Only the part of a PV belonging to this PR counts, even when the PV pays several PRs. */
@@ -64,6 +65,18 @@ const columnsOf = (kind, prices, precision, vouchersByRequest) => {
   const status = column('STATUS', 24, (d) => d.displayStatusLabel || d.statusLabel || d.status);
   const vendor = column('VENDOR', 34, (d) => nameOf(d.vendor));
   switch (kind) {
+    case 'expenses':
+      return [
+        column('NO. BIAYA', 25, (d) => d.transactionNumber),
+        column('TANGGAL', 16, (d) => dateOf(d.transactionDate), 'date'),
+        column('PENERIMA', 29, (d) => nameOf(d.vendor) || '-'),
+        column('NAMA BIAYA', 32, (d) => d.expenseNames),
+        column('TAG', 18, (d) => d.exportTags),
+        column('NILAI TAGIHAN', 22, (d) => d.amounts.gross, 'money'),
+        column('SISA DIBAYAR', 22, (d) => d.amounts.remaining, 'money'),
+        column('JATUH TEMPO', 16, (d) => (d.paidDirect ? '' : dateOf(d.dueDate)), 'date'),
+        status,
+      ];
     case 'requests':
       return [
         ...common,
@@ -200,6 +213,7 @@ const buildPurchaseList = (
     orders: ['NILAI', 'TOTAL NILAI PESANAN'],
     bills: ['SISA HUTANG', 'TOTAL SISA HUTANG'],
     payments: ['JUMLAH', 'TOTAL PENGAJUAN'],
+    expenses: ['SISA DIBAYAR', 'TOTAL SISA DIBAYAR'],
   }[kind];
   const at = headline ? columns.findIndex((c) => c.label === headline[0]) : -1;
   const exportedDate = dateOf(exportedAt);

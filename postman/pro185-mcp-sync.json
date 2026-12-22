@@ -1,0 +1,53 @@
+{
+  "ticket": "PRO-185",
+  "collectionUid": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+  "folderId": "d9bc9ce3-3c3f-4de4-8e63-685b3ecbdb91",
+  "requestCount": 6,
+  "readBackVerified": true,
+  "guide": "https://chatgpt.com/space/page_f761b69a6f2481918bdca28f4a1c6029",
+  "requests": [
+    {
+      "id": "a37ee30e-1dd7-43c3-9454-f7b2405c83c1",
+      "name": "PRO-185 · Daftar Biaya · XLSX",
+      "url": "{{base_url}}/v1/purchase-bills/expenses/export?format=xlsx",
+      "format": "xlsx",
+      "detail": false
+    },
+    {
+      "id": "cfb18adc-d2e0-472e-a06a-076e28a6a311",
+      "name": "PRO-185 · Daftar Biaya · CSV",
+      "url": "{{base_url}}/v1/purchase-bills/expenses/export?format=csv",
+      "format": "csv",
+      "detail": false
+    },
+    {
+      "id": "48ad8582-640c-4eea-a85a-500f86cf8ffe",
+      "name": "PRO-185 · Daftar Biaya · PDF",
+      "url": "{{base_url}}/v1/purchase-bills/expenses/export?format=pdf",
+      "format": "pdf",
+      "detail": false
+    },
+    {
+      "id": "9c849233-a79d-411d-bcf8-73d320b9973f",
+      "name": "PRO-185 · Detail Biaya · XLSX",
+      "url": "{{base_url}}/v1/purchase-bills/expenses/{{expenseId}}/export?format=xlsx",
+      "format": "xlsx",
+      "detail": true
+    },
+    {
+      "id": "66b4f66a-062e-4f6a-931e-4902f8c66616",
+      "name": "PRO-185 · Detail Biaya · CSV",
+      "url": "{{base_url}}/v1/purchase-bills/expenses/{{expenseId}}/export?format=csv",
+      "format": "csv",
+      "detail": true
+    },
+    {
+      "id": "6840173e-bbf2-48e9-85c9-1f1a25b0bb47",
+      "name": "PRO-185 · Detail Biaya · PDF",
+      "url": "{{base_url}}/v1/purchase-bills/expenses/{{expenseId}}/export?format=pdf",
+      "format": "pdf",
+      "detail": true
+    }
+  ],
+  "productionRequestsExecuted": false
+}
