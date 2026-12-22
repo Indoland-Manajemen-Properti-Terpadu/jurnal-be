@@ -36,24 +36,39 @@ const overviewJournalPlan = ({
         localField: 'transactionDetail',
         foreignField: '_id',
         as: 'control',
-        pipeline: [
-          {
-            $match: {
-              site,
-              account: { $in: accountIds },
-              deleted: { $ne: true },
-              transactionDate: { $lte: end },
-              _id: { $nin: excludedDetailIds },
+      },
+    },
+    {
+      $project: {
+        sourceId: 1,
+        control: {
+          $map: {
+            input: {
+              $filter: {
+                input: '$control',
+                as: 'row',
+                cond: {
+                  $and: [
+                    { $eq: ['$$row.site', site] },
+                    { $in: ['$$row.account', accountIds] },
+                    { $ne: [{ $ifNull: ['$$row.deleted', false] }, true] },
+                    { $eq: [{ $type: '$$row.transactionDate' }, 'date'] },
+                    { $lte: ['$$row.transactionDate', end] },
+                    { $not: [{ $in: ['$$row._id', excludedDetailIds] }] },
+                  ],
+                },
+              },
             },
+            as: 'row',
+            in: { $subtract: [{ $ifNull: ['$$row.debit', 0] }, { $ifNull: ['$$row.credit', 0] }] },
           },
-          { $project: { amount: { $subtract: [{ $ifNull: ['$debit', 0] }, { $ifNull: ['$credit', 0] }] } } },
-        ],
+        },
       },
     },
     {
       $group: {
         _id: '$sourceId',
-        amount: { $sum: { $sum: '$control.amount' } },
+        amount: { $sum: { $sum: '$control' } },
         postingCount: { $sum: { $size: '$control' } },
         journalCount: { $sum: 1 },
       },

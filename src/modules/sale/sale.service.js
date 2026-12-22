@@ -7,6 +7,7 @@ const ExcelJS = require('exceljs');
 
 const moment = require('moment');
 const crypto = require('crypto');
+const agingSnapshotProjections = require('./sale.agingProjections');
 const { receivableSummaryView } = require('../agingReport/agingReport.workbench');
 const agingReportService = require('../agingReport/agingReport.service');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
@@ -2174,7 +2175,9 @@ const sendSale = async (saleId, siteId, performedBy = null, { emails } = {}) => 
  */
 const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
   const precision = await settingService.getDecimalPrecision(siteId);
-  const snapshot = await agingReportService.getSnapshot(siteId, 'receivable', { precision });
+  const snapshot = await agingReportService.getSnapshot(siteId, 'receivable', {
+    precision, invoiceJournalsOnly: true, projections: agingSnapshotProjections,
+  });
   const match = { site: toObjectId(siteId, 'siteId'), deleted: false };
   const dateRange = buildTransactionDateFilter(startDate, endDate);
   if (dateRange) match.transactionDate = dateRange;

@@ -205,7 +205,7 @@ const getSnapshot = async (site, kind, options = {}) => {
         deleted: 1,
       }
     ),
-    compactPlan ? JournalTransaction.collection.aggregate(compactPlan.pipeline).toArray() : [],
+    compactPlan ? JournalTransaction.collection.aggregate(compactPlan.pipeline, { maxTimeMS: 30000 }).toArray() : [],
   ]);
   const loadedJournalIds = new Set(journals.map(idOf));
   const missingReversals = journals
