@@ -7,6 +7,8 @@ const {
   // emailService
 } = require('../services');
 const ApiResponse = require('../utils/ApiResponse');
+const ApiError = require('../utils/ApiError');
+const { oauth } = require('../config/config');
 
 const register = catchAsync(async (req, res) => {
   const user = await userService.createUser(req.body);
@@ -61,6 +63,16 @@ const verifyEmail = catchAsync(async (req, res) => {
 });
 
 module.exports = {
+  oauthConfig: catchAsync(async (req, res) => {
+    if (!oauth.clientId || !oauth.clientSecret || !oauth.redirectUri) {
+      throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, 'OAuth configuration is missing');
+    }
+    return ApiResponse.success(res, httpStatus.OK, 'OAuth configuration', {
+      providerUrl: oauth.providerUrl,
+      clientId: oauth.clientId,
+      redirectUri: oauth.redirectUri,
+    });
+  }),
   register,
   login,
   oauthExchange,

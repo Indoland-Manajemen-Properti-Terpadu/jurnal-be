@@ -2,6 +2,7 @@ const mockAccessRoleFind = jest.fn();
 const mockAccessRoleFindOne = jest.fn();
 const mockUserFindById = jest.fn();
 const mockUserCount = jest.fn();
+jest.mock('../../../src/services/proappsUser.service', () => ({ getIdentity: jest.fn() }));
 jest.mock('../../../src/models', () => ({
   User: {
     findById: (...args) => mockUserFindById(...args),

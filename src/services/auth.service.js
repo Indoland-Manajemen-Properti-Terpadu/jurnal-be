@@ -1,5 +1,4 @@
 const https = require('https');
-const crypto = require('crypto');
 const httpStatus = require('http-status');
 const config = require('../config/config');
 const tokenService = require('./token.service');
@@ -9,8 +8,6 @@ const { Token } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { tokenTypes } = require('../config/tokens');
 const logger = require('../config/logger');
-
-const OAUTH_PASSWORD_STRENGTH_SUFFIX = 'A1';
 
 const requestJson = ({ url, method = 'GET', headers = {}, body }) => {
   return new Promise((resolve, reject) => {
@@ -158,8 +155,6 @@ const oauthLoginWithCode = async ({ code }) => {
     );
   }
 
-  logger.info(`OAuth token exchange successful, token: ${tokenResponse.body.access_token}`);
-
   let oauthUserResponse;
   try {
     oauthUserResponse = await requestJson({
@@ -188,15 +183,10 @@ const oauthLoginWithCode = async ({ code }) => {
     throw new ApiError(httpStatus.FORBIDDEN, 'Site not registered');
   }
 
-  const generatedPassword = `${crypto.randomBytes(16).toString('hex')}${OAUTH_PASSWORD_STRENGTH_SUFFIX}`;
-
-  const user = await userService.upsertOAuthUser({
+  const user = await userService.getLinkedOAuthUser({
     externalUserId: String(oauthUser.id),
     externalSiteId: String(oauthUser.id_site),
     site: localSite.id,
-    name: oauthUser.name,
-    email: oauthUser.email,
-    password: generatedPassword,
   });
   if (user.isActive === false) {
     throw new ApiError(httpStatus.UNAUTHORIZED, 'Account is disabled');

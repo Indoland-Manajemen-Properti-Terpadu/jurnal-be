@@ -2,6 +2,8 @@ const httpStatus = require('http-status');
 const pick = require('../utils/pick');
 const ApiError = require('../utils/ApiError');
 const config = require('../config/config');
+const ApiResponse = require('../utils/ApiResponse');
+const proappsUserService = require('../services/proappsUser.service');
 const catchAsync = require('../utils/catchAsync');
 const { userService, tokenService, menuService, rbacAuditLogService } = require('../services');
 
@@ -11,7 +13,8 @@ const createUserSite = catchAsync(async (req, res) => {
   req.body.role = 'user';
   req.body.site = req.site.id;
   await userService.assertAssignableAccessRoles(req.body.accessRole, { site: req.site.id, actor: req.user });
-  const user = await userService.createUser(req.body);
+  const body = await userService.prepareUserSource(req.body, req.site.id);
+  const user = await userService.createUser(body);
   await rbacAuditLogService.record({
     req,
     action: RBAC_AUDIT_ACTION.USER_CREATE,
@@ -37,11 +40,16 @@ const updateUser = catchAsync(async (req, res) => {
   }
   await userService.assertAssignableAccessRoles(req.body.accessRole, { site: req.site.id, actor: req.user });
 
-  const before = summarizeUser(await userService.getUserById(userId));
-  const user = await userService.updateUserById(userId, req.body, req.site.id);
+  const existing = await userService.getUserById(userId);
+  if (!existing || String(existing.site._id || existing.site.id || existing.site) !== String(req.site.id)) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
+  }
+  const before = summarizeUser(existing);
+  const body = await userService.prepareUserSource(req.body, req.site.id, existing);
+  const user = await userService.updateUserById(userId, body, req.site.id);
 
   // a new password or a deactivation must end the sessions of that user
-  if (req.body.password || req.body.isActive === false) {
+  if (req.body.password || req.body.isActive === false || req.body.source !== undefined) {
     await tokenService.revokeUserRefreshTokens(user.id);
   }
   await rbacAuditLogService.record({
@@ -112,6 +120,14 @@ const getUserByEmail = catchAsync(async (req, res) => {
 });
 
 module.exports = {
+  getProappsUsers: catchAsync(async (req, res) => {
+    const result = await proappsUserService.listUsers(req.site.id, req.query);
+    return ApiResponse.success(res, httpStatus.OK, 'Daftar pengguna ProApps berhasil dimuat', result);
+  }),
+  getProappsAccess: catchAsync(async (req, res) => {
+    const allowed = await userService.hasProappsAccess(req.site.id, req.query.external_user_id, req.query.external_site_id);
+    return ApiResponse.success(res, httpStatus.OK, 'Status akses Accounting', { allowed });
+  }),
   createUserSite,
   getUsersSite,
   updateUser,

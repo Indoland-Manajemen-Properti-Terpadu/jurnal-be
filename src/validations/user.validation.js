@@ -17,9 +17,22 @@ const createUser = {
 
 const createUserSite = {
   body: Joi.object().keys({
-    email: Joi.string().required().email(),
-    password: Joi.string().required().custom(password),
-    name: Joi.string().required(),
+    source: Joi.string().valid('manual', 'proapps').default('manual'),
+    proapps_user_id: Joi.when('source', {
+      is: 'proapps',
+      then: Joi.string()
+        .trim()
+        .pattern(/^[1-9]\d*$/)
+        .required(),
+      otherwise: Joi.any().strip(),
+    }),
+    email: Joi.when('source', { is: 'proapps', then: Joi.any().strip(), otherwise: Joi.string().trim().email().required() }),
+    name: Joi.when('source', { is: 'proapps', then: Joi.any().strip(), otherwise: Joi.string().trim().required() }),
+    password: Joi.when('source', {
+      is: 'proapps',
+      then: Joi.any().strip(),
+      otherwise: Joi.string().required().custom(password),
+    }),
     accessRole: Joi.array().items(Joi.custom(objectId).external(modelValidate(AccessRole, '_id'))),
   }),
 };
@@ -62,9 +75,30 @@ const updateUserSite = {
   }),
   body: Joi.object()
     .keys({
-      email: Joi.string().email(),
-      password: Joi.string().custom(password),
-      name: Joi.string(),
+      source: Joi.string().valid('manual', 'proapps'),
+      proapps_user_id: Joi.when('source', {
+        is: 'proapps',
+        then: Joi.string()
+          .trim()
+          .pattern(/^[1-9]\d*$/)
+          .required(),
+        otherwise: Joi.any().strip(),
+      }),
+      email: Joi.when('source', {
+        is: 'proapps',
+        then: Joi.any().strip(),
+        otherwise: Joi.string().trim().email().when('source', { is: 'manual', then: Joi.required() }),
+      }),
+      password: Joi.when('source', {
+        is: 'proapps',
+        then: Joi.any().strip(),
+        otherwise: Joi.string().custom(password),
+      }),
+      name: Joi.when('source', {
+        is: 'proapps',
+        then: Joi.any().strip(),
+        otherwise: Joi.string().trim().when('source', { is: 'manual', then: Joi.required() }),
+      }),
       isActive: Joi.boolean(),
       accessRole: Joi.array().items(Joi.custom(objectId).external(modelValidate(AccessRole, '_id'))),
     })
@@ -85,6 +119,22 @@ const deleteUser = {
 };
 
 module.exports = {
+  getProappsUsers: {
+    query: Joi.object().keys({
+      search: Joi.string().trim().max(150).allow(''),
+      page: Joi.number().integer().min(1),
+      limit: Joi.number().integer().min(1).max(100),
+    }),
+  },
+  getProappsAccess: {
+    query: Joi.object().keys({
+      external_user_id: Joi.string()
+        .trim()
+        .pattern(/^[1-9]\d*$/)
+        .required(),
+      external_site_id: Joi.string().trim().max(100).required(),
+    }),
+  },
   changeMyPassword,
   createUser,
   createUserSite,
