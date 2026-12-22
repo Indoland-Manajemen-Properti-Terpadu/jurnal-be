@@ -25,4 +25,9 @@ jobs:
           command_timeout: 3m
           script: |
             set -e
-            printf '%s' "$PROFILE_SCRIPT" | base64 -d | docker exec -i -w /app jurnal-backend-staging node
+            umask 077
+            profile_env=$(mktemp)
+            trap 'rm -f "$profile_env"' EXIT
+            docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' jurnal-backend-staging > "$profile_env"
+            profile_image=$(docker inspect --format '{{.Image}}' jurnal-backend-staging)
+            printf '%s' "$PROFILE_SCRIPT" | base64 -d | docker run --rm -i --memory=768m --cpus=1 --network container:jurnal-backend-staging --env-file "$profile_env" -w /app --entrypoint node "$profile_image" --max-old-space-size=512
