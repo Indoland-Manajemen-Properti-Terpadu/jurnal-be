@@ -12,6 +12,7 @@ const matchesAging = (invoice, aging, asOf) => {
   if (invoice.excludedFromAging) return false;
   if (aging === 'overdue') return invoice.daysPastDue > 0;
   if (aging === 'dueNext7') {
+    if (invoice.daysPastDue > 0) return false;
     if (!invoice.dueDate) return false;
     const days = daysBetween(asOf, invoice.dueDate);
     return days >= 0 && days <= 7;

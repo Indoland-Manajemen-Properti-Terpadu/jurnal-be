@@ -10,12 +10,17 @@ const date = (value) => (value ? new Date(value) : null);
 const atJakarta = (value) => moment(value).tz('Asia/Jakarta');
 const startOfDay = (value) => atJakarta(value).startOf('day').toDate();
 const endOfDay = (value) => atJakarta(value).startOf('day').add(1, 'day').toDate();
-const daysSince = (value, today) => Math.max(0, Math.floor((today - startOfDay(value)) / DAY));
 const money = (value, precision) => roundMoney(value, precision);
 const idOf = (doc) => String(doc._id || doc.id);
 
 /** Build the sales overview from raw site-scoped documents. Totals are rounded only after summing. */
 const buildSaleOverview = ({ sales, payments, returns, quotes, orders, customerNames = {}, asOf, precision }) => {
+  const dayCache = new Map();
+  const dayOf = (value) => {
+    const key = value instanceof Date ? value.getTime() : value;
+    if (!dayCache.has(key)) dayCache.set(key, startOfDay(value));
+    return dayCache.get(key);
+  };
   const now = date(asOf);
   const today = startOfDay(now);
   const tomorrow = endOfDay(now);
@@ -29,7 +34,7 @@ const buildSaleOverview = ({ sales, payments, returns, quotes, orders, customerN
   open.forEach((sale) => {
     const amount = Number(sale.remainingAmount) || 0;
     const due = date(sale.dueDate);
-    const days = due ? Math.floor((today - startOfDay(due)) / DAY) : 0;
+    const days = due ? Math.floor((today - dayOf(due)) / DAY) : 0;
     if (days > 90) agingRaw.over90 += amount;
     else if (days > 60) agingRaw.days61to90 += amount;
     else if (days > 30) agingRaw.days31to60 += amount;
@@ -94,7 +99,7 @@ const buildSaleOverview = ({ sales, payments, returns, quotes, orders, customerN
 
   const actions = [];
   const addAction = (type, title, doc, referenceDate, detail, amount) => {
-    const ageDays = daysSince(referenceDate || doc.createdAt || now, today);
+    const ageDays = Math.max(0, Math.floor((today - dayOf(referenceDate || doc.createdAt || now)) / DAY));
     let urgency = 'ok';
     if (ageDays > 30) urgency = 'stale';
     else if (ageDays > 7) urgency = 'warn';
