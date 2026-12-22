@@ -17,22 +17,22 @@ const toObjectId = (value, fieldName = 'id') => {
 };
 
 /** Active unit with the same name (ignoring case and surrounding spaces), excluding `excludeId`. */
-const assertUniqueUnitName = async (siteObjectId, name, excludeId = null) => {
+const assertUniqueUnitName = async (siteObjectId, name, excludeId = null, session = null) => {
   const query = { site: siteObjectId, name: exactTextMatcher(name) };
   if (excludeId) query._id = { $ne: excludeId };
-  const duplicate = await Unit.findOne(query).setOptions({ autopopulate: false }).select('name');
+  const duplicate = await Unit.findOne(query).setOptions({ autopopulate: false }).select('name').session(session);
   if (duplicate) {
     throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.unit(duplicate.name));
   }
 };
 
 /** Soft-deleted unit with exactly this name: it still holds the unique (site, name) index. */
-const findDeletedUnitByName = (siteObjectId, name) =>
-  Unit.collection.findOne({ site: siteObjectId, name: String(name).trim(), deleted: true });
+const findDeletedUnitByName = (siteObjectId, name, session = null) =>
+  Unit.collection.findOne({ site: siteObjectId, name: String(name).trim(), deleted: true }, session ? { session } : {});
 
-const saveUnit = async (unit) => {
+const saveUnit = async (unit, session = null) => {
   try {
-    await unit.save();
+    await unit.save(session ? { session } : undefined);
   } catch (error) {
     if (error && error.code === 11000) {
       throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.unit(unit.name));
@@ -42,21 +42,23 @@ const saveUnit = async (unit) => {
   return unit;
 };
 
-const createUnit = async (payload) => {
+/** Create or restore a unit, optionally inside the caller's import transaction. */
+const createUnit = async (payload, session = null) => {
   const siteObjectId = toObjectId(payload.site, 'siteId');
   const name = String(payload.name).trim();
-  await assertUniqueUnitName(siteObjectId, name);
+  await assertUniqueUnitName(siteObjectId, name, null, session);
 
   // A unit with this name was deleted before: bring it back instead of hitting the unique index.
-  const deleted = await findDeletedUnitByName(siteObjectId, name);
+  const deleted = await findDeletedUnitByName(siteObjectId, name, session);
   if (deleted) {
     const unit = Unit.hydrate(deleted);
+    if (session) unit.$session(session);
     unit.description = payload.description === undefined ? null : payload.description;
     await unit.restore(); // also saves the new description
-    return Unit.findById(unit._id);
+    return Unit.findById(unit._id).session(session);
   }
 
-  return saveUnit(new Unit({ ...payload, name }));
+  return saveUnit(new Unit({ ...payload, name }), session);
 };
 
 const getUnits = async (siteId, { page = 1, limit = 10, search, sortBy = 'createdAt', sortOrder = 'desc' } = {}) => {

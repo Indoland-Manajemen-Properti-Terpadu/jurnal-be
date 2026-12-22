@@ -4,7 +4,7 @@ const { toJSON, mongooseDelete } = require('../../models/plugins');
 const importBatchSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true },
-    kind: { type: String, enum: ['ACCOUNT', 'JOURNAL'], required: true },
+    kind: { type: String, enum: ['ACCOUNT', 'JOURNAL', 'PRODUCT', 'PRODUCT_CATEGORY', 'UNIT'], required: true },
     fingerprint: { type: String, required: true },
     performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     imported: { type: Number, required: true },
