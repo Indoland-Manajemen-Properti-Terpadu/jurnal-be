@@ -21,6 +21,7 @@ const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
 const { buildReconciliation } = require('./agingReport.reconciliation');
+const logger = require('../../config/logger');
 const {
   idOf,
   number,
@@ -58,6 +59,7 @@ const { selectAccounts, expandAccountIds } = require('./agingReport.accounts');
  * @returns {Promise<Object>} report with full-site reconciliation independent from row filters
  */
 const getSnapshot = async (site, kind, options = {}) => {
+  const profile = options.profile ? { startedAt: Date.now() } : null;
   let bounds;
   try {
     bounds = reportBounds(options.asOf);
@@ -68,6 +70,7 @@ const getSnapshot = async (site, kind, options = {}) => {
   const filter = { site: siteId };
   const isAr = kind === 'receivable';
   const projections = options.projections || {};
+  let stageStartedAt = Date.now();
   const [documents, payments, returns, expenses, expensePayments, accountsRaw, categories, contacts, mappings, precision] =
     await Promise.all([
       read(
@@ -98,6 +101,17 @@ const getSnapshot = async (site, kind, options = {}) => {
       read(AccountMapping, { ...filter, deleted: { $ne: true } }, { key: 1, account: 1 }),
       options.precision === undefined ? settingService.getDecimalPrecision(site) : options.precision,
     ]);
+  if (profile) {
+    profile.baseReadsMs = Date.now() - stageStartedAt;
+    profile.baseRows = {
+      documents: documents.length,
+      payments: payments.length,
+      returns: returns.length,
+      accounts: accountsRaw.length,
+      contacts: contacts.length,
+      mappings: mappings.length,
+    };
+  }
   const allDocuments = [
     ...documents,
     ...expenses.map((expense) => ({
@@ -115,7 +129,10 @@ const getSnapshot = async (site, kind, options = {}) => {
   const accounts = accountsRaw.map((account) => ({ ...account, category: categoryById.get(idOf(account.category)) }));
   const { selected, informational, rejectedAccounts } = selectAccounts(kind, accounts, mappings, allDocuments, contacts);
   const ledgerIds = new Set([...selected, ...(!isAr ? informational.flatMap(({ ids }) => [...ids]) : [])]);
+  stageStartedAt = Date.now();
   const superseded = await loadSupersededOpeningBalance(JournalTransaction, siteId);
+  if (profile) profile.openingBalanceMs = Date.now() - stageStartedAt;
+  stageStartedAt = Date.now();
   const postings = ledgerIds.size
     ? await read(JournalTransactionDetail, {
         ...filter,
@@ -125,6 +142,10 @@ const getSnapshot = async (site, kind, options = {}) => {
         transactionDate: { $lte: bounds.end },
       })
     : [];
+  if (profile) {
+    profile.controlPostingsMs = Date.now() - stageStartedAt;
+    profile.controlPostings = postings.length;
+  }
   const refs = new Set(
     [
       ...allDocuments.flatMap((doc) => [
@@ -143,6 +164,7 @@ const getSnapshot = async (site, kind, options = {}) => {
       .map(idOf)
   );
   // Fetch posting owners as well as future reversals; a reversal's createdAt is not its accounting date.
+  stageStartedAt = Date.now();
   const journals = await read(
     JournalTransaction,
     {
@@ -172,10 +194,15 @@ const getSnapshot = async (site, kind, options = {}) => {
     .filter((id) => id && !loadedJournalIds.has(idOf(id)));
   if (missingReversals.length)
     journals.push(...(await read(JournalTransaction, { ...filter, _id: { $in: missingReversals } })));
+  if (profile) {
+    profile.journalsMs = Date.now() - stageStartedAt;
+    profile.journals = journals.length;
+  }
   const ownerByDetail = new Map(
     journals.flatMap((journal) => (journal.transactionDetail || []).map((id) => [idOf(id), journal]))
   );
   const ledgerRows = postings.map((posting) => ({ ...posting, journalId: ownerByDetail.get(idOf(posting))?._id }));
+  stageStartedAt = Date.now();
   const { invoices, warnings, contributions } = reconstructInvoices({
     kind,
     documents: allDocuments,
@@ -187,6 +214,10 @@ const getSnapshot = async (site, kind, options = {}) => {
     contacts,
     bounds,
   });
+  if (profile) {
+    profile.reconstructionMs = Date.now() - stageStartedAt;
+    profile.invoices = invoices.length;
+  }
   if (rejectedAccounts.length)
     warnings.push({
       code: 'EXCLUDED_NON_TRADE_ACCOUNTS',
@@ -252,6 +283,16 @@ const getSnapshot = async (site, kind, options = {}) => {
       ? 'Faktur setelah tanggal laporan belum masuk umur; total meja kerja AR hari ini tetap mencakupnya sebagai komponen terpisah.'
       : 'Faktur setelah tanggal laporan belum masuk umur hutang.',
   };
+  stageStartedAt = Date.now();
+  const matrix = buildMatrix(invoices, { ...options, precision });
+  if (profile) {
+    profile.matrixMs = Date.now() - stageStartedAt;
+    profile.totalMs = Date.now() - profile.startedAt;
+    if (profile.totalMs >= 5000) {
+      const { startedAt, ...measurements } = profile;
+      logger.warn(`[sales-overview-profile] ${JSON.stringify(measurements)}`);
+    }
+  }
   return {
     rawInvoices: filterInvoices(invoices, options),
     rawFutureInvoices: filterInvoices(rawFutureInvoices, options),
@@ -261,7 +302,7 @@ const getSnapshot = async (site, kind, options = {}) => {
     precision,
     groupBy: options.groupBy || 'party',
     buckets: AGING_BUCKETS,
-    ...buildMatrix(invoices, { ...options, precision }),
+    ...matrix,
     reconciliation: {
       scope: 'site',
       invoiceBalance: round(invoiceBalance),
