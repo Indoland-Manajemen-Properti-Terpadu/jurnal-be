@@ -100,6 +100,14 @@ const journalTransactionSchema = mongoose.Schema(
 
 journalTransactionSchema.index({ transactionDetail: 1 });
 journalTransactionSchema.index(
+  { site: 1, sourceType: 1, sourceId: 1 },
+  { partialFilterExpression: { sourceType: { $type: 'string' } } }
+);
+journalTransactionSchema.index(
+  { site: 1, transactionType: 1, status: 1, deleted: 1 },
+  { partialFilterExpression: { transactionType: 'OPENING_BALANCE' } }
+);
+journalTransactionSchema.index(
   { site: 1, externalId: 1 },
   { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } }
 );
