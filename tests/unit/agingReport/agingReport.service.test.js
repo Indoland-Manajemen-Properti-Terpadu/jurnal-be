@@ -132,6 +132,41 @@ test('reconciliation remains full site under search, with a manual journal link 
     .forEach((model) => model.collection.find.mock.calls.forEach(([filter]) => expect(String(filter.site)).toBe('site-a')));
   expect(report.reconciliation.accounts[0]).toMatchObject({ isHead: false, isPostable: true, normalBalance: 'debit' });
 });
+test('loads reversals that are not in the initial journal set', async () => {
+  rows(JournalTransaction, [
+    {
+      _id: 'j',
+      transactionDate: '2026-01-01',
+      sourceType: 'SALE',
+      sourceId: 'i',
+      transactionDetail: ['d'],
+      reversedBy: 'r',
+    },
+  ]);
+  JournalTransaction.collection.find
+    .mockImplementationOnce(() => ({
+      limit: jest.fn().mockReturnThis(),
+      toArray: jest.fn().mockResolvedValue([
+        {
+          _id: 'j',
+          transactionDate: '2026-01-01',
+          sourceType: 'SALE',
+          sourceId: 'i',
+          transactionDetail: ['d'],
+          reversedBy: 'r',
+        },
+      ]),
+    }))
+    .mockImplementationOnce(() => ({
+      limit: jest.fn().mockReturnThis(),
+      toArray: jest.fn().mockResolvedValue([{ _id: 'r', transactionDate: '2026-01-03', transactionDetail: [] }]),
+    }));
+
+  await getReport('site-a', 'receivable', { asOf: '2026-09-30' });
+
+  expect(JournalTransaction.collection.find).toHaveBeenCalledTimes(2);
+  expect(JournalTransaction.collection.find.mock.calls[1][0]._id.$in.map(String)).toEqual(['r']);
+});
 test('AP default mapping 2-20200 is included and retention/unbilled balances stay outside aging', async () => {
   rows(Sale, []);
   rows(PurchaseBill, [invoice]);

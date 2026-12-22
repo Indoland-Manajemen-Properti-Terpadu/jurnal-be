@@ -161,9 +161,10 @@ const getSnapshot = async (site, kind, options = {}) => {
       deleted: 1,
     }
   );
+  const loadedJournalIds = new Set(journals.map(idOf));
   const missingReversals = journals
     .map((journal) => journal.reversedBy)
-    .filter((id) => id && !journals.some((journal) => idOf(journal) === idOf(id)));
+    .filter((id) => id && !loadedJournalIds.has(idOf(id)));
   if (missingReversals.length)
     journals.push(...(await read(JournalTransaction, { ...filter, _id: { $in: missingReversals } })));
   const ownerByDetail = new Map(
