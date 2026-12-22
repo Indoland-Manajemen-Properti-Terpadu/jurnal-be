@@ -11,6 +11,70 @@ const agingReportService = require('../agingReport/agingReport.service');
 const { overviewView, customersView, workbenchInvoices } = require('../agingReport/agingReport.workbench');
 const { buildSaleOverview } = require('./saleOverview.calc');
 
+const agingSnapshotProjections = {
+  documents: {
+    _id: 1,
+    status: 1,
+    kind: 1,
+    transactionNumber: 1,
+    transactionDate: 1,
+    dueDate: 1,
+    customer: 1,
+    journalTransaction: 1,
+    'items.journalTransaction': 1,
+    'items.accountReceivable': 1,
+    finalAmount: 1,
+    returnedAmount: 1,
+    remainingAmount: 1,
+    customerRefNumber: 1,
+    referenceNumber: 1,
+    emails: 1,
+    emailSentAt: 1,
+    saleOrder: 1,
+    lateFeeAmount: 1,
+    lateFeePaidAmount: 1,
+    deleted: 1,
+    deletedAt: 1,
+    voided: 1,
+    voidedAt: 1,
+  },
+  payments: {
+    _id: 1,
+    journalTransaction: 1,
+    paymentDate: 1,
+    amount: 1,
+    overpaymentAmount: 1,
+    sale: 1,
+    deleted: 1,
+    deletedAt: 1,
+    voided: 1,
+    voidedAt: 1,
+  },
+  returns: {
+    _id: 1,
+    journalTransaction: 1,
+    refundJournal: 1,
+    'applications.journalTransaction': 1,
+    'applications.sale': 1,
+    'applications.appliedAt': 1,
+    'applications.amount': 1,
+    'applications.voided': 1,
+    'applications.voidedAt': 1,
+    status: 1,
+    postedAt: 1,
+    transactionDate: 1,
+    sale: 1,
+    appliedToInvoice: 1,
+    finalAmount: 1,
+    refundDate: 1,
+    refundAmount: 1,
+    deleted: 1,
+    deletedAt: 1,
+    voided: 1,
+    voidedAt: 1,
+  },
+};
+
 /** Read one site's documents and build the sales overview at its configured money precision. */
 const getSaleOverview = async (site, asOf = new Date()) => {
   const filter = { site: new mongoose.Types.ObjectId(String(site)), deleted: false };
@@ -47,18 +111,22 @@ const getSaleOverview = async (site, asOf = new Date()) => {
   const customerIds = [
     ...new Set([...sales, ...quotes, ...orders].map((doc) => (doc.customer ? String(doc.customer) : null)).filter(Boolean)),
   ];
-  const contacts = await mongoose
+  const contactsPromise = mongoose
     .model('Contact')
     .find({ _id: { $in: customerIds } }, 'displayName companyName')
     .setOptions({ autopopulate: false })
     .lean();
+  const [contacts, report] = await Promise.all([
+    contactsPromise,
+    agingReportService.getSnapshot(site, 'receivable', {
+      precision,
+      asOf: moment(asOf).tz('Asia/Jakarta').format('YYYY-MM-DD'),
+      projections: agingSnapshotProjections,
+    }),
+  ]);
   const customerNames = Object.fromEntries(
     contacts.map((contact) => [String(contact._id), contact.companyName || contact.displayName])
   );
-  const report = await agingReportService.getSnapshot(site, 'receivable', {
-    precision,
-    asOf: moment(asOf).tz('Asia/Jakarta').format('YYYY-MM-DD'),
-  });
   const cards = overviewView(report, new Map()).summary;
   const result = buildSaleOverview({ sales, payments, returns, quotes, orders, customerNames, asOf, precision });
   return {
