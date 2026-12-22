@@ -3,7 +3,6 @@ const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const settingService = require('./setting.service');
 const taxService = require('../tax/tax.service');
-const { NumberFormat } = require('./setting.model');
 
 // ===========================
 // NUMBER FORMAT CONTROLLERS
@@ -11,11 +10,6 @@ const { NumberFormat } = require('./setting.model');
 
 module.exports.createNumberFormat = catchAsync(async (req, res) => {
   const payload = { ...req.body, site: req.site.id };
-
-  // If status is active, deactivate others of same type
-  if (payload.status === 'active') {
-    await NumberFormat.updateMany({ site: req.site.id, type: payload.type, status: 'active' }, { status: 'inactive' });
-  }
 
   const nf = await settingService.createNumberFormat(payload);
   return ApiResponse.success(res, httpStatus.CREATED, 'Number format created successfully', nf);

@@ -659,7 +659,7 @@ const buildQuotes = async (doc, quotes, site) => {
           `${label}: termin ${term.name} tidak berlaku untuk ${isService ? 'jasa' : 'barang'}`
         );
       }
-      const { value, errors } = snapshotOf(term, q.termOverrides || {});
+      const { value, errors } = snapshotOf(term, { ...q.termOverrides, documentAppliesTo: wanted });
       if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, `${label}: ${errors.join('; ')}`);
       termSnapshot = directTerm(value, q.withReceipt);
     }

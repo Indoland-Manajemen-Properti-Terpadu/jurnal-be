@@ -1,0 +1,442 @@
+{
+  "info": {
+    "name": "PRO-190 · Impor Pengaturan",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "PRO-190 · Syarat Pembayaran · Unduh template",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/settings/payment-terms/import/template",
+        "description": "PRO-190 · Syarat Pembayaran. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Syarat, Petunjuk Pengisian; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Termin *: Maksimal 100 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nBerlaku Untuk *: Barang memakai PO, jasa memakai SPK. Pilihan: Barang (PO) | Jasa (SPK) | Barang & jasa\nKeterangan: Keterangan singkat.\nContoh Pemakaian: Kapan syarat ini dipakai.\nCara Penagihan *: Berulang per periode tidak berlaku untuk Barang (PO). Pilihan: Sekali tagih | Termin / milestone | Berulang per periode\nJumlah Termin Barang: 2 sampai 24. Wajib bila Termin / milestone dan berlaku untuk barang.\nJumlah Termin Jasa: 2 sampai 24. Wajib bila Termin / milestone dan berlaku untuk jasa.\nPeriode: Wajib bila Berulang per periode. Pilihan: Bulanan | Triwulan | Semesteran | Tahunan\nJumlah Periode: 1 sampai 60. Wajib bila Berulang per periode.\nPembayaran di Muka: Kosong berarti Tidak ada. Pilihan: Tidak ada | Sebagian (uang muka %) | Penuh (100% di muka)\nUang Muka: 1 sampai 99. Wajib bila Sebagian (uang muka %).\nUang Muka di Luar Termin: Untuk Jasa (SPK), Termin / milestone, dan uang muka sebagian wajib Ya. Backend menagih uang muka terpisah dan menghitung termin dari sisanya. Tidak/kosong pada kombinasi ini belum didukung. Pilihan: Ya | Tidak\nRetensi: 1 sampai 20. Kosong berarti tanpa retensi. Tidak berlaku untuk Berulang per periode atau pembayaran penuh di muka.\nMasa Pemeliharaan: 1 sampai 36. Wajib bila Retensi diisi.\nTenggat: 0 sampai 180. Kosong berarti tanpa tenggat: jatuh tempo pada tanggal acuannya.\nDihitung Dari: Kosong berarti Tanggal penerimaan (FPB / BAPP). Pilihan: Tanggal penerimaan (FPB / BAPP) | Tanggal faktur vendor\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nKeputusan PRO-190: aturan uang muka backend dipertahankan. Jasa (SPK) + Termin / milestone + Sebagian (uang muka %) mewajibkan Uang Muka di Luar Termin = Ya. Tidak/kosong ditolak dengan alasan per baris. Termin barang dengan DP/retensi bertahap yang belum didukung backend juga ditolak. Barang/jasa menyimpan jumlah masing-masing; periode 1–60."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Template berhasil',()=>pm.response.to.have.status(200));",
+              "pm.test('Berkas XLSX',()=>pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Syarat Pembayaran · Pratinjau impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/settings/payment-terms/import",
+        "description": "PRO-190 · Syarat Pembayaran. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Syarat, Petunjuk Pengisian; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Termin *: Maksimal 100 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nBerlaku Untuk *: Barang memakai PO, jasa memakai SPK. Pilihan: Barang (PO) | Jasa (SPK) | Barang & jasa\nKeterangan: Keterangan singkat.\nContoh Pemakaian: Kapan syarat ini dipakai.\nCara Penagihan *: Berulang per periode tidak berlaku untuk Barang (PO). Pilihan: Sekali tagih | Termin / milestone | Berulang per periode\nJumlah Termin Barang: 2 sampai 24. Wajib bila Termin / milestone dan berlaku untuk barang.\nJumlah Termin Jasa: 2 sampai 24. Wajib bila Termin / milestone dan berlaku untuk jasa.\nPeriode: Wajib bila Berulang per periode. Pilihan: Bulanan | Triwulan | Semesteran | Tahunan\nJumlah Periode: 1 sampai 60. Wajib bila Berulang per periode.\nPembayaran di Muka: Kosong berarti Tidak ada. Pilihan: Tidak ada | Sebagian (uang muka %) | Penuh (100% di muka)\nUang Muka: 1 sampai 99. Wajib bila Sebagian (uang muka %).\nUang Muka di Luar Termin: Untuk Jasa (SPK), Termin / milestone, dan uang muka sebagian wajib Ya. Backend menagih uang muka terpisah dan menghitung termin dari sisanya. Tidak/kosong pada kombinasi ini belum didukung. Pilihan: Ya | Tidak\nRetensi: 1 sampai 20. Kosong berarti tanpa retensi. Tidak berlaku untuk Berulang per periode atau pembayaran penuh di muka.\nMasa Pemeliharaan: 1 sampai 36. Wajib bila Retensi diisi.\nTenggat: 0 sampai 180. Kosong berarti tanpa tenggat: jatuh tempo pada tanggal acuannya.\nDihitung Dari: Kosong berarti Tanggal penerimaan (FPB / BAPP). Pilihan: Tanggal penerimaan (FPB / BAPP) | Tanggal faktur vendor\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nKeputusan PRO-190: aturan uang muka backend dipertahankan. Jasa (SPK) + Termin / milestone + Sebagian (uang muka %) mewajibkan Uang Muka di Luar Termin = Ya. Tidak/kosong ditolak dengan alasan per baris. Termin barang dengan DP/retensi bertahap yang belum didukung backend juga ditolak. Barang/jasa menyimpan jumlah masing-masing; periode 1–60.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih XLSX/CSV UTF-8. Preview tidak menyimpan data."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('pro190PaymentTermPreviewToken');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Preview berhasil',()=>pm.response.to.have.status(200));",
+              "if(pm.response.code===200){const p=pm.response.json().data;pm.test('Jumlah baris sesuai',()=>pm.expect(p.totalRows).to.eql(p.validRows+p.invalidRows));pm.test('Semua baris wajib valid',()=>pm.expect(p.canImport).to.eql(p.totalRows>0&&p.invalidRows===0));pm.test('Alasan per baris tersedia',()=>p.rows.forEach(r=>{pm.expect(r.rowNumber).to.be.a('number');pm.expect(r.errors).to.be.an('array');}));if(p.canImport&&p.previewToken)pm.collectionVariables.set('pro190PaymentTermPreviewToken',p.previewToken);else pm.expect(p.previewToken).to.eql(null);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Syarat Pembayaran · Simpan impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/settings/payment-terms/commit/import",
+        "description": "PRO-190 · Syarat Pembayaran. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Syarat, Petunjuk Pengisian; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Termin *: Maksimal 100 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nBerlaku Untuk *: Barang memakai PO, jasa memakai SPK. Pilihan: Barang (PO) | Jasa (SPK) | Barang & jasa\nKeterangan: Keterangan singkat.\nContoh Pemakaian: Kapan syarat ini dipakai.\nCara Penagihan *: Berulang per periode tidak berlaku untuk Barang (PO). Pilihan: Sekali tagih | Termin / milestone | Berulang per periode\nJumlah Termin Barang: 2 sampai 24. Wajib bila Termin / milestone dan berlaku untuk barang.\nJumlah Termin Jasa: 2 sampai 24. Wajib bila Termin / milestone dan berlaku untuk jasa.\nPeriode: Wajib bila Berulang per periode. Pilihan: Bulanan | Triwulan | Semesteran | Tahunan\nJumlah Periode: 1 sampai 60. Wajib bila Berulang per periode.\nPembayaran di Muka: Kosong berarti Tidak ada. Pilihan: Tidak ada | Sebagian (uang muka %) | Penuh (100% di muka)\nUang Muka: 1 sampai 99. Wajib bila Sebagian (uang muka %).\nUang Muka di Luar Termin: Untuk Jasa (SPK), Termin / milestone, dan uang muka sebagian wajib Ya. Backend menagih uang muka terpisah dan menghitung termin dari sisanya. Tidak/kosong pada kombinasi ini belum didukung. Pilihan: Ya | Tidak\nRetensi: 1 sampai 20. Kosong berarti tanpa retensi. Tidak berlaku untuk Berulang per periode atau pembayaran penuh di muka.\nMasa Pemeliharaan: 1 sampai 36. Wajib bila Retensi diisi.\nTenggat: 0 sampai 180. Kosong berarti tanpa tenggat: jatuh tempo pada tanggal acuannya.\nDihitung Dari: Kosong berarti Tanggal penerimaan (FPB / BAPP). Pilihan: Tanggal penerimaan (FPB / BAPP) | Tanggal faktur vendor\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nKeputusan PRO-190: aturan uang muka backend dipertahankan. Jasa (SPK) + Termin / milestone + Sebagian (uang muka %) mewajibkan Uang Muka di Luar Termin = Ya. Tidak/kosong ditolak dengan alasan per baris. Termin barang dengan DP/retensi bertahap yang belum didukung backend juga ditolak. Barang/jasa menyimpan jumlah masing-masing; periode 1–60.\n\nCommit: unggah file asli yang sama + previewToken; token terikat file, resource, site, aktor, hasil resolusi. HTTP 201: data={imported,importedLines,failed:0}. HTTP 400: file/validasi/token berubah atau kedaluwarsa; HTTP 409: file pernah berhasil atau konflik data. Pratinjau ulang setelah perubahan file/referensi.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih FILE YANG SAMA dengan preview."
+            },
+            {
+              "key": "previewToken",
+              "type": "text",
+              "value": "{{pro190PaymentTermPreviewToken}}",
+              "description": "Persetujuan preview, berlaku 30 menit."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if(!pm.collectionVariables.get('pro190PaymentTermPreviewToken')) throw new Error('Jalankan pratinjau file yang sama sampai seluruh baris valid.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Impor berhasil',()=>pm.response.to.have.status(201));",
+              "if(pm.response.code===201){const p=pm.response.json().data;pm.test('Seluruh baris tersimpan',()=>{pm.expect(p.imported).to.be.above(0);pm.expect(p.failed).to.eql(0);pm.expect(p.importedLines).to.eql(p.imported);});pm.collectionVariables.unset('pro190PaymentTermPreviewToken');}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Metode Pembayaran · Unduh template",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/payment-methods/import/template",
+        "description": "PRO-190 · Metode Pembayaran. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Metode, Petunjuk Pengisian, Referensi Kas & Bank, Referensi Akun Beban; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Metode Pembayaran *: Maksimal 60 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nAkun Kas & Bank Default: Otomatis mengisi akun setor saat mencatat pembayaran penjualan. Boleh diisi kodenya saja.\nBiaya Admin: Angka tanpa Rp dan pemisah ribuan. Kosong berarti gratis.\nAkun Beban Biaya Admin: Akun untuk beban biaya admin bank. Boleh diisi kodenya saja.\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Template berhasil',()=>pm.response.to.have.status(200));",
+              "pm.test('Berkas XLSX',()=>pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Metode Pembayaran · Pratinjau impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/payment-methods/import",
+        "description": "PRO-190 · Metode Pembayaran. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Metode, Petunjuk Pengisian, Referensi Kas & Bank, Referensi Akun Beban; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Metode Pembayaran *: Maksimal 60 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nAkun Kas & Bank Default: Otomatis mengisi akun setor saat mencatat pembayaran penjualan. Boleh diisi kodenya saja.\nBiaya Admin: Angka tanpa Rp dan pemisah ribuan. Kosong berarti gratis.\nAkun Beban Biaya Admin: Akun untuk beban biaya admin bank. Boleh diisi kodenya saja.\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih XLSX/CSV UTF-8. Preview tidak menyimpan data."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('pro190PaymentMethodPreviewToken');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Preview berhasil',()=>pm.response.to.have.status(200));",
+              "if(pm.response.code===200){const p=pm.response.json().data;pm.test('Jumlah baris sesuai',()=>pm.expect(p.totalRows).to.eql(p.validRows+p.invalidRows));pm.test('Semua baris wajib valid',()=>pm.expect(p.canImport).to.eql(p.totalRows>0&&p.invalidRows===0));pm.test('Alasan per baris tersedia',()=>p.rows.forEach(r=>{pm.expect(r.rowNumber).to.be.a('number');pm.expect(r.errors).to.be.an('array');}));if(p.canImport&&p.previewToken)pm.collectionVariables.set('pro190PaymentMethodPreviewToken',p.previewToken);else pm.expect(p.previewToken).to.eql(null);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Metode Pembayaran · Simpan impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/payment-methods/commit/import",
+        "description": "PRO-190 · Metode Pembayaran. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Metode, Petunjuk Pengisian, Referensi Kas & Bank, Referensi Akun Beban; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Metode Pembayaran *: Maksimal 60 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nAkun Kas & Bank Default: Otomatis mengisi akun setor saat mencatat pembayaran penjualan. Boleh diisi kodenya saja.\nBiaya Admin: Angka tanpa Rp dan pemisah ribuan. Kosong berarti gratis.\nAkun Beban Biaya Admin: Akun untuk beban biaya admin bank. Boleh diisi kodenya saja.\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nCommit: unggah file asli yang sama + previewToken; token terikat file, resource, site, aktor, hasil resolusi. HTTP 201: data={imported,importedLines,failed:0}. HTTP 400: file/validasi/token berubah atau kedaluwarsa; HTTP 409: file pernah berhasil atau konflik data. Pratinjau ulang setelah perubahan file/referensi.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih FILE YANG SAMA dengan preview."
+            },
+            {
+              "key": "previewToken",
+              "type": "text",
+              "value": "{{pro190PaymentMethodPreviewToken}}",
+              "description": "Persetujuan preview, berlaku 30 menit."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if(!pm.collectionVariables.get('pro190PaymentMethodPreviewToken')) throw new Error('Jalankan pratinjau file yang sama sampai seluruh baris valid.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Impor berhasil',()=>pm.response.to.have.status(201));",
+              "if(pm.response.code===201){const p=pm.response.json().data;pm.test('Seluruh baris tersimpan',()=>{pm.expect(p.imported).to.be.above(0);pm.expect(p.failed).to.eql(0);pm.expect(p.importedLines).to.eql(p.imported);});pm.collectionVariables.unset('pro190PaymentMethodPreviewToken');}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Parameter Pajak · Unduh template",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/taxes/import/template",
+        "description": "PRO-190 · Parameter Pajak. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-PRDCT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Pajak, Petunjuk Pengisian, Referensi Akun; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Pajak *: Maksimal 100 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nTarif *: 0 sampai 100, maksimal 4 angka di belakang koma. Tulis 11 untuk 11%, bukan 0,11.\nDampak ke Tagihan *: PPN biasanya menambah tagihan, PPh memotong tagihan. Pilihan: Menambah tagihan | Memotong tagihan\nDPP Nilai Lain: Pengali dasar pengenaan pajak, ditulis pembilang/penyebut. Kosong berarti harga penuh.\nAkun Pajak Penjualan: Boleh diisi kodenya saja.\nAkun Pajak Pembelian: Boleh diisi kodenya saja.\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Template berhasil',()=>pm.response.to.have.status(200));",
+              "pm.test('Berkas XLSX',()=>pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Parameter Pajak · Pratinjau impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/taxes/import",
+        "description": "PRO-190 · Parameter Pajak. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-PRDCT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Pajak, Petunjuk Pengisian, Referensi Akun; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Pajak *: Maksimal 100 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nTarif *: 0 sampai 100, maksimal 4 angka di belakang koma. Tulis 11 untuk 11%, bukan 0,11.\nDampak ke Tagihan *: PPN biasanya menambah tagihan, PPh memotong tagihan. Pilihan: Menambah tagihan | Memotong tagihan\nDPP Nilai Lain: Pengali dasar pengenaan pajak, ditulis pembilang/penyebut. Kosong berarti harga penuh.\nAkun Pajak Penjualan: Boleh diisi kodenya saja.\nAkun Pajak Pembelian: Boleh diisi kodenya saja.\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih XLSX/CSV UTF-8. Preview tidak menyimpan data."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('pro190TaxPreviewToken');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Preview berhasil',()=>pm.response.to.have.status(200));",
+              "if(pm.response.code===200){const p=pm.response.json().data;pm.test('Jumlah baris sesuai',()=>pm.expect(p.totalRows).to.eql(p.validRows+p.invalidRows));pm.test('Semua baris wajib valid',()=>pm.expect(p.canImport).to.eql(p.totalRows>0&&p.invalidRows===0));pm.test('Alasan per baris tersedia',()=>p.rows.forEach(r=>{pm.expect(r.rowNumber).to.be.a('number');pm.expect(r.errors).to.be.an('array');}));if(p.canImport&&p.previewToken)pm.collectionVariables.set('pro190TaxPreviewToken',p.previewToken);else pm.expect(p.previewToken).to.eql(null);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Parameter Pajak · Simpan impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/taxes/commit/import",
+        "description": "PRO-190 · Parameter Pajak. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-PRDCT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Pajak, Petunjuk Pengisian, Referensi Akun; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nNama Pajak *: Maksimal 100 karakter. Harus unik di aplikasi dan di file; huruf besar dan kecil dianggap sama.\nTarif *: 0 sampai 100, maksimal 4 angka di belakang koma. Tulis 11 untuk 11%, bukan 0,11.\nDampak ke Tagihan *: PPN biasanya menambah tagihan, PPh memotong tagihan. Pilihan: Menambah tagihan | Memotong tagihan\nDPP Nilai Lain: Pengali dasar pengenaan pajak, ditulis pembilang/penyebut. Kosong berarti harga penuh.\nAkun Pajak Penjualan: Boleh diisi kodenya saja.\nAkun Pajak Pembelian: Boleh diisi kodenya saja.\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nCommit: unggah file asli yang sama + previewToken; token terikat file, resource, site, aktor, hasil resolusi. HTTP 201: data={imported,importedLines,failed:0}. HTTP 400: file/validasi/token berubah atau kedaluwarsa; HTTP 409: file pernah berhasil atau konflik data. Pratinjau ulang setelah perubahan file/referensi.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih FILE YANG SAMA dengan preview."
+            },
+            {
+              "key": "previewToken",
+              "type": "text",
+              "value": "{{pro190TaxPreviewToken}}",
+              "description": "Persetujuan preview, berlaku 30 menit."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if(!pm.collectionVariables.get('pro190TaxPreviewToken')) throw new Error('Jalankan pratinjau file yang sama sampai seluruh baris valid.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Impor berhasil',()=>pm.response.to.have.status(201));",
+              "if(pm.response.code===201){const p=pm.response.json().data;pm.test('Seluruh baris tersimpan',()=>{pm.expect(p.imported).to.be.above(0);pm.expect(p.failed).to.eql(0);pm.expect(p.importedLines).to.eql(p.imported);});pm.collectionVariables.unset('pro190TaxPreviewToken');}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Penomoran Dokumen · Unduh template",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/settings/number-formats/import/template",
+        "description": "PRO-190 · Penomoran Dokumen. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Penomoran, Petunjuk Pengisian, Referensi Jenis Dokumen; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nJenis Dokumen *: Satu jenis dokumen hanya boleh punya satu format. Pilihan: Faktur penjualan | Transaksi jurnal | Penawaran penjualan | Pesanan penjualan | Retur penjualan | Permintaan pembelian (FPPBJ) | Purchase order (PO) | Surat perintah kerja (SPK) | Penerimaan barang (FPB) | Berita acara penerimaan jasa (BAPP) | Faktur vendor | Payment request | Payment voucher (PV) | Retur pembelian | Perpindahan stok | Stok opname\nPrefix *: Awalan nomor, maksimal 30 karakter. Tulis juga tanda pemisahnya, misalnya garis miring di akhir.\nSuffix: Akhiran nomor, maksimal 20 karakter.\nNomor Awal: Bilangan bulat mulai 1. Kosong berarti 1.\nAktif: Kosong berarti Ya. Bila Tidak, dokumen tetap memakai pola nomor bawaan. Pilihan: Ya | Tidak\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nPrefix + nomor urut minimal 5 digit + suffix; tidak reset bulanan. Nomor Awal kosong = 1; Aktif kosong = Ya. Satu jenis hanya satu format; kombinasi prefix/suffix tidak boleh dipakai jenis lain. Contoh INV/, /26, 150 menghasilkan INV/00150/26 pada penggunaan pertama."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Template berhasil',()=>pm.response.to.have.status(200));",
+              "pm.test('Berkas XLSX',()=>pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Penomoran Dokumen · Pratinjau impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/settings/number-formats/import",
+        "description": "PRO-190 · Penomoran Dokumen. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Penomoran, Petunjuk Pengisian, Referensi Jenis Dokumen; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nJenis Dokumen *: Satu jenis dokumen hanya boleh punya satu format. Pilihan: Faktur penjualan | Transaksi jurnal | Penawaran penjualan | Pesanan penjualan | Retur penjualan | Permintaan pembelian (FPPBJ) | Purchase order (PO) | Surat perintah kerja (SPK) | Penerimaan barang (FPB) | Berita acara penerimaan jasa (BAPP) | Faktur vendor | Payment request | Payment voucher (PV) | Retur pembelian | Perpindahan stok | Stok opname\nPrefix *: Awalan nomor, maksimal 30 karakter. Tulis juga tanda pemisahnya, misalnya garis miring di akhir.\nSuffix: Akhiran nomor, maksimal 20 karakter.\nNomor Awal: Bilangan bulat mulai 1. Kosong berarti 1.\nAktif: Kosong berarti Ya. Bila Tidak, dokumen tetap memakai pola nomor bawaan. Pilihan: Ya | Tidak\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nPrefix + nomor urut minimal 5 digit + suffix; tidak reset bulanan. Nomor Awal kosong = 1; Aktif kosong = Ya. Satu jenis hanya satu format; kombinasi prefix/suffix tidak boleh dipakai jenis lain. Contoh INV/, /26, 150 menghasilkan INV/00150/26 pada penggunaan pertama.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih XLSX/CSV UTF-8. Preview tidak menyimpan data."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('pro190NumberFormatPreviewToken');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Preview berhasil',()=>pm.response.to.have.status(200));",
+              "if(pm.response.code===200){const p=pm.response.json().data;pm.test('Jumlah baris sesuai',()=>pm.expect(p.totalRows).to.eql(p.validRows+p.invalidRows));pm.test('Semua baris wajib valid',()=>pm.expect(p.canImport).to.eql(p.totalRows>0&&p.invalidRows===0));pm.test('Alasan per baris tersedia',()=>p.rows.forEach(r=>{pm.expect(r.rowNumber).to.be.a('number');pm.expect(r.errors).to.be.an('array');}));if(p.canImport&&p.previewToken)pm.collectionVariables.set('pro190NumberFormatPreviewToken',p.previewToken);else pm.expect(p.previewToken).to.eql(null);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-190 · Penomoran Dokumen · Simpan impor",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/settings/number-formats/commit/import",
+        "description": "PRO-190 · Penomoran Dokumen. Auth bearer mengikuti collection; site dan aktor diambil dari autentikasi. Hak JP-SETT: read untuk template, create untuk preview/commit. XLSX atau CSV UTF-8 maksimum 5 MB / 5.000 baris. CSV memakai header di baris pertama. XLSX: Template Penomoran, Petunjuk Pengisian, Referensi Jenis Dokumen; header baris 5, isian mulai baris 6. Pilihan akun berasal dari site saat download, hanya akun aktif yang bisa diposting dan kategori sesuai form; nomor akun saja diterima.\n\nKolom dan aturan:\nJenis Dokumen *: Satu jenis dokumen hanya boleh punya satu format. Pilihan: Faktur penjualan | Transaksi jurnal | Penawaran penjualan | Pesanan penjualan | Retur penjualan | Permintaan pembelian (FPPBJ) | Purchase order (PO) | Surat perintah kerja (SPK) | Penerimaan barang (FPB) | Berita acara penerimaan jasa (BAPP) | Faktur vendor | Payment request | Payment voucher (PV) | Retur pembelian | Perpindahan stok | Stok opname\nPrefix *: Awalan nomor, maksimal 30 karakter. Tulis juga tanda pemisahnya, misalnya garis miring di akhir.\nSuffix: Akhiran nomor, maksimal 20 karakter.\nNomor Awal: Bilangan bulat mulai 1. Kosong berarti 1.\nAktif: Kosong berarti Ya. Bila Tidak, dokumen tetap memakai pola nomor bawaan. Pilihan: Ya | Tidak\n\nImpor hanya membuat data baru. Nama/jenis dokumen yang sudah ada atau duplikat di file ditolak; nama tanpa beda huruf besar/kecil. Rumus, angka negatif, nilai di luar batas, pilihan/akun tidak dikenal ditolak. Seluruh file divalidasi ulang dan disimpan dalam satu transaksi; satu baris salah berarti tidak ada simpan sebagian.\n\nPrefix + nomor urut minimal 5 digit + suffix; tidak reset bulanan. Nomor Awal kosong = 1; Aktif kosong = Ya. Satu jenis hanya satu format; kombinasi prefix/suffix tidak boleh dipakai jenis lain. Contoh INV/, /26, 150 menghasilkan INV/00150/26 pada penggunaan pertama.\n\nCommit: unggah file asli yang sama + previewToken; token terikat file, resource, site, aktor, hasil resolusi. HTTP 201: data={imported,importedLines,failed:0}. HTTP 400: file/validasi/token berubah atau kedaluwarsa; HTTP 409: file pernah berhasil atau konflik data. Pratinjau ulang setelah perubahan file/referensi.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "",
+              "description": "Pilih FILE YANG SAMA dengan preview."
+            },
+            {
+              "key": "previewToken",
+              "type": "text",
+              "value": "{{pro190NumberFormatPreviewToken}}",
+              "description": "Persetujuan preview, berlaku 30 menit."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if(!pm.collectionVariables.get('pro190NumberFormatPreviewToken')) throw new Error('Jalankan pratinjau file yang sama sampai seluruh baris valid.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Impor berhasil',()=>pm.response.to.have.status(201));",
+              "if(pm.response.code===201){const p=pm.response.json().data;pm.test('Seluruh baris tersimpan',()=>{pm.expect(p.imported).to.be.above(0);pm.expect(p.failed).to.eql(0);pm.expect(p.importedLines).to.eql(p.imported);});pm.collectionVariables.unset('pro190NumberFormatPreviewToken');}"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

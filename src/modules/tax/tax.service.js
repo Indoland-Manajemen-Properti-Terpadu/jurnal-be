@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { Tax } = require('./tax.model');
 const { Account } = require('../account/account.model');
+const { assertUniqueName } = require('../settingsImport/settingsImport.unique');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
@@ -24,22 +25,25 @@ const toObjectId = (value, fieldName = 'id') => {
  * @param {Object} [current] stored tax, its unchanged accounts are not checked again
  * @returns {Promise<void>}
  */
-const assertTaxAccountCategories = async (payload, current = null) => {
+const assertTaxAccountCategories = async (payload, current = null, session = null) => {
   const ids = changedTaxAccountIds(payload, current);
   if (ids.length === 0) return;
   const accounts = await Account.find({ _id: { $in: ids } })
     .setOptions({ autopopulate: false })
     .select('name accountNumber category')
     .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .session(session)
     .lean();
   const message = forbiddenTaxAccountMessage(accounts);
   if (message) throw new ApiError(httpStatus.BAD_REQUEST, message);
 };
 
-const createTax = async (payload) => {
-  await assertPostableAccounts([payload.salesAccount, payload.purchaseAccount]);
-  await assertTaxAccountCategories(payload);
-  const tax = await Tax.create(payload);
+/** Create a tax through the same account guards for forms and transactional imports. */
+const createTax = async (payload, session = null) => {
+  await assertUniqueName(Tax, payload.site, payload.name, session);
+  await assertPostableAccounts([payload.salesAccount, payload.purchaseAccount], { session });
+  await assertTaxAccountCategories(payload, null, session);
+  const tax = session ? (await Tax.create([payload], { session }))[0] : await Tax.create(payload);
   return tax;
 };
 

@@ -37,6 +37,7 @@ const MECHANISM_FIELDS = [
   'hasRetention',
   'defaultAdvancePercent',
   'defaultInstallments',
+  'defaultGoodsInstallments',
   'advanceOutsideInstallments',
   'defaultDueDays',
   'periodUnit',
@@ -101,6 +102,16 @@ const normalizePaymentTerm = (input = {}) => {
     }
     value.defaultAdvancePercent = isNil(percent) ? null : percent;
   }
+
+  value.defaultGoodsInstallments =
+    value.billingSplit === BILLING_SPLIT.MILESTONE && value.appliesTo !== APPLIES_TO.SERVICE
+      ? input.defaultGoodsInstallments ?? null
+      : null;
+  if (
+    value.defaultGoodsInstallments != null &&
+    (!isInt(value.defaultGoodsInstallments) || value.defaultGoodsInstallments < 2 || value.defaultGoodsInstallments > 24)
+  )
+    errors.push('Jumlah termin barang harus antara 2 dan 24');
 
   // billing split
   if (value.billingSplit === BILLING_SPLIT.MILESTONE) {

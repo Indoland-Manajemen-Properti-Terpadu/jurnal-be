@@ -28,6 +28,7 @@ const termFields = {
   dueBasis: Joi.string().valid(...Object.values(DUE_BASIS)),
   hasRetention: Joi.boolean(),
   defaultAdvancePercent: Joi.number().min(0).max(100).allow(null),
+  defaultGoodsInstallments: Joi.number().integer().min(2).max(24).allow(null),
   defaultInstallments: Joi.number().integer().min(MIN_INSTALLMENTS).allow(null),
   advanceOutsideInstallments: Joi.boolean(),
   defaultDueDays: Joi.number().integer().min(0).allow(null),
