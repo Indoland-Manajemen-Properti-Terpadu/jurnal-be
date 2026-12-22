@@ -90,3 +90,9 @@ test('retains invoice journal metadata when control postings are missing on arch
   expect(optimized.invoices).toEqual(baseline.invoices);
   expect(optimized.invoices).toHaveLength(1);
 });
+
+test('unallocated ledger entries are retained for safety counts but never become invoice balances', () => {
+  const compact = compactJournalRows([{ _id: null, amount: 1000, postingCount: 1 }], 'ar', new Date());
+  expect(compact.journals).toEqual([]);
+  expect(compact.postings).toEqual([]);
+});

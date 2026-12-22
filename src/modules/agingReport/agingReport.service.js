@@ -254,7 +254,10 @@ const getSnapshot = async (site, kind, options = {}) => {
     profile.controlPostingsMs = Date.now() - stageStartedAt;
     profile.controlPostings = postings.length;
   }
-  if (compactGroups.reduce((sum, group) => sum + group.journalCount, journals.length) > MAX_RECORDS)
+  if (
+    compactGroups.reduce((sum, group) => sum + group.journalCount, journals.length) > MAX_RECORDS ||
+    compactGroups.reduce((sum, group) => sum + group.postingCount, 0) > MAX_RECORDS
+  )
     throw new ApiError(
       httpStatus.BAD_REQUEST,
       'Data laporan melebihi batas aman. Hubungi administrator untuk ekspor arsip.'
