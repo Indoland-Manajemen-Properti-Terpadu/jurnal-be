@@ -63,7 +63,8 @@ const htmlToPdf = async (
     if (continuationHeader) await page.setViewport({ width: 688, height: 1024 });
     // a large table needs longer than the 30 seconds default of puppeteer
     await page.setContent(html, { waitUntil: 'load', timeout: RENDER_TIMEOUT_MS });
-    if (landscape) await page.addStyleTag({ content: '@page { size: A4 landscape; }' });
+    if (landscape || format !== 'A4')
+      await page.addStyleTag({ content: `@page { size: ${format} ${landscape ? 'landscape' : 'portrait'}; }` });
     if (headerTemplate) {
       // Financial reports repeat the complete company letterhead on every page, including landscape and appendices.
       await page.evaluate(() => {

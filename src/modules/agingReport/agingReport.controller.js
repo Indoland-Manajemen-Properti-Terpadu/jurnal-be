@@ -7,9 +7,13 @@ const exporter = require('./agingReport.export');
 
 const handler = (kind, format) =>
   catchAsync(async (req, res) => {
-    const report = await service.getReport(req.site.id, kind, req.query);
+    const report = await service.getReport(
+      req.site.id,
+      kind,
+      format ? { asOf: req.query.asOf, groupBy: 'party' } : req.query
+    );
     if (!format) return ApiResponse.success(res, httpStatus.OK, 'Laporan umur berhasil dimuat', report);
-    const companyName = req.site.name || '';
+    const company = await getReportCompany(req.site);
     const ext = format === 'print' ? 'pdf' : format;
     const contentTypes = {
       pdf: 'application/pdf',
@@ -17,7 +21,7 @@ const handler = (kind, format) =>
       csv: 'text/csv; charset=utf-8',
     };
     const builders = { pdf: exporter.toPdf, xlsx: exporter.toXlsx, csv: exporter.toCsv };
-    const body = await builders[ext](report, ext === 'pdf' ? await getReportCompany(req.site) : companyName);
+    const body = await builders[ext](report, company);
     res.setHeader('Content-Type', contentTypes[ext]);
     res.setHeader(
       'Content-Disposition',
