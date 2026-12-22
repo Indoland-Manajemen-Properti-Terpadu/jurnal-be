@@ -40,6 +40,22 @@ const main = async () => {
     };
     const journals = db.collection('journaltransactions');
     const explain = await journals.find(query, { projection: { transactionDetail: 1 } }).explain('executionStats');
+    const readStart = Date.now();
+    const cpuStart = process.cpuUsage();
+    const rows = await journals.find(query, { projection: {
+      transactionDate: 1, transactionDetail: 1, sourceType: 1, sourceId: 1,
+      reversedBy: 1, reverses: 1, status: 1, deleted: 1,
+    } }).toArray();
+    const readMs = Date.now() - readStart;
+    const cpu = process.cpuUsage(cpuStart);
+    const bytes = Buffer.byteLength(JSON.stringify(rows));
+    const details = rows.flatMap((row) => row.transactionDetail || []);
+    const detailsStart = Date.now();
+    const detailRows = await db.collection('journaltransactiondetails').find({ site, _id: { $in: details } }, {
+      projection: { account: 1, debit: 1, credit: 1, transactionDate: 1 },
+    }).toArray();
+    process.stdout.write(`[sales-read-cost] ${JSON.stringify({ readMs, cpuMs: (cpu.user + cpu.system) / 1000,
+      rows: rows.length, bytes, detailsMs: Date.now() - detailsStart, detailRows: detailRows.length })}\n`);
     const stats = explain.executionStats;
     const indexes = new Set();
     const walk = (node) => {
