@@ -266,5 +266,5 @@ test('invoice-only snapshot preserves invoice positions while excluding the ledg
   const journalFilter = JournalTransaction.collection.find.mock.calls[0][0];
   expect(journalFilter.$or.some((clause) => clause.transactionDetail)).toBe(false);
   expect(JournalTransactionDetail.collection.find).toHaveBeenCalledTimes(1);
-  expect(JournalTransactionDetail.collection.find.mock.calls[0][0]._id).toEqual({ $in: ['d', 'm'] });
+  expect(JournalTransactionDetail.collection.find.mock.calls[0][0].$and[0]).toEqual({ _id: { $in: ['d', 'm'] } });
 });

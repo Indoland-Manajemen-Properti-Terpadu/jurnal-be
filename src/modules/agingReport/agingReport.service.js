@@ -178,8 +178,7 @@ const getSnapshot = async (site, kind, options = {}) => {
     },
     {
       transactionDate: 1,
-      transactionNumber: 1,
-      referenceNumber: 1,
+      ...(!options.invoiceJournalsOnly ? { transactionNumber: 1, referenceNumber: 1 } : {}),
       transactionDetail: 1,
       sourceType: 1,
       sourceId: 1,
@@ -210,9 +209,8 @@ const getSnapshot = async (site, kind, options = {}) => {
             JournalTransactionDetail,
             {
               ...filter,
-              _id: { $in: detailIds },
+              $and: [{ _id: { $in: detailIds } }, postingFilter(superseded.detailIds)],
               deleted: { $ne: true },
-              ...postingFilter(superseded.detailIds),
               account: { $in: [...ledgerIds].map((id) => new mongoose.Types.ObjectId(id)) },
               transactionDate: { $lte: bounds.end },
             },
@@ -269,16 +267,18 @@ const getSnapshot = async (site, kind, options = {}) => {
       name: account.name,
       ...accountFlags(account),
     }));
-  const diagnostics = buildReconciliation({
-    contributions,
-    tradeRows,
-    journals,
-    accounts,
-    precision,
-    isAr,
-    invoiceBalance,
-    ledgerBalance,
-  });
+  const diagnostics = options.invoiceJournalsOnly
+    ? {}
+    : buildReconciliation({
+        contributions,
+        tradeRows,
+        journals,
+        accounts,
+        precision,
+        isAr,
+        invoiceBalance,
+        ledgerBalance,
+      });
   const outsideAging = isAr
     ? []
     : informational.map(({ code, ids, label, key }) => ({
