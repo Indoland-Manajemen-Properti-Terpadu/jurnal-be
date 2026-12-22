@@ -17,18 +17,21 @@ const toObjectId = (value, fieldName = 'id') => {
 };
 
 /** Active category with the same name (ignoring case and surrounding spaces), excluding `excludeId`. */
-const assertUniqueCategoryName = async (siteObjectId, name, excludeId = null) => {
+const assertUniqueCategoryName = async (siteObjectId, name, excludeId = null, session = null) => {
   const query = { site: siteObjectId, name: exactTextMatcher(name) };
   if (excludeId) query._id = { $ne: excludeId };
-  const duplicate = await ProductCategory.findOne(query).setOptions({ autopopulate: false }).select('name');
+  const duplicate = await ProductCategory.findOne(query).setOptions({ autopopulate: false }).select('name').session(session);
   if (duplicate) {
     throw new ApiError(httpStatus.CONFLICT, DUPLICATE_MESSAGES.category(duplicate.name));
   }
 };
 
-const createProductCategory = async (payload) => {
-  await assertUniqueCategoryName(toObjectId(payload.site, 'siteId'), payload.name);
-  const productCategory = await ProductCategory.create(payload);
+/** Create a category, optionally inside the caller's import transaction. */
+const createProductCategory = async (payload, session = null) => {
+  await assertUniqueCategoryName(toObjectId(payload.site, 'siteId'), payload.name, null, session);
+  const productCategory = session
+    ? (await ProductCategory.create([payload], { session }))[0]
+    : await ProductCategory.create(payload);
   return productCategory;
 };
 

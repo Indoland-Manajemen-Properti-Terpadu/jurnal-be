@@ -40,12 +40,13 @@ const productAccountIds = (payload) => [
  * Sales / purchase / inventory account must come from a matching category (revenue / cost & expense / inventory).
  * Only accounts that changed compared to `existing` are checked.
  */
-const assertProductAccountCategories = async (payload, existing) => {
+const assertProductAccountCategories = async (payload, existing, session = null) => {
   const checks = getAccountsToCheck(payload, existing);
   if (checks.length === 0) return;
   const accounts = await Account.find({ _id: { $in: checks.map((c) => c.accountId) } })
     .setOptions({ autopopulate: false })
     .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .session(session)
     .lean();
   const errors = findCategoryViolations(checks, accounts);
   if (errors.length > 0) {
@@ -89,12 +90,12 @@ const getProductAccountOptions = async (siteId, type, { search } = {}) => {
  * SKU and name must be unique per site among active products (ignoring case and surrounding spaces).
  * On edit only changed values are checked, so products that already share a value can still be edited.
  */
-const assertUniqueProductFields = async (siteObjectId, payload, existing = null) => {
+const assertUniqueProductFields = async (siteObjectId, payload, existing = null, session = null) => {
   const excludeId = existing ? existing._id : null;
   const findDuplicate = (field, value) => {
     const query = { site: siteObjectId, [field]: exactTextMatcher(value) };
     if (excludeId) query._id = { $ne: excludeId };
-    return Product.findOne(query).setOptions({ autopopulate: false }).select('name sku').lean();
+    return Product.findOne(query).setOptions({ autopopulate: false }).select('name sku').session(session).lean();
   };
 
   if (needsUniqueCheck(payload.sku, existing ? existing.sku : undefined)) {
@@ -123,9 +124,9 @@ const assertValidProductType = (payload, existing = null) => {
   if (message) throw new ApiError(httpStatus.BAD_REQUEST, message);
 };
 
-const saveProduct = async (product) => {
+const saveProduct = async (product, session = null) => {
   try {
-    await product.save();
+    await product.save(session ? { session } : undefined);
   } catch (error) {
     // Two requests with the same SKU at the same time: the unique index catches the second one.
     if (error && error.code === 11000 && error.keyPattern && error.keyPattern.sku) {
@@ -136,13 +137,14 @@ const saveProduct = async (product) => {
   return product;
 };
 
-const createProduct = async (rawPayload) => {
+/** Create a product through the same rules as the form, optionally within a batch import transaction. */
+const createProduct = async (rawPayload, session = null) => {
   const payload = normalizeSkuPayload(rawPayload);
   assertValidProductType(payload);
-  await assertPostableAccounts(productAccountIds(payload));
-  await assertProductAccountCategories(payload);
-  await assertUniqueProductFields(toObjectId(payload.site, 'siteId'), payload);
-  return saveProduct(new Product(payload));
+  await assertPostableAccounts(productAccountIds(payload), { session });
+  await assertProductAccountCategories(payload, null, session);
+  await assertUniqueProductFields(toObjectId(payload.site, 'siteId'), payload, null, session);
+  return saveProduct(new Product(payload), session);
 };
 
 const getProducts = async (

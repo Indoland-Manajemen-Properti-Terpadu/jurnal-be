@@ -227,8 +227,9 @@ const data = [
     name: 'Products',
     description: 'Master produk beserta kategori produk, satuan (unit), dan pajak (tax).',
     actions: {
-      create: 'Menambah produk, kategori produk, satuan, dan pajak.',
-      read: 'Melihat daftar dan detail produk, kategori, satuan, dan pajak.',
+      create:
+        'Menambah produk, kategori produk, satuan, dan pajak; mempratinjau dan menyimpan import produk, kategori, dan satuan.',
+      read: 'Melihat daftar dan detail produk, kategori, satuan, dan pajak; mengunduh template import produk, kategori, dan satuan.',
       update: 'Mengubah produk, kategori produk, satuan, dan pajak.',
       delete: 'Menghapus produk, kategori produk, satuan, dan pajak.',
     },
