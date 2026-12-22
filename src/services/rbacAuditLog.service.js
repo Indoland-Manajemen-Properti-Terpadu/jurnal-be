@@ -14,6 +14,9 @@ const summarizeUser = (user) =>
         name: user.name,
         email: user.email,
         isActive: user.isActive !== false,
+        proappsLinked: user.proapps_linked === true,
+        externalUserId: user.external_user_id,
+        externalSiteId: user.external_site_id,
         accessRole: (user.accessRole || []).map(idOf),
       }
     : undefined;

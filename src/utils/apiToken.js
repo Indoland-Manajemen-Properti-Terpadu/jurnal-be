@@ -75,7 +75,10 @@ const verifyApiTokenRequest = (req) => {
   return null;
 };
 
-const isApiTokenRoute = (req) => API_TOKEN_ROUTES.test((req.originalUrl || '').split('?')[0]);
+const isApiTokenRoute = (req) => {
+  const path = (req.originalUrl || '').split('?')[0];
+  return API_TOKEN_ROUTES.test(path) || (req.method === 'GET' && path === '/v1/users/proapps-access');
+};
 
 module.exports = {
   API_TOKEN_HEADER,
