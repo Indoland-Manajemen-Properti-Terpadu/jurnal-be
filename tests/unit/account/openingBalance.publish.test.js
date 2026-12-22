@@ -9,7 +9,8 @@ jest.mock('../../../src/modules/categoryAccount/categoryAccount.service', () => 
 jest.mock('../../../src/modules/accountingPeriod/accountingPeriod.model', () => ({
   AccountingPeriod: { findOne: jest.fn() },
 }));
-jest.mock('../../../src/modules/setting/setting.model', () => ({ AccountMapping: {} }));
+jest.mock('../../../src/modules/setting/setting.model', () => ({ AccountMapping: { findOne: jest.fn() } }));
+jest.mock('../../../src/modules/cashFlow/cashFlow.model', () => ({ CashFlowConfig: {} }));
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: { find: jest.fn() } }));
 jest.mock('../../../src/modules/pettyCash/pettyCashFund.model', () => ({ PettyCashFund: {} }));
 jest.mock('../../../src/modules/journal', () => ({
@@ -33,6 +34,7 @@ jest.mock('../../../src/config/logger', () => ({ info: jest.fn(), error: jest.fn
 const mongoose = require('mongoose').default;
 const { Account } = require('../../../src/modules/account/account.model');
 const { AccountDraft } = require('../../../src/modules/account/accountDraft.model');
+const { AccountMapping } = require('../../../src/modules/setting/setting.model');
 const {
   modelDetail: { JournalTransactionDetail },
   model: { JournalTransaction },
@@ -62,6 +64,7 @@ beforeEach(() => {
     endSession: jest.fn(),
   };
   mongoose.startSession.mockResolvedValue(session);
+  AccountMapping.findOne.mockReturnValue(query({ account: 'equity' }));
   Account.find.mockReturnValue(query([]));
   Account.findOne.mockReturnValue(query(null));
   AccountDraft.findOne.mockReturnValue(query(null));
@@ -208,4 +211,32 @@ test('reset repairs a legacy snapshot whose opening journal was already manually
     { session }
   );
   expect(session.commitTransaction).toHaveBeenCalled();
+});
+
+test('publishing the same imported replacement twice reverses each previous journal and never adds the old balances', async () => {
+  AccountDraft.findOne.mockReturnValue(query(published()));
+  Account.find.mockReturnValue(
+    query([
+      { _id: 'cash', category: { isDebit: true } },
+      { _id: 'equity', category: { isDebit: false } },
+    ])
+  );
+  JournalTransaction.find.mockImplementation((filter) => query(filter.status === 'ACTIVE' ? [{ _id: 'previous' }] : []));
+  const data = {
+    period,
+    balances: [
+      { account: 'cash', debit: 12.34, credit: 0 },
+      { account: 'equity', debit: 0, credit: 0 },
+    ],
+  };
+  await service.commitCashAccount(data, 'site', 'user');
+  await service.commitCashAccount(data, 'site', 'user');
+  expect(journalService.voidJournalTransaction).toHaveBeenCalledTimes(2);
+  expect(journalService.createJournalTransaction).toHaveBeenCalledTimes(2);
+  journalService.createJournalTransaction.mock.calls.forEach(([journal]) => {
+    expect(journal.transactionDetail).toEqual([
+      expect.objectContaining({ account: 'cash', debit: 12.34 }),
+      expect.objectContaining({ account: 'equity', credit: 12.34 }),
+    ]);
+  });
 });

@@ -42,7 +42,9 @@ const readRows = (bytes, filename, definition) => {
       if (columns.has(key)) throw new ApiError(400, `Kolom ganda: ${value}`);
       columns.set(key, col);
     });
-    const missing = definition.columns.filter((column) => column.required && !columns.has(column.key));
+    const missing = definition.columns.filter(
+      (column) => (column.required || column.requiredHeader) && !columns.has(column.key)
+    );
     if (missing.length)
       throw new ApiError(400, `Kolom wajib tidak ditemukan: ${missing.map((column) => column.title).join(', ')}`);
     const data = rows

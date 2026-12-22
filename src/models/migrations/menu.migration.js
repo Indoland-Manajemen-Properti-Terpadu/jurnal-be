@@ -80,8 +80,8 @@ const data = [
       'Pembukuan inti: jurnal, daftar akun (Chart of Accounts), rekonsiliasi bank, dan laporan Buku Besar. Lock Period dan Tutup Buku ada di menu sendiri.',
     actions: {
       create:
-        'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi saldo awal, dan reset akun; import bank statement dan menyimpan pemetaan kas.',
-      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, bank statement, laporan Buku Besar, dan laporan Jurnal Umum; juga mengekspor daftar jurnal, Buku Besar, dan Jurnal Umum ke PDF/Excel/CSV.',
+        'Membuat jurnal manual dan import jurnal; membuat akun, import akun, mengisi atau mengimpor isian saldo awal (belum dipublikasikan), dan reset akun; import bank statement dan menyimpan pemetaan kas.',
+      read: 'Melihat jurnal beserta audit log jurnal, daftar akun, bank statement, laporan Buku Besar, dan laporan Jurnal Umum; juga mengunduh template isian saldo awal serta mengekspor daftar jurnal, Buku Besar, dan Jurnal Umum ke PDF/Excel/CSV.',
       update: 'Mengubah atau mengarsipkan akun dan mencocokkan rekonsiliasi bank.',
       delete: 'Membatalkan (void) jurnal dan menghapus akun.',
     },
