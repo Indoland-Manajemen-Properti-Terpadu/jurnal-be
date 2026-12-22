@@ -96,10 +96,10 @@ const withUsage = (term, usage = { purchase: 0, sale: 0, total: 0 }) => ({
  * @param {string} name
  * @param {string} [excludeId]
  */
-const assertUniqueName = async (site, name, excludeId) => {
+const assertUniqueName = async (site, name, excludeId, session = null) => {
   const filter = { site, name: String(name).trim() };
   if (excludeId) filter._id = { $ne: excludeId };
-  const existing = await PaymentTerm.findOne(filter).collation(CASE_INSENSITIVE);
+  const existing = await PaymentTerm.findOne(filter).collation(CASE_INSENSITIVE).session(session);
   if (existing) {
     throw new ApiError(httpStatus.CONFLICT, `Nama termin "${existing.name}" sudah dipakai`);
   }
@@ -120,17 +120,18 @@ const normalizeOrThrow = (input) => {
  * @param {string} [userId]
  * @returns {Promise<Object>}
  */
-const createPaymentTerm = async (payload, userId) => {
+const createPaymentTerm = async (payload, userId, session = null) => {
   const site = toObjectId(payload.site, 'siteId');
   const value = normalizeOrThrow(applyLegacyDays(payload));
-  await assertUniqueName(site, value.name);
-  const paymentTerm = await PaymentTerm.create({
+  await assertUniqueName(site, value.name, null, session);
+  const document = {
     ...value,
     site,
     isDefault: false,
     createdBy: userId || null,
     updatedBy: userId || null,
-  });
+  };
+  const paymentTerm = session ? (await PaymentTerm.create([document], { session }))[0] : await PaymentTerm.create(document);
   return withUsage(paymentTerm);
 };
 

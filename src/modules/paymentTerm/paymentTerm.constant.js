@@ -58,7 +58,7 @@ const SALE_DUE_BASIS_LABEL = 'tanggal faktur';
 const OPTION_CONTEXT = { SALE: 'sale' };
 
 const MIN_INSTALLMENTS = 2;
-const MIN_PERIODS = 2;
+const MIN_PERIODS = 1;
 
 module.exports = {
   APPLIES_TO,

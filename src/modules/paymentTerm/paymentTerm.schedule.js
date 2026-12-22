@@ -67,7 +67,12 @@ const snapshotOf = (term, overrides = {}) => {
     periodUnit:
       source.billingSplit === BILLING_SPLIT.RECURRING ? pick(overrides.periodUnit, source.periodUnit) : source.periodUnit,
     defaultAdvancePercent: pick(overrides.advancePercent, source.defaultAdvancePercent),
-    defaultInstallments: pick(overrides.installments, source.defaultInstallments),
+    defaultInstallments: pick(
+      overrides.installments,
+      overrides.documentAppliesTo === 'goods'
+        ? source.defaultGoodsInstallments ?? source.defaultInstallments
+        : source.defaultInstallments
+    ),
     defaultDueDays: pick(overrides.dueDays, source.defaultDueDays),
     defaultPeriods: pick(overrides.periods, source.defaultPeriods),
     defaultRetentionPercent: pick(overrides.retentionPercent, source.defaultRetentionPercent),

@@ -28,12 +28,13 @@ const paymentTermSchema = mongoose.Schema(
     // only for milestone billing
     hasRetention: { type: Boolean, default: false },
     defaultAdvancePercent: { type: Number, min: 0, max: 100, default: null },
+    defaultGoodsInstallments: { type: Number, min: 2, default: null },
     defaultInstallments: { type: Number, min: 2, default: null },
     // advance + milestones: the instalments are split from what is left after the advance
     advanceOutsideInstallments: { type: Boolean, default: false },
     defaultDueDays: { type: Number, min: 0, default: null },
     periodUnit: { type: String, enum: [...Object.values(PERIOD_UNIT), null], default: null },
-    defaultPeriods: { type: Number, min: 2, default: null },
+    defaultPeriods: { type: Number, min: 1, default: null },
     defaultRetentionPercent: { type: Number, min: 0, max: 100, default: null },
     defaultMaintenanceMonths: { type: Number, min: 0, default: null },
     defaultMaintenanceDuration: { type: Number, min: 0, default: null },

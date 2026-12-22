@@ -129,11 +129,12 @@ describe('normalizePaymentTerm', () => {
     );
   });
 
-  it('requires period unit and at least 2 periods for recurring billing', () => {
+  it('requires period unit and at least 1 period for recurring billing', () => {
     const errors = errorsOf({ name: 'x', billingSplit: 'recurring', defaultDueDays: 0 });
     expect(errors).toMatch(/Satuan periode wajib/);
     expect(errors).toMatch(/Jumlah periode wajib/);
-    expect(errorsOf({ ...EXAMPLES.recurring, defaultPeriods: 1 })).toMatch(/periode minimal 2/);
+    expect(errorsOf({ ...EXAMPLES.recurring, defaultPeriods: 1 })).toBe('');
+    expect(errorsOf({ ...EXAMPLES.recurring, defaultPeriods: 0 })).toMatch(/periode minimal 1/);
   });
 
   it('clears the fields that do not belong to the chosen billing split', () => {
