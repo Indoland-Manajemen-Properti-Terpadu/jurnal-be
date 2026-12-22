@@ -167,6 +167,19 @@ test('loads reversals that are not in the initial journal set', async () => {
   expect(JournalTransaction.collection.find).toHaveBeenCalledTimes(2);
   expect(JournalTransaction.collection.find.mock.calls[1][0]._id.$in.map(String)).toEqual(['r']);
 });
+test('applies caller projections only to aging document, payment and return reads', async () => {
+  const projections = {
+    documents: { transactionNumber: 1 },
+    payments: { paymentDate: 1 },
+    returns: { transactionDate: 1 },
+  };
+
+  await getReport('site-a', 'receivable', { asOf: '2026-09-30', projections });
+
+  expect(Sale.collection.find.mock.calls[0][1]).toEqual({ projection: projections.documents });
+  expect(SalePayment.collection.find.mock.calls[0][1]).toEqual({ projection: projections.payments });
+  expect(SaleReturn.collection.find.mock.calls[0][1]).toEqual({ projection: projections.returns });
+});
 test('AP default mapping 2-20200 is included and retention/unbilled balances stay outside aging', async () => {
   rows(Sale, []);
   rows(PurchaseBill, [invoice]);
