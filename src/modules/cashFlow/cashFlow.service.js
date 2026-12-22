@@ -1,75 +1,214 @@
 const moment = require('moment');
 const mongoose = require('mongoose');
+const httpStatus = require('http-status');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { JournalTransaction } = require('../journal/journal.model');
-const { JOURNAL_SOURCE } = require('../asset/asset.constant');
 const { Account } = require('../account/account.model');
-const { resolvePeriod } = require('../../utils/reportFilter');
+const { assertPostableAccounts, isHeadAccount } = require('../account/account.hierarchy');
+const { resolveCashPeriods } = require('./cashFlow.period');
+const { roundMoney } = require('../../utils/money');
+const { buildTable, detailRows } = require('./cashFlow.table');
+const ApiError = require('../../utils/ApiError');
+const logger = require('../../config/logger');
+const config = require('../../config/config');
 const settingService = require('../setting/setting.service');
-const { buildCashFlow } = require('./cashFlow.calc');
+const { CashFlowConfig } = require('./cashFlow.model');
+const { buildJournalCashFlow, buildPeriodColumns, RAW } = require('./cashFlow.statement');
+const { LINES, GROUPS, resolveMappings, mappingAccount, idOf } = require('./cashFlow.mapping');
+const { attachSources } = require('./cashFlow.sources');
 
-/**
- * Cash flow statement (indirect method) of a site for a period.
- * @param {Object} params
- * @param {string} params.site site id
- * @param {string} [params.period] this_month | last_month | this_quarter | this_year | custom (default)
- * @param {Date|string} [params.startDate] required for `custom`
- * @param {Date|string} [params.endDate] required for `custom`
- * @returns {Promise<Object>}
- */
-module.exports.getCashFlow = async ({ site, period = 'custom', startDate, endDate }) => {
-  const siteId = new mongoose.Types.ObjectId(site);
-  const { startDate: start, endDate: end } = resolvePeriod(period, { startDate, endDate });
-
-  const [accounts, { precision, negativeFormat }] = await Promise.all([
-    Account.find({ site: siteId, deleted: false })
-      .setOptions({ autopopulate: false })
-      .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
-      .lean(),
-    settingService.getReportNumberFormat(site),
-  ]);
-
-  const totalsPipeline = (match) => [
-    { $match: { site: siteId, deleted: false, ...match } },
-    {
-      $group: {
-        _id: '$account',
-        debit: { $sum: { $ifNull: ['$debit', 0] } },
-        credit: { $sum: { $ifNull: ['$credit', 0] } },
-      },
-    },
-  ];
-  const [openingRows, periodRows] = await Promise.all([
-    JournalTransactionDetail.aggregate(totalsPipeline({ transactionDate: { $lt: start } })),
-    JournalTransactionDetail.aggregate(
-      totalsPipeline({ transactionDate: { $gte: start, $lte: end }, transactionType: { $ne: 'CLOSING' } })
-    ),
-  ]);
-  // lines of the asset disposal journals of the period; the detail lines do not point back to their journal
-  const disposalJournals = await JournalTransaction.find({ site: siteId, sourceType: JOURNAL_SOURCE.DISPOSAL })
-    .select('transactionDetail')
+const taxNumbers = () => (config.incomeTaxAccountNumbers?.length ? config.incomeTaxAccountNumbers : undefined);
+const accountsOf = (site) =>
+  Account.find({ site, deleted: false })
+    .setOptions({ autopopulate: false })
+    .populate({ path: 'category', select: 'categoryID name isDebit', options: { autopopulate: false } })
     .lean();
-  const disposalRows = await JournalTransactionDetail.aggregate(
-    totalsPipeline({
-      _id: { $in: disposalJournals.flatMap((j) => j.transactionDetail) },
-      transactionDate: { $gte: start, $lte: end },
-      transactionType: { $ne: 'CLOSING' },
-    })
-  );
-  const toMap = (rows) => new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
 
+/** Read the effective per-site cash scope and receipt/payment mappings; this never creates configuration. */
+const getMappings = async (site) => {
+  const [accounts, saved] = await Promise.all([accountsOf(site), CashFlowConfig.findOne({ site }).lean()]);
+  const mappings = resolveMappings(accounts, saved?.entries, taxNumbers());
   return {
-    period,
-    startDate: moment(start).format('YYYY-MM-DD'),
-    endDate: moment(end).format('YYYY-MM-DD'),
-    precision,
-    negativeFormat,
-    ...buildCashFlow({
-      accounts,
-      openingById: toMap(openingRows),
-      periodById: toMap(periodRows),
-      disposalById: toMap(disposalRows),
-      precision,
-    }),
+    lines: LINES,
+    groups: GROUPS,
+    entries: (saved?.entries || []).map((entry) => ({ ...entry, account: idOf(entry.account) })),
+    overrideAccountIds: (saved?.entries || []).map((entry) => idOf(entry.account)),
+    accounts: accounts
+      .filter((account) => !isHeadAccount(account))
+      .map((account) => mappingAccount(account, mappings.get(idOf(account)))),
   };
 };
+
+/** Replace site overrides atomically. Empty entries restore defaults; only leaf accounts of this site are accepted. */
+const updateMappings = async (site, entries) => {
+  const ids = entries.map((entry) => entry.account);
+  const accounts = await Account.find({ _id: { $in: ids }, site, deleted: false, isArchived: { $ne: true } })
+    .setOptions({ autopopulate: false })
+    .select('_id')
+    .lean();
+  if (accounts.length !== ids.length || new Set(ids).size !== ids.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pemetaan harus memakai akun aktif yang unik dan berasal dari site ini');
+  }
+  await assertPostableAccounts(ids, { force: true });
+  await CashFlowConfig.findOneAndUpdate({ site }, { $set: { entries } }, { upsert: true, new: true, runValidators: true });
+  logger.info('Pemetaan arus kas diperbarui', { site: String(site), accounts: entries.length });
+  return getMappings(site);
+};
+
+const loadPeriod = async (siteId, { startDate: start, endDate: end }, options) => {
+  const { comparison } = options;
+  const [openingRows, ledgerRows, journalDocs] = await Promise.all([
+    JournalTransactionDetail.aggregate([
+      { $match: { site: siteId, deleted: false, transactionDate: { $lt: start } } },
+      {
+        $group: {
+          _id: '$account',
+          debit: { $sum: { $ifNull: ['$debit', 0] } },
+          credit: { $sum: { $ifNull: ['$credit', 0] } },
+        },
+      },
+    ]),
+    JournalTransactionDetail.aggregate([
+      { $match: { site: siteId, deleted: false, transactionDate: { $gte: start, $lte: end } } },
+      {
+        $group: {
+          _id: {
+            account: '$account',
+            month: {
+              $dateToString: {
+                format: comparison === 'yearly' ? '%Y' : '%Y-%m',
+                date: '$transactionDate',
+                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+              },
+            },
+          },
+          debit: { $sum: { $ifNull: ['$debit', 0] } },
+          credit: { $sum: { $ifNull: ['$credit', 0] } },
+        },
+      },
+    ]),
+    JournalTransaction.find({ site: siteId, deleted: false, transactionDate: { $gte: start, $lte: end } })
+      .setOptions({ autopopulate: false })
+      .populate({ path: 'transactionDetail', match: { site: siteId, deleted: false }, options: { autopopulate: false } })
+      .populate({
+        path: 'reverses',
+        match: { site: siteId },
+        select: 'transactionDate sourceType sourceId',
+        options: { autopopulate: false },
+      })
+      .populate({ path: 'reversedBy', match: { site: siteId }, select: 'transactionDate', options: { autopopulate: false } })
+      .sort({ transactionDate: 1, transactionNumber: 1 })
+      .lean(),
+  ]);
+  const journals = await attachSources(
+    journalDocs.map((journal) => ({
+      ...journal,
+      cancelledPair: !!(
+        (journal.reverses && moment(journal.reverses.transactionDate).isSame(journal.transactionDate, 'day')) ||
+        (journal.reversedBy && moment(journal.reversedBy.transactionDate).isSame(journal.transactionDate, 'day'))
+      ),
+      sourceType: journal.sourceType || journal.reverses?.sourceType,
+      sourceId: journal.sourceId || journal.reverses?.sourceId,
+    })),
+    siteId
+  );
+  const ledgerPeriodById = new Map();
+  const ledgerColumns = new Map();
+  ledgerRows.forEach((row) => {
+    const id = String(row._id.account);
+    if (!ledgerColumns.has(row._id.month)) ledgerColumns.set(row._id.month, new Map());
+    ledgerColumns.get(row._id.month).set(id, { debit: row.debit, credit: row.credit });
+    const current = ledgerPeriodById.get(id) || { debit: 0, credit: 0 };
+    ledgerPeriodById.set(id, { debit: current.debit + row.debit, credit: current.credit + row.credit });
+  });
+  const params = {
+    ...options,
+    journals,
+    ledgerPeriodById,
+    ledgerColumns,
+    openingById: new Map(openingRows.map((row) => [String(row._id), { debit: row.debit, credit: row.credit }])),
+  };
+  const report = buildJournalCashFlow(params);
+  return {
+    startDate: moment(start).format('YYYY-MM-DD'),
+    endDate: moment(end).format('YYYY-MM-DD'),
+    ...report,
+    summary: { ...report.summary, openingAsOf: moment(start).subtract(1, 'day').format('YYYY-MM-DD') },
+    ...(comparison === 'monthly' ? { months: buildPeriodColumns(params, start, end) } : {}),
+    ...(comparison === 'yearly' ? { years: buildPeriodColumns(params, start, end, 'year') } : {}),
+  };
+};
+
+/**
+ * Load shared site settings once. A comparison range has its own opening balance and ledger.
+ * @param {Object} query validated cash flow filters and authenticated site
+ * @returns {Promise<Object>} cash flow, period columns and aligned statement rows
+ */
+const getCashFlow = async (query) => {
+  const {
+    site,
+    comparison = 'none',
+    method = 'direct',
+    detail = 'summary',
+    showZero = false,
+    includeTransactions = false,
+    includeAccounts = true,
+    includeReconciliation = true,
+    includeNonCash = false,
+  } = query;
+  const siteId = new mongoose.Types.ObjectId(site);
+  const { period, current, compare } = resolveCashPeriods(query);
+  const [accounts, saved, format] = await Promise.all([
+    accountsOf(siteId),
+    CashFlowConfig.findOne({ site: siteId }).lean(),
+    settingService.getReportNumberFormat(site),
+  ]);
+  const options = {
+    accounts,
+    mappings: saved?.entries,
+    method,
+    comparison,
+    detail,
+    showZero,
+    includeTransactions,
+    precision: format.precision,
+    incomeTaxAccountNumbers: taxNumbers(),
+  };
+  const [main, comparisonReport] = await Promise.all([
+    loadPeriod(siteId, current, options),
+    compare ? loadPeriod(siteId, compare, options) : null,
+  ]);
+  const report = {
+    ...main,
+    period,
+    comparison,
+    ...format,
+    includeAccounts,
+    includeReconciliation,
+    includeNonCash,
+    ...(comparisonReport ? { compare: comparisonReport } : {}),
+  };
+  return { ...report, ...buildTable(report) };
+};
+
+/** Load the journals for a single report cell, using its exact date range and optional account. */
+const getTransactions = async (query) => {
+  const report = await getCashFlow({ ...query, detail: 'summary', includeTransactions: true });
+  const transactions = detailRows(report, query);
+  const { startDate, endDate, precision, negativeFormat } = report;
+  return {
+    startDate,
+    endDate,
+    precision,
+    negativeFormat,
+    lineKey: query.lineKey,
+    transactions,
+    journalCount: new Set(transactions.map((entry) => entry.journalId)).size,
+    total: roundMoney(
+      transactions.reduce((sum, entry) => sum + (entry[RAW] ?? entry.amount), 0),
+      precision
+    ),
+  };
+};
+
+module.exports = { getCashFlow, getMappings, updateMappings, getTransactions };

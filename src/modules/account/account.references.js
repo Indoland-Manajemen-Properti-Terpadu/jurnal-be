@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const { referenceUpdatePath } = require('./account.referencePaths');
 
 const ACCOUNT_REFERENCES = [
+  { model: 'CashFlowConfig', arrayPath: 'entries', path: 'account' },
   { model: 'AccountMapping', path: 'account' },
   { model: 'Tax', path: 'salesAccount' },
   { model: 'Tax', path: 'purchaseAccount' },
@@ -71,6 +72,7 @@ const ACCOUNT_REFERENCES = [
 
 // how a model is called in messages for the user
 const REFERENCE_LABELS = {
+  CashFlowConfig: 'Pemetaan arus kas',
   AccountMapping: 'Pengaturan akun default',
   Tax: 'Pajak',
   Product: 'Produk',
@@ -126,6 +128,7 @@ const describeReferences = (references) =>
 
 // model files by name, so a script that did not boot the whole app still sees every model
 const MODEL_FILES = {
+  CashFlowConfig: '../cashFlow/cashFlow.model',
   AccountMapping: '../setting/setting.model',
   Tax: '../tax/tax.model',
   Product: '../product/product.model',

@@ -5,6 +5,7 @@ const { getReportCompany } = require('../../../src/utils/reportCompany');
 const { reportPdfHeaderHtml, reportPdfOptions } = require('../../../src/utils/reportPdfLayout');
 const { htmlToPdf } = require('../../../src/utils/htmlToPdf');
 const cash = require('../../../src/modules/cashFlow/cashFlow.export');
+const { buildJournalCashFlow } = require('../../../src/modules/cashFlow/cashFlow.statement');
 const budget = require('../../../src/modules/budget/budget.export');
 const journal = require('../../../src/modules/journal/journal.export');
 const equity = require('../../../src/modules/equityChange/equityChange.export');
@@ -38,13 +39,7 @@ test('cash flow and budget PDFs use the same profile header and footer', async (
   const report = {
     startDate: '2026-12-01',
     endDate: '2026-12-15',
-    precision: 2,
-    operating: { netProfit: 0, lines: [], total: 0 },
-    investing: { lines: [], total: 0 },
-    financing: { lines: [], total: 0 },
-    netChange: 0,
-    opening: 0,
-    closing: 0,
+    ...buildJournalCashFlow({ accounts: [], journals: [], precision: 3 }),
   };
   await cash.toPdf(report, company);
   expect(htmlToPdf.mock.calls.at(-1)[0]).toContain(logo);

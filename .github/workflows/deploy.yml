@@ -69,10 +69,9 @@ jobs:
           script: |
             set -e
             cd ${{ env.DEPLOY_DIR }}
-            if [ "${{ env.TAG }}" != "production" ]; then
-              export DOCKER_CONFIG="$PWD/.docker-backend"
-              install -d -m 700 "$DOCKER_CONFIG"
-            fi
+            # Each deploy must keep its registry login separate from other workflows.
+            export DOCKER_CONFIG="$(mktemp -d)"
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             # A cleanup in another deploy can remove an in-flight containerd pull lease.
             # Retry the pull before replacing any container; never continue with a stale image.

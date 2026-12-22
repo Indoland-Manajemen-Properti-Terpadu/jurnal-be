@@ -5,6 +5,10 @@ const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./saleOrder.controller');
 const validation = require('./saleOrder.validations');
+const service = require('./saleOrder.service');
+const { exportList } = require('../sale/saleList.export.controller');
+
+const { exportDocument } = require('../sale/saleDocument.export.controller');
 
 const router = express.Router();
 
@@ -12,6 +16,8 @@ const read = [auth(), menuAccess(MENU.SALES_ORDER, ACCESS_METHOD.READ)];
 const create = [auth(), menuAccess(MENU.SALES_ORDER, ACCESS_METHOD.CREATE)];
 const update = [auth(), menuAccess(MENU.SALES_ORDER, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.SALES_ORDER, ACCESS_METHOD.DELETE)];
+
+router.get('/export/:format', ...read, validate(validation.getSaleOrders), exportList('orders', service.getSaleOrders));
 
 router
   .route('/')
@@ -27,6 +33,11 @@ router
   .delete(...remove, validate(validation.deleteSaleOrder), controller.deleteSaleOrder);
 
 router.get('/:orderId/print', ...read, validate(validation.getSaleOrder), controller.printSaleOrder);
+router.get(
+  '/:orderId/export/:format',
+  ...read,
+  exportDocument('order', (id, req) => service.getSaleOrderDetail(id, req.site.id), 'orderId')
+);
 router.post('/:orderId/send', ...update, validate(validation.sendSaleOrder), controller.sendSaleOrder);
 router.post('/:orderId/resend', ...update, validate(validation.resendSaleOrder), controller.resendSaleOrder);
 router.post('/:orderId/confirm', ...update, validate(validation.confirmSaleOrder), controller.confirmSaleOrder);
