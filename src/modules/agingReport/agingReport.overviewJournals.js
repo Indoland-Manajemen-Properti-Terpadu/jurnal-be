@@ -30,17 +30,31 @@ const overviewJournalPlan = ({
   };
   const pipeline = [
     { $match: compactMatch },
+    { $limit: 100001 },
+    { $group: { _id: '$sourceId', detailArrays: { $push: '$transactionDetail' }, journalCount: { $sum: 1 } } },
+    {
+      $project: {
+        journalCount: 1,
+        details: {
+          $reduce: {
+            input: '$detailArrays',
+            initialValue: [],
+            in: { $concatArrays: ['$$value', { $ifNull: ['$$this', []] }] },
+          },
+        },
+      },
+    },
     {
       $lookup: {
         from: detailCollection,
-        localField: 'transactionDetail',
+        localField: 'details',
         foreignField: '_id',
         as: 'control',
       },
     },
     {
       $project: {
-        sourceId: 1,
+        journalCount: 1,
         control: {
           $map: {
             input: {
@@ -65,14 +79,7 @@ const overviewJournalPlan = ({
         },
       },
     },
-    {
-      $group: {
-        _id: '$sourceId',
-        amount: { $sum: { $sum: '$control' } },
-        postingCount: { $sum: { $size: '$control' } },
-        journalCount: { $sum: 1 },
-      },
-    },
+    { $project: { journalCount: 1, amount: { $sum: '$control' }, postingCount: { $size: '$control' } } },
   ];
   return { compactMatch, pipeline };
 };
