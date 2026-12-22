@@ -9,6 +9,7 @@ const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { PRODUCT_ACCOUNT_RULES, getAccountsToCheck, findCategoryViolations } = require('./product.accounts');
 const {
+  preserveProductUnits,
   DUPLICATE_MESSAGES,
   exactTextMatcher,
   needsUniqueCheck,
@@ -236,8 +237,8 @@ const assertNotBeingCounted = async (siteId, product, payload) => {
 };
 
 const updateProductById = async (productId, rawPayload, siteId) => {
-  const payload = normalizeSkuPayload(rawPayload);
   const product = await getProductById(productId, siteId, { populate: false });
+  const payload = preserveProductUnits(normalizeSkuPayload(rawPayload), product);
   assertValidProductType(payload, product);
   await assertPostableAccounts(productAccountIds(payload));
   await assertProductAccountCategories(payload, product);

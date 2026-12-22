@@ -13,6 +13,13 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const productService = require('../product/product.service');
 const categoryService = require('../productCategory/productCategory.service');
 const unitService = require('../unit/unit.service');
+const warehouseService = require('../warehouse/warehouse.service');
+const contactService = require('../contact/contact.service');
+const { Warehouse } = require('../warehouse/warehouse.model');
+const { Contact } = require('../contact/contact.model');
+const { ContactGroup } = require('../contact/contactGroup.model');
+const { AccountMapping } = require('../setting/setting.model');
+const { User } = require('../../models/user.model');
 const settingService = require('../setting/setting.service');
 const receipts = require('../dataImport/importBatch.service');
 const { fingerprint, signPreview, verifyPreview } = require('../dataImport/import.preview');
@@ -21,7 +28,7 @@ const { readRows } = require('./productImport.file');
 const { inspectRows } = require('./productImport.rules');
 const { createTemplateWorkbook } = require('./productImport.template');
 
-const MODELS = { PRODUCT: Product, PRODUCT_CATEGORY: ProductCategory, UNIT: Unit };
+const MODELS = { PRODUCT: Product, PRODUCT_CATEGORY: ProductCategory, UNIT: Unit, WAREHOUSE: Warehouse, CONTACT: Contact };
 const definitionOf = (kind) => {
   if (!DEFINITIONS[kind]) throw new ApiError(400, 'Jenis import tidak valid.');
   return DEFINITIONS[kind];
@@ -36,46 +43,71 @@ const loadContext = async (kind, site, session = null) => {
       .session(session)
       .sort({ name: 1 })
       .lean();
-  const tasks = [() => read(MODELS[kind], 'name sku')];
+  const tasks = { existing: () => read(MODELS[kind], kind === 'CONTACT' ? 'displayName emails' : 'name sku code') };
   if (kind === 'PRODUCT') {
-    tasks.push(
-      () => read(ProductCategory, 'name isActive'),
-      () => read(Unit, 'name'),
-      () => read(Tax, 'name isActive'),
-      () =>
-        Account.find({ site, deleted: { $ne: true } })
-          .setOptions({ autopopulate: false })
-          .select('accountNumber name category isArchived level subAccount')
-          .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } })
-          .session(session)
-          .sort({ accountNumber: 1 })
-          .lean()
-    );
+    tasks.categories = () => read(ProductCategory, 'name description isActive');
+    tasks.units = () => read(Unit, 'name description');
+    tasks.taxes = () => read(Tax, 'name isActive');
   }
-  const results = [];
+  if (kind === 'PRODUCT' || kind === 'CONTACT')
+    tasks.accounts = () =>
+      Account.find({ site, deleted: { $ne: true } })
+        .setOptions({ autopopulate: false })
+        .select('accountNumber name category isArchived level subAccount')
+        .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } })
+        .session(session)
+        .sort({ accountNumber: 1 })
+        .lean();
+  if (kind === 'CONTACT') {
+    tasks.contactGroups = () => read(ContactGroup, 'name');
+    tasks.mappings = () => read(AccountMapping, 'key account');
+  }
+  if (kind === 'WAREHOUSE') {
+    tasks.users = () =>
+      User.find({ site, isActive: { $ne: false } })
+        .select('name email')
+        .session(session)
+        .sort({ name: 1 })
+        .lean();
+    tasks.codes = () => warehouseService.getUsedWarehouseCodes(site, session);
+  }
+  const context = {};
   if (session) {
     // eslint-disable-next-line no-restricted-syntax
-    for (const task of tasks) {
+    for (const [key, task] of Object.entries(tasks)) {
       // eslint-disable-next-line no-await-in-loop
-      results.push(await task());
+      context[key] = await task();
     }
-  } else results.push(...(await Promise.all(tasks.map((task) => task()))));
-  const [existing, categories = [], units = [], taxes = [], accounts = []] = results;
-  return { existing, categories, units, taxes, accounts };
+  } else
+    await Promise.all(
+      Object.entries(tasks).map(async ([key, task]) => {
+        context[key] = await task();
+      })
+    );
+  context.defaults = Object.fromEntries(
+    (context.mappings || [])
+      .filter((item) => ['accounts_receivable', 'accounts_payable'].includes(item.key))
+      .map((item) => [item.key === 'accounts_receivable' ? 'arAccount' : 'apAccount', String(item.account || '')])
+  );
+  return context;
 };
 
 const inspect = async (kind, rows, site, precision, session = null) => {
   const context = await loadContext(kind, site, session);
   const inspected = inspectRows(kind, DEFINITIONS[kind], rows, context, precision);
-  if (kind === 'PRODUCT' && inspected.every((row) => !row.errors.length)) {
+  if (['PRODUCT', 'CONTACT'].includes(kind) && inspected.every((row) => !row.errors.length)) {
     const ids = inspected
-      .flatMap(({ payload }) => [
-        payload.buyingInfo.purchaseAccount,
-        payload.buyingInfo.accountPayable,
-        payload.sellingInfo.salesAccount,
-        payload.sellingInfo.accountReceivable,
-        payload.inventoryInfo.inventoryAccount,
-      ])
+      .flatMap(({ payload }) =>
+        kind === 'CONTACT'
+          ? [payload.mappingAccount.arAccount, payload.mappingAccount.apAccount]
+          : [
+              payload.buyingInfo.purchaseAccount,
+              payload.buyingInfo.accountPayable,
+              payload.sellingInfo.salesAccount,
+              payload.sellingInfo.accountReceivable,
+              payload.inventoryInfo.inventoryAccount,
+            ]
+      )
       .filter(Boolean);
     await assertPostableAccounts(ids, { session, force: true });
   }
@@ -158,6 +190,8 @@ const commitImport = async (kind, file, site, actor, previewToken) => {
       PRODUCT: productService.createProduct,
       PRODUCT_CATEGORY: categoryService.createProductCategory,
       UNIT: unitService.createUnit,
+      CONTACT: contactService.createImportedContact,
+      WAREHOUSE: (payload, currentSession) => warehouseService.createWarehouse(payload, site, actor, currentSession),
     }[kind];
     // eslint-disable-next-line no-restricted-syntax
     for (const row of inspected) {
@@ -165,7 +199,7 @@ const commitImport = async (kind, file, site, actor, previewToken) => {
       await create({ ...row.payload, site }, session);
     }
     await session.commitTransaction();
-    logger.info('Product master data imported', { kind, site, performedBy: actor, total: inspected.length });
+    logger.info('Master data imported', { kind, site, performedBy: actor, total: inspected.length });
     return { imported: inspected.length, importedLines: inspected.length, failed: 0 };
   } catch (error) {
     if (session) await session.abortTransaction();

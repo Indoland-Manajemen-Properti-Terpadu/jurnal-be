@@ -88,7 +88,19 @@ const productTypeViolation = (payload, existing = null) => {
   return null;
 };
 
+/** Older product forms omit the new sale/purchase units; keep imported units on partial edits. */
+const preserveProductUnits = (payload, existing) => {
+  const result = { ...payload };
+  ['buyingInfo', 'sellingInfo'].forEach((key) => {
+    if (payload[key] && payload[key].unit === undefined && existing[key]?.unit) {
+      result[key] = { ...payload[key], unit: existing[key].unit };
+    }
+  });
+  return result;
+};
+
 module.exports = {
+  preserveProductUnits,
   PRODUCT_TYPES,
   PRODUCT_TYPE_VALUES,
   DEFAULT_PRODUCT_TYPE,

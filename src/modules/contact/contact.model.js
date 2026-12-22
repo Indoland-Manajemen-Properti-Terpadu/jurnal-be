@@ -129,19 +129,19 @@ const getDateStamp = (date = new Date()) => {
  * The increment is atomic, so concurrent creates and batch imports never get the same number.
  * @returns {Promise<string>}
  */
-const generateContactNumber = async () => {
+const generateContactNumber = async (session = null) => {
   const stamp = getDateStamp();
   const counter = await ContactCounter.findOneAndUpdate(
     { _id: stamp },
     { $inc: { seq: 1 } },
-    { new: true, upsert: true, setDefaultsOnInsert: true }
+    { new: true, upsert: true, setDefaultsOnInsert: true, session }
   );
   return `${stamp}-${String(counter.seq).padStart(4, '0')}`;
 };
 
 contactSchema.pre('validate', async function () {
   if (!this.contactNumber) {
-    this.contactNumber = await generateContactNumber();
+    this.contactNumber = await generateContactNumber(this.$session());
   }
 });
 

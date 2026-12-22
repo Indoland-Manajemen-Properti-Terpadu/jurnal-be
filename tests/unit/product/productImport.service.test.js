@@ -21,8 +21,26 @@ jest.mock('../../../src/modules/dataImport/importBatch.service', () => ({
   claim: jest.fn(),
 }));
 
+jest.mock('../../../src/modules/warehouse/warehouse.service', () => ({
+  createWarehouse: jest.fn(),
+  getUsedWarehouseCodes: jest.fn().mockResolvedValue([]),
+}));
+jest.mock('../../../src/modules/contact/contact.service', () => ({ createImportedContact: jest.fn() }));
+jest.mock('../../../src/modules/warehouse/warehouse.model', () => ({ Warehouse: { find: jest.fn() } }));
+jest.mock('../../../src/modules/contact/contact.model', () => ({ Contact: { find: jest.fn() } }));
+jest.mock('../../../src/modules/contact/contactGroup.model', () => ({ ContactGroup: { find: jest.fn() } }));
+jest.mock('../../../src/modules/setting/setting.model', () => ({ AccountMapping: { find: jest.fn() } }));
+jest.mock('../../../src/models/user.model', () => ({ User: { find: jest.fn() } }));
 const mongoose = require('mongoose');
 const ExcelJS = require('exceljs');
+const { Warehouse } = require('../../../src/modules/warehouse/warehouse.model');
+const { Contact } = require('../../../src/modules/contact/contact.model');
+const { ContactGroup } = require('../../../src/modules/contact/contactGroup.model');
+const { AccountMapping } = require('../../../src/modules/setting/setting.model');
+const { User } = require('../../../src/models/user.model');
+const { createWarehouse } = require('../../../src/modules/warehouse/warehouse.service');
+const { createImportedContact } = require('../../../src/modules/contact/contact.service');
+const { context, validValues } = require('./import.fixtures');
 const { readFile, removeFile } = require('../../../src/utils/multer');
 const { Product } = require('../../../src/modules/product/product.model');
 const { ProductCategory } = require('../../../src/modules/productCategory/productCategory.model');
@@ -48,11 +66,24 @@ const query = (value) => ({
 });
 const file = { path: '/uploads/unit.csv', originalname: 'import.csv' };
 const csv = (source) => readFile.mockReturnValue(Buffer.from(source));
-const creators = { PRODUCT: createProduct, PRODUCT_CATEGORY: createProductCategory, UNIT: createUnit };
+const creators = {
+  PRODUCT: createProduct,
+  PRODUCT_CATEGORY: createProductCategory,
+  UNIT: createUnit,
+  WAREHOUSE: createWarehouse,
+  CONTACT: createImportedContact,
+};
 let session;
 beforeEach(() => {
   jest.clearAllMocks();
-  [Product, ProductCategory, Unit, Tax, Account].forEach((Model) => Model.find.mockReturnValue(query([])));
+  [Product, ProductCategory, Unit, Tax, Account, Warehouse, Contact, ContactGroup, AccountMapping, User].forEach((Model) =>
+    Model.find.mockReturnValue(query([]))
+  );
+  [
+    [ProductCategory, context.categories],
+    [Tax, context.taxes],
+    [Account, context.accounts],
+  ].forEach(([Model, rows]) => Model.find.mockReturnValue(query(rows)));
   Object.values(creators).forEach((create) => create.mockReset().mockResolvedValue({ _id: 'created' }));
   receipts.assertAvailable.mockReset().mockResolvedValue(undefined);
   receipts.claim.mockReset().mockResolvedValue(undefined);
@@ -67,42 +98,59 @@ beforeEach(() => {
   mongoose.startSession.mockResolvedValue(session);
 });
 
+const expectCreated = (kind, name, nth) => {
+  const expected = expect.objectContaining({ [kind === 'CONTACT' ? 'displayName' : 'name']: name, site: 'site-a' });
+  const args = kind === 'WAREHOUSE' ? [expected, 'site-a', 'actor', session] : [expected, session];
+  if (nth) expect(creators[kind]).toHaveBeenNthCalledWith(nth, ...args);
+  else expect(creators[kind]).toHaveBeenCalledWith(...args);
+};
+const validCSV = (kind) => {
+  if (kind === 'PRODUCT') Unit.find.mockReturnValue(query(context.units));
+  const a = validValues(kind, 'Baru A');
+  const b = validValues(kind, 'Baru B');
+  const keys = Object.keys(a);
+  csv([keys.join(','), ...[a, b].map((values) => keys.map((key) => values[key]).join(','))].join('\n'));
+};
 test.each(Object.keys(DEFINITIONS))('%s previews without writes and commits every row in one session', async (kind) => {
-  csv(`${DEFINITIONS[kind].columns[0].title}\nBaru A\nBaru B\n`);
+  validCSV(kind);
   const preview = await service.previewImport(kind, file, 'site-a', 'actor');
   expect(preview).toMatchObject({ totalRows: 2, validRows: 2, invalidRows: 0, canImport: true, precision: 3 });
   expect(mongoose.startSession).not.toHaveBeenCalled();
   expect(creators[kind]).not.toHaveBeenCalled();
-  const result = await service.commitImport(kind, file, 'site-a', 'actor', preview.previewToken);
-  expect(result).toEqual({ imported: 2, importedLines: 2, failed: 0 });
-  expect(creators[kind]).toHaveBeenNthCalledWith(1, expect.objectContaining({ name: 'Baru A', site: 'site-a' }), session);
-  expect(creators[kind]).toHaveBeenNthCalledWith(2, expect.objectContaining({ name: 'Baru B', site: 'site-a' }), session);
-  expect(receipts.claim).toHaveBeenCalledWith(
-    expect.objectContaining({ kind, site: 'site-a', imported: 2, performedBy: 'actor' }),
-    session
-  );
+  expect(await service.commitImport(kind, file, 'site-a', 'actor', preview.previewToken)).toEqual({
+    imported: 2,
+    importedLines: 2,
+    failed: 0,
+  });
+  expectCreated(kind, 'Baru A', 1);
+  expectCreated(kind, 'Baru B', 2);
+  expect(receipts.claim).toHaveBeenCalledWith(expect.objectContaining({ kind, site: 'site-a', imported: 2 }), session);
   expect(session.commitTransaction).toHaveBeenCalledTimes(1);
   expect(session.abortTransaction).not.toHaveBeenCalled();
   expect(session.endSession).toHaveBeenCalledTimes(1);
   expect(removeFile).toHaveBeenCalledTimes(2);
 });
-
-test.each(Object.keys(DEFINITIONS))('%s actual downloaded workbook can be filled, previewed and committed', async (kind) => {
-  const bytes = await service.getTemplateBuffer(kind, 'site-a');
+test.each(Object.keys(DEFINITIONS))('%s downloaded workbook can be filled, previewed and committed', async (kind) => {
+  if (kind === 'PRODUCT') Unit.find.mockReturnValue(query(context.units));
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(bytes);
-  const sheet = workbook.getWorksheet(DEFINITIONS[kind].sheet);
-  sheet.getCell('A6').value = 'Dari template';
+  await workbook.xlsx.load(await service.getTemplateBuffer(kind, 'site-a'));
+  const values = validValues(kind, 'Dari template');
+  DEFINITIONS[kind].columns.forEach((column, index) => {
+    if (values[column.key]) workbook.getWorksheet(DEFINITIONS[kind].sheet).getCell(6, index + 1).value = values[column.key];
+  });
   readFile.mockReturnValue(Buffer.from(await workbook.xlsx.writeBuffer()));
   const excelFile = { ...file, originalname: 'import.xlsx' };
   const preview = await service.previewImport(kind, excelFile, 'site-a', 'actor');
   expect(preview.canImport).toBe(true);
   await service.commitImport(kind, excelFile, 'site-a', 'actor', preview.previewToken);
-  expect(creators[kind]).toHaveBeenCalledWith(expect.objectContaining({ name: 'Dari template' }), session);
+  expectCreated(kind, 'Dari template');
 });
 
 test('preview rounds price responses once while commit saves the original decimal price', async () => {
-  csv('Product Name,Sales Price,Is Sold\nProduk,12.34567,Ya\n');
+  Unit.find.mockReturnValue(query(context.units));
+  csv(
+    'Product Name,Kategori,Jenis,Sales Price,Is Sold,Satuan Jual,Akun Penjualan,Akun Piutang,Lacak Stok\nProduk,Utility,Jasa,12.34567,Ya,PCS,4-10001,1-20001,Tidak\n'
+  );
   const preview = await service.previewImport('PRODUCT', file, 'site-a', 'actor');
   expect(preview.rows[0].values.salesPrice).toBe(12.346);
   expect(getDecimalPrecision).toHaveBeenCalledTimes(1);
@@ -166,7 +214,7 @@ test('a duplicate receipt or a later write failure rolls back the entire import'
 });
 
 test('every reference query is scoped to the authenticated site, and no integration database is used', async () => {
-  csv('Product Name\nProduk\n');
+  validCSV('PRODUCT');
   await service.previewImport('PRODUCT', file, 'site-a', 'actor');
   [Product, ProductCategory, Unit, Tax, Account].forEach((Model) => {
     expect(Model.find).toHaveBeenCalledWith(expect.objectContaining({ site: 'site-a', deleted: { $ne: true } }));

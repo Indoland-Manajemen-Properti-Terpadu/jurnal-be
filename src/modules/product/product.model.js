@@ -12,11 +12,13 @@ const productSchema = mongoose.Schema(
     name: { type: String, required: true, trim: true },
     // Jenis produk: goods (barang) atau service (jasa). Jasa tidak bisa dilacak stoknya.
     productType: { type: String, enum: PRODUCT_TYPE_VALUES, default: DEFAULT_PRODUCT_TYPE },
+    description: { type: String, trim: true, maxlength: 500 },
     sku: { type: String },
     external_code: { type: String, trim: true },
     image: { type: String },
     buyingInfo: {
       isPurchased: { type: Boolean, default: false },
+      unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true },
       unitPrice: { type: Number },
       purchaseAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
       purchaseTax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },
@@ -24,6 +26,7 @@ const productSchema = mongoose.Schema(
     },
     sellingInfo: {
       isSold: { type: Boolean, default: false },
+      unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true },
       unitPrice: { type: Number },
       salesAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
       salesTax: { type: mongoose.Schema.Types.ObjectId, ref: 'Tax' },

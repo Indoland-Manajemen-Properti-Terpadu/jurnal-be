@@ -170,7 +170,7 @@ const findSoftDeletedContactGroupByName = async (siteObjectId, name) => {
   return deletedGroups.find((group) => String(group.name || '').toLowerCase() === normalizedName) || null;
 };
 
-const resolveContactGroupIds = async ({ siteObjectId, contactGroups, groupMapByLowerName = null }) => {
+const resolveContactGroupIds = async ({ siteObjectId, contactGroups, groupMapByLowerName = null, session = null }) => {
   const parsedGroups = parseContactGroupValues(contactGroups);
 
   if (parsedGroups.length > 3) {
@@ -197,7 +197,7 @@ const resolveContactGroupIds = async ({ siteObjectId, contactGroups, groupMapByL
     const existingGroups = await ContactGroup.find({
       site: siteObjectId,
       _id: { $in: groupObjectIds.map((id) => toObjectId(id, 'contactGroupId')) },
-    });
+    }).session(session);
 
     const foundGroupIds = new Set(existingGroups.map((group) => String(group._id)));
     const invalidIds = groupObjectIds.filter((groupId) => !foundGroupIds.has(String(groupId)));
@@ -283,13 +283,14 @@ const normalizeAddresses = (addresses = {}) => {
  * Reject AR/AP accounts chosen by the user that are not in the Piutang/Hutang category.
  * Accounts that did not change compared to the stored contact are not checked again.
  */
-const assertMappingAccountCategories = async (mappingAccount, existingMappingAccount) => {
+const assertMappingAccountCategories = async (mappingAccount, existingMappingAccount, session = null) => {
   const checks = getAccountsToCheck(mappingAccount, existingMappingAccount);
   if (!checks.length) return;
   const accounts = await Account.find({ _id: { $in: checks.map((check) => check.accountId) } })
     .setOptions({ autopopulate: false })
     .select('accountNumber name category')
-    .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } });
+    .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } })
+    .session(session);
   const errors = findCategoryViolations(checks, accounts);
   if (errors.length) throw new ApiError(httpStatus.BAD_REQUEST, errors.join('; '));
 };
@@ -347,6 +348,7 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
     siteObjectId,
     contactGroups: payload.contactGroups,
     groupMapByLowerName: options.groupMapByLowerName || null,
+    session: options.session || null,
   });
   const addresses = normalizeAddresses(payload.addresses || {});
 
@@ -354,24 +356,31 @@ const normalizeContactPayload = async (payload = {}, siteId, options = {}) => {
 
   // only the accounts the user chose; the defaults below come from the site's account mapping settings
   if (!options.skipAccountCategoryCheck) {
-    await assertMappingAccountCategories(mappingAccount, existing?.mappingAccount);
+    await assertMappingAccountCategories(mappingAccount, existing?.mappingAccount, options.session);
   }
 
   if (!mappingAccount.arAccount) {
-    const arMapping = await AccountMapping.findOne({ site: siteObjectId, key: 'accounts_receivable' });
+    const arMapping = await AccountMapping.findOne({ site: siteObjectId, key: 'accounts_receivable' }).session(
+      options.session || null
+    );
     if (arMapping && arMapping.account) {
       mappingAccount.arAccount = arMapping.account;
     }
   }
 
   if (!mappingAccount.apAccount) {
-    const apMapping = await AccountMapping.findOne({ site: siteObjectId, key: 'accounts_payable' });
+    const apMapping = await AccountMapping.findOne({ site: siteObjectId, key: 'accounts_payable' }).session(
+      options.session || null
+    );
     if (apMapping && apMapping.account) {
       mappingAccount.apAccount = apMapping.account;
     }
   }
 
-  await assertPostableAccounts([mappingAccount.arAccount, mappingAccount.apAccount]);
+  await assertPostableAccounts([mappingAccount.arAccount, mappingAccount.apAccount], {
+    session: options.session,
+    force: !!options.session,
+  });
 
   return {
     ...payload,
@@ -939,6 +948,21 @@ module.exports.createContact = async (payload) => {
     payload.site
   );
   const contact = await Contact.create(contactPayload);
+  return contact;
+};
+
+/** Create a previewed PRO-186 row in the caller's batch transaction; uniqueness is name + email. */
+module.exports.createImportedContact = async (payload, session) => {
+  const duplicate = await Contact.findOne({
+    site: payload.site,
+    displayName: displayNameMatcher(payload.displayName),
+    emails: { $in: payload.emails.map(displayNameMatcher) },
+  })
+    .setOptions({ autopopulate: false })
+    .session(session);
+  if (duplicate) throw new ApiError(httpStatus.CONFLICT, 'Kombinasi nama tampilan dan email sudah terdaftar');
+  const normalized = await normalizeContactPayload(payload, payload.site, { session });
+  const [contact] = await Contact.create([normalized], { session });
   return contact;
 };
 

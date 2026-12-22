@@ -3,7 +3,13 @@ const validate = require('../../middlewares/validate');
 const { removeFile } = require('../../utils/multer');
 
 const file = Joi.object()
-  .keys({ path: Joi.string().required(), originalname: Joi.string().required() })
+  .keys({
+    path: Joi.string().required(),
+    originalname: Joi.string()
+      .pattern(/\.(xlsx|csv)$/i)
+      .required()
+      .messages({ 'string.pattern.base': 'Gunakan file .xlsx atau .csv UTF-8.' }),
+  })
   .unknown(true)
   .required();
 const preview = { file, body: Joi.object().keys({}) };
