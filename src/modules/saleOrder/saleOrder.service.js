@@ -10,7 +10,7 @@ const {
   INVOICEABLE_STATUSES,
   assertTransition,
   tabFilter,
-  summarize,
+  summarizeGroups,
   getDisplayStatus,
   withProgress,
   statusFromProgress,
@@ -223,15 +223,24 @@ const getSaleOrders = async (site, query = {}) => {
 
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const [page, allMatching, precision] = await Promise.all([
+  const [page, summaryGroups, precision] = await Promise.all([
     SaleOrder.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
-    SaleOrder.find(base, 'status total finalAmount').lean(),
+    SaleOrder.aggregate([
+      { $match: { ...base, deleted: false } },
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          amount: { $sum: { $ifNull: ['$finalAmount', '$total'] } },
+        },
+      },
+    ]),
     settingService.getDecimalPrecision(site),
   ]);
   return {
     ...page,
     results: await withLinkedNumbers(page.results.map((doc) => present(doc, precision))),
-    summary: summarize(allMatching),
+    summary: summarizeGroups(summaryGroups),
     precision,
   };
 };
