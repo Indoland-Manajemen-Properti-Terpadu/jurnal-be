@@ -42,6 +42,7 @@ const SPECIAL_RULES = {
   apAccount: 'Opsional. Akun hutang yang dapat diposting. Kosong mengikuti mapping default pada site.',
 };
 const ruleFor = (column) => {
+  if (column.rule) return column.rule;
   let rule = SPECIAL_RULES[column.key];
   if (!rule && column.digits)
     rule = `Opsional. Maksimal ${
@@ -72,6 +73,7 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
   sheet.getRow(1).height = 26;
   sheet.mergeCells(2, 1, 2, count);
   sheet.getCell('A2').value =
+    definition.intro ||
     'Isi mulai baris 6. Kolom (*) wajib. Satu baris = satu data baru. Lihat Petunjuk Pengisian dan sheet referensi sebelum mengunggah.';
   sheet.getCell('A2').font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
   sheet.getCell('A2').alignment = { vertical: 'middle', wrapText: true };
@@ -115,9 +117,11 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
         ]
       : []),
     ...(definition.sheet === 'Template Kontak' ? [['Nomor kontak', 'Dibuat otomatis saat disimpan.', '—']] : []),
+    ...(definition.notes || []),
     [
       'Cara mengisi',
-      'Isi data baru mulai baris 6. Baris kosong diabaikan. Maksimal 5000 baris. Gunakan nilai, bukan rumus. Salin format baris bila perlu.',
+      definition.howTo ||
+        'Isi data baru mulai baris 6. Baris kosong diabaikan. Maksimal 5000 baris. Gunakan nilai, bukan rumus. Salin format baris bila perlu.',
       '',
     ],
     [
@@ -127,12 +131,14 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
     ],
     [
       'Hasil impor',
-      'Periksa pratinjau. Semua baris harus valid sebelum disimpan. Jika ada kesalahan, tidak ada data tersimpan. File yang sudah berhasil tidak boleh diimpor ulang.',
+      definition.result ||
+        'Periksa pratinjau. Semua baris harus valid sebelum disimpan. Jika ada kesalahan, tidak ada data tersimpan. File yang sudah berhasil tidak boleh diimpor ulang.',
       '',
     ],
     [
       'Referensi',
-      'Pilihan diambil dari data terbaru site aktif. Produk: kategori dan satuan harus dibuat lebih dahulu. Kosongkan bagian penjualan/pembelian/persediaan yang tidak diaktifkan. Gambar dan stok awal tidak diimpor di sini.',
+      definition.referenceNote ||
+        'Pilihan diambil dari data terbaru site aktif. Produk: kategori dan satuan harus dibuat lebih dahulu. Kosongkan bagian penjualan/pembelian/persediaan yang tidak diaktifkan. Gambar dan stok awal tidak diimpor di sini.',
       '',
     ],
   ];
@@ -161,7 +167,7 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
       if (!references.has(ref.sheet)) references.set(ref.sheet, new Map());
       const fields = references.get(ref.sheet);
       if (!fields.has(ref.label)) {
-        const options = referenceOptions(column, context);
+        const options = column.options ? column.options.map((value) => ({ value })) : referenceOptions(column, context);
         fields.set(
           ref.label,
           options.map((option) => option.value)
@@ -199,8 +205,9 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
     sheet.getCell(HEADER_ROW, number).value = `${column.title}${column.required ? ' *' : ''}${
       column.hint ? ` (${column.hint})` : ''
     }`;
-    for (let row = 6; row <= 105; row += 1) {
+    for (let row = 6; row < 6 + (definition.prefill?.length ?? 100); row += 1) {
       const cell = sheet.getCell(row, number);
+      if (definition.prefill) cell.value = definition.prefill[row - 6][index] ?? null;
       sheet.getRow(row).height = 24;
       styleCell(cell, false, row % 2 ? 'FFF8FAFC' : 'FFFFFFFF');
       cell.numFmt = column.type === 'money' ? excelMoneyFormat(precision) : '@';
