@@ -4,6 +4,9 @@ const config = require(`${process.cwd()}/src/config/config`);
 const Module = require('module');
 const compile = (path, code) => {
  const loaded = new Module(path, module);
+ loaded.require = (request) => request === './agingReport.overviewJournals'
+   ? require.cache['/app/src/modules/agingReport/agingReport.overviewJournals.js'].exports
+   : Module.prototype.require.call(loaded, request);
  loaded.filename = path;
  loaded.paths = Module._nodeModulePaths(path.slice(0,path.lastIndexOf('/')));
  require.cache[path] = loaded;
