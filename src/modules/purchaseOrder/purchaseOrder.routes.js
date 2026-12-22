@@ -35,6 +35,8 @@ const update = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.UPDATE)];
 const remove = [auth(), menuAccess(MENU.PURCHASE, ACCESS_METHOD.DELETE)];
 
 router.get('/', ...read, validate(validation.getPurchaseOrders), controller.getPurchaseOrders);
+router.get('/export', ...read, validate(validation.exportList), controller.exportList);
+
 router.get('/reorder-sources', ...read, validate(validation.listReorderSources), controller.listReorderSources);
 router.get('/price-changes', ...read, validate(validation.getPriceChanges), controller.getPriceChanges);
 router.post(
@@ -59,6 +61,8 @@ router.post('/:orderId/reorder', ...create, validate(validation.submitReorder), 
 router.post('/:orderId/reorder/approve', ...decideReorder, validate(validation.approveReorder), controller.approveReorder);
 router.post('/:orderId/reorder/reject', ...decideReorder, validate(validation.rejectReorder), controller.rejectReorder);
 router.post('/:orderId/price-changes', ...create, validate(validation.createPriceChange), controller.createPriceChange);
+router.get('/:orderId/export', ...read, validate(validation.exportDocument), controller.exportDocument);
+
 router.get('/:orderId/print', ...read, validate(validation.printPurchaseOrder), controller.printPurchaseOrder);
 router.post('/:orderId/send', ...update, validate(validation.sendPurchaseOrder), controller.sendPurchaseOrder);
 router.post('/:orderId/close', ...update, validate(validation.closePurchaseOrder), controller.closePurchaseOrder);

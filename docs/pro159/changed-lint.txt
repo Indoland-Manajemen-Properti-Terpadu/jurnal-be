@@ -8,3 +8,4 @@
   157:5  warning  Found non-literal argument in require  security/detect-non-literal-require
 
 ✖ 4 problems (0 errors, 4 warnings)
+

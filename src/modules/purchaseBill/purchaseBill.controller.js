@@ -1,5 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
+const { exportDocument } = require('../purchase/purchase.document.controller');
+const { exportList } = require('../purchase/purchase.list.controller');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseBill.service');
 const report = require('./purchaseBill.report');
@@ -243,3 +245,7 @@ module.exports.uploadExpenseAttachments = catchAsync(async (req, res) => {
   const doc = await expenseService.addExpenseAttachments(req.params.expenseId, req.files, req.site.id, req.user);
   return ApiResponse.success(res, httpStatus.OK, 'Bukti biaya berhasil diunggah', await expenseView(doc, req));
 });
+
+module.exports.exportList = exportList('bills');
+
+module.exports.exportDocument = exportDocument('bills', 'billId');

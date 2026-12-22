@@ -1,5 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
+const { exportDocument } = require('../purchase/purchase.document.controller');
+const { exportList } = require('../purchase/purchase.list.controller');
 const ApiResponse = require('../../utils/ApiResponse');
 const activity = require('../purchaseActivity/purchaseActivity.service');
 const { ACTIVITY_DOC_TYPE } = require('../purchaseActivity/purchaseActivity.constant');
@@ -111,3 +113,9 @@ module.exports.getPurchaseRequestActivity = catchAsync(async (req, res) => {
   const log = await activity.listFor(req.site.id, ACTIVITY_DOC_TYPE.PURCHASE_REQUEST, doc._id);
   return ApiResponse.success(res, httpStatus.OK, 'Riwayat tindakan permintaan pembelian', log);
 });
+
+module.exports.exportList = exportList('requests');
+
+module.exports.exportDocument = exportDocument('requests', 'requestId');
+
+module.exports.exportProcurementDocument = exportDocument('procurement', 'requestId');

@@ -56,6 +56,10 @@ router
 
 router.get('/vendor-options', ...read, validate(validation.getVendorOptions), controller.getVendorOptions);
 router.get('/funding-options', ...read, validate(validation.getFundingOptions), controller.getFundingOptions);
+router.get('/export', ...read, validate(validation.exportList), controller.exportList);
+
+router.get('/:requestId/export', ...read, validate(validation.exportDocument), controller.exportDocument);
+
 router.get('/:requestId/print', ...read, validate(validation.getPaymentRequest), controller.printPaymentRequest);
 
 router

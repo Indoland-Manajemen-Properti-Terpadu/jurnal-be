@@ -37,7 +37,11 @@ router
   .post(...create, uploadAttachments, parseMultipart, validate(validation.createGoodsReceipt), controller.createGoodsReceipt)
   .get(...read, validate(validation.getGoodsReceipts), controller.getGoodsReceipts);
 
+router.get('/export', ...read, validate(validation.exportList), controller.exportList);
+
 router.get('/:receiptId', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceipt);
+router.get('/:receiptId/export', ...read, validate(validation.exportDocument), controller.exportDocument);
+
 router.get('/:receiptId/print', ...read, validate(validation.getGoodsReceipt), controller.printGoodsReceipt);
 // log of the actions (catat, ajukan, setuju, tolak, batal) with role, step, time and note
 router.get('/:receiptId/activity', ...read, validate(validation.getGoodsReceipt), controller.getGoodsReceiptActivity);

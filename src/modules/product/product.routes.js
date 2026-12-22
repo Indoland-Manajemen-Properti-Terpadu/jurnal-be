@@ -6,6 +6,8 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { upload } = require('../../utils/multer');
 const productController = require('./product.controller');
 const productValidation = require('./product.validations');
+const importController = require('../productImport/productImport.controller')('PRODUCT');
+const importValidation = require('../productImport/productImport.validations');
 
 const router = express.Router();
 
@@ -15,6 +17,26 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   update: [auth(), menuAccess(MENU.PRODUCT, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
   delete: [auth(), menuAccess(MENU.PRODUCT, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
+
+router.route('/import/template').get(accessMiddleware(importController.template).read);
+router
+  .route('/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      importValidation.validateUpload(importValidation.preview),
+      importController.preview
+    ).create
+  );
+router
+  .route('/commit/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      importValidation.validateUpload(importValidation.commit),
+      importController.commit
+    ).create
+  );
 
 router
   .route('/')

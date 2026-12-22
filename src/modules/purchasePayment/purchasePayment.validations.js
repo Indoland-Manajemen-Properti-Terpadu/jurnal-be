@@ -81,3 +81,8 @@ module.exports.voidPurchasePayment = {
   ...idParam,
   body: Joi.object().keys({ reason: Joi.string().trim().min(3).max(500).required() }),
 };
+
+module.exports.exportDocument = {
+  ...module.exports.getPurchasePayment,
+  query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};

@@ -1,5 +1,7 @@
 const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
+const { exportDocument } = require('../purchase/purchase.document.controller');
+const { exportList } = require('../purchase/purchase.list.controller');
 const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseOrder.service');
 const advancePlanCancellation = require('./purchaseOrder.advancePlanCancellation.service');
@@ -138,3 +140,7 @@ module.exports.printPurchaseOrder = catchAsync(async (req, res) => {
   });
   return res.send(buffer);
 });
+
+module.exports.exportList = exportList('orders');
+
+module.exports.exportDocument = exportDocument('orders', 'orderId');

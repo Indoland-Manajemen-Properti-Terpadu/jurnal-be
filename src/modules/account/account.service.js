@@ -50,6 +50,7 @@ const { findReferencesTo, describeReferences } = require('./account.references')
 const {
   accountNumberCategoryError,
   accountImportNumberError,
+  categoryImportLabel,
   resolveImportColumns,
   cellOf,
 } = require('./account.numbering');
@@ -779,7 +780,7 @@ module.exports.deleteAccountByIds = async (accountIds, site) => {
   }
 };
 
-// Columns of the account import template. The export starts with the same columns, so an export can be imported again.
+// Legacy export columns remain supported by the import, which reads fields by header name.
 const IMPORT_HEADERS = [
   'Account Number',
   'Account Name',
@@ -831,7 +832,7 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       const { columns: found } = resolveImportColumns(row);
       return ['accountNumber', 'name', 'categoryID'].every((key) => found[key] !== undefined);
     });
-    const { columns, error: headerError } = resolveImportColumns(allRows[Math.max(0, headerIndex)]);
+    const { columns, categoryByName, error: headerError } = resolveImportColumns(allRows[Math.max(0, headerIndex)]);
     if (headerError) throw new ApiError(httpStatus.BAD_REQUEST, headerError);
     const sheetRows = allRows.slice(headerIndex + 1);
 
@@ -861,12 +862,21 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
     if (!items.length) throw new ApiError(400, 'File belum berisi data akun.');
     if (items.length > MAX_IMPORT_ROWS) throw new ApiError(400, `Maksimal ${MAX_IMPORT_ROWS} baris data per import.`);
 
-    const [siteAccounts, taxes] = await Promise.all([
+    const [siteAccounts, taxes, categories] = await Promise.all([
       Account.find({ site }, 'accountNumber name level category isArchived subAccount')
         .setOptions({ autopopulate: false })
         .lean(),
       Tax.find({ site }, 'name taxCode').setOptions({ autopopulate: false }).lean(),
+      CategoryAccount.find({}).setOptions({ autopopulate: false }).lean(),
     ]);
+    const categoryByKey = new Map();
+    categories.forEach((category) => {
+      if (categoryByName) {
+        categoryByKey.set(categoryImportLabel(category).toLowerCase(), category);
+        categoryByKey.set(category.name.toLowerCase(), category);
+      } else categoryByKey.set(category.categoryID, category);
+    });
+    const findCategory = (text) => categoryByKey.get(categoryByName ? text.toLowerCase() : text) || null;
     const dbByNumber = new Map(siteAccounts.map((a) => [a.accountNumber, a]));
     const dbNames = new Set(siteAccounts.map((a) => a.name.toLowerCase()));
     const taxByKey = new Map();
@@ -908,14 +918,6 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       return level;
     };
 
-    const categoryCache = new Map();
-    const findCategory = async (categoryID) => {
-      if (!categoryCache.has(categoryID)) {
-        categoryCache.set(categoryID, await categoryAccountService.findByCategoryID(categoryID));
-      }
-      return categoryCache.get(categoryID);
-    };
-
     const correctData = [];
     const wrongData = [];
     const wrongMessages = [];
@@ -946,9 +948,8 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       else if (dbNames.has(item.name.toLowerCase())) fail('name', 'Account name has been registered');
       else if (nameCount.get(item.name.toLowerCase()) > 1) fail('name', 'Account name is duplicated in the file');
 
-      // eslint-disable-next-line no-await-in-loop
-      const category = item.categoryID ? await findCategory(item.categoryID) : null;
-      if (!category) fail('categoryID', 'Category is not exist');
+      const category = findCategory(item.categoryID);
+      if (!category) fail('categoryID', 'Kategori tidak valid. Pilih kategori dari daftar Category.');
       else if (item.accountNumber) {
         const numberError = accountNumberCategoryError(item.accountNumber, category);
         if (numberError) fail('accountNumber', numberError);
@@ -977,7 +978,7 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
         } else if (level > MAX_ACCOUNT_DEPTH) {
           fail('headAccountNumber', `The account hierarchy is at most ${MAX_ACCOUNT_DEPTH} levels`);
         } else if (fileHead) {
-          if (fileHead.categoryID !== item.categoryID)
+          if (category && findCategory(fileHead.categoryID) !== category)
             fail('headAccountNumber', 'Category must be the same as the head account');
         } else if (dbHead) {
           headAccountId = dbHead._id.toString();
@@ -1002,7 +1003,7 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
         rowNumber: item.rowNumber,
         accountNumber: item.accountNumber,
         name: item.name,
-        categoryID: item.categoryID,
+        categoryID: category ? category.categoryID : item.categoryID,
         category: category ? String(category._id || category.id) : null,
         categoryName: category ? category.name : null,
         isContra: isContra === true,
@@ -1974,12 +1975,41 @@ module.exports.exportAccounts = async (siteId) => {
 };
 
 /**
- * Generate the styled COA workbook with blank input rows, a guide and current category references.
+ * Generate the styled COA workbook with category/tax choices and eligible head accounts of the current site.
+ * @param {ObjectId} site
  * @returns {Promise<Buffer>}
  */
-module.exports.downloadImportTemplate = async () => {
-  const categories = await CategoryAccount.find({}).setOptions({ autopopulate: false }).sort({ categoryID: 1 }).lean();
-  return createTemplateWorkbook(categories).xlsx.writeBuffer();
+module.exports.downloadImportTemplate = async (site) => {
+  if (!site) throw new ApiError(httpStatus.BAD_REQUEST, 'Site ID is required');
+  const [categories, taxes, accounts] = await Promise.all([
+    CategoryAccount.find({}).setOptions({ autopopulate: false }).sort({ categoryID: 1 }).lean(),
+    Tax.find({ site }, 'name taxCode').setOptions({ autopopulate: false }).sort({ name: 1 }).lean(),
+    Account.find({ site }, 'accountNumber name category subAccount isArchived')
+      .setOptions({ autopopulate: false })
+      .sort({ accountNumber: 1 })
+      .lean(),
+  ]);
+  const categoriesById = new Map(categories.map((category) => [idOf(category), category]));
+  const candidates = accounts.filter((account) => !account.isArchived && categoriesById.has(idOf(account.category)));
+  let headAccounts = [];
+  if (candidates.length) {
+    const candidateIds = candidates.map((account) => account._id);
+    const [usedAccounts, postedIds] = await Promise.all([
+      findReferencesTo(candidateIds),
+      JournalTransactionDetail.distinct('account', { account: { $in: candidateIds } }),
+    ]);
+    const posted = new Set(postedIds.map(String));
+    const hierarchy = { childrenOf: buildAccountTree(accounts).childrenOf, headOf: buildHeadOf(accounts) };
+    headAccounts = candidates
+      .filter(
+        (account) =>
+          !(usedAccounts.get(idOf(account)) || []).length &&
+          !posted.has(idOf(account)) &&
+          !checkHeadPlacement({ headId: idOf(account), ...hierarchy })
+      )
+      .map((account) => ({ ...account, category: categoriesById.get(idOf(account.category)) }));
+  }
+  return createTemplateWorkbook(categories, taxes, headAccounts).xlsx.writeBuffer();
 };
 
 /** Read-only reset preflight, scoped to the same site used by the reset transaction. */

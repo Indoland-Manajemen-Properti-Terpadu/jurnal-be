@@ -13,6 +13,7 @@ const { htmlToPdf } = require('../../utils/htmlToPdf');
 const {
   Sale
 } = require('./sale.model');
+const { SalePayment } = require('../salePayment/salePayment.model');
 const {
   Tax
 } = require('../tax/tax.model');
@@ -470,10 +471,16 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
  * @returns {Promise<Sale>}
  */
 const createSale = async (data, performedBy = null) => {
+  if (data.lateFeeRecognitionMode === 'ON_PAYMENT' && (performedBy !== API_ACTOR || !data.externalId)) {
+    throw new ApiError(httpStatus.FORBIDDEN, 'Kebijakan denda hanya dapat diatur integrasi Proapps');
+  }
   // Create a copy to avoid mutating the input parameter
   const saleData = {
     ...data
   };
+  if (saleData.lateFeeRecognitionMode === 'ON_PAYMENT') {
+    saleData.lateFeeRecognitionActivatedAt = new Date();
+  }
 
   // Validate customer
   let customerQuery;
@@ -831,8 +838,21 @@ const getSales = async (
     Sale.countDocuments(filter),
   ]);
 
+  // Read the actual payment date (including ProApps payments), never its creation/approval timestamp.
+  // One query for this page also keeps old invoices and cancelled payments accurate without a backfill.
+  const paymentDates = data.length
+    ? await SalePayment.aggregate([
+        { $match: { site: filter.site, sale: { $in: data.map((sale) => sale._id) }, deleted: false } },
+        { $group: { _id: '$sale', paymentDate: { $max: '$paymentDate' } } },
+      ])
+    : [];
+  const paymentDateBySale = new Map(paymentDates.map((payment) => [String(payment._id), payment.paymentDate]));
+
   return {
-    data,
+    data: data.map((sale) => ({
+      ...sale.toJSON(),
+      paymentDate: paymentDateBySale.get(String(sale._id)) || null,
+    })),
     pagination: {
       total,
       page,
@@ -1329,6 +1349,10 @@ const syncLateFee = async (externalId, amount, siteId) => {
     throw new ApiError(httpStatus.NOT_FOUND, `Sale with externalId ${externalId} not found`);
   }
 
+  if (sale.lateFeeRecognitionMode === 'ON_PAYMENT') {
+    return { noChange: true, message: 'Denda diakui hanya saat pembayaran' };
+  }
+
   // Validate mapping accounts before allowing the sync request
   const lateFeeReceivableMapping = await settingService.getAccountMappingByKey(siteId, 'late_fee_receivable');
   const lateFeeMapping = await settingService.getAccountMappingByKey(siteId, 'late_fee_revenue');
@@ -1417,6 +1441,18 @@ const syncSaleAdjustment = async (externalId, body, siteId) => {
 
   if (!sale) {
     throw new ApiError(httpStatus.NOT_FOUND, `Sale with externalId ${externalId} not found`);
+  }
+
+  if (sale.lateFeeRecognitionMode === 'ON_PAYMENT'
+      && body.items?.length && body.items.every((item) => item.productExternalCode === 'late_fine')) {
+    if (!body.idempotencyKey || !(body.amount > 0)
+      || Math.abs(body.items.reduce((total, item) => total + item.amount, 0) - body.amount) > 0.00001) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Penghapusan denda wajib memiliki key dan alokasi yang sesuai');
+    }
+    if (sale.status === SALE_STATUS.VOID) throw new ApiError(httpStatus.BAD_REQUEST, 'Cannot adjust a voided sale');
+    return pendingChangeService.createPendingChange({ site: siteId, type: PENDING_CHANGE_TYPE.SALE_ADJUSTMENT,
+      referenceModel: 'Sale', referenceId: sale._id, notes: body.reason,
+      payload: { ...body, fineRemoval: true, requestFingerprint: JSON.stringify({ sale: String(sale._id), ...body }) } });
   }
 
   if (sale.status === SALE_STATUS.VOID) {

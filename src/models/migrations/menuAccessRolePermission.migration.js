@@ -48,7 +48,6 @@ const dataAccessRole = [
 • Lock Period dan Tutup Buku: bisa membuat dan mengubah, tapi tidak bisa membuka kembali (reopen) Tutup Buku; itu hak Super Admin
 • Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, pelepasan retensi, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
-• Mengatur cakupan akun kas/kliring dan pemetaan penerimaan, pembayaran, serta penyesuaian nonkas laporan arus kas
 • Persetujuan retur penjualan ditentukan oleh Pengaturan > Alur Persetujuan
 • Tidak bisa menyetujui dokumen yang dibuat sendiri`,
   },
@@ -186,7 +185,6 @@ const dataPermission = [
   menuMigration.data.map(
     setCRUD([
       { menuId: MENU.GENLEDGER, parentMenuId: MENU.GENLEDGER, ...allTrue },
-      { menuId: MENU.SETTING_CASH_FLOW, read: tr, update: tr },
       { menuId: MENU.BUDGET, create: tr, read: tr, update: tr },
       { menuId: MENU.BUDGET_APPROVAL },
       // closing the books is the accountant's job, but reopening a closed period (delete) stays with the Super Admin

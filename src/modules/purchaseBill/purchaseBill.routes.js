@@ -42,6 +42,8 @@ router
   .post(...create, validate(validation.createPurchaseBill), checkPeriodLock, controller.createPurchaseBill)
   .get(...read, validate(validation.getPurchaseBills), controller.getPurchaseBills);
 
+router.get('/export', ...read, validate(validation.exportList), controller.exportList);
+
 // the numbers of a bill before it is recorded (nothing is saved); same permission as recording it
 router.post('/preview', ...create, validate(validation.previewPurchaseBill), controller.previewPurchaseBill);
 router.get('/sources', ...read, validate(validation.getBillableSources), controller.getBillableSources);
@@ -107,6 +109,8 @@ router.get(
   validate(validation.getPayablesBySupplier),
   controller.exportPayablesBySupplier
 );
+
+router.get('/:billId/export', ...read, validate(validation.exportDocument), controller.exportDocument);
 
 router.get('/:billId/print', ...read, validate(validation.getPurchaseBill), controller.printPurchaseBill);
 router.patch('/:billId/tags', ...update, validate(validation.updatePurchaseBillTags), controller.updatePurchaseBillTags);

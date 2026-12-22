@@ -1,18 +1,18 @@
 /* eslint-disable no-param-reassign */
 const ExcelJS = require('exceljs');
 const { MAX_ACCOUNT_DEPTH } = require('./account.hierarchy');
-const { expectedNumberPrefix } = require('./account.numbering');
+const { categoryImportLabel } = require('./account.numbering');
 const { MAX_ACCOUNT_NAME_LENGTH } = require('./account.constant');
 
 const HEADER_ROW = 5;
 const SHEET_NAME = 'Account Template';
 const MAX_IMPORT_ROWS = 5000;
 const COLUMNS = [
+  { title: 'Category', required: true, width: 40 },
   { title: 'Account Number', required: true, width: 24 },
   { title: 'Account Name', required: true, width: 40 },
-  { title: 'Category ID', required: true, width: 23 },
   { title: 'Is Contra (Ya/Tidak)', width: 23 },
-  { title: 'Default Tax (nama/kode pajak)', width: 30 },
+  { title: 'Default Tax', width: 30 },
   { title: 'Description', width: 40 },
   { title: 'Head Account Number', width: 26 },
 ];
@@ -27,7 +27,7 @@ const styleCell = (cell, header, color = 'FFFFFFFF') => {
 };
 
 /** Generate a blank COA template with the same layout and styling as the journal import template. */
-const createTemplateWorkbook = (categories = []) => {
+const createTemplateWorkbook = (categories = [], taxes = [], headAccounts = []) => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(SHEET_NAME);
   sheet.columns = COLUMNS.map((column) => ({ width: column.width }));
@@ -38,14 +38,14 @@ const createTemplateWorkbook = (categories = []) => {
   sheet.getRow(1).height = 26;
   sheet.mergeCells('A2:G2');
   sheet.getCell('A2').value =
-    'Isi mulai baris 6. Kolom (*) wajib. Satu baris = satu akun baru. Lihat lembar petunjuk dan referensi kategori. Saldo awal diisi melalui menu Saldo Awal.';
+    'Isi mulai baris 6. Kolom (*) wajib. Pilih Category dan Default Tax dari daftar. Satu baris = satu akun baru. Saldo awal diisi melalui menu Saldo Awal.';
   sheet.getCell('A2').font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
   sheet.getCell('A2').alignment = { vertical: 'middle', wrapText: true };
   sheet.getRow(2).height = 30;
   [
-    { from: 1, to: 2, title: 'STEP 1: ACCOUNT', color: 'FF002B7F' },
-    { from: 3, to: 4, title: 'STEP 2: CATEGORY & CONTRA', color: 'FF0284C7' },
-    { from: 5, to: 7, title: 'STEP 3: TAX, NOTES & HIERARCHY', color: 'FF002B7F' },
+    { from: 1, to: 3, title: 'STEP 1: CATEGORY & ACCOUNT', color: 'FF002B7F' },
+    { from: 4, to: 5, title: 'STEP 2: CONTRA & TAX', color: 'FF0284C7' },
+    { from: 6, to: 7, title: 'STEP 3: NOTES & HIERARCHY', color: 'FF002B7F' },
   ].forEach((group) => {
     sheet.mergeCells(4, group.from, 4, group.to);
     sheet.getCell(4, group.from).value = group.title;
@@ -70,25 +70,43 @@ const createTemplateWorkbook = (categories = []) => {
       styleCell(cell, false, row % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC');
       cell.numFmt = '@';
     });
-    sheet.getCell(row, 4).dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      formulae: ['"Ya,Tidak"'],
-      showErrorMessage: true,
-      errorTitle: 'Pilihan tidak valid',
-      error: 'Pilih Ya atau Tidak.',
-    };
-    if (categories.length) {
-      sheet.getCell(row, 3).dataValidation = {
-        type: 'list',
-        allowBlank: true,
-        formulae: [`'Category Reference'!$A$2:$A$${categories.length + 1}`],
-        showErrorMessage: true,
-        errorTitle: 'Kategori tidak valid',
-        error: 'Pilih kode kategori dari lembar Category Reference.',
-      };
-    }
   }
+  // Named ranges allow dropdowns to refer to another worksheet in Excel. Cover every supported import row.
+  workbook.definedNames.add(
+    `'Reference & Options Guide'!$E$4:$E$${Math.max(4, categories.length + 3)}`,
+    'AccountCategories'
+  );
+  workbook.definedNames.add(`'Reference & Options Guide'!$F$4:$F$${Math.max(4, taxes.length + 3)}`, 'AccountTaxes');
+  workbook.definedNames.add(`'Account References'!$A$2:$A$${Math.max(2, headAccounts.length + 1)}`, 'ImportHeadAccounts');
+  [
+    { column: 'A', formula: 'AccountCategories', allowBlank: false, error: 'Pilih nama kategori dari daftar Category.' },
+    { column: 'D', formula: '"Ya,Tidak"', allowBlank: true, error: 'Pilih Ya atau Tidak.' },
+    {
+      column: 'E',
+      formula: 'AccountTaxes',
+      allowBlank: true,
+      error: 'Pilih pajak dari daftar Default Tax atau kosongkan. Pilihan berasal dari Settings > Tax pada site ini.',
+    },
+    {
+      column: 'G',
+      formula: 'ImportHeadAccounts',
+      allowBlank: true,
+      errorStyle: 'warning',
+      errorTitle: 'Periksa akun induk',
+      error:
+        'Pilih nomor dari Account References atau isi nomor akun induk baru pada baris lain di file. Kategori harus sama.',
+    },
+  ].forEach(({ column, formula, allowBlank, error, errorStyle = 'stop', errorTitle = 'Pilihan tidak valid' }) => {
+    sheet.dataValidations.add(`${column}6:${column}${HEADER_ROW + MAX_IMPORT_ROWS}`, {
+      type: 'list',
+      allowBlank,
+      formulae: [formula],
+      showErrorMessage: true,
+      errorStyle,
+      errorTitle,
+      error,
+    });
+  });
   sheet.views = [{ state: 'frozen', xSplit: 1, ySplit: HEADER_ROW, topLeftCell: 'B6' }];
   sheet.autoFilter = 'A5:G5';
 
@@ -101,8 +119,13 @@ const createTemplateWorkbook = (categories = []) => {
   const guideRows = [
     ['Field Name', 'Input Rule', 'Example Value'],
     [
+      'Category',
+      'Wajib. Pilih kategori dari daftar. Angka di depan nama kategori menunjukkan awalan nomor akun, misalnya 1-XXXX untuk akun berawalan 1.',
+      '1-XXXX Kas & Bank',
+    ],
+    [
       'Account Number',
-      'Wajib. Format X-XXXXX (contoh 1-19001) atau kode angka lama 4-50 digit, tanpa spasi. Unik pada site dan file. Awalan sesuai Category Reference.',
+      'Wajib. Format X-XXXXX (contoh 1-19001) atau kode angka lama 4-50 digit, tanpa spasi. Unik pada site dan file. Awalan harus sesuai angka pada pilihan Category.',
       '1-19001',
     ],
     [
@@ -111,31 +134,26 @@ const createTemplateWorkbook = (categories = []) => {
       'Kas Proyek',
     ],
     [
-      'Category ID',
-      'Wajib. Pilih kode dari Category Reference. Kategori menentukan awalan nomor dan saldo normal akun.',
-      'KB',
-    ],
-    [
       'Is Contra',
       'Opsional. Ya/Tidak; kosong berarti Tidak. Akun kontra memiliki saldo normal berlawanan dengan kategori.',
       'Tidak',
     ],
     [
       'Default Tax',
-      'Opsional. Nama atau kode pajak dari pengaturan Pajak pada site. Akun induk tidak boleh memiliki pajak default.',
-      'Nama/kode pajak pada site',
+      'Opsional. Pilih nama pajak dari daftar Default Tax, sesuai Settings > Tax pada site. Kosongkan jika tanpa pajak. Akun induk tidak boleh memiliki pajak default.',
+      taxes.length ? taxes[0].name : 'Kosong (belum ada pajak pada site)',
     ],
     ['Description', 'Opsional. Keterangan akun.', 'Kas operasional proyek'],
     [
       'Head Account Number',
-      `Opsional. Nomor induk di database atau baris lain di file, harus satu kategori. Induk tidak boleh diarsip, sudah diposting, atau sedang dipakai pengaturan/dokumen. Maksimal ${MAX_ACCOUNT_DEPTH} level tanpa siklus. Induk hanya mengelompokkan sub akun.`,
+      `Opsional. Pilih nomor induk dari daftar; lihat nama dan kategori pada Account References. Nomor induk baru pada baris lain di file juga boleh diisi. Harus satu kategori. Induk tidak boleh diarsip, sudah diposting, atau sedang dipakai pengaturan/dokumen. Maksimal ${MAX_ACCOUNT_DEPTH} level tanpa siklus.`,
       '1-19000',
     ],
     ['Saldo awal', 'Saldo awal tidak diimport di sini. Gunakan menu Saldo Awal.', ''],
     [
       'CSV',
       'CSV UTF-8 juga diterima, dengan pemisah koma atau titik koma. Gunakan header yang sama pada baris pertama. Preview dan commit memakai file asli yang sama beserta previewToken. Seluruh baris harus valid.',
-      'Account Number,Account Name,Category ID',
+      'Category,Account Number,Account Name',
     ],
     [
       'Cara mengisi',
@@ -149,7 +167,7 @@ const createTemplateWorkbook = (categories = []) => {
     ],
     [
       'File lama',
-      'Template lama dan export akun tetap diterima: header di baris 1, kolom dibaca berdasarkan nama, bukan urutan. Baris kosong diabaikan.',
+      'Template lama tetap diterima dengan nama kategori tanpa awalan, atau kode pada kolom Category ID (termasuk export akun). Kolom dibaca berdasarkan nama, bukan urutan. Baris kosong diabaikan.',
       '',
     ],
   ];
@@ -166,9 +184,9 @@ const createTemplateWorkbook = (categories = []) => {
   guide.getCell(exampleRow, 1).font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1E3A8A' } };
   guide.getRow(exampleRow).height = 26;
   [
-    ['1-19000 | Kas dan Bank Proyek', 'KB | Tidak | tanpa pajak | tanpa induk', 'Akun induk'],
-    ['1-19001 | Kas Proyek', 'KB | Tidak | tanpa pajak | induk 1-19000', 'Sub akun'],
-    ['1-59001 | Akumulasi Penyusutan Proyek', 'AT | Ya | tanpa pajak | tanpa induk', 'Akun kontra'],
+    ['1-XXXX Kas & Bank | 1-19000 | Kas dan Bank Proyek', 'Tidak | tanpa pajak | tanpa induk', 'Akun induk'],
+    ['1-XXXX Kas & Bank | 1-19001 | Kas Proyek', 'Tidak | tanpa pajak | induk 1-19000', 'Sub akun'],
+    ['1-XXXX Aktiva Tetap | 1-59001 | Akumulasi Penyusutan Proyek', 'Ya | tanpa pajak | tanpa induk', 'Akun kontra'],
   ].forEach((values, index) => {
     const row = guide.getRow(exampleRow + index + 1);
     row.values = values;
@@ -176,31 +194,35 @@ const createTemplateWorkbook = (categories = []) => {
     row.eachCell((cell) => styleCell(cell, false, index % 2 ? 'FFF8FAFC' : 'FFFFFFFF'));
   });
   guide.views = [{ state: 'frozen', ySplit: 3 }];
+  // Keep category and tax dropdown values in hidden guide columns.
+  guide.getColumn('E').hidden = true;
+  categories.forEach((category, index) => {
+    guide.getCell(index + 4, 5).value = categoryImportLabel(category);
+  });
 
-  const reference = workbook.addWorksheet('Category Reference');
-  reference.columns = [
-    { header: 'Category ID', width: 24 },
-    { header: 'Category Name', width: 48 },
-    { header: 'Normal Balance', width: 24 },
-    { header: 'Account Number Prefix', width: 28 },
+  guide.getColumn('F').hidden = true;
+  taxes.forEach((tax, index) => {
+    guide.getCell(index + 4, 6).value = tax.name;
+  });
+
+  const accountReference = workbook.addWorksheet('Account References');
+  accountReference.columns = [
+    { header: 'Account Number', width: 26 },
+    { header: 'Account Name', width: 48 },
+    { header: 'Category', width: 44 },
   ];
-  reference.getRow(1).height = 26;
-  reference.getRow(1).eachCell((cell) => styleCell(cell, true, 'FF1E3A8A'));
-  categories.forEach((category) => {
-    const row = reference.addRow([
-      category.categoryID,
-      category.name,
-      category.isDebit ? 'Debit' : 'Kredit',
-      expectedNumberPrefix(category.categoryID) || '',
-    ]);
+  accountReference.getRow(1).height = 26;
+  accountReference.getRow(1).eachCell((cell) => styleCell(cell, true, 'FF1E3A8A'));
+  headAccounts.forEach((account) => {
+    const row = accountReference.addRow([account.accountNumber, account.name, categoryImportLabel(account.category)]);
     row.height = 24;
     row.eachCell((cell) => {
       styleCell(cell, false, row.number % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC');
       cell.numFmt = '@';
     });
   });
-  reference.views = [{ state: 'frozen', ySplit: 1 }];
-  reference.autoFilter = 'A1:D1';
+  accountReference.views = [{ state: 'frozen', ySplit: 1 }];
+  accountReference.autoFilter = 'A1:C1';
   return workbook;
 };
 
