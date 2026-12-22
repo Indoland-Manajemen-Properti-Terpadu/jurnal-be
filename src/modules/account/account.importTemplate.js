@@ -76,7 +76,7 @@ const createTemplateWorkbook = (categories = [], taxes = [], headAccounts = []) 
     `'Reference & Options Guide'!$E$4:$E$${Math.max(4, categories.length + 3)}`,
     'AccountCategories'
   );
-  workbook.definedNames.add(`'Tax Reference'!$A$2:$A$${Math.max(2, taxes.length + 1)}`, 'AccountTaxes');
+  workbook.definedNames.add(`'Reference & Options Guide'!$F$4:$F$${Math.max(4, taxes.length + 3)}`, 'AccountTaxes');
   workbook.definedNames.add(`'Account References'!$A$2:$A$${Math.max(2, headAccounts.length + 1)}`, 'ImportHeadAccounts');
   [
     { column: 'A', formula: 'AccountCategories', allowBlank: false, error: 'Pilih nama kategori dari daftar Category.' },
@@ -140,7 +140,7 @@ const createTemplateWorkbook = (categories = [], taxes = [], headAccounts = []) 
     ],
     [
       'Default Tax',
-      'Opsional. Pilih nama pajak dari daftar atau lembar Tax Reference, sesuai Settings > Tax pada site. Kosongkan jika tanpa pajak. Akun induk tidak boleh memiliki pajak default.',
+      'Opsional. Pilih nama pajak dari daftar Default Tax, sesuai Settings > Tax pada site. Kosongkan jika tanpa pajak. Akun induk tidak boleh memiliki pajak default.',
       taxes.length ? taxes[0].name : 'Kosong (belum ada pajak pada site)',
     ],
     ['Description', 'Opsional. Keterangan akun.', 'Kas operasional proyek'],
@@ -194,29 +194,16 @@ const createTemplateWorkbook = (categories = [], taxes = [], headAccounts = []) 
     row.eachCell((cell) => styleCell(cell, false, index % 2 ? 'FFF8FAFC' : 'FFFFFFFF'));
   });
   guide.views = [{ state: 'frozen', ySplit: 3 }];
-  // Keep dropdown values in a hidden guide column so no separate category reference sheet is needed.
+  // Keep category and tax dropdown values in hidden guide columns.
   guide.getColumn('E').hidden = true;
   categories.forEach((category, index) => {
     guide.getCell(index + 4, 5).value = categoryImportLabel(category);
   });
 
-  const taxReference = workbook.addWorksheet('Tax Reference');
-  taxReference.columns = [
-    { header: 'Tax Name', width: 48 },
-    { header: 'Tax Code', width: 32 },
-  ];
-  taxReference.getRow(1).height = 26;
-  taxReference.getRow(1).eachCell((cell) => styleCell(cell, true, 'FF1E3A8A'));
-  taxes.forEach((tax) => {
-    const row = taxReference.addRow([tax.name, tax.taxCode || '']);
-    row.height = 24;
-    row.eachCell((cell) => {
-      styleCell(cell, false, row.number % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC');
-      cell.numFmt = '@';
-    });
+  guide.getColumn('F').hidden = true;
+  taxes.forEach((tax, index) => {
+    guide.getCell(index + 4, 6).value = tax.name;
   });
-  taxReference.views = [{ state: 'frozen', ySplit: 1 }];
-  taxReference.autoFilter = 'A1:B1';
 
   const accountReference = workbook.addWorksheet('Account References');
   accountReference.columns = [

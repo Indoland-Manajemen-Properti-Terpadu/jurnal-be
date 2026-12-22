@@ -161,25 +161,26 @@ test('styled template stays blank and round-trips entered rows with actual Excel
   expect(saved.definedNames.model).toEqual(
     expect.arrayContaining([
       { name: 'AccountCategories', ranges: ["'Reference & Options Guide'!$E$4:$E$6"] },
-      { name: 'AccountTaxes', ranges: ["'Tax Reference'!$A$2"] },
+      { name: 'AccountTaxes', ranges: ["'Reference & Options Guide'!$F$4"] },
     ])
   );
   expect(sheet.getCell('D6').dataValidation.formulae).toEqual(['"Ya,Tidak"']);
   const guide = saved.getWorksheet('Reference & Options Guide');
   expect(guide.getColumn('E').hidden).toBe(true);
+  expect(guide.getColumn('F').hidden).toBe(true);
   expect(['E4', 'E5', 'E6'].map((address) => guide.getCell(address).value)).toEqual([
     '1-XXXX Kas & Bank',
     '6-XXXX Beban Operasional',
     '1-XXXX Aktiva Tetap',
   ]);
   expect(saved.getWorksheet('Category Reference')).toBeUndefined();
+  expect(saved.getWorksheet('Tax Reference')).toBeUndefined();
   expect(saved.worksheets.map((worksheet) => worksheet.name)).toEqual([
     'Account Template',
     'Reference & Options Guide',
-    'Tax Reference',
     'Account References',
   ]);
-  expect(saved.getWorksheet('Tax Reference').getCell('A2').value).toBe('PPN 11%');
+  expect(guide.getCell('F4').value).toBe('PPN 11%');
   readFile.mockReturnValue(bytes);
   await expect(service.importAccount(file, 'site-a', 'actor')).rejects.toThrow('File belum berisi');
   templateInput.forEach((value, index) => {
@@ -347,7 +348,7 @@ test('a site without tax settings has no tax choices and rejects tax from anothe
   const bytes = await service.downloadImportTemplate('site-a');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
-  expect(workbook.getWorksheet('Tax Reference').getCell('A2').value).toBeNull();
+  expect(workbook.getWorksheet('Reference & Options Guide').getCell('F4').value).toBeNull();
   const sheet = workbook.getWorksheet('Account Template');
   templateInput.forEach((value, index) => {
     sheet.getCell(6, index + 1).value = value;
