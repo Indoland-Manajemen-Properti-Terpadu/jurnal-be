@@ -224,6 +224,13 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
         }
       });
     });
+  const overdueDays = new Map();
+  const overdueOf = (dueDate) => {
+    if (!dueDate) return 0;
+    const key = dueDate instanceof Date ? dueDate.getTime() : dueDate;
+    if (!overdueDays.has(key)) overdueDays.set(key, Math.max(0, daysBetween(dueDate, bounds.start)));
+    return overdueDays.get(key);
+  };
   const eligibleIds = new Set();
   const invoices = documents.flatMap((doc) => {
     const key = idOf(doc);
@@ -262,7 +269,7 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
       contactNumber: contact?.contactNumber || '',
     };
     const unit = (contact?.contactType || []).includes('Unit') ? party : null;
-    const daysPastDue = doc.dueDate ? Math.max(0, daysBetween(doc.dueDate, bounds.start)) : 0;
+    const daysPastDue = overdueOf(doc.dueDate);
     return [
       {
         id: key,
