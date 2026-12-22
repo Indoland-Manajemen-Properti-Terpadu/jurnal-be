@@ -67,15 +67,20 @@ const getSnapshot = async (site, kind, options = {}) => {
   const siteId = new mongoose.Types.ObjectId(String(site));
   const filter = { site: siteId };
   const isAr = kind === 'receivable';
+  const projections = options.projections || {};
   const [documents, payments, returns, expenses, expensePayments, accountsRaw, categories, contacts, mappings, precision] =
     await Promise.all([
-      read(isAr ? Sale : PurchaseBill, {
-        ...filter,
-        status: { $ne: 'DRAFT' },
-        ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
-      }),
-      read(isAr ? SalePayment : PurchasePayment, filter),
-      read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }),
+      read(
+        isAr ? Sale : PurchaseBill,
+        {
+          ...filter,
+          status: { $ne: 'DRAFT' },
+          ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
+        },
+        projections.documents
+      ),
+      read(isAr ? SalePayment : PurchasePayment, filter, projections.payments),
+      read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }, projections.returns),
       isAr ? [] : read(Expense, { ...filter, payLater: true, journalTransaction: { $ne: null } }),
       isAr ? [] : read(ExpensePayment, filter),
       read(Account, filter, {
