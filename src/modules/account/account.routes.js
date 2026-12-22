@@ -8,6 +8,9 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { upload } = require('../../utils/multer');
 const { FILE_UPLOAD_FIELD } = require('./account.constant');
 
+const openingImportController = require('./openingBalance.importController');
+const openingImportValidation = require('./openingBalance.importValidations');
+
 const router = express.Router();
 
 const accessMiddleware = (...additionalMiddlewares) => ({
@@ -35,6 +38,30 @@ router
 // Export & import template
 router.route('/export').get(accessMiddleware(accountController.exportAccounts).read);
 router.route('/import/template').get(accessMiddleware(accountController.downloadImportTemplate).read);
+
+// Opening imports only fill the editor. Saving a draft and publishing retain their existing endpoints.
+router
+  .route('/opening-balance/import/template')
+  .get(accessMiddleware(openingImportController.template).read)
+  .post(accessMiddleware(validate(openingImportValidation.template), openingImportController.template).create);
+router
+  .route('/opening-balance/import')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      openingImportValidation.validateUpload(openingImportValidation.preview),
+      openingImportController.preview
+    ).create
+  );
+router
+  .route('/opening-balance/import/apply')
+  .post(
+    accessMiddleware(
+      upload.single('file'),
+      openingImportValidation.validateUpload(openingImportValidation.apply),
+      openingImportController.apply
+    ).create
+  );
 
 // Draft beginning balance
 router.route('/get/draft-start-amount').get(accessMiddleware(accountController.getDraftCashAccount).read);
