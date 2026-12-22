@@ -30,7 +30,7 @@ jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({
 jest.mock('../../../src/modules/contact/contact.model', () => ({ Contact: { collection: { find: jest.fn() } } }));
 jest.mock('../../../src/modules/setting/setting.model', () => ({ AccountMapping: { collection: { find: jest.fn() } } }));
 jest.mock('../../../src/modules/journal/journal.model', () => ({
-  JournalTransaction: { collection: { find: jest.fn() }, find: jest.fn() },
+  JournalTransaction: { collection: { find: jest.fn(), aggregate: jest.fn() }, find: jest.fn() },
 }));
 jest.mock('../../../src/modules/journal/journalDetail.model', () => ({
   JournalTransactionDetail: { collection: { find: jest.fn() } },
@@ -89,6 +89,7 @@ const invoice = {
 };
 beforeEach(() => {
   jest.clearAllMocks();
+  JournalTransaction.collection.aggregate.mockReturnValue({ toArray: jest.fn().mockResolvedValue([]) });
   models.forEach((model) => rows(model, []));
   settings.getDecimalPrecision.mockResolvedValue(4);
   JournalTransaction.find.mockReturnValue({

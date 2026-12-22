@@ -33,6 +33,8 @@ const {
   buildMatrix,
 } = require('./agingReport.calc');
 
+const { overviewJournalPlan, compactJournalRows } = require('./agingReport.overviewJournals');
+
 const MAX_RECORDS = 100000;
 
 // Raw reads deliberately include archived documents: current soft-delete middleware must not erase past positions.
@@ -166,28 +168,45 @@ const getSnapshot = async (site, kind, options = {}) => {
   );
   // Fetch posting owners as well as future reversals; a reversal's createdAt is not its accounting date.
   stageStartedAt = Date.now();
-  const journals = await read(
-    JournalTransaction,
-    {
-      ...filter,
-      $or: [
-        { _id: { $in: [...refs].map((id) => new mongoose.Types.ObjectId(id)) } },
-        { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: allDocuments.map((doc) => doc._id) } },
-        ...(!options.invoiceJournalsOnly ? [{ transactionDetail: { $in: postings.map((posting) => posting._id) } }] : []),
-      ],
-    },
-    {
-      transactionDate: 1,
-      ...(!options.invoiceJournalsOnly ? { transactionNumber: 1, referenceNumber: 1 } : {}),
-      transactionDetail: 1,
-      sourceType: 1,
-      sourceId: 1,
-      reversedBy: 1,
-      reverses: 1,
-      status: 1,
-      deleted: 1,
-    }
-  );
+  const compactPlan =
+    options.invoiceJournalsOnly && isAr
+      ? overviewJournalPlan({
+          site: siteId,
+          documents: allDocuments,
+          payments: allPayments,
+          returns,
+          accountIds: [...selected].map((id) => new mongoose.Types.ObjectId(id)),
+          end: bounds.end,
+          excludedDetailIds: superseded.detailIds,
+          detailCollection: JournalTransactionDetail.collection.collectionName,
+        })
+      : null;
+  const [journals, compactGroups] = await Promise.all([
+    read(
+      JournalTransaction,
+      {
+        ...filter,
+        ...(compactPlan ? { $nor: [compactPlan.compactMatch] } : {}),
+        $or: [
+          { _id: { $in: [...refs].map((id) => new mongoose.Types.ObjectId(id)) } },
+          { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: allDocuments.map((doc) => doc._id) } },
+          ...(!options.invoiceJournalsOnly ? [{ transactionDetail: { $in: postings.map((posting) => posting._id) } }] : []),
+        ],
+      },
+      {
+        transactionDate: 1,
+        ...(!options.invoiceJournalsOnly ? { transactionNumber: 1, referenceNumber: 1 } : {}),
+        transactionDetail: 1,
+        sourceType: 1,
+        sourceId: 1,
+        reversedBy: 1,
+        reverses: 1,
+        status: 1,
+        deleted: 1,
+      }
+    ),
+    compactPlan ? JournalTransaction.collection.aggregate(compactPlan.pipeline).toArray() : [],
+  ]);
   const loadedJournalIds = new Set(journals.map(idOf));
   const missingReversals = journals
     .map((journal) => journal.reversedBy)
@@ -222,6 +241,14 @@ const getSnapshot = async (site, kind, options = {}) => {
     profile.controlPostingsMs = Date.now() - stageStartedAt;
     profile.controlPostings = postings.length;
   }
+  if (compactGroups.reduce((sum, group) => sum + group.journalCount, journals.length) > MAX_RECORDS)
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      'Data laporan melebihi batas aman. Hubungi administrator untuk ekspor arsip.'
+    );
+  const compactRows = compactJournalRows(compactGroups, [...selected][0], bounds.end);
+  journals.push(...compactRows.journals);
+  postings.push(...compactRows.postings);
   const ownerByDetail = new Map(
     journals.flatMap((journal) => (journal.transactionDetail || []).map((id) => [idOf(id), journal]))
   );
