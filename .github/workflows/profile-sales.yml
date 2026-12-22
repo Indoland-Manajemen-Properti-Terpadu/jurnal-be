@@ -1,0 +1,28 @@
+name: Diagnose sales query (read only)
+on:
+  push:
+    branches: [codex/sales-overview-linked-journals-20261222]
+    paths: [scripts/profile-sales-overview.js, .github/workflows/profile-sales.yml]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare read-only diagnostic
+        id: source
+        run: echo "script=$(base64 -w0 scripts/profile-sales-overview.js)" >> "$GITHUB_OUTPUT"
+      - name: Read staging query execution plan
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          PROFILE_SCRIPT: ${{ steps.source.outputs.script }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          envs: PROFILE_SCRIPT
+          command_timeout: 3m
+          script: |
+            set -e
+            printf '%s' "$PROFILE_SCRIPT" | base64 -d | docker exec -i -w /app jurnal-backend-staging node
