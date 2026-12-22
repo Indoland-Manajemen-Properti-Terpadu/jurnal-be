@@ -4,6 +4,7 @@ const validate = require('../../middlewares/validate');
 const userValidation = require('../../validations/user.validation');
 const userController = require('../../controllers/user.controller');
 const menuAccess = require('../../middlewares/menuAccess');
+const apiTokenAuth = require('../../middlewares/apiTokenAuth');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 
 const router = express.Router();
@@ -14,6 +15,15 @@ const accessMiddleware = (...additionalMiddlewares) => ({
   update: [auth(), menuAccess(MENU.SETTING_USER, ACCESS_METHOD.UPDATE), ...additionalMiddlewares],
   delete: [auth(), menuAccess(MENU.SETTING_USER, ACCESS_METHOD.DELETE), ...additionalMiddlewares],
 });
+
+router.get('/proapps-access', apiTokenAuth(), validate(userValidation.getProappsAccess), userController.getProappsAccess);
+router.get(
+  '/proapps',
+  auth(),
+  menuAccess(MENU.SETTING_USER, ACCESS_METHOD.READ),
+  validate(userValidation.getProappsUsers),
+  userController.getProappsUsers
+);
 
 // own profile: any authenticated user, no menu permission needed
 router.route('/me').get(auth(), userController.getMe);

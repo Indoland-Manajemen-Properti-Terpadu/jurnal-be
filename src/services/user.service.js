@@ -1,8 +1,10 @@
+const crypto = require('crypto');
 const httpStatus = require('http-status');
 const { User, Site, AccessRole } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { ACCESS_ROLE_DEFAULT } = require('../constant/roles');
 const { isUnrestricted, findExceedingRights } = require('../utils/permissionRights');
+const proappsUserService = require('./proappsUser.service');
 
 const idOf = (value) => String(value?._id ?? value?.id ?? value);
 
@@ -83,10 +85,11 @@ const createUser = async (userBody) => {
   if (!(await Site.findById(userBody.site))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Unregistered site');
   }
-  if (await User.isEmailTaken(userBody.email)) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
+  const email = String(userBody.email).trim().toLowerCase();
+  if (await User.isEmailTaken(email)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Email sudah terdaftar sebagai pengguna Jurnal');
   }
-  return User.create(userBody);
+  return User.create({ ...userBody, email });
 };
 
 /**
@@ -134,13 +137,17 @@ const updateUserById = async (userId, updateBody, site) => {
   if (!user || (site && idOf(user.site) !== String(site))) {
     throw new ApiError(httpStatus.NOT_FOUND, 'User not found');
   }
-  if (updateBody.email && (await User.isEmailTaken(updateBody.email, userId))) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Email already taken');
+  const normalized = {
+    ...updateBody,
+    ...(updateBody.email ? { email: String(updateBody.email).trim().toLowerCase() } : {}),
+  };
+  if (normalized.email && (await User.isEmailTaken(normalized.email, userId))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Email sudah terdaftar sebagai pengguna Jurnal');
   }
   if (updateBody.isActive !== undefined || updateBody.accessRole !== undefined) {
     await assertSiteKeepsSuperAdmin(user, updateBody);
   }
-  Object.assign(user, updateBody);
+  Object.assign(user, normalized);
   await user.save();
   return user;
 };
@@ -198,51 +205,95 @@ const getUserByExternalUserIdAndSite = async (externalUserId, site) => {
 };
 
 /**
- * Create or update oauth user by external identity
+ * Return an active account explicitly linked by a Jurnal user administrator.
  * @param {Object} payload
  * @param {string} payload.externalUserId
  * @param {string} payload.externalSiteId - The external provider's site id, stored for reference.
  * @param {ObjectId|string} payload.site - Local MongoDB ObjectId of the Site document.
- * @param {string} payload.name
- * @param {string} payload.email
- * @param {string} payload.password - Auto-generated to satisfy local user schema requirements.
  * @returns {Promise<User>}
  */
-const upsertOAuthUser = async ({ externalUserId, externalSiteId, site, name, email, password }) => {
+const getLinkedOAuthUser = async ({ externalUserId, externalSiteId, site }) => {
   const externalId = String(externalUserId);
   const user = await getUserByExternalUserIdAndSite(externalId, site);
 
-  if (!user) {
-    return createUser({
-      name,
-      email,
-      password,
-      site,
-      role: 'superadmin',
-      external_user_id: externalId,
-      external_site_id: externalSiteId ? String(externalSiteId) : undefined,
-    });
+  if (
+    !user ||
+    user.proapps_linked !== true ||
+    user.isActive === false ||
+    String(user.external_site_id) !== String(externalSiteId)
+  ) {
+    throw new ApiError(httpStatus.FORBIDDEN, 'Akun ProApps belum ditautkan ke pengguna Jurnal yang aktif');
   }
 
-  const updateBody = {};
-  if (name && user.name !== name) {
-    updateBody.name = name;
+  return user;
+};
+
+/**
+ * Prepare manual or explicitly linked user data without accepting external identity fields from the client.
+ * @param {Object} body
+ * @param {string} site
+ * @param {Object} [existing]
+ * @returns {Promise<Object>}
+ */
+const prepareUserSource = async (body, site, existing) => {
+  const { source, proapps_user_id: selectedId, ...profile } = body;
+  if (existing && source === undefined) {
+    return existing.proapps_linked ? { ...profile, name: existing.name, email: existing.email } : profile;
   }
-  if (email && user.email !== email) {
-    updateBody.email = email;
+  if (
+    existing &&
+    existing.proapps_linked &&
+    profile.isActive === false &&
+    source === 'proapps' &&
+    selectedId === existing.external_user_id
+  ) {
+    return { ...profile, name: existing.name, email: existing.email };
   }
-  if (externalSiteId && user.external_site_id !== String(externalSiteId)) {
-    updateBody.external_site_id = String(externalSiteId);
+  const selectedSource = source || (existing && existing.proapps_linked ? 'proapps' : 'manual');
+  if (selectedSource === 'manual') {
+    return { ...profile, proapps_linked: false, external_user_id: undefined, external_site_id: undefined };
   }
 
-  if (Object.keys(updateBody).length === 0) {
-    return user;
+  const identity = await proappsUserService.getIdentity(site, selectedId || (existing && existing.external_user_id));
+  const linked = await User.findOne({ site, external_user_id: identity.id });
+  if (linked && (!existing || idOf(linked) !== idOf(existing))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Pengguna ProApps sudah ditautkan ke pengguna Jurnal lain');
   }
 
-  return updateUserById(user.id, updateBody);
+  return {
+    ...profile,
+    name: identity.name,
+    email: identity.email,
+    ...(!existing && !profile.password ? { password: `${crypto.randomBytes(24).toString('hex')}A1` } : {}),
+    proapps_linked: true,
+    external_user_id: identity.id,
+    external_site_id: identity.externalSiteId,
+  };
+};
+
+/**
+ * Check only the requested linked identity in the authenticated external application's site.
+ * @param {string} siteId
+ * @param {string} externalUserId
+ * @param {string} externalSiteId
+ * @returns {Promise<boolean>}
+ */
+const hasProappsAccess = async (siteId, externalUserId, externalSiteId) => {
+  const site = await Site.findById(siteId);
+  if (!site || !site.external_site_id || String(site.external_site_id) !== String(externalSiteId)) return false;
+
+  return !!(await User.exists({
+    site: siteId,
+    external_user_id: externalUserId,
+    external_site_id: externalSiteId,
+    proapps_linked: true,
+    isActive: { $ne: false },
+  }));
 };
 
 module.exports = {
+  prepareUserSource,
+  hasProappsAccess,
   assertAssignableAccessRoles,
   changePassword,
   countUsersByAccessRole,
@@ -251,7 +302,7 @@ module.exports = {
   getUserById,
   getUserByEmail,
   getUserByExternalUserIdAndSite,
-  upsertOAuthUser,
+  getLinkedOAuthUser,
   updateUserById,
   deleteUserById,
 };

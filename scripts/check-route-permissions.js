@@ -15,6 +15,7 @@ const { ACCESS_METHOD } = require('../src/constant/roles');
 const PUBLIC_ROUTES = {
   'POST /v1/auth/login': 'public: login',
   'POST /v1/auth/oauth/exchange': 'public: OAuth login',
+  'GET /v1/auth/oauth/config': 'public: OAuth provider, client ID and redirect URI; no secret',
   'POST /v1/auth/logout': 'public: needs the refresh token',
   'POST /v1/auth/refresh-tokens': 'public: needs the refresh token',
   'POST /v1/auth/forgot-password': 'public: password reset request',

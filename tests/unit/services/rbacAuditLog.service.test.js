@@ -12,7 +12,15 @@ describe('rbacAuditLog.service', () => {
 
   test('summarizeUser never includes the password and treats missing isActive as active', () => {
     const summary = summarizeUser({ name: 'A', email: 'a@x.id', password: 'secret', accessRole: [{ _id: 'r1' }, 'r2'] });
-    expect(summary).toEqual({ name: 'A', email: 'a@x.id', isActive: true, accessRole: ['r1', 'r2'] });
+    expect(summary).toEqual({
+      name: 'A',
+      email: 'a@x.id',
+      isActive: true,
+      accessRole: ['r1', 'r2'],
+      proappsLinked: false,
+      externalUserId: undefined,
+      externalSiteId: undefined,
+    });
     expect(summarizeUser(null)).toBeUndefined();
   });
 

@@ -62,4 +62,15 @@ describe('apiToken util', () => {
     const principal = buildApiPrincipal({ headers: { 'x-site-id': 'abc' }, query: {} });
     expect(principal).toMatchObject({ isApiToken: true, role: 'api', siteId: 'abc' });
   });
+
+  test('only permits the exact read-only ProApps access probe, keeping user management private', () => {
+    const { isApiTokenRoute } = load();
+    expect(isApiTokenRoute({ originalUrl: '/v1/users/proapps-access?external_user_id=42', method: 'GET' })).toBe(true);
+    ['POST', 'PATCH', 'DELETE'].forEach((method) => {
+      expect(isApiTokenRoute({ originalUrl: '/v1/users/proapps-access', method })).toBe(false);
+    });
+    ['/v1/users/proapps', '/v1/users/123', '/v1/users/proapps-access/more'].forEach((originalUrl) => {
+      expect(isApiTokenRoute({ originalUrl, method: 'GET' })).toBe(false);
+    });
+  });
 });
