@@ -133,7 +133,7 @@ test('downloaded workbook has current dropdowns, Indonesian headers, no price or
   const headers = sheet.getRow(5).values.join('|');
   expect(headers).toContain('Keperluan *');
   expect(headers).not.toMatch(/Harga|Nomor Permintaan/);
-  expect(workbook.getWorksheet('Referensi Barang Jasa').getCell('A2').value).toBe('BRG-01 · Lampu');
+  expect(workbook.getWorksheet('Referensi Barang Jasa').getCell('A2').value).toBe('Lampu');
   expect(sheet.dataValidations.model['F6:F5005'].formulae).toBeDefined();
   const { values } = row();
   DEFINITION.columns.forEach((column, index) => {
@@ -171,4 +171,34 @@ test('5,000 rows are accepted and 5,001 rows are rejected', () => {
   const line = 'Perbaikan,2026-12-01,2026-12-10,Lampu,2\n';
   expect(readRows(Buffer.from(header + line.repeat(5000)), 'data.csv', DEFINITION)).toHaveLength(5000);
   expect(() => readRows(Buffer.from(header + line.repeat(5001)), 'data.csv', DEFINITION)).toThrow('5000');
+});
+
+test('all five import worksheet tabs match prototype structure and reference metadata', () => {
+  const workbook = createTemplateWorkbook(context, new Date('2026-11-18T00:00:00Z'));
+  expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
+    'Template Permintaan',
+    'Petunjuk Pengisian',
+    'Referensi Gudang',
+    'Referensi Barang Jasa',
+    'Referensi Satuan',
+  ]);
+  const sheet = workbook.worksheets[0];
+  expect(sheet.columns.map((column) => column.width)).toEqual([34, 24, 24, 34, 36, 34, 34, 14, 18, 24, 24]);
+  expect(sheet.getCell('A1').value).toBe('PROAPPS — TEMPLATE IMPOR PERMINTAAN PEMBELIAN');
+  expect(sheet.getCell('A4').value).toBe('LANGKAH 1: INFORMASI PERMINTAAN');
+  expect(sheet.getCell('F4').value).toBe('LANGKAH 2: BARANG ATAU JASA');
+  expect(sheet.getCell('J4').value).toBe('LANGKAH 3: MEMO (OPSIONAL)');
+  expect(sheet.getCell('B5').value).toBe('Tanggal Permintaan * (DD/MM/YYYY)');
+  expect(sheet.getCell('F4').fill.fgColor.argb).toBe('FF0284C7');
+  expect(sheet.getCell('H6').numFmt).toBe('#,##0.00');
+  expect(sheet.rowCount).toBe(105);
+  expect(sheet.views[0]).toMatchObject({ xSplit: 1, ySplit: 5 });
+  expect(workbook.getWorksheet('Referensi Barang Jasa').getRow(1).values.slice(1)).toEqual([
+    'Barang / Jasa',
+    'Jenis',
+    'Satuan Bawaan',
+  ]);
+  expect(workbook.getWorksheet('Referensi Barang Jasa').getRow(2).values.slice(1)).toEqual(['Lampu', 'Barang', 'pcs']);
+  expect(workbook.getWorksheet('Referensi Gudang').getCell('A1').value).toBe('Lokasi Kirim');
+  expect(workbook.getWorksheet('Petunjuk Pengisian').columns.map((column) => column.width)).toEqual([27, 96, 35]);
 });
