@@ -22,6 +22,7 @@ const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { advanceAmountOfPriced } = require('../paymentTerm/paymentTerm.schedule');
 const { unbilledPriceAdjustmentOf } = require('./purchaseOrder.priceChange.calc');
+const { goodsValueOf } = require('../goodsReceipt/goodsReceipt.cost');
 
 const APPROVAL_KEY = 'PURCHASE_PRICE_CHANGE';
 const PRICE_CHANGE_STATUS = { PENDING: 'PENDING_APPROVAL', APPROVED: 'APPROVED', REJECTED: 'REJECTED' };
@@ -257,15 +258,20 @@ const priceAdjustmentJournal = async (change, order, site, actor, session, previ
     .select('transactionNumber')
     .lean();
   const receiptNumbers = [...new Set(receipts.map((receipt) => receipt.transactionNumber))];
-  const entries = change.items.map((changeItem) => {
+  const changedItems = change.items.map((changeItem) => {
     const item = order.items.id(changeItem.purchaseOrderItem);
     if (!item) throw new ApiError(httpStatus.CONFLICT, 'Item PO/SPK perubahan harga tidak ditemukan');
+    return item;
+  });
+  const itemAccounts = await resolveItemAccounts(changedItems, site, session);
+  const entries = change.items.map((changeItem, index) => {
+    const item = changedItems[index];
     const previous = previousAccrualByItem.get(String(item._id)) || item;
     const adjustment = order.freightSeparate
       ? (() => {
           const quantity = Math.max(0, Number(previous.receivedQty || 0) - Number(previous.clearedQty || 0));
           const basis = item.billingBasis || item;
-          const target = basis.quantity > 0 ? round((basis.amount * quantity) / basis.quantity, 2) : 0;
+          const target = basis.quantity > 0 ? goodsValueOf(basis, quantity, itemAccounts[index].isInventory) : 0;
           const goodsOutstanding = round(
             Number(previous.accruedAmount || 0) -
               Number(previous.accrualClearedAmount || 0) -
@@ -275,7 +281,7 @@ const priceAdjustmentJournal = async (change, order, site, actor, session, previ
           );
           return { qty: quantity, amount: round(target - goodsOutstanding, 2) };
         })()
-      : unbilledPriceAdjustmentOf(item, previous);
+      : unbilledPriceAdjustmentOf(item, previous, { capitalizeDiscount: itemAccounts[index].isInventory });
     changeItem.unbilledReceivedQty = adjustment.qty;
     return { item, ...adjustment };
   });

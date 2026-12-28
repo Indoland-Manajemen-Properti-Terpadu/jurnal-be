@@ -3,7 +3,7 @@ const { round } = require('../../utils/math');
 /**
  * Journal lines of a goods receipt: the goods or services received are recognised before the vendor's bill
  * arrives (accrual basis), so the liability is not missing at period end.
- *   Dr expense / inventory      value of what was received (PO price, without tax and discount) and its share of
+ *   Dr expense / inventory      value received (without tax, inventory net of PO discount) and its share of
  *                               the paid faktur DP
  *     Cr unbilled payable       the value received, until the bill clears it
  *     Cr purchase advance       the share of the faktur DP, moved from Uang Muka Pembelian to the cost

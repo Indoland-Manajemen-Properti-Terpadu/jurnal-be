@@ -17,6 +17,8 @@ const receiptItemSchema = mongoose.Schema({
   priceRevision: { type: Number, default: 0 },
   // value accrued for this line (unbilled payable)
   accrualAmount: { type: Number, default: 0, min: 0 },
+  // Server costing snapshot; absent on legacy receipts whose inventory was accrued before discount.
+  capitalizeDiscount: Boolean,
   // part of the accrual that is freight (ongkir), for the tooltip "DPP + ongkir"
   freightAmount: { type: Number, default: 0, min: 0 },
   // share of the paid down payment (faktur DP) moved from Uang Muka Pembelian to the cost of this line

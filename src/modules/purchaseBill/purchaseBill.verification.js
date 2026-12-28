@@ -18,6 +18,9 @@ const verificationErrors = (bill) => {
   if (!(bill.vendorInvoiceNumber || '').trim()) {
     errors.push({ field: 'vendorInvoiceNumber', message: 'Isi no. invoice vendor' });
   }
+  if (bill.vendorInvoiceTotal === undefined || bill.vendorInvoiceTotal === null) {
+    errors.push({ field: 'vendorInvoiceTotal', message: 'Isi total faktur vendor sesuai invoice aktual' });
+  }
   if (!hasAttachmentOfKind(bill, ATTACHMENT_KIND.VENDOR_INVOICE)) {
     errors.push({ field: 'vendorInvoiceFile', message: 'Unggah berkas invoice vendor' });
   }
