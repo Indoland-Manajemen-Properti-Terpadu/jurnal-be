@@ -185,25 +185,71 @@ const toXlsx = async (report) => {
     values.forEach((value, index) => {
       const cell = sheet.getCell(row, index + 2);
       cell.value = value;
-      if (typeof value === 'number') cell.numFmt = excelSignedMoneyFormat(report.precision, 'parentheses');
+      if (typeof value === 'number' && (row < 13 || !report.moneyColumns || report.moneyColumns.includes(index)))
+        cell.numFmt = excelSignedMoneyFormat(report.precision, 'parentheses');
+      if (typeof value === 'number' && row >= 13 && report.moneyColumns && !report.moneyColumns.includes(index))
+        cell.numFmt = '0';
       if (typeof value === 'string' && /^0\d+/.test(value)) cell.numFmt = '@';
       if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
         cell.value = new Date(`${value}T00:00:00.000Z`);
-        cell.numFmt = 'dd mmm yyyy';
+        cell.numFmt = report.referenceLayout ? 'd mmm yyyy' : 'dd mmm yyyy';
       }
     });
   put(1, [report.rows[0][0]]);
   put(2, [report.rows[1][0]]);
   put(5, [report.heading]);
-  put(6, [`${report.detail.length} dokumen sesuai filter`]);
-  put(9, report.rows[6]);
-  put(10, report.rows[7]);
+  put(6, [report.countLabel || `${report.detail.length} dokumen sesuai filter`]);
+  const referenceLayouts = {
+    'Retur Penjualan': {
+      widths: [28, 34, 32, 19, 34, 36, 23, 26],
+      groups: [
+        [2, 3],
+        [4, 5],
+        [6, 7],
+        [8, 9],
+      ],
+      footer: [2, 7, 8, 9],
+    },
+    'Piutang Usaha per Pelanggan': {
+      widths: [32, 12, 23, 23, 23, 23, 23, 23, 23],
+      groups: [
+        [2, 3],
+        [4, 6],
+        [7, 8],
+        [9, 10],
+      ],
+      footer: [2, 7, 8, 10],
+    },
+    'Piutang Usaha per Faktur': {
+      widths: [28, 32, 18, 18, 19, 27, 23, 23, 23, 30],
+      groups: [
+        [2, 3],
+        [4, 6],
+        [7, 9],
+        [10, 11],
+      ],
+      footer: [2, 8, 9, 11],
+    },
+  };
+  const layout = report.referenceLayout ? referenceLayouts[report.title] : null;
+  if (layout) {
+    [9, 10].forEach((row) =>
+      layout.groups.forEach(([start, end], index) => {
+        sheet.getCell(row, start).value = report.rows[row === 9 ? 6 : 7][index];
+        sheet.mergeCells(row, start, row, end);
+      })
+    );
+  } else {
+    put(9, report.rows[6]);
+    put(10, report.rows[7]);
+  }
   put(12, report.headers);
   report.detail.forEach((values, index) => put(index + 13, values));
   const totalRow = report.rows[report.rows.length - 4];
   put(13 + report.detail.length, totalRow);
   put(15 + report.detail.length, report.rows[report.rows.length - 2]);
-  put(16 + report.detail.length, report.rows[report.rows.length - 1]);
+  if (layout) sheet.getCell(16 + report.detail.length, layout.footer[2]).value = report.title;
+  else put(16 + report.detail.length, report.rows[report.rows.length - 1]);
   const navy = '071F78';
   const pale = 'E5EEFF';
   [3, 7].forEach((row) => {
@@ -227,6 +273,43 @@ const toXlsx = async (report) => {
   sheet.getCell('B1').font = { bold: true, size: 14, color: { argb: navy } };
   sheet.getCell('B5').font = { bold: true, size: 16, color: { argb: navy } };
   sheet.getRow(12).height = 24;
+  if (layout) {
+    sheet.getColumn(1).width = 1.6;
+    layout.widths.forEach((columnWidth, index) => {
+      sheet.getColumn(index + 2).width = columnWidth;
+    });
+    sheet.getColumn(width + 2).width = 1.6;
+    [1, 2, 3, 5, 6, 7].forEach((row) => sheet.mergeCells(row, 2, row, width + 1));
+    const footerRow = 16 + report.detail.length;
+    sheet.mergeCells(footerRow, layout.footer[0], footerRow, layout.footer[1]);
+    sheet.mergeCells(footerRow, layout.footer[2], footerRow, layout.footer[3]);
+    if (report.title === 'Retur Penjualan') {
+      const totalRowNumber = 13 + report.detail.length;
+      sheet.mergeCells(totalRowNumber, 2, totalRowNumber, 7);
+      sheet.mergeCells(totalRowNumber, 8, totalRowNumber, 9);
+    }
+    [9, 12].forEach((row) => {
+      for (let col = 2; col <= width + 1; col += 1)
+        sheet.getCell(row, col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1B4399' } };
+    });
+    sheet.getCell('B5').font = { bold: true, size: 16, color: { argb: '1B4399' } };
+    const moneyValues = [
+      ...report.detail.flatMap((row) => report.moneyColumns.map((index) => row[index])),
+      ...report.moneyColumns.map((index) => totalRow[index]),
+    ];
+    const decimalPlaces = moneyValues.some((value) => typeof value === 'number' && !Number.isInteger(value))
+      ? report.precision
+      : 0;
+    const decimals = decimalPlaces ? `.${'0'.repeat(decimalPlaces)}` : '';
+    for (let row = 13; row <= 13 + report.detail.length; row += 1) {
+      for (let index = 0; index < width; index += 1) {
+        const cell = sheet.getCell(row, index + 2);
+        if (typeof cell.value === 'number') {
+          cell.numFmt = report.moneyColumns.includes(index) ? `"Rp "#,##0${decimals};-"Rp "#,##0${decimals}` : '#,##0';
+        }
+      }
+    }
+  }
   return workbook.xlsx.writeBuffer();
 };
 const toCsv = (report) => {
@@ -245,7 +328,25 @@ const toPdf = async (report, company) => {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
-  const display = (value) => (typeof value === 'number' ? formatMoney(value, report.precision) : value);
+  const display = (value, index) => {
+    if (typeof value !== 'number') return value;
+    if (report.referenceLayout && !report.moneyColumns.includes(index))
+      return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value);
+    return formatMoney(value, report.precision);
+  };
+  const referenceCss = report.referenceLayout
+    ? `body { font:10px Georgia,'Times New Roman',serif; }
+       .company strong { font-size:14px; }
+       h1 { font-size:18px; margin:17px 0 6px; }
+       .meta { font-size:11px; font-weight:bold; padding-bottom:18px; border-bottom:2px solid #1B4399; margin-bottom:19px; }
+       th,td { padding:8px 5px; }
+       th { background:#1B4399; font-size:9px; }
+       tbody td:first-child { font-weight:bold; }
+       tfoot td { color:#1B4399; border-top:2px solid #1B4399; }`
+    : '';
+  const colgroup = report.pdfWidths
+    ? `<colgroup>${report.pdfWidths.map((width) => `<col style="width:${width}%">`).join('')}</colgroup>`
+    : '';
   const pdf = `<!doctype html><html><head><meta charset="utf-8"><style>
     @page { size: A4 landscape; margin: 15mm 12mm 18mm; }
     body { font: 9px Arial,sans-serif; color:#071e55; }
@@ -261,25 +362,34 @@ const toPdf = async (report, company) => {
     tr { break-inside:avoid; } td.number { text-align:right; white-space:nowrap; }
     tfoot td { font-weight:bold; color:${PDF_COLOR}; border-top:2px solid ${PDF_COLOR}; background:#e7efff; }
     .footer { position:fixed; bottom:0; left:0; right:0; color:#7f99c8; font-size:8px; border-top:1px solid #d9e2ef; padding-top:5px; display:flex; justify-content:space-between; }
+    ${referenceCss}
   </style></head><body>
     <div class="brand">${company.logo ? `<img class="logo" src="${escape(company.logo)}" alt="">` : '<span></span>'}
       <div class="company"><strong>${escape(company.name)}</strong><br>${escape(company.address)}<br>Penjualan</div></div>
     <h1>${escape(report.heading)}</h1>
-    <div class="meta">${escape(report.period)} - ${report.detail.length} dokumen sesuai filter - Dalam rupiah</div>
-    <table><thead><tr>${report.headers.map((label) => `<th>${escape(label)}</th>`).join('')}</tr></thead>
+    <div class="meta">${escape(report.period)} - ${escape(
+    report.countLabel || `${report.detail.length} dokumen sesuai filter`
+  )} - Dalam rupiah</div>
+    <table>${colgroup}<thead><tr>${report.headers.map((label) => `<th>${escape(label)}</th>`).join('')}</tr></thead>
     <tbody>${report.detail
       .map(
         (row) =>
           `<tr>${row
-            .map((value) => `<td class="${typeof value === 'number' ? 'number' : ''}">${escape(display(value))}</td>`)
+            .map(
+              (value, index) =>
+                `<td class="${typeof value === 'number' ? 'number' : ''}">${escape(display(value, index))}</td>`
+            )
             .join('')}</tr>`
       )
       .join('')}</tbody>
     <tfoot><tr>${report.rows[report.rows.length - 4]
-      .map((value) => `<td class="${typeof value === 'number' ? 'number' : ''}">${escape(display(value))}</td>`)
+      .map(
+        (value, index) => `<td class="${typeof value === 'number' ? 'number' : ''}">${escape(display(value, index))}</td>`
+      )
       .join('')}</tr></tfoot></table>
   </body></html>`;
-  const footerTemplate = `<div style="width:100%;margin:0 12mm;font:8px Arial;color:#7f99c8;border-top:1px solid #d9e2ef;padding-top:4px;display:flex;justify-content:space-between"><span>Jurnal Accounting</span><span>${escape(
+  const footerFont = report.referenceLayout ? "Georgia,'Times New Roman',serif" : 'Arial';
+  const footerTemplate = `<div style="width:100%;margin:0 12mm;font:8px ${footerFont};color:#7f99c8;border-top:1px solid #d9e2ef;padding-top:4px;display:flex;justify-content:space-between"><span>Jurnal Accounting</span><span>${escape(
     report.title
   )} - Diekspor ${escape(
     report.exportedAt
@@ -287,7 +397,7 @@ const toPdf = async (report, company) => {
   return htmlToPdf(pdf, {
     landscape: true,
     footerTemplate,
-    margin: { top: '15mm', right: '12mm', bottom: '18mm', left: '12mm' },
+    margin: { top: '15mm', right: '12mm', bottom: report.referenceLayout ? '23mm' : '18mm', left: '12mm' },
   });
 };
 module.exports = { build, rowOf, toXlsx, toCsv, toPdf };

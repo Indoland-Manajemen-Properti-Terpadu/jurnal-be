@@ -383,6 +383,11 @@ module.exports.exportReceivablesWorkbench = {
   }),
 };
 
+module.exports.exportReceivablesWorkbenchFile = {
+  params: Joi.object().keys({ format: Joi.string().valid('pdf', 'xlsx', 'csv').required() }),
+  query: module.exports.exportReceivablesWorkbench.query.keys({ sortOrder: Joi.string().valid('asc', 'desc') }),
+};
+
 module.exports.getStatusCounts = {
   query: Joi.object().keys({
     siteId: Joi.string().custom(objectId),
