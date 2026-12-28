@@ -74,6 +74,7 @@ const { postPriceAdjustmentEntries } = require('../purchaseOrder/purchaseOrder.p
 const { advanceOnlyPriceChangeEligible } = require('../purchaseOrder/purchaseOrder.priceChangeEligibility');
 const { cbdBillDisplayOf } = require('../purchaseOrder/purchaseOrder.cbdPresentation');
 const { accrualToClear } = require('./purchaseBill.accrual');
+const { goodsValueOf } = require('../goodsReceipt/goodsReceipt.cost');
 const { planAdvanceApplications } = require('./purchaseBill.advanceApplication');
 const { paymentStagesForLines } = require('../purchase/paymentStage');
 
@@ -783,12 +784,18 @@ const clearAccrual = (billItems, docs, separate = false) =>
   billItems.map((line) => {
     if (!line.purchaseOrderItem) return 0;
     const poItem = docs.orders.get(key(line.purchaseOrder)).items.id(line.purchaseOrderItem);
+    const receiptItem = line.goodsReceipt ? docs.receipts.get(key(line.goodsReceipt)).items.id(line.goodsReceiptItem) : null;
+    const capitalizeDiscount = receiptItem?.capitalizeDiscount === true;
     // Price changes leave historical bill clearings untouched. Clear the current PO value for this bill's
     // newly covered quantity, capped by the receipt's remaining unbilled accrual.
     const { clearedQty, cleared } = accrualToClear(poItem, line.quantity, {
       freightSeparate: separate && !!line.goodsReceipt,
+      capitalizeDiscount,
     });
-    const actualCleared = separate && line.goodsReceipt ? Number(line.amount || 0) : cleared;
+    const actualCleared =
+      separate && line.goodsReceipt
+        ? round(Number(line.amount || 0) - (capitalizeDiscount ? Number(line.discountAmount || 0) : 0), 2)
+        : cleared;
     poItem.clearedQty = clearedQty;
     poItem.accrualClearedAmount = round(poItem.accrualClearedAmount + actualCleared, 2);
     return actualCleared;
@@ -1879,22 +1886,13 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
           const item = order && order.items.id(line.purchaseOrderItem);
           const reopenedQty = item && Number(line.accrualCleared || 0) > 0 ? Number(line.quantity) : 0;
           const clearedQty = item ? Number(item.clearedQty || 0) : 0;
-          let newAccrual =
-            item && reopenedQty > 0
-              ? round(
-                  proportionalAmount(
-                    item.amount + (bill.freightSeparate ? 0 : item.freightAmount || 0),
-                    item.quantity,
-                    clearedQty + reopenedQty
-                  ) -
-                    proportionalAmount(
-                      item.amount + (bill.freightSeparate ? 0 : item.freightAmount || 0),
-                      item.quantity,
-                      clearedQty
-                    ),
-                  2
-                )
-              : 0;
+          const receiptItem = line.goodsReceipt
+            ? docs.receipts.get(key(line.goodsReceipt)).items.id(line.goodsReceiptItem)
+            : null;
+          const shareOf = (quantity) =>
+            goodsValueOf(item, quantity, receiptItem?.capitalizeDiscount === true) +
+            (bill.freightSeparate ? 0 : proportionalAmount(item.freightAmount || 0, item.quantity, quantity));
+          let newAccrual = item && reopenedQty > 0 ? round(shareOf(clearedQty + reopenedQty) - shareOf(clearedQty), 2) : 0;
           if (bill.freightSeparate) newAccrual = Number(line.accrualCleared || 0);
           return {
             item,

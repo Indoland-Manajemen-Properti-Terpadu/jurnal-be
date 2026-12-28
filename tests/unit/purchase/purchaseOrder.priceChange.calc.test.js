@@ -1,6 +1,11 @@
 const { unbilledPriceAdjustmentOf } = require('../../../src/modules/purchaseOrder/purchaseOrder.priceChange.calc');
 
 describe('unbilled price adjustment calculation', () => {
+  test('inventory repricing retains the agreed discount in the unbilled accrual', () => {
+    const previous = { receivedQty: 10, clearedQty: 2, accruedAmount: 900, accrualClearedAmount: 180 };
+    const item = { quantity: 10, amount: 1200, discountAmount: 120, freightAmount: 0 };
+    expect(unbilledPriceAdjustmentOf(item, previous, { capitalizeDiscount: true })).toEqual({ qty: 8, amount: 144 });
+  });
   test('adjusts a fully received 50-unit line from Rp60,000 to Rp65,000 by Rp250,000', () => {
     const item = { quantity: 50, amount: 3250000, freightAmount: 0 };
     const previous = {
