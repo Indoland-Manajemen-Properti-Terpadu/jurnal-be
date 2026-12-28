@@ -23,7 +23,6 @@ const {
 const {
   Contact
 } = require('../contact/contact.model');
-const { Site } = require('../../models/site.model');
 const { Account } = require('../account/account.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { assertActivePaymentTerm } = require('../paymentTerm/paymentTerm.guard');
@@ -44,6 +43,8 @@ const {
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
 const { generateInvoiceHtml } = require('./sale.invoice');
+const { salesPdfOptions } = require('./sale.documentPdf');
+const companyProfileService = require('../companyProfile/companyProfile.service');
 const { hasPostedReturn, changesAmounts, RETURN_BLOCKED_MESSAGE } = require('../saleReturn/saleReturn.logic');
 const { describeEmailError } = require('./sale.email');
 const { computeSaleTotals, buildSaleItemJournalLines } = require('./sale.calc');
@@ -1610,14 +1611,15 @@ const syncSaleAdjustment = async (externalId, body, siteId) => {
 const printSaleToPdf = async (saleId, siteId) => {
   const sale = await getSaleById(saleId, siteId);
   const customerId = sale.customer && sale.customer._id ? sale.customer._id : sale.customer;
-  const [site, customer] = await Promise.all([
-    Site.findById(siteId).select('name'),
+  const [company, customer, precision] = await Promise.all([
+    companyProfileService.getCompanyForDocuments(siteId),
     Contact.findById(customerId).setOptions({ autopopulate: false }),
+    settingService.getDecimalPrecision(siteId),
   ]);
-  const html = generateInvoiceHtml(sale, { siteName: site && site.name, customer });
+  const html = generateInvoiceHtml(sale, { company, customer, precision });
 
   try {
-    return await htmlToPdf(html);
+    return await htmlToPdf(html, salesPdfOptions(sale.transactionNumber));
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF');
   }

@@ -31,7 +31,8 @@ const {
 const { describeEmailError } = require('../sale/sale.email');
 const { assertEmailConfigured } = require('../sale/saleDocument.email');
 const { attachRefs } = require('../sale/saleDocument.refs');
-const { buildOrderPdfHtml, orderPdfFooter } = require('./saleOrder.print');
+const companyProfileService = require('../companyProfile/companyProfile.service');
+const { salesPdfModel, renderSalesPdf, salesPdfOptions } = require('../sale/sale.documentPdf');
 const { buildOrderEmail } = require('./saleOrder.email');
 const settingService = require('../setting/setting.service');
 const {
@@ -298,16 +299,16 @@ const transition = async (orderId, action, to, fields, site, userId) => {
 
 /** @returns {Promise<{buffer: Buffer, filename: string}>} */
 const printSaleOrder = async (orderId, site) => {
-  const [doc, precision] = await Promise.all([getSaleOrderById(orderId, site), settingService.getDecimalPrecision(site)]);
-  const printedAt = moment.tz(APP_TIMEZONE);
-  const html = buildOrderPdfHtml(doc, precision);
+  const [doc, precision, company] = await Promise.all([
+    getSaleOrderById(orderId, site),
+    settingService.getDecimalPrecision(site),
+    companyProfileService.getCompanyForDocuments(site),
+  ]);
+  const html = renderSalesPdf(salesPdfModel('order', doc, precision, { status: getDisplayStatus(doc) }), company);
   // numbers can hold `/` (SO/2026/11/0001), which does not belong in a file name
   const filename = `pesanan-${doc.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`;
   try {
-    const buffer = await htmlToPdf(html, {
-      margin: { top: '0mm', right: '0mm', bottom: '27mm', left: '0mm' },
-      footerTemplate: orderPdfFooter(doc.transactionNumber, printedAt),
-    });
+    const buffer = await htmlToPdf(html, salesPdfOptions(doc.transactionNumber));
     return { buffer, filename };
   } catch {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Gagal membuat PDF');
