@@ -106,6 +106,8 @@ const saleSchema = mongoose.Schema(
       default: null,
       index: true,
     },
+    // Stable hash of an imported invoice number, unique per site even across different uploaded files.
+    importKey: { type: String, default: null },
     // The sale order this invoice was made from (the order is COMPLETED while this invoice is not void)
     saleOrder: {
       type: mongoose.Schema.Types.ObjectId,
@@ -117,6 +119,9 @@ const saleSchema = mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Imported invoices dated on/before the published opening-balance conversion date.
+    // Their receivable already exists in opening balances, so issue no sales journal.
+    isLegacy: { type: Boolean, default: false },
     site: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Site',
@@ -145,6 +150,9 @@ const saleSchema = mongoose.Schema(
       trim: true,
       default: '',
     },
+    unitTower: { type: String, trim: true, default: '' },
+    taxInvoiceSerial: { type: String, trim: true, default: '' },
+    otherTaxBase: { type: Boolean, default: false },
     transactionDate: {
       type: Date,
       required: true,
@@ -246,6 +254,7 @@ const saleSchema = mongoose.Schema(
       type: Number,
       default: 0,
     },
+    initialPaidAmount: { type: Number, default: 0 },
     remainingAmount: {
       type: Number,
       default: 0,
@@ -388,6 +397,10 @@ saleSchema.pre('findById', function () {
 saleSchema.index(
   { site: 1, externalId: 1 },
   { unique: true, partialFilterExpression: { deleted: false, externalId: { $type: 'string' } } }
+);
+saleSchema.index(
+  { site: 1, importKey: 1 },
+  { unique: true, partialFilterExpression: { deleted: false, importKey: { $type: 'string' } } }
 );
 
 // finds the customers already billed for a recurring charge and period

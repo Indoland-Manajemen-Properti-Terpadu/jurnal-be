@@ -12,8 +12,28 @@ const saleService = require('./sale.service');
 const { exportList } = require('./saleList.export.controller');
 
 const { exportDocument } = require('./saleDocument.export.controller');
+const importController = require('./saleImport.controller');
+const importValidation = require('../productImport/productImport.validations');
 
 const router = express.Router();
+
+router.get('/import/template', auth(), menuAccess(MENU.SALES, ACCESS_METHOD.READ), importController.template);
+router.post(
+  '/import',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.preview),
+  importController.preview
+);
+router.post(
+  '/commit/import',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.commit),
+  importController.commit
+);
 
 router.get(
   '/export/:format',

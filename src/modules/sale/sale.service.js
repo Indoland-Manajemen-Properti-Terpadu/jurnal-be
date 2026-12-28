@@ -386,7 +386,7 @@ const assertItemAccounts = async (items, siteId) => {
   if (missing.length > 0) throw new ApiError(httpStatus.BAD_REQUEST, missingAccountsMessage(missing));
 };
 
-const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false } = {}) => {
+const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false, skipAuditLog = false } = {}) => {
   const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
   // Throws before any journal is posted when the sale has a discount / withholding / tax but no valid account for it
@@ -444,7 +444,7 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
             sourceType: SOURCE.SALE,
             sourceId: sale._id,
             transactionDetail: journalDetails,
-          }, session, performedBy);
+          }, session, performedBy, { skipAuditLog });
 
           // eslint-disable-next-line no-param-reassign
           sale.items[i].journalTransaction = journal._id;
@@ -470,7 +470,7 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
  * @param {string} performedBy
  * @returns {Promise<Sale>}
  */
-const createSale = async (data, performedBy = null) => {
+const createSale = async (data, performedBy = null, importSession = null) => {
   if (data.lateFeeRecognitionMode === 'ON_PAYMENT' && (performedBy !== API_ACTOR || !data.externalId)) {
     throw new ApiError(httpStatus.FORBIDDEN, 'Kebijakan denda hanya dapat diatur integrasi Proapps');
   }
@@ -569,7 +569,7 @@ const createSale = async (data, performedBy = null) => {
   assertTotalNotNegative(calculated);
   await assertWithholdingAccount(saleData.withholdingAccount);
   // A sent sale posts its journals right away, so fail before saving when the discount / withholding account is missing
-  if (saleData.status !== SALE_STATUS.DRAFT) {
+  if (saleData.status !== SALE_STATUS.DRAFT && !saleData.isLegacy) {
     await resolveDiscountWithholdingAccounts(
       { ...calculated, withholdingAmount: legacyWithholdingAmount(calculated), withholdingAccount: saleData.withholdingAccount },
       saleData.site
@@ -600,7 +600,12 @@ const createSale = async (data, performedBy = null) => {
     _id: saleId,
     saleOrder: saleData.saleOrder || null,
     adjustedAmount: typeof calculated.adjustedAmount === 'number' ? calculated.adjustedAmount : 0,
-    paidAmount: 0,
+    paidAmount: saleData.isLegacy ? saleData.initialPaidAmount || 0 : 0,
+    initialPaidAmount: saleData.isLegacy ? saleData.initialPaidAmount || 0 : 0,
+    remainingAmount: saleData.isLegacy
+      ? calculated.finalAmount - (saleData.initialPaidAmount || 0)
+      : calculated.remainingAmount,
+    isLegacy: Boolean(saleData.isLegacy),
     attachments: attachments.map((a) => a._id),
     status: saleData.status === SALE_STATUS.DRAFT ? SALE_STATUS.DRAFT : SALE_STATUS.SENT,
     createdByApi: performedBy === API_ACTOR,
@@ -617,7 +622,7 @@ const createSale = async (data, performedBy = null) => {
 
   // Sales with an externalId come from an external system and must not exist without their journals,
   // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
-  const isAtomic = Boolean(saleData.externalId);
+  const isAtomic = Boolean(saleData.externalId || importSession);
 
   let saleSaved = false;
   const persist = async (session = null) => {
@@ -625,15 +630,17 @@ const createSale = async (data, performedBy = null) => {
     // without a transaction the sale is saved now; inside one it is saved only when the transaction commits
     saleSaved = !session;
     // A draft is only saved: its journals are posted when it is sent
-    if (sale.status !== SALE_STATUS.DRAFT) {
-      await postSaleJournals(sale, { productCache, performedBy, session, isAtomic });
+    if (sale.status !== SALE_STATUS.DRAFT && !sale.isLegacy) {
+      await postSaleJournals(sale, { productCache, performedBy, session, isAtomic, skipAuditLog: Boolean(importSession) });
     }
     return sale;
   };
 
   let sale;
   try {
-    if (!isAtomic) {
+    if (importSession) {
+      sale = await persist(importSession);
+    } else if (!isAtomic) {
       sale = await persist();
     } else {
       // withTransaction retries the whole write on transient errors: concurrent sales $inc the same
@@ -662,7 +669,7 @@ const createSale = async (data, performedBy = null) => {
       }
     }
     // A concurrent request with the same externalId won the race on the unique index
-    if (isAtomic && error.code === 11000) {
+    if (saleData.externalId && isAtomic && error.code === 11000) {
       const existing = await Sale.findOne({ externalId: saleData.externalId, site: saleData.site });
       if (existing) return existing;
     }
