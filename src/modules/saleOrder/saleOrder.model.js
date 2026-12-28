@@ -87,6 +87,7 @@ const saleOrderSchema = mongoose.Schema(
 
 saleOrderSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 saleOrderSchema.index({ site: 1, status: 1, transactionDate: -1 });
+saleOrderSchema.index({ site: 1, transactionDate: -1 });
 saleOrderSchema.index({ site: 1, customer: 1 });
 
 saleOrderSchema.plugin(toJSON);

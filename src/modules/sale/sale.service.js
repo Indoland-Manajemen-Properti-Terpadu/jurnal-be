@@ -741,7 +741,7 @@ const buildSaleListFilter = async (siteId, { search, externalId, customer, start
       };
     }
   }
-  const dateRange = buildTransactionDateFilter(startDate, endDate);
+  const dateRange = search ? null : buildTransactionDateFilter(startDate, endDate);
   if (dateRange) filter.transactionDate = dateRange;
 
   return filter;
