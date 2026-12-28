@@ -8,6 +8,7 @@ const contactValidation = require('../contact/contact.validations');
 const { getIdentityError } = require('../contact/contact.rules');
 const { nextCode } = require('../warehouse/warehouse.rules');
 const { referenceOptions, columnsOf, REGIONS } = require('./productImport.columns');
+const { priceInputError } = require('./productImport.price');
 
 const SCHEMAS = {
   PRODUCT: productValidation.createProduct.body,
@@ -168,13 +169,16 @@ const inspectRows = (kind, definition, rows, context, precision) => {
         if (raw && !value) fail(column.key, 'Pilih Barang atau Jasa.');
         values[column.key] = { goods: 'Barang', service: 'Jasa' }[value] || raw;
       } else if (['money', 'number'].includes(column.type)) {
-        value = raw ? Number(raw) : column.defaultValue ?? null;
-        if (raw && (!/^\d+[.]?\d*$/.test(raw) || !Number.isFinite(value) || value < 0))
+        const error = column.type === 'money' ? priceInputError(row.values[column.key]) : null;
+        value = error ? null : raw && Number(raw);
+        if (!raw) value = column.defaultValue ?? null;
+        if (error) fail(column.key, error);
+        else if (column.type === 'number' && raw && (!/^\d+[.]?\d*$/.test(raw) || !Number.isFinite(value) || value < 0))
           fail(column.key, 'Isi angka nol atau positif tanpa pemisah ribuan (contoh 1000.25).');
         if (column.max !== undefined && value > column.max) fail(column.key, `Maksimal ${column.max}.`);
         if (column.integer && !Number.isInteger(value)) fail(column.key, 'Isi bilangan bulat.');
-        values[column.key] = value ?? '';
-        if (column.type === 'money' && Number.isFinite(value)) values[column.key] = roundMoney(value, precision);
+        values[column.key] = error ? raw : value ?? '';
+        if (!error && column.type === 'money' && Number.isFinite(value)) values[column.key] = roundMoney(value, precision);
       } else if (column.source) {
         const parts = column.multi ? raw.split(',').map(cellText).filter(Boolean) : [raw].filter(Boolean);
         const ids = parts

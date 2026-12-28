@@ -19,12 +19,14 @@ const SPECIAL_RULES = {
   contactType: 'Wajib. Pilih tipe pada Referensi Tipe. Boleh lebih dari satu, pisahkan dengan koma.',
   contactGroups: 'Opsional, maksimal 3 grup yang sudah terdaftar. Pisahkan dengan koma; lihat Referensi Grup.',
   isSold: 'Ya/Tidak, kosong = Tidak. Minimal salah satu Dijual atau Dibeli harus Ya.',
-  salesPrice: 'Wajib lebih dari 0 bila Dijual = Ya. Gunakan titik untuk desimal tanpa pemisah ribuan.',
+  salesPrice:
+    'Wajib lebih dari 0 bila Dijual = Ya. Tanpa pemisah ribuan: tulis 10000, bukan teks 10.000. Pecahan contoh 10000.50; pecahan teks yang ambigu seperti 10.125 ditolak, gunakan sel angka Excel.',
   salesUnit: 'Wajib bila Dijual = Ya. Pilih satuan yang sudah terdaftar.',
   salesAccount: 'Wajib bila Dijual = Ya. Pilih akun penjualan yang dapat diposting.',
   accountReceivable: 'Wajib bila Dijual = Ya. Pilih akun piutang yang dapat diposting.',
   isPurchased: 'Ya/Tidak, kosong = Tidak. Minimal salah satu Dijual atau Dibeli harus Ya.',
-  purchasePrice: 'Angka nol atau positif bila Dibeli = Ya, kosong = 0. Gunakan titik desimal tanpa pemisah ribuan.',
+  purchasePrice:
+    'Angka nol atau positif bila Dibeli = Ya, kosong = 0. Tanpa pemisah ribuan: tulis 10000, bukan teks 10.000. Pecahan contoh 10000.50; pecahan teks yang ambigu seperti 10.125 ditolak, gunakan sel angka Excel.',
   purchaseUnit: 'Wajib bila Dibeli = Ya. Pilih satuan yang sudah terdaftar.',
   purchaseAccount: 'Wajib bila Dibeli = Ya. Pilih akun pembelian yang dapat diposting.',
   isTracked:
