@@ -10,6 +10,7 @@ const importBatchSchema = mongoose.Schema(
         'ACCOUNT',
         'JOURNAL',
         'PURCHASE_REQUEST',
+        'EXPENSE',
         'PRODUCT',
         'PRODUCT_CATEGORY',
         'UNIT',
