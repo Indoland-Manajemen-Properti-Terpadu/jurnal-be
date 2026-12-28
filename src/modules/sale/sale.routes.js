@@ -180,6 +180,14 @@ router
     saleReceivables.exportCsv
   );
 
+router.get(
+  '/receivables/workbench/export/:format',
+  auth(),
+  menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+  validate(saleValidation.exportReceivablesWorkbenchFile),
+  require('./saleFollowup.export.controller').exportReceivables
+);
+
 router
   .route('/receivables/by-customer')
   .get(
