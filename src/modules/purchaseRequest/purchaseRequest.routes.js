@@ -6,6 +6,8 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { uploadAttachments } = require('../purchase/purchase.common');
 const controller = require('./purchaseRequest.controller');
 const validation = require('./purchaseRequest.validations');
+const importController = require('./purchaseRequest.import.controller');
+const importValidation = require('../productImport/productImport.validations');
 
 const router = express.Router();
 
@@ -33,6 +35,23 @@ const readProcurement = [
   auth(),
   menuAccess.any([MENU.PURCHASE, MENU.PURCHASE_APPROVAL_PROC, MENU.PURCHASE_FPPBJ_VERIFY], ACCESS_METHOD.READ),
 ];
+
+// Import shares the request creation right; template also requires the normal GET/read right.
+router.get('/import/template', ...create, menuAccess(MENU.PURCHASE_FPPBJ, ACCESS_METHOD.READ), importController.template);
+router.post(
+  '/import',
+  ...create,
+  importController.upload,
+  importValidation.validateUpload(importValidation.preview),
+  importController.preview
+);
+router.post(
+  '/commit/import',
+  ...create,
+  importController.upload,
+  importValidation.validateUpload(importValidation.commit),
+  importController.commit
+);
 
 router
   .route('/')

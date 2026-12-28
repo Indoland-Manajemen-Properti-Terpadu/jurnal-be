@@ -9,6 +9,7 @@ const importBatchSchema = mongoose.Schema(
       enum: [
         'ACCOUNT',
         'JOURNAL',
+        'PURCHASE_REQUEST',
         'PRODUCT',
         'PRODUCT_CATEGORY',
         'UNIT',

@@ -612,7 +612,7 @@ const data = [
     description:
       'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan mengikuti verifikasi di Pengaturan > Alur Persetujuan sebelum masuk pengadaan.',
     actions: {
-      create: 'Membuat permintaan pembelian (draf) beserta IOM dan lampirannya.',
+      create: 'Membuat permintaan pembelian (draf) dari form atau impor Excel/CSV beserta IOM dan lampirannya.',
       read: 'Melihat dan mengekspor daftar serta detail permintaan milik sendiri beserta status pengadaannya ke Excel, CSV, atau PDF sesuai filter.',
       update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke alur verifikasi.',
       delete: 'Membatalkan permintaan milik sendiri yang belum menjadi PO.',
