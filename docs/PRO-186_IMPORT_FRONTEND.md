@@ -65,3 +65,9 @@ Kontak: nama tampilan + email utama merupakan pasangan unik tanpa beda huruf (di
 Tombol Tambah menjadi dropdown (tambah satu / impor). Gunakan modal bersama untuk kelima fitur: unduh → unggah → pratinjau → simpan. Batasi unduh dengan read dan unggah/simpan dengan create. Tampilkan jumlah valid/bermasalah, filter baris bermasalah dan pagination; simpan hanya saat semua valid. Reset token ketika file berubah dan cegah submit ganda ketika request berjalan. Sesudah commit, segarkan data dan hitungan daftar.
 
 Koleksi Postman **All Features** memuat request template/pratinjau/commit kelima fitur; script pratinjau menyimpan token per resource untuk request commit. Request impor tidak dijalankan terhadap database dev dalam pengujian implementasi ini.
+
+## Staging QA follow-up (Raga, comment 10620)
+
+Harga **teks** dengan pola pemisah ribuan Indonesia seperti `10.000`, `125.500`, dan `1.000.000` ditolak pada harga jual maupun beli. Teks asli tetap ditampilkan di baris bermasalah dan tidak diberi token persetujuan. Tulis `10000` atau `10000.50`; untuk pecahan tiga digit yang menyerupai pemisah ribuan (misalnya `10.125`), gunakan sel angka Excel. Sel Excel numerik dibaca dari nilai aslinya, sehingga angka 10000 dengan format ribuan tetap 10000 dan angka 10.125 dengan format desimal tetap 10.125.
+
+Satuan harga berasal dari `buyingInfo.unit` dan `sellingInfo.unit`, terpisah dari satuan dasar `unit`. Frontend harus mempertahankan pemetaan nama/id tiap satuan dari respons API, memakai satuan dasar hanya untuk data lama yang belum punya satuan transaksi. Jangan membagi atau mengalikan harga untuk memperbaiki label. Sistem ini belum menyimpan faktor konversi box-ke-pcs; perbedaan nama satuan tidak berarti ada konversi jumlah persediaan otomatis.
