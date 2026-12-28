@@ -221,3 +221,22 @@ test('every reference query is scoped to the authenticated site, and no integrat
   });
   expect(removeFile).toHaveBeenCalledWith(file.path);
 });
+
+test('PRO-186 mixed valid/ambiguous price rows cannot receive approval or write products', async () => {
+  Unit.find.mockReturnValue(query(context.units));
+  csv(
+    'Nama Produk;Kategori;Jenis;Dijual;Harga Jual;Satuan Jual;Akun Penjualan;Akun Piutang;Lacak Stok\nValid;Utility;Jasa;Ya;10000;PCS;4-10001;1-20001;Tidak\nAmbigu;Utility;Jasa;Ya;10.000;PCS;4-10001;1-20001;Tidak'
+  );
+  const preview = await service.previewImport('PRODUCT', file, 'site-a', 'actor');
+  expect(preview).toMatchObject({ totalRows: 2, validRows: 1, invalidRows: 1, canImport: false, previewToken: null });
+  expect(preview.rows[1]).toMatchObject({
+    rowNumber: 3,
+    values: { salesPrice: '10.000' },
+    errors: expect.arrayContaining([expect.objectContaining({ field: 'salesPrice' })]),
+  });
+  await expect(service.commitImport('PRODUCT', file, 'site-a', 'actor', preview.previewToken)).rejects.toThrow(
+    'Pratinjau tidak valid'
+  );
+  expect(createProduct).not.toHaveBeenCalled();
+  expect(receipts.claim).not.toHaveBeenCalled();
+});
