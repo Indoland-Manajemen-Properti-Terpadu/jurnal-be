@@ -54,6 +54,9 @@ const assetSchema = mongoose.Schema(
     depreciationStartDate: { type: Date, default: null },
     // depreciation already booked before the asset was activated here (asset bought earlier)
     openingAccumulatedDepreciation: { type: Number, default: 0 },
+    // remaining-life schedule for an opening asset imported after it has already been used
+    depreciationRemainderMonths: { type: Number, default: null },
+    depreciationRemainderStartDate: { type: Date, default: null },
     // percent of the cost per year: 100 / life for straight line, 200 / life for double declining
     depreciationRatePerYear: { type: Number, default: 0 },
     tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: true }],
@@ -85,6 +88,7 @@ const assetSchema = mongoose.Schema(
     condition: { type: String, enum: [...ASSET_CONDITION, null], default: null },
     // tower - floor - room as text; the tower/floor/room masters live in proapps
     location: { type: String, trim: true, default: null },
+    personInCharge: { type: String, trim: true, default: null },
     vendor: { type: vendorSchema, default: null },
     // supplier contact behind the vendor text; the text is a copy kept for proapps and the journals
     vendorContact: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', default: null, autopopulate: false },
