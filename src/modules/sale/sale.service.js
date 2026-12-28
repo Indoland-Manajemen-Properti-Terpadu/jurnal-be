@@ -23,7 +23,6 @@ const {
 const {
   Contact
 } = require('../contact/contact.model');
-const { Site } = require('../../models/site.model');
 const { Account } = require('../account/account.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { assertActivePaymentTerm } = require('../paymentTerm/paymentTerm.guard');
