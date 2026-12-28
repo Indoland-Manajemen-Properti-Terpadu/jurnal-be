@@ -31,3 +31,33 @@ describe('Company Profile is_profit', () => {
     expect(body.validate({ is_profit: value }).error).toBeDefined();
   });
 });
+
+describe('Company Profile identity persistence (PRO-117)', () => {
+  const site = '507f191e810c19729de860ea';
+  const user = '507f191e810c19729de860eb';
+
+  test.each(['001234567801200', '0001234567801200', '00.123.456.7-801.200', ''])(
+    'saves NPWP %p and preserves the postal code as text',
+    async (npwp) => {
+      const profile = new CompanyProfile({ site });
+      jest.spyOn(CompanyProfile, 'findOne').mockReturnValue({ populate: jest.fn().mockResolvedValue(profile) });
+      const save = jest.spyOn(profile, 'save').mockResolvedValue(profile);
+      const input = await body.validateAsync({ npwp, postalCode: npwp ? '00123' : '' });
+
+      const updated = await updateCompanyProfile(site, input, user);
+
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(updated.toJSON()).toMatchObject({ npwp, postalCode: input.postalCode });
+    }
+  );
+
+  test('does not rewrite or reject existing invalid identity fields when they are omitted from an update', async () => {
+    const profile = new CompanyProfile({ site, npwp: '12ab3', postalCode: 'abc' });
+    jest.spyOn(CompanyProfile, 'findOne').mockReturnValue({ populate: jest.fn().mockResolvedValue(profile) });
+    jest.spyOn(profile, 'save').mockImplementation(() => profile.validate());
+
+    const updated = await updateCompanyProfile(site, await body.validateAsync({ phone: '' }), user);
+
+    expect(updated.toJSON()).toMatchObject({ npwp: '12ab3', postalCode: 'abc', phone: '' });
+  });
+});
