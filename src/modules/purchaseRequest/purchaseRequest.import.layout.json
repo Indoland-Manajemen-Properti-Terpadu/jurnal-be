@@ -1,0 +1,160 @@
+{
+  "noun": "PERMINTAAN PEMBELIAN",
+  "title": "Template impor permintaan pembelian",
+  "sheet": "Template Permintaan",
+  "intro": "Isi mulai baris 6. Kolom (*) wajib. Satu baris = satu barang atau jasa. Keperluan dan kedua tanggal yang sama = satu permintaan.",
+  "fields": [
+    {
+      "key": "purpose",
+      "label": "Keperluan",
+      "group": "INFORMASI PERMINTAAN",
+      "width": 34,
+      "required": true,
+      "max": 150,
+      "rule": "Isi di setiap baris. Baris dengan Keperluan, Tanggal Permintaan, dan Dibutuhkan Pada yang sama digabung menjadi satu permintaan.",
+      "example": "Pengadaan ATK bulanan"
+    },
+    {
+      "key": "date",
+      "label": "Tanggal Permintaan",
+      "hint": "DD/MM/YYYY",
+      "group": "INFORMASI PERMINTAAN",
+      "width": 24,
+      "required": true,
+      "date": true,
+      "rule": "Isi di setiap baris. Tidak boleh setelah hari ini.",
+      "example": "18/11/2026"
+    },
+    {
+      "key": "neededBy",
+      "label": "Dibutuhkan Pada",
+      "hint": "DD/MM/YYYY",
+      "group": "INFORMASI PERMINTAAN",
+      "width": 24,
+      "required": true,
+      "date": true,
+      "rule": "Isi di setiap baris. Tidak boleh sebelum tanggal permintaan.",
+      "example": "02/12/2026"
+    },
+    {
+      "key": "warehouse",
+      "label": "Lokasi Kirim",
+      "group": "INFORMASI PERMINTAAN",
+      "width": 34,
+      "byCode": true,
+      "ref": {
+        "sheet": "Referensi Gudang",
+        "label": "Lokasi Kirim"
+      },
+      "unknown": "tidak ada di lembar Referensi Gudang",
+      "rule": "Gudang tujuan barang. Kosong berarti gudang utama. Kode gudangnya saja juga diterima. Cukup diisi di baris pertama permintaan.",
+      "example": "Gudang Utama"
+    },
+    {
+      "key": "note",
+      "label": "Catatan",
+      "group": "INFORMASI PERMINTAAN",
+      "width": 36,
+      "max": 1000,
+      "lines": true,
+      "rule": "Cukup diisi di baris pertama permintaan.",
+      "example": "Mohon diprioritaskan karena stok hampir habis"
+    },
+    {
+      "key": "product",
+      "label": "Barang / Jasa",
+      "group": "BARANG ATAU JASA",
+      "width": 34,
+      "required": true,
+      "ref": {
+        "sheet": "Referensi Barang Jasa",
+        "label": "Barang / Jasa",
+        "extra": [
+          {
+            "label": "Jenis"
+          },
+          {
+            "label": "Satuan Bawaan"
+          }
+        ]
+      },
+      "unknown": "tidak ada di lembar Referensi Barang Jasa",
+      "rule": "Pilih dari lembar Referensi Barang Jasa. Satu baris untuk satu barang atau jasa. Harga tidak diisi, karena datang dari penawaran vendor.",
+      "example": "Barang A"
+    },
+    {
+      "key": "spec",
+      "label": "Spesifikasi",
+      "group": "BARANG ATAU JASA",
+      "width": 34,
+      "max": 255,
+      "rule": "Merek, ukuran, warna, atau keterangan lain.",
+      "example": "Putih, 500 lembar per rim"
+    },
+    {
+      "key": "qty",
+      "label": "Qty",
+      "group": "BARANG ATAU JASA",
+      "width": 14,
+      "required": true,
+      "money": true,
+      "rule": "Jumlah yang dibutuhkan, minimal 1.",
+      "example": "10"
+    },
+    {
+      "key": "unit",
+      "label": "Satuan",
+      "group": "BARANG ATAU JASA",
+      "width": 18,
+      "ref": {
+        "sheet": "Referensi Satuan",
+        "label": "Satuan"
+      },
+      "unknown": "tidak ada di lembar Referensi Satuan",
+      "rule": "Kosong berarti memakai satuan bawaan barang atau jasanya.",
+      "example": "pcs"
+    },
+    {
+      "key": "iomNo",
+      "label": "Nomor Memo",
+      "group": "MEMO (OPSIONAL)",
+      "width": 24,
+      "max": 50,
+      "rule": "Internal Office Memo, bila ada. Cukup diisi di baris pertama permintaan.",
+      "example": "IOM/OPS/11/021"
+    },
+    {
+      "key": "iomDate",
+      "label": "Tanggal Memo",
+      "hint": "DD/MM/YYYY",
+      "group": "MEMO (OPSIONAL)",
+      "width": 24,
+      "date": true,
+      "rule": "Tidak boleh setelah tanggal permintaan. Cukup diisi di baris pertama permintaan.",
+      "example": "16/11/2026"
+    }
+  ],
+  "notes": [
+    [
+      "Permintaan dengan banyak barang",
+      "Tulis satu barang per baris dan ulangi Keperluan, Tanggal Permintaan, dan Dibutuhkan Pada. Lokasi, catatan, dan memo cukup diisi di baris pertama."
+    ],
+    [
+      "Status dan berkas memo",
+      "Semua permintaan masuk sebagai draf. Buka drafnya untuk melampirkan berkas memo, lalu ajukan."
+    ],
+    [
+      "Barang yang belum terdaftar",
+      "Tambahkan dulu di menu Produk & Jasa dan tandai sebagai produk yang dibeli, lalu unduh ulang template."
+    ]
+  ],
+  "examples": [
+    ["Pengadaan ATK bulanan | Barang A", "18/11/2026 | 02/12/2026 | Qty 10", "Barang pertama"],
+    [
+      "Pengadaan ATK bulanan | Barang B",
+      "18/11/2026 | 02/12/2026 | Qty 5",
+      "Keperluan dan tanggalnya sama, jadi masuk permintaan yang sama"
+    ],
+    ["Perlengkapan rapat | Barang C", "18/11/2026 | 02/12/2026 | Qty 4", "Keperluannya beda, jadi permintaan baru"]
+  ]
+}
