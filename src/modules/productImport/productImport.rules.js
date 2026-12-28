@@ -73,6 +73,7 @@ const checkProduct = (payload, raw, fail) => {
 };
 
 const checkContact = (payload, raw, context, fail) => {
+  if (raw.importError) fail('importError', String(raw.importError));
   const identityError = getIdentityError(payload.identity);
   if (identityError) fail('identityNumber', identityError);
   ['billing', 'shipping'].forEach((prefix) => {
@@ -88,7 +89,10 @@ const checkContact = (payload, raw, context, fail) => {
         fail(`${prefix}Province`, 'Isi provinsi untuk membedakan kota yang bernama sama.');
     }
   });
-  const same = ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingZip'].every((key) => !cellText(raw[key]));
+  const same =
+    raw.shippingSameAsBilling === undefined
+      ? ['shippingAddress', 'shippingProvince', 'shippingCity', 'shippingZip'].every((key) => !cellText(raw[key]))
+      : payload.addresses.shipping.isSameAsBilling;
   payload.addresses.shipping.isSameAsBilling = same;
   if (same)
     payload.addresses.shipping = {
@@ -142,8 +146,14 @@ const inspectRows = (kind, definition, rows, context, precision) => {
     (context.existing || []).flatMap((item) => (item.emails || []).map((email) => contactKey(item.displayName, email)))
   );
   rows.forEach((row) => {
-    const key = contactKey(row.values.displayName, row.values.email);
-    contactCounts.set(key, (contactCounts.get(key) || 0) + 1);
+    cellText(row.values.email)
+      .split(',')
+      .map(cellText)
+      .filter(Boolean)
+      .forEach((email) => {
+        const key = contactKey(row.values.displayName, email);
+        contactCounts.set(key, (contactCounts.get(key) || 0) + 1);
+      });
   });
   const codes = [...(context.codes || []), ...rows.map((row) => cellText(row.values.code).toUpperCase()).filter(Boolean)];
   const defaultCount = rows.filter((row) => ['ya', 'yes', 'true', '1'].includes(keyOf(row.values.isDefault))).length;
@@ -201,7 +211,7 @@ const inspectRows = (kind, definition, rows, context, precision) => {
           if (city) value = city.id;
         }
       } else if (column.type === 'email') {
-        value = raw ? [raw.toLowerCase()] : [];
+        value = raw ? raw.split(',').map(cellText).filter(Boolean) : [];
       } else if (column.options) {
         value = raw ? column.options.find((option) => keyOf(option) === keyOf(raw)) : column.defaultValue || null;
         if (raw && !value) fail(column.key, `Pilih ${column.options.join(', ')}.`);
@@ -221,7 +231,7 @@ const inspectRows = (kind, definition, rows, context, precision) => {
         }
         values.code = value;
       }
-      if (value !== undefined) setPath(payload, column.path, value);
+      if (value !== undefined && !column.ignorePayload) setPath(payload, column.path, value);
       if (uniqueFields.includes(column.key) && raw) {
         if (existing.get(column.key).has(keyOf(raw))) fail(column.key, `${column.title} sudah terdaftar pada site ini.`);
         if (counts.get(column.key).get(keyOf(raw)) > 1) fail(column.key, `${column.title} berulang dalam file.`);
@@ -237,15 +247,19 @@ const inspectRows = (kind, definition, rows, context, precision) => {
         fail('phone', 'Telepon hanya boleh berisi angka, spasi, +, dan -.');
     }
     if (kind === 'CONTACT') {
-      const key = contactKey(payload.displayName, row.values.email);
-      if (existingContacts.has(key)) fail('email', 'Kombinasi nama tampilan dan email sudah terdaftar.');
-      if (contactCounts.get(key) > 1) fail('email', 'Kombinasi nama tampilan dan email berulang dalam file.');
+      const keys = payload.emails.map((email) => contactKey(payload.displayName, email));
+      if (keys.some((key) => existingContacts.has(key))) fail('email', 'Kombinasi nama tampilan dan email sudah terdaftar.');
+      if (keys.some((key) => contactCounts.get(key) > 1))
+        fail('email', 'Kombinasi nama tampilan dan email berulang dalam file.');
       checkContact(payload, row.values, context, fail);
     }
     const validated = SCHEMAS[kind].validate(payload, { abortEarly: false });
     if (validated.error)
       validated.error.details.forEach((detail) => {
-        const column = columns.find((item) => item.path === detail.path.join('.'));
+        const path = detail.path.join('.');
+        const column = columns.find(
+          (item) => item.path === path || (kind === 'CONTACT' && path.startsWith(`${item.path}.`))
+        );
         fail(column?.key || detail.path[0], detail.message);
       });
     return { rowNumber: row.rowNumber, values, errors, payload: validated.value };

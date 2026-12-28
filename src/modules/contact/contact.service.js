@@ -10,8 +10,9 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const ApiError = require('../../utils/ApiError');
 const { removeFile } = require('../../utils/multer');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
-const { BANK_NAMES, DEFAULT_PAYMENT_TERM_DAYS } = require('./contact.constant');
+const { BANK_NAMES } = require('./contact.constant');
 const INDONESIA_REGIONS = require('./data/indonesiaRegions.json');
+const { createContactExportWorkbook } = require('./contact.export');
 const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
 const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
@@ -31,6 +32,7 @@ const {
   resolvePaymentTermDays,
   findDuplicateDisplayNames,
   displayNameMatcher,
+  buildContactFilter,
 } = require('./contact.rules');
 
 const toObjectId = (value, fieldName = 'id') => {
@@ -980,33 +982,7 @@ module.exports.getContacts = async (siteId, options = {}) => {
   const parsedSiteId = toObjectId(siteId, 'siteId');
   const skip = (page - 1) * limit;
 
-  // archived=true includes archived contacts alongside active ones. The model hook hides
-  // archived contacts unless `deleted` is set explicitly, so it must be set here.
-  const query = { site: parsedSiteId, deleted: archived === true ? { $in: [true, false] } : false };
-
-  // Search filter
-  if (search.trim()) {
-    const searchRegex = new RegExp(search.trim(), 'i');
-    query.$or = [
-      { displayName: searchRegex },
-      { companyName: searchRegex },
-      { contactNumber: searchRegex },
-      { 'fullName.firstName': searchRegex },
-      { 'fullName.lastName': searchRegex },
-      { emails: searchRegex },
-      { 'phones.mobile': searchRegex },
-    ];
-  }
-
-  // Contact type filter
-  // one type, or several separated by commas (any of them)
-  const types = contactType
-    .split(',')
-    .map((type) => type.trim())
-    .filter(Boolean);
-  if (types.length > 0) {
-    query.contactType = { $in: types };
-  }
+  const query = buildContactFilter(parsedSiteId, { search, contactType, archived });
 
   const sortObject = {};
   sortObject[sortBy] = sortOrder === 'asc' ? 1 : -1;
@@ -1487,77 +1463,22 @@ module.exports.importContacts = async (file, siteId) => {
   }
 };
 
-module.exports.exportContacts = async (siteId) => {
-  const parsedSiteId = toObjectId(siteId, 'siteId');
-  const [contacts, contactGroups, paymentTerms] = await Promise.all([
-    Contact.find({ site: parsedSiteId })
-      .populate('mappingAccount.arAccount mappingAccount.apAccount')
-      .populate('contactGroups')
-      .sort({ createdAt: -1 }),
-    ContactGroup.find({ site: parsedSiteId }).sort({ name: 1 }),
-    getSitePaymentTerms(parsedSiteId),
+/** Export every matching contact (without list pagination) using the current import format. */
+module.exports.exportContacts = async (siteId, options = {}) => {
+  const site = toObjectId(siteId, 'siteId');
+  const { sortBy = 'createdAt', sortOrder = 'desc' } = options;
+  const [contacts, contactGroups, accounts] = await Promise.all([
+    Contact.find(buildContactFilter(site, options))
+      .setOptions({ autopopulate: false })
+      .sort({ [sortBy]: sortOrder === 'asc' ? 1 : -1 })
+      .lean(),
+    ContactGroup.find({ site }).setOptions({ autopopulate: false }).lean(),
+    Account.find({ site, deleted: { $ne: true } })
+      .setOptions({ autopopulate: false })
+      .select('accountNumber name category isArchived level subAccount')
+      .populate({ path: 'category', select: 'categoryID name', options: { autopopulate: false } })
+      .lean(),
   ]);
-
-  const workbook = createTemplateWorkbook(
-    contactGroups.map((group) => group.name),
-    paymentTerms.map((term) => term.name),
-    Math.max(TEMPLATE_MIN_ROWS, contacts.length)
-  );
-  const worksheet = workbook.getWorksheet(TEMPLATE_SHEET_NAME);
-
-  const paymentTermLabel = (days) => {
-    const value = days ?? DEFAULT_PAYMENT_TERM_DAYS;
-    const term = paymentTerms.find((item) => item.days === value);
-    return term ? term.name : String(value);
-  };
-
-  contacts.forEach((contact, index) => {
-    const billing = contact.addresses?.billing || {};
-    const shipping = contact.addresses?.shipping || {};
-    const bankAccount = contact.bankAccounts?.[0] || {};
-    const contactGroupNames = (contact.contactGroups || [])
-      .map((group) => (typeof group === 'string' ? group : group?.name || ''))
-      .filter(Boolean);
-
-    const row = worksheet.getRow(TEMPLATE_FIRST_DATA_ROW + index);
-    const rowValues = [
-      contact.displayName || '',
-      (contact.contactType || []).join(', '),
-      contactGroupNames.join(', '),
-      contact.fullName?.prefix || '',
-      contact.fullName?.firstName || '',
-      contact.fullName?.middleName || '',
-      contact.fullName?.lastName || '',
-      contact.identity?.type || '',
-      contact.identity?.number || '',
-      (contact.emails || []).join(', '),
-      contact.companyName || '',
-      contact.phones?.mobile || '',
-      contact.phones?.telephone || '',
-      contact.phones?.fax || '',
-      contact.npwp || '',
-      billing.general || '',
-      billing.detail?.zipCode || '',
-      billing.detail?.province || '',
-      billing.detail?.city || '',
-      shipping.isSameAsBilling === false ? 'FALSE' : 'TRUE',
-      shipping.general || '',
-      shipping.detail?.zipCode || '',
-      shipping.detail?.province || '',
-      shipping.detail?.city || '',
-      bankAccount.bankName || '',
-      bankAccount.branch || '',
-      bankAccount.accountHolder || '',
-      bankAccount.accountNumber || '',
-      contact.mappingAccount?.arAccount?.accountNumber || '',
-      contact.mappingAccount?.apAccount?.accountNumber || '',
-      paymentTermLabel(contact.mappingAccount?.defaultPaymentTerm),
-    ];
-    // Assign per cell so the pre-styled template row keeps its fill and borders.
-    rowValues.forEach((value, columnIndex) => {
-      row.getCell(columnIndex + 1).value = value;
-    });
-  });
-
+  const workbook = createContactExportWorkbook(contacts, { contactGroups, accounts });
   return workbook.xlsx.writeBuffer();
 };
