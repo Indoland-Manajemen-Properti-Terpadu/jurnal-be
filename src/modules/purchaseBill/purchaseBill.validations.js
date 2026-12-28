@@ -209,6 +209,7 @@ const expenseLine = Joi.object().keys({
   ppn: Joi.boolean(),
   ppnTax: id.allow('', null),
   pphTax: id.allow('', null),
+  taxes: Joi.array().items(id).max(2).unique(),
 });
 
 const expenseDraftFields = {
@@ -243,6 +244,7 @@ module.exports.getExpenses = {
     search: Joi.string().trim().allow(''),
     status: Joi.alternatives().try(
       Joi.string().valid(
+        'draft',
         'pending_verification',
         'pending_approval',
         'returned',
@@ -254,6 +256,7 @@ module.exports.getExpenses = {
       ),
       Joi.array().items(
         Joi.string().valid(
+          'draft',
           'pending_verification',
           'pending_approval',
           'returned',
@@ -303,6 +306,7 @@ module.exports.previewExpenseDraft = {
           ppn: Joi.boolean(),
           ppnTax: id.allow('', null),
           pphTax: id.allow('', null),
+          taxes: Joi.array().items(id).max(2).unique(),
         })
       )
       .min(1)

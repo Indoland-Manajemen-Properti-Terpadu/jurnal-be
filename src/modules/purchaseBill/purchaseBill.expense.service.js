@@ -23,6 +23,7 @@ const {
   EXPENSE_CATEGORIES,
   EXPENSE_PPH,
   EXPENSE_PPN_ACCOUNT_NUMBER,
+  expensePphType,
   isExpenseAccountSelectable,
   resolveExpensePayableAccountId,
   calculateExpense,
@@ -196,23 +197,18 @@ const addEvent = (doc, action, actor, note = '', roleName = '') => {
   });
 };
 
-const expensePphType = (doc) => {
-  if (doc.withholdingTaxCode === EXPENSE_PPH.pph23.taxCode) return 'pph23';
-  if (doc.withholdingTaxCode === EXPENSE_PPH.pph21.taxCode) return 'pph21';
-  return 'none';
-};
-
 const configuredExpenseTax = async (taxId, expectedType, site, session) => {
   if (!taxId) return null;
   const query = Tax.findOne({ _id: taxId, site, deleted: false }).setOptions({ autopopulate: false });
   const tax = await (session ? query.session(session) : query);
   if (!tax) throw new ApiError(httpStatus.BAD_REQUEST, 'Pajak tidak ditemukan untuk site ini');
   if (tax.isActive === false) throw new ApiError(httpStatus.BAD_REQUEST, `Pajak ${tax.name} tidak aktif`);
-  if (taxTypeForExpense(tax) !== expectedType) {
+  const type = expectedType || taxTypeForExpense(tax);
+  if (taxTypeForExpense(tax) !== type) {
     const typeLabel = expectedType === 'other' ? 'Lainnya' : expectedType.toUpperCase();
     throw new ApiError(httpStatus.BAD_REQUEST, `Pilih pajak bertipe ${typeLabel} untuk kolom ini`);
   }
-  const mappingKey = expectedType === 'ppn' ? 'purchase_tax' : 'purchase_withholding_payable';
+  const mappingKey = type === 'ppn' ? 'purchase_tax' : 'purchase_withholding_payable';
   const mapped = tax.purchaseAccount ? null : await settingService.getAccountMappingByKey(site, mappingKey);
   const accountId = idOf(tax.purchaseAccount || mapped?.account);
   if (!accountId) {
@@ -230,16 +226,27 @@ const configuredExpenseTax = async (taxId, expectedType, site, session) => {
     dppNumerator: tax.dppNumerator,
     dppDenominator: tax.dppDenominator,
     purchaseAccount: account._id,
+    impact: type === 'ppn' ? 'add' : 'deduct',
   };
 };
 
-const priceExpenseLines = async (lines, pphType = 'none', site, session) => {
-  const precision = await settingService.getDecimalPrecision(site);
+const priceExpenseLines = async (lines, pphType = 'none', site, session, requestPrecision) => {
+  const precision = requestPrecision ?? (await settingService.getDecimalPrecision(site));
   const pricedInput = await Promise.all(
     lines.map(async (line) => {
       const account = await assertExpenseAccount(line.account, site, session);
-      const ppnTax = await configuredExpenseTax(line.ppnTaxId, 'ppn', site, session);
-      const pphTax = await configuredExpenseTax(line.pphTaxId, 'other', site, session);
+      const configured = [];
+      // eslint-disable-next-line no-restricted-syntax
+      for (const taxId of line.taxes || []) {
+        // eslint-disable-next-line no-await-in-loop
+        configured.push(await configuredExpenseTax(taxId, null, site, session));
+      }
+      const ppnTax = configured.length
+        ? configured.find((tax) => tax.impact === 'add')
+        : await configuredExpenseTax(line.ppnTaxId, 'ppn', site, session);
+      const pphTax = configured.length
+        ? configured.find((tax) => tax.impact === 'deduct')
+        : await configuredExpenseTax(line.pphTaxId, 'other', site, session);
       let ppnRate = 0;
       if (ppnTax) ppnRate = effectiveTaxRate(ppnTax);
       else if (line.ppn) ppnRate = 11;
@@ -265,6 +272,23 @@ const priceExpenseLines = async (lines, pphType = 'none', site, session) => {
         pphRate: pphTax ? effectiveTaxRate(pphTax) : undefined,
         pphTaxCode: pphTax ? pphTax.name : '',
         expenseWithholdingAccount,
+        ...(configured.length
+          ? {
+              taxRules: configured.map((tax) => ({
+                tax: tax._id,
+                account: tax.purchaseAccount,
+                name: tax.name,
+                rate: tax.rate,
+                dppNumerator: tax.dppNumerator,
+                dppDenominator: tax.dppDenominator,
+                impact: tax.impact,
+              })),
+              pphTaxCode: configured
+                .filter((tax) => tax.impact === 'deduct')
+                .map((tax) => tax.name)
+                .join(', '),
+            }
+          : {}),
       };
     })
   );
@@ -279,7 +303,7 @@ const priceExpenseLines = async (lines, pphType = 'none', site, session) => {
   return { totals, precision, withholdingAccount };
 };
 
-const assertNoActiveExpenseDuplicate = async ({ doc, vendorId, invoiceNumber, site, session }) => {
+const assertNoActiveExpenseDuplicate = async ({ doc, vendorId, invoiceNumber, transactionDate, site, session }) => {
   if (!invoiceNumber) return;
 
   const filter = {
@@ -287,6 +311,10 @@ const assertNoActiveExpenseDuplicate = async ({ doc, vendorId, invoiceNumber, si
     type: BILL_TYPE.EXPENSE,
     vendor: vendorId,
     vendorInvoiceNumber: invoiceNumber,
+    transactionDate: {
+      $gte: moment.tz(transactionDate, APP_TIMEZONE).startOf('day').toDate(),
+      $lte: moment.tz(transactionDate, APP_TIMEZONE).endOf('day').toDate(),
+    },
     expenseStage: { $nin: [EXPENSE_STAGE.REJECTED, EXPENSE_STAGE.CANCELLED] },
     status: { $ne: BILL_STATUS.VOID },
   };
@@ -313,13 +341,14 @@ const assertExpenseTagsBelongToSite = async (tagIds, site, session) => {
   return ids.map((id) => new mongoose.Types.ObjectId(id));
 };
 
-const saveDraftData = async (doc, data, site, actorId, session) => {
+const saveDraftData = async (doc, data, site, actorId, session, precision) => {
   const vendor = await assertRecipient(data.vendor, site, session);
   const vendorInvoiceNumber = String(data.vendorInvoiceNumber || '').trim();
   await assertNoActiveExpenseDuplicate({
     doc,
     vendorId: vendor._id,
     invoiceNumber: vendorInvoiceNumber,
+    transactionDate: data.transactionDate,
     site,
     session,
   });
@@ -345,11 +374,13 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
       ppn: line.ppn,
       ppnTaxId: line.ppnTax || null,
       pphTaxId: line.pphTax || null,
+      taxes: line.taxes,
       account: line.account,
     })),
     data.pphType,
     site,
-    session
+    session,
+    precision
   );
   const pricedItems = applyExpensePricing(items, totals.lines);
   const dueDate = payLater
@@ -377,7 +408,7 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     transactionDate,
     vendor: vendor._id,
     vendorInvoiceNumber,
-    taxInvoiceNumber: totals.taxAmount > 0 ? String(data.taxInvoiceNumber || '').trim() : '',
+    taxInvoiceNumber: totals.taxAmount > 0 || totals.withholdingAmount > 0 ? String(data.taxInvoiceNumber || '').trim() : '',
     department: department ? department._id : null,
     source: BILL_SOURCE.MANUAL,
     purchaseOrders: [],
@@ -413,6 +444,28 @@ const saveDraftData = async (doc, data, site, actorId, session) => {
     tags,
     updatedBy: actorId,
   });
+  return doc;
+};
+
+/** Prepare an imported draft through the form's reference, account and pricing guards, without persisting. */
+const prepareImportedExpense = async (data, site, actor, session, precision) => {
+  const doc = new PurchaseBill({
+    site,
+    type: BILL_TYPE.EXPENSE,
+    kind: 'BILL',
+    expenseStage: EXPENSE_STAGE.DRAFT,
+    createdBy: actor.id,
+    updatedBy: actor.id,
+  });
+  await saveDraftData(doc, data, site, actor.id, session, precision);
+  addEvent(doc, 'DRAFT_SAVED', actor, 'Impor Excel/CSV');
+  return doc;
+};
+
+/** Persist a validated import inside the caller's batch transaction; never submit or post a journal. */
+const saveImportedExpense = async (doc, site, session) => {
+  doc.set('transactionNumber', await generatePurchaseNumber(site, 'expense', { session }));
+  await doc.save({ session });
   return doc;
 };
 
@@ -499,7 +552,12 @@ const assertReadyToSubmit = (doc) => {
       'Setiap baris harus memiliki nama biaya, keterangan, nilai, akun beban, dan status PPN'
     );
   }
-  if (doc.withholdingTaxCode && !doc.withholdingAccount) {
+  if (
+    doc.withholdingTaxCode &&
+    !doc.withholdingAccount &&
+    (!doc.items.some((item) => item.expenseWithholdingTax) ||
+      doc.items.some((item) => item.expenseWithholdingAmount > 0 && !item.expenseWithholdingAccount))
+  ) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Akun hutang PPh belum tersedia untuk jenis PPh yang dipilih');
   }
   if (!doc.attachments || doc.attachments.length === 0) {
@@ -528,6 +586,7 @@ const submitExpense = async (expenseId, site, actor) => {
         ownerId: doc._id,
         receiptNumber: doc.vendorInvoiceNumber,
         taxInvoiceNumber: doc.taxInvoiceNumber,
+        expenseIdentity: { vendor: idOf(doc.vendor), transactionDate: doc.transactionDate },
       },
       session
     );
@@ -554,6 +613,21 @@ const previewExpenseVerification = async (expenseId, data, site) => {
   if (doc.expenseStage !== EXPENSE_STAGE.PENDING_VERIFICATION) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Biaya tidak sedang menunggu verifikasi');
   }
+  if (doc.items.some((item) => item.taxes?.length)) {
+    const { totals, precision } = await priceExpenseLines(
+      doc.items.map((item) => ({
+        gross: item.expenseGross,
+        account: idOf(item.account),
+        ppn: item.expensePpn,
+        ppnTaxId: idOf(item.tax),
+        pphTaxId: idOf(item.expenseWithholdingTax),
+        taxes: (item.taxes || []).map(idOf),
+      })),
+      expensePphType(doc),
+      site
+    );
+    return { ...totals, precision };
+  }
   const updates = new Map(data.lines.map((line) => [line.index, line]));
   if (updates.size !== doc.items.length || doc.items.some((_, index) => !updates.has(index))) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Tetapkan status PPN untuk semua baris biaya');
@@ -573,6 +647,21 @@ const previewExpenseDraft = async (data, site) => {
   const precision = await settingService.getDecimalPrecision(site);
   const lines = await Promise.all(
     data.lines.map(async (line) => {
+      if (line.taxes?.length) {
+        const taxes = await Promise.all(line.taxes.map((id) => configuredExpenseTax(id, null, site)));
+        return {
+          gross: line.gross,
+          taxRules: taxes.map((tax) => ({
+            tax: tax._id,
+            account: tax.purchaseAccount,
+            name: tax.name,
+            rate: tax.rate,
+            dppNumerator: tax.dppNumerator,
+            dppDenominator: tax.dppDenominator,
+            impact: tax.impact,
+          })),
+        };
+      }
       const ppnTax = await configuredExpenseTax(line.ppnTax, 'ppn', site);
       const pphTax = await configuredExpenseTax(line.pphTax, 'other', site);
       let ppnRate = 0;
@@ -643,6 +732,7 @@ const verifyExpense = async (expenseId, data, site, actor) => {
         ...line,
         ppnTaxId: idOf(item.tax),
         pphTaxId: idOf(item.expenseWithholdingTax),
+        taxes: (item.taxes || []).map(idOf),
         pphRate: selectedTaxes ? undefined : line.pphRate,
       };
     });
@@ -683,6 +773,7 @@ const verifyExpense = async (expenseId, data, site, actor) => {
         expenseWithholdingTax: line.pphTaxId || null,
         expenseWithholdingAccount: line.expenseWithholdingAccount || null,
         expenseWithholdingAmount: line.withholdingAmount || 0,
+        ...(line.taxDetails ? { taxes: line.taxDetails.map((tax) => tax.tax), taxDetails: line.taxDetails } : {}),
         amount: line.amount,
         unitPrice: line.amount,
         tax: line.ppnTaxId || null,
@@ -712,6 +803,7 @@ const verifyExpense = async (expenseId, data, site, actor) => {
         ownerId: doc._id,
         receiptNumber: doc.vendorInvoiceNumber,
         taxInvoiceNumber: doc.taxInvoiceNumber,
+        expenseIdentity: { vendor: idOf(doc.vendor), transactionDate: doc.transactionDate },
       },
       session
     );
@@ -775,6 +867,7 @@ const assertExpenseAccounts = async (doc, site, session) => {
         ...doc.items.map((item) => idOf(item.account)),
         ...doc.items.map((item) => idOf(item.expenseTaxAccount)),
         ...doc.items.map((item) => idOf(item.expenseWithholdingAccount)),
+        ...doc.items.flatMap((item) => (item.taxDetails || []).map((tax) => idOf(tax.account))),
         idOf(doc.withholdingAccount),
         idOf(doc.payableAccount),
       ].filter(Boolean),
@@ -785,6 +878,7 @@ const assertExpenseAccounts = async (doc, site, session) => {
   const accounts = await query;
   const byId = new Map(accounts.map((account) => [String(account._id), account]));
   const required = [
+    ...doc.items.flatMap((item) => (item.taxDetails || []).map((tax) => idOf(tax.account))),
     ...doc.items.map((item) => idOf(item.account)),
     ...doc.items.filter((item) => item.expensePpn).map((item) => idOf(item.expenseTaxAccount)),
     ...doc.items
@@ -821,6 +915,10 @@ postExpense = async (doc, site, actor, session) => {
   };
   doc.items.forEach((item) => {
     post(item.account, item.amount, true, 'beban');
+    if (item.taxDetails?.length) {
+      item.taxDetails.forEach((tax) => post(tax.account, Math.abs(tax.amount), tax.impact === 'add', tax.name));
+      return;
+    }
     post(item.expenseTaxAccount, item.taxAmount, true, 'PPN masukan');
     if (item.expenseWithholdingTax) {
       post(item.expenseWithholdingAccount, item.expenseWithholdingAmount, false, 'hutang PPh');
@@ -1205,6 +1303,7 @@ const toExpenseViews = async (docs, { site, actor = null, detailed = false } = {
 };
 
 const statusFilter = (status, today) => {
+  if (status === 'draft') return { expenseStage: EXPENSE_STAGE.DRAFT };
   if (status === 'pending_verification') return { expenseStage: EXPENSE_STAGE.PENDING_VERIFICATION };
   if (status === 'pending_approval') return { expenseStage: EXPENSE_STAGE.PENDING_APPROVAL };
   if (status === 'returned') return { expenseStage: EXPENSE_STAGE.RETURNED };
@@ -1402,6 +1501,8 @@ const getExpense = async (expenseId, site, actor = null, options = {}) => {
 };
 
 module.exports = {
+  prepareImportedExpense,
+  saveImportedExpense,
   createExpenseDraft,
   updateExpenseDraft,
   addExpenseAttachments,

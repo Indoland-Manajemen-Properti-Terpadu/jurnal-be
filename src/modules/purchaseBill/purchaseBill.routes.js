@@ -7,6 +7,9 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const { uploadAttachments } = require('../purchase/purchase.common');
 const controller = require('./purchaseBill.controller');
 const validation = require('./purchaseBill.validations');
+const expenseImport = require('./purchaseBill.expenseImport.controller');
+const importValidation = require('../productImport/productImport.validations');
+const { upload } = require('../../utils/multer');
 
 const router = express.Router();
 
@@ -50,6 +53,21 @@ router.get('/sources', ...read, validate(validation.getBillableSources), control
 router.get('/vendor-credits', ...creditRead, validate(validation.getVendorCredits), controller.getVendorCredits);
 
 // Operational costs use the same PurchaseBill, Payment Request and voucher pipeline as vendor invoices.
+router.get('/expenses/import/template', ...expenseRead, expenseImport.template);
+router.post(
+  '/expenses/import',
+  ...expenseCreate,
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.preview),
+  expenseImport.preview
+);
+router.post(
+  '/expenses/commit/import',
+  ...expenseCreate,
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.commit),
+  expenseImport.commit
+);
 router
   .route('/expenses')
   .post(...expenseCreate, validate(validation.createExpenseDraft), controller.createExpenseDraft)

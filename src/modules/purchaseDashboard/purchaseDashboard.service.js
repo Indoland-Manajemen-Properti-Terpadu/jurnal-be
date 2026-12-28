@@ -236,7 +236,12 @@ const getActions = async (site, actor, now = new Date(), targetType, query = { p
       $or: [
         {
           expenseStage: {
-            $in: [EXPENSE_STAGE.RETURNED, EXPENSE_STAGE.PENDING_VERIFICATION, EXPENSE_STAGE.PENDING_APPROVAL],
+            $in: [
+              EXPENSE_STAGE.DRAFT,
+              EXPENSE_STAGE.RETURNED,
+              EXPENSE_STAGE.PENDING_VERIFICATION,
+              EXPENSE_STAGE.PENDING_APPROVAL,
+            ],
           },
         },
         {
@@ -415,6 +420,17 @@ const getActions = async (site, actor, now = new Date(), targetType, query = { p
 
   expenses.forEach((expense) => {
     const subtitle = `${expense.transactionNumber} · ${vendor(expense)}`;
+    if (expense.expenseStage === EXPENSE_STAGE.DRAFT && String(expense.createdBy) === me && can(MENU.EXPENSE, UPDATE)) {
+      add({
+        key: `ed-${expense._id}`,
+        title: 'Lengkapi & ajukan draf biaya',
+        subtitle,
+        cta: 'Lengkapi & ajukan',
+        target: open('expense', expense),
+        since: expense.updatedAt || expense.transactionDate,
+        limit: SLA_DAYS.draft,
+      });
+    }
     if (expense.expenseStage === EXPENSE_STAGE.RETURNED && String(expense.createdBy) === me && can(MENU.EXPENSE, UPDATE)) {
       add({
         key: `er-${expense._id}`,
