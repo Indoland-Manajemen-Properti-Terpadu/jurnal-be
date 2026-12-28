@@ -71,7 +71,7 @@ module.exports.deleteAccount = catchAsync(async (req, res) => {
 
 module.exports.importAccount = catchAsync(async (req, res) => {
   const accounts = await accountService.importAccount(req.file, getSiteId(req), req.user.id);
-  return ApiResponse.success(res, httpStatus.OK, 'Import account preview', accounts);
+  return ApiResponse.success(res, httpStatus.OK, 'Pratinjau impor akun berhasil', accounts);
 });
 
 module.exports.confirmImportAccount = catchAsync(async (req, res) => {
@@ -81,7 +81,7 @@ module.exports.confirmImportAccount = catchAsync(async (req, res) => {
     performedBy: req.user.id,
     performedByName: req.user.name,
   });
-  return ApiResponse.success(res, httpStatus.OK, 'Import account confirmed', {
+  return ApiResponse.success(res, httpStatus.OK, 'Impor akun berhasil disimpan', {
     imported: createAccounts.length,
     importedLines: createAccounts.length,
     failed: 0,

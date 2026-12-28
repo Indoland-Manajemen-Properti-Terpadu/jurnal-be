@@ -43,7 +43,7 @@ const invalidateDependentAccounts = (correctData, wrongData, wrongMessages) => {
     dependents.forEach((item) => {
       correctData.splice(correctData.indexOf(item), 1);
       wrongData.push({ item, errorItem: ['headAccountNumber'] });
-      wrongMessages.push([`Row ${item.rowNumber}, akun induk ${item.headAccountNumber} memiliki kesalahan pada file.`]);
+      wrongMessages.push([`Baris ${item.rowNumber}, akun induk ${item.headAccountNumber} memiliki kesalahan pada file.`]);
       invalid.add(item.accountNumber);
     });
   }
