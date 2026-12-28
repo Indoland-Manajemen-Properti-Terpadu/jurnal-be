@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { reconcileBillTaxes } = require('./purchaseBill.taxResidual');
@@ -1448,11 +1449,7 @@ const getPurchaseBills = async (site, query = {}, options = {}) => {
   if (query.source) scope.source = query.source;
   if (query.purchaseOrder) scope.purchaseOrders = query.purchaseOrder;
   if (query.goodsReceipt) scope.goodsReceipts = query.goodsReceipt;
-  if (query.startDate || query.endDate) {
-    scope.transactionDate = {};
-    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
-  }
+  Object.assign(scope, periodFilter(query));
   const filter = { ...scope };
   if (query.search) {
     const vendors = await Contact.find({
@@ -1513,6 +1510,7 @@ const getPurchaseBills = async (site, query = {}, options = {}) => {
   const links = await linksOf(result.results, site);
   result.results = result.results.map((doc) => ({ ...baseView(doc, now), ...links.get(String(doc._id)) }));
   return {
+    period: resolvePeriod(query),
     ...result,
     precision,
     summary: { ...summary, remainingPayable: roundMoney(summary.remainingPayable, precision) },

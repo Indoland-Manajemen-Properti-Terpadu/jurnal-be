@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const periodQuery = require('../purchase/purchase.period.validation');
 const { objectId } = require('../../validations/custom.validation');
 const { GR_STATUS, GR_DISPLAY_STATUS, GR_STATUS_FILTER_ALIASES, GR_KIND } = require('./goodsReceipt.constant');
 
@@ -54,8 +55,7 @@ module.exports.getGoodsReceipts = {
     billable: Joi.boolean(),
     purchaseOrder: id,
     vendor: id,
-    startDate: Joi.date(),
-    endDate: Joi.date(),
+    ...periodQuery,
     sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber'),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),

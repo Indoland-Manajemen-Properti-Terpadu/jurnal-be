@@ -93,3 +93,5 @@ module.exports.printPurchasePayment = catchAsync(async (req, res) => {
 });
 
 module.exports.exportDocument = exportDocument('vouchers', 'paymentId');
+
+module.exports.exportList = require('../purchase/purchase.list.controller').exportList('vouchers');

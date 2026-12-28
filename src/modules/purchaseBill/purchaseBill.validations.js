@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const periodQuery = require('../purchase/purchase.period.validation');
 const { objectId } = require('../../validations/custom.validation');
 const { AMOUNT_TYPE } = require('../purchase/purchase.calc');
 const { BILL_STATUS, BILL_SOURCE, BILL_DISPLAY_STATUS, CREDIT_SOURCE, ATTACHMENT_KIND } = require('./purchaseBill.constant');
@@ -123,8 +124,7 @@ module.exports.getPurchaseBills = {
     goodsReceipt: id,
     overdue: Joi.boolean(),
     payable: Joi.boolean(),
-    startDate: Joi.date(),
-    endDate: Joi.date(),
+    ...periodQuery,
     bookedThisMonth: Joi.boolean(),
     sortBy: Joi.string().valid('transactionDate', 'dueDate', 'createdAt', 'transactionNumber', 'finalAmount'),
     sortOrder: Joi.string().valid('asc', 'desc'),
@@ -268,8 +268,7 @@ module.exports.getExpenses = {
     category: Joi.string().trim().max(100),
     tag: id,
     department: id,
-    startDate: Joi.date(),
-    endDate: Joi.date(),
+    ...periodQuery,
     sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber', 'total', 'dueDate'),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),
@@ -379,3 +378,5 @@ module.exports.exportExpenseDocument = {
   ...expenseParam,
   query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
+
+module.exports.getRetentionTasks = { query: Joi.object().keys(periodQuery) };

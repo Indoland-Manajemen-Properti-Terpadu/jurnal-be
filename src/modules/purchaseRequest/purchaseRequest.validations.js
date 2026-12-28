@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const periodQuery = require('../purchase/purchase.period.validation');
 const { objectId } = require('../../validations/custom.validation');
 const { PR_STATUS, ITEM_KIND, PROCUREMENT_ROUTE, PROCUREMENT_STATUS } = require('./purchaseRequest.constant');
 
@@ -53,8 +54,7 @@ const getPurchaseRequests = {
     readyForOrder: Joi.boolean(),
     hasPO: Joi.boolean(),
     search: Joi.string().trim().allow(''),
-    startDate: Joi.date(),
-    endDate: Joi.date(),
+    ...periodQuery,
     sortBy: Joi.string(),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),

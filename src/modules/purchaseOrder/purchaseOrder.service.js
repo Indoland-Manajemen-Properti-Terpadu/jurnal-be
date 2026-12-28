@@ -1,6 +1,7 @@
 /* eslint-disable no-param-reassign, no-restricted-syntax, no-await-in-loop */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { PurchaseOrder } = require('./purchaseOrder.model');
@@ -453,11 +454,7 @@ const getPurchaseOrders = async (site, query = {}, options = {}) => {
   if (query.purchaseRequest) scope.purchaseRequest = query.purchaseRequest;
   if (query.isService !== undefined) scope.isService = query.isService;
   if (query.withReceipt !== undefined) scope.withReceipt = query.withReceipt;
-  if (query.startDate || query.endDate) {
-    scope.transactionDate = {};
-    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
-  }
+  Object.assign(scope, periodFilter(query));
   const filter = { ...scope };
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
   if (query.status) filter.status = { $in: [].concat(query.status) };
@@ -481,14 +478,14 @@ const getPurchaseOrders = async (site, query = {}, options = {}) => {
       },
       options.all
     ),
-    summarizePurchaseList(PurchaseOrder, scope, metrics),
+    summarizePurchaseList(PurchaseOrder, filter, metrics),
   ]);
   const [summaries, sourceRefs] = await Promise.all([
     summariesOf(result.results, site, options),
     reorder.sourceRefs(result.results, site),
   ]);
   result.results = result.results.map((doc) => ({ ...baseView(doc, sourceRefs), ...summaries.get(String(doc._id)) }));
-  return { ...result, summary };
+  return { ...result, summary, period: resolvePeriod(query) };
 };
 
 /**

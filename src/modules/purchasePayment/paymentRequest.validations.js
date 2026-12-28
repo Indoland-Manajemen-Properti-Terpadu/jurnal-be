@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const periodQuery = require('../purchase/purchase.period.validation');
 const { objectId } = require('../../validations/custom.validation');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_KIND } = require('./paymentRequest.constant');
 const { VENDOR_OPTION_SOURCE } = require('./paymentRequest.vendorOptions');
@@ -73,8 +74,7 @@ module.exports.getPaymentRequests = {
     vendor: id,
     purchaseOrder: id,
     bill: id,
-    startDate: Joi.date(),
-    endDate: Joi.date(),
+    ...periodQuery,
     sortBy: Joi.string(),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),

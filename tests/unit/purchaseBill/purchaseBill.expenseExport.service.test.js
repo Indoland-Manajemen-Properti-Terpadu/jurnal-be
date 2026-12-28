@@ -70,3 +70,19 @@ test('empty list and inaccessible detail do not generate an attachment', async (
   service.getExpense.mockRejectedValueOnce(new Error('Biaya tidak ditemukan'));
   await expect(exporters.exportExpenseDocument('foreign', 'site-a', null)).rejects.toThrow('Biaya tidak ditemukan');
 });
+
+test('PRO-193 expense export names the selected period, including search across dates', async () => {
+  await exporters.exportExpenseList(
+    'site-a',
+    { period: 'custom', startDate: '2025-01-01', endDate: '2025-12-31', format: 'csv' },
+    null
+  );
+  expect(renderers.toCsv).toHaveBeenCalledWith(
+    expect.objectContaining({ period: '2025-01-01 s.d. 2025-12-31', precision: 3 }),
+    { name: 'Demo' }
+  );
+  await exporters.exportExpenseList('site-a', { period: 'this_month', search: 'OLD-001', format: 'csv' }, null);
+  expect(renderers.toCsv).toHaveBeenLastCalledWith(expect.objectContaining({ period: 'Semua tanggal (pencarian)' }), {
+    name: 'Demo',
+  });
+});

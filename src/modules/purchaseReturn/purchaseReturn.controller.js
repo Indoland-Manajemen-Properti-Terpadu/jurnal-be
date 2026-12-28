@@ -67,3 +67,5 @@ module.exports.refundPurchaseReturn = catchAsync(async (req, res) => {
     await service.toView(doc, req.site.id)
   );
 });
+
+module.exports.exportReturnsList = require('../purchase/purchase.list.controller').exportList('returns');
