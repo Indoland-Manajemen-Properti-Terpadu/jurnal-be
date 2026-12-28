@@ -32,7 +32,14 @@ const referenceChoices = (context) => {
     source: context.accounts
       .filter((item) => isLeaf(item) && item.isBankAndCash)
       .map((item) => ({ item, label: `${item.accountNumber} · ${item.name}` })),
-    tax: context.taxes.filter((item) => item.isActive !== false).map((item) => ({ item, label: item.name })),
+    tax: context.taxes
+      .filter((item) => item.isActive !== false)
+      .map((item) => ({
+        item,
+        label: `${item.name} (${taxTypeForExpense(item) === 'ppn' ? '+' : '−'}${Number(item.rate).toLocaleString('id-ID')}%${
+          item.dppNumerator && item.dppDenominator ? ` × DPP ${item.dppNumerator}/${item.dppDenominator}` : ''
+        })`,
+      })),
     tags: context.tags.map((item) => ({ item, label: item.name })),
   };
 };
@@ -184,6 +191,7 @@ const inspectRows = (sourceRows, context, precision, today = moment.tz('Asia/Jak
     const matches = choices[source].filter(
       ({ label, item }) =>
         keyOf(label) === value ||
+        (source === 'tax' && keyOf(item.name) === value) ||
         (['account', 'source'].includes(source) && keyOf(item.accountNumber) === value) ||
         (source === 'vendor' && keyOf(item.displayName) === value)
     );
