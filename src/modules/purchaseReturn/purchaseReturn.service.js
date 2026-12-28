@@ -1,5 +1,7 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
+const { queryList } = require('../purchase/purchase.listQuery');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
@@ -141,38 +143,39 @@ const createPurchaseReturn = async (data, site, userId) => {
 /**
  * List returns with filters and pagination.
  */
-const getPurchaseReturns = async (site, query = {}) => {
+const getPurchaseReturns = async (site, query = {}, options = {}) => {
   const filter = { site };
   if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.settlement) filter.settlement = query.settlement;
   if (query.vendor) filter.vendor = query.vendor;
   if (query.bill) filter.bill = query.bill;
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
-  }
+  Object.assign(filter, periodFilter(query));
   if (query.withCredit) {
     filter.status = RETURN_STATUS.POSTED;
     filter.creditRemaining = { $gt: 0 };
   }
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await PurchaseReturn.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
-  });
+  const result = await queryList(
+    PurchaseReturn,
+    filter,
+    {
+      sortBy,
+      page: query.page,
+      limit: query.limit,
+      // vendor, department, products and units as objects, like the detail
+      autopopulate: true,
+    },
+    options.all
+  );
   const bills = await refsOf(
     'PurchaseBill',
     result.results.map((r) => r.bill),
     site
   );
   result.results = result.results.map((doc) => ({ ...baseView(doc), billRef: pick(bills, doc.bill) }));
-  return result;
+  return { ...result, period: resolvePeriod(query) };
 };
 
 /** Update a draft return; its amounts are worked out again. */

@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const { periodFilter } = require('../purchase/purchase.period');
 const catchAsync = require('../../utils/catchAsync');
 const { exportDocument } = require('../purchase/purchase.document.controller');
 const { exportList } = require('../purchase/purchase.list.controller');
@@ -165,7 +166,7 @@ module.exports.getRetentionPayables = catchAsync(async (req, res) => {
 });
 
 module.exports.getRetentionTasks = catchAsync(async (req, res) => {
-  const result = await release.getRetentionTasks(req.site.id);
+  const result = await release.getRetentionTasks(req.site.id, { dateFilter: periodFilter(req.query) });
   return ApiResponse.success(res, httpStatus.OK, 'Tugas retensi berhasil diambil', result);
 });
 

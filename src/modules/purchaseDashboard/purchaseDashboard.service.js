@@ -1,4 +1,7 @@
+const moment = require('moment-timezone');
 const mongoose = require('mongoose');
+const { roundMoney } = require('../../utils/money');
+const { resolvePeriod, periodFilter, inPeriod } = require('../purchase/purchase.period');
 const agingReportService = require('../agingReport/agingReport.service');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD, ACCESS_ROLE_DEFAULT } = require('../../constant/roles');
@@ -91,14 +94,15 @@ const progressOf = (doc) => {
  * @param {Date} [now]
  * @param {string} [targetType] - Restrict results to one `target.type`.
  */
-const getActions = async (site, actor, now = new Date(), targetType) => {
+const getActions = async (site, actor, now = new Date(), targetType, query = { period: 'all' }) => {
+  const period = resolvePeriod(query, now);
   const can = (menu, method) => menuAccess.can(actor, menu, method);
   const segregation = await common.getSegregationOfDuties(site, { createIfMissing: false });
   const decides = (doc) => canDecide(doc, actor, { segregation });
   const me = String(actor.id || actor._id);
   const items = [];
   const add = (item) => items.push(item);
-  const open = (type, doc) => ({ type, id: String(doc._id) });
+  const open = (type, doc) => ({ type, id: String(doc._id), transactionDate: doc.transactionDate });
 
   // requests
   const requests = await lean(
@@ -516,20 +520,29 @@ const getActions = async (site, actor, now = new Date(), targetType) => {
     }
   });
 
-  return buildActionSummary(items, now, targetType);
+  const matching = items.filter((item) => inPeriod(item.target.transactionDate, period));
+  const outside = items.filter((item) => !inPeriod(item.target.transactionDate, period));
+  return {
+    ...buildActionSummary(matching, now, targetType),
+    period,
+    outsidePeriod: buildActionSummary(outside, now, targetType),
+  };
 };
 
 /**
  * The purchase summary: documents open at each stage of the flow, procurement routes, what is ready to pay and,
  * for users who may read the purchase report, the payables with aging.
  */
-const getSummary = async (site, actor, now = new Date()) => {
+const getSummary = async (site, actor, now = new Date(), query = {}) => {
+  const period = resolvePeriod(query, now);
+  const dateFilter = periodFilter(query, now);
   const canReadReport = menuAccess.can(actor, MENU.PURCHASE_REPORT, READ);
-  const [precision, requests, orders, unbilled, bills, payRequests, actions] = await Promise.all([
+  const [precision, requests, orders, unbilled, allBills, allPayRequests, actions] = await Promise.all([
     settingService.getDecimalPrecision(site),
     lean(
       PurchaseRequest.find({
         site,
+        ...dateFilter,
         status: {
           $in: [PR_STATUS.DRAFT, PR_STATUS.SUBMITTED, PR_STATUS.VERIFIED, PR_STATUS.RETURNED, PR_STATUS.IN_PROCUREMENT],
         },
@@ -539,6 +552,7 @@ const getSummary = async (site, actor, now = new Date()) => {
     lean(
       PurchaseOrder.find({
         site,
+        ...dateFilter,
         status: {
           $in: [
             PO_STATUS.WAITING_ADVANCE,
@@ -550,16 +564,18 @@ const getSummary = async (site, actor, now = new Date()) => {
         },
       }).select('status withReceipt items')
     ),
-    getUnbilledReceiptSummary(site),
+    getUnbilledReceiptSummary(site, dateFilter),
     getOpenPayableBills(site),
     lean(
       PurchasePaymentRequest.find({ site, status: { $in: PAYMENT_REQUEST_OPEN_STATUSES } }).select(
-        'status kind amount items.bill'
+        'status kind amount items.bill transactionDate'
       )
     ),
-    getActions(site, actor, now),
+    getActions(site, actor, now, undefined, query),
   ]);
 
+  const bills = allBills.filter((bill) => inPeriod(bill.transactionDate, period));
+  const payRequests = allPayRequests.filter((request) => inPeriod(request.transactionDate, period));
   const awaitingReceipt = (order) =>
     order.withReceipt !== false &&
     [PO_STATUS.WAITING_ADVANCE, ...PO_RECEIVABLE_STATUSES].includes(order.status) &&
@@ -573,7 +589,7 @@ const getSummary = async (site, actor, now = new Date()) => {
       )
   );
   const requestedBills = new Set(
-    payRequests
+    allPayRequests
       .filter((request) => request.kind === PAYMENT_REQUEST_KIND.SETTLEMENT)
       .flatMap((request) => (request.items || []).map((item) => String(item.bill)))
   );
@@ -582,6 +598,8 @@ const getSummary = async (site, actor, now = new Date()) => {
   const single = requests.filter((r) => r.procurement?.route === PROCUREMENT_ROUTE.SINGLE).length;
   const summary = {
     precision,
+    period,
+    outsidePeriod: { actions: actions.outsidePeriod },
     flow: [
       { key: 'request', label: 'Permintaan', count: requests.length },
       { key: 'order', label: 'Menunggu barang/jasa', count: ordersToReceive.length },
@@ -623,10 +641,20 @@ const getSummary = async (site, actor, now = new Date()) => {
 
   if (canReadReport) {
     const periods = purchaseMonthPeriods(now);
+    if (period.startDate || period.endDate) {
+      const bounds = dateFilter.transactionDate;
+      const startDate = bounds.$gte || new Date(0);
+      const endDate = bounds.$lte || moment(now).tz('Asia/Jakarta').endOf('year').toDate();
+      const previousEnd = moment(startDate).subtract(1, 'millisecond');
+      const previousStart = moment(startDate).subtract(moment(endDate).diff(startDate, 'days') + 1, 'days');
+      periods.current = { startDate, endDate };
+      periods.previousMonth = { startDate: previousStart.toDate(), endDate: previousEnd.toDate() };
+      periods.previousComparable = periods.previousMonth;
+    }
     const [names, held, { advances, returns }, monthlyBills] = await Promise.all([
-      vendorNames(site, bills),
-      getRetentionPayables(site, { today: now }),
-      getOutstandingVendorCredits(site),
+      vendorNames(site, allBills),
+      getRetentionPayables(site, { today: now, dateFilter, precision }),
+      getOutstandingVendorCredits(site, undefined, dateFilter),
       lean(
         PurchaseBill.find({
           site,
@@ -638,20 +666,54 @@ const getSummary = async (site, actor, now = new Date()) => {
     ]);
     const agingReport = await agingReportService.getSnapshot(site, 'payable', { precision });
     agingReport.rawInvoices.forEach((invoice) => names.set(invoice.party.id, invoice.party.name));
+    // The dated aging snapshot intentionally excludes future invoices. Operational period cards include them.
+    const todayEnd = moment(now).tz('Asia/Jakarta').endOf('day').toDate();
+    const payableInvoices = [
+      ...agingReport.rawInvoices,
+      ...allBills
+        .filter((bill) => bill.transactionDate > todayEnd)
+        .map((bill) => ({
+          transactionDate: bill.transactionDate,
+          dueDate: bill.dueDate,
+          remainingAmount: bill.remainingAmount,
+          party: { id: String(bill.vendor) },
+          agingBucket: 'current',
+        })),
+    ];
     summary.payables = payablesSummary(
-      agingReport.rawInvoices.map((invoice) => ({
-        vendor: invoice.party.id,
-        remainingAmount: invoice.remainingAmount,
-        dueDate: invoice.dueDate,
-      })),
+      payableInvoices
+        .filter((invoice) => inPeriod(invoice.transactionDate, period))
+        .map((invoice) => ({
+          vendor: invoice.party.id,
+          remainingAmount: invoice.remainingAmount,
+          dueDate: invoice.dueDate,
+        })),
       now,
       precision,
       names,
       true
     );
-    summary.payables.aging = agingReport.buckets.map(({ key, label }) => ({ key, label, amount: agingReport.totals[key] }));
+    summary.payables.aging = agingReport.buckets.map(({ key, label }) => ({
+      key,
+      label,
+      amount: roundMoney(
+        sum(
+          payableInvoices.filter((invoice) => inPeriod(invoice.transactionDate, period) && invoice.agingBucket === key),
+          (invoice) => invoice.remainingAmount
+        ),
+        precision
+      ),
+    }));
+    const outsideBills = payableInvoices.filter((invoice) => !inPeriod(invoice.transactionDate, period));
+    summary.outsidePeriod.payables = {
+      count: outsideBills.length,
+      amount: roundMoney(
+        sum(outsideBills, (invoice) => invoice.remainingAmount),
+        precision
+      ),
+    };
     summary.payables.agingAsOf = agingReport.asOf;
-    summary.payables.agingTotal = agingReport.summary.total;
+    summary.payables.agingTotal = summary.payables.total;
     summary.payables.futureInvoices = agingReport.futureInvoices;
     summary.purchaseMonth = purchaseMonthSummary(monthlyBills, periods, precision);
     const creditOf = (rows) => ({

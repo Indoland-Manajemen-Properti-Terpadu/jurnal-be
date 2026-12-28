@@ -93,7 +93,7 @@ router.post(
 
 // retention (retensi): held payable, reminders and the release document; declared before `/:billId`
 router.get('/retention', ...report, validate(validation.getRetention), controller.getRetentionPayables);
-router.get('/retention/tasks', ...retentionTasks, controller.getRetentionTasks);
+router.get('/retention/tasks', ...retentionTasks, validate(validation.getRetentionTasks), controller.getRetentionTasks);
 router.post(
   '/retention-releases/preview',
   ...releaseCreate,

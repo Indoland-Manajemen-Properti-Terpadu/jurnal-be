@@ -8,6 +8,9 @@ jest.mock('../../../src/modules/purchaseOrder/purchaseOrder.service', () => ({ g
 jest.mock('../../../src/modules/goodsReceipt/goodsReceipt.service', () => ({ getGoodsReceipts: jest.fn() }));
 jest.mock('../../../src/modules/purchaseBill/purchaseBill.service', () => ({ getPurchaseBills: jest.fn() }));
 jest.mock('../../../src/modules/purchasePayment/paymentRequest.service', () => ({ getPaymentRequests: jest.fn() }));
+jest.mock('../../../src/modules/purchaseReturn/purchaseReturn.service', () => ({ getPurchaseReturns: jest.fn() }));
+jest.mock('../../../src/modules/purchaseBill/purchaseBill.expense.service', () => ({ getExpenses: jest.fn() }));
+jest.mock('../../../src/modules/purchasePayment/purchasePayment.service', () => ({ getPurchasePayments: jest.fn() }));
 jest.mock('../../../src/modules/purchasePayment/purchasePayment.model', () => ({ PurchasePayment: { find: jest.fn() } }));
 jest.mock('../../../src/modules/purchase/purchase.list.export', () => ({
   toXlsx: jest.fn(async () => Buffer.from('xlsx')),
@@ -86,6 +89,41 @@ test('empty filtered list refuses export before rendering or loading company', a
   await expect(exportPurchaseList('requests', 'site-a', {}, actor)).rejects.toMatchObject({ statusCode: 400 });
   expect(builders.toXlsx).not.toHaveBeenCalled();
 });
+
+test.each(['returns', 'vouchers'])(
+  '%s exports use the same filters and selected period with site precision',
+  async (kind) => {
+    const exportReaders = {
+      returns: require('../../../src/modules/purchaseReturn/purchaseReturn.service').getPurchaseReturns,
+      vouchers: require('../../../src/modules/purchasePayment/purchasePayment.service').getPurchasePayments,
+      expenses: require('../../../src/modules/purchaseBill/purchaseBill.expense.service').getExpenses,
+    };
+    const reader = exportReaders[kind];
+    const documents = [
+      {
+        transactionNumber: 'DOC-1',
+        transactionDate: '2025-06-12',
+        finalAmount: 1.2345,
+        total: 1.2345,
+        remainingAmount: 1.2345,
+      },
+    ];
+    reader.mockResolvedValue(kind === 'expenses' ? { items: documents } : { results: documents });
+    await exportPurchaseList(
+      kind,
+      'site-a',
+      { period: 'custom', startDate: '2025-01-01', endDate: '2025-12-31', format: 'csv', page: 5, limit: 1 },
+      actor
+    );
+    expect(reader.mock.calls[0][0]).toBe('site-a');
+    expect(reader.mock.calls[0][1]).toEqual({ period: 'custom', startDate: '2025-01-01', endDate: '2025-12-31' });
+    expect(reader.mock.calls[0].slice(-1)[0]).toEqual({ all: true, precision: 3 });
+    expect(builders.toCsv).toHaveBeenCalledWith(
+      expect.objectContaining({ period: '2025-01-01 s.d. 2025-12-31', precision: 3 }),
+      { name: 'Demo' }
+    );
+  }
+);
 
 test('warehouse parent read plus receipt CRUD do not grant prices', () => {
   expect(

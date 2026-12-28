@@ -1,6 +1,8 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
+const { queryList } = require('../purchase/purchase.listQuery');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { round } = require('../../utils/math');
@@ -402,30 +404,31 @@ const createPurchasePaymentsByVendor = async (data, site, userId) => {
   }
 };
 
-const getPurchasePayments = async (site, query = {}, actor) => {
+const getPurchasePayments = async (site, query = {}, actor, options = {}) => {
   const filter = { site };
   if (query.status) filter.status = { $in: [].concat(query.status) };
   if (query.vendor) filter.vendor = query.vendor;
   if (query.bill) filter['items.bill'] = query.bill;
   if (query.paymentRequest) filter.paymentRequests = query.paymentRequest;
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
-  }
+  Object.assign(filter, periodFilter(query));
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
-  const result = await PurchasePayment.paginate(filter, {
-    sortBy,
-    page: query.page,
-    limit: query.limit,
-    // vendor, department, products and units as objects, like the detail
-    autopopulate: true,
-  });
+  const result = await queryList(
+    PurchasePayment,
+    filter,
+    {
+      sortBy,
+      page: query.page,
+      limit: query.limit,
+      // vendor, department, products and units as objects, like the detail
+      autopopulate: true,
+    },
+    options.all
+  );
   const lines = await linesOf(result.results, site);
   result.results = result.results.map((doc) => ({ ...baseView(doc, actor), ...lines.get(String(doc._id)) }));
-  return result;
+  return { ...result, period: resolvePeriod(query) };
 };
 
 /** Change the payment details of a voucher that is not paid yet. */
