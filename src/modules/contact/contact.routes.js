@@ -39,7 +39,9 @@ router
       importController.commit
     ).create
   );
-router.route('/export').get(accessMiddleware(contactController.exportContacts).read);
+router
+  .route('/export')
+  .get(accessMiddleware(validate(contactValidation.exportContacts), contactController.exportContacts).read);
 router.route('/sync').post(accessMiddleware(validate(contactValidation.syncContact), contactController.syncContact).create);
 
 router

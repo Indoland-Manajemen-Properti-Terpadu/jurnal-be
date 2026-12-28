@@ -15,7 +15,7 @@ const SPECIAL_RULES = {
   sku: 'Opsional, unik pada site dan file tanpa membedakan huruf. Kosong dibuat otomatis.',
   code: 'Opsional, unik, maksimal 20 huruf/angka/tanda hubung. Kosong dibuat otomatis (GDG-###).',
   displayName: 'Wajib. Kombinasi nama tampilan dan email harus unik, tanpa membedakan huruf besar/kecil.',
-  email: 'Wajib satu alamat email yang valid. Kombinasi nama tampilan dan email harus unik.',
+  email: 'Wajib alamat email yang valid; pisahkan beberapa email dengan koma. Kombinasi nama tampilan dan email harus unik.',
   contactType: 'Wajib. Pilih tipe pada Referensi Tipe. Boleh lebih dari satu, pisahkan dengan koma.',
   contactGroups: 'Opsional, maksimal 3 grup yang sudah terdaftar. Pisahkan dengan koma; lihat Referensi Grup.',
   isSold: 'Ya/Tidak, kosong = Tidak. Minimal salah satu Dijual atau Dibeli harus Ya.',

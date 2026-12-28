@@ -112,7 +112,7 @@ module.exports.importContacts = catchAsync(async (req, res) => {
 
 module.exports.exportContacts = catchAsync(async (req, res) => {
   const siteId = req.site.id;
-  const buffer = await contactService.exportContacts(siteId);
+  const buffer = await contactService.exportContacts(siteId, req.query);
   res.setHeader('Content-Disposition', 'attachment; filename="contacts-export.xlsx"');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   return res.send(buffer);
