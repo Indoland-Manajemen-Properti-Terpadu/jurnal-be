@@ -13,81 +13,95 @@ const addressDetail = Joi.object().keys({
   province: Joi.string().allow('', null),
 });
 
-const contactBody = Joi.object().keys({
-  external_id: Joi.string().allow('', null),
-  displayName: Joi.string().required(),
-  contactType: Joi.array()
-    .items(Joi.string().valid('Pelanggan', 'Supplier', 'Karyawan', 'Unit', 'Lainnya'))
-    .min(1)
-    .required(),
-  contactGroups: Joi.array().items(Joi.string().custom(objectId)).max(3),
-  fullName: Joi.object()
-    .keys({
-      prefix: Joi.string().trim().allow('', null),
-      firstName: Joi.string().allow('', null),
-      middleName: Joi.string().allow('', null),
-      lastName: Joi.string().allow('', null),
-    })
-    .allow(null),
-  identity: Joi.object()
-    .keys({
-      type: Joi.string().allow('', null),
-      number: Joi.string().allow('', null),
-    })
-    .allow(null),
-  emails: Joi.array().items(Joi.string().email()).min(1).required(),
-  companyName: Joi.string().allow('', null),
-  phones: Joi.object()
-    .keys({
-      mobile: Joi.string().allow('', null),
-      telephone: Joi.string().allow('', null),
-      fax: Joi.string().allow('', null),
-    })
-    .allow(null),
-  npwp: Joi.string().allow('', null),
-  addresses: Joi.alternatives().try(
-    Joi.string().allow('', null),
-    Joi.object().keys({
-      billing: Joi.object()
-        .keys({
-          general: Joi.string().allow('', null),
-          detail: addressDetail,
-        })
-        .allow(null),
-      shipping: Joi.object()
-        .keys({
-          isSameAsBilling: Joi.boolean(),
-          general: Joi.string().allow('', null),
-          detail: addressDetail,
-        })
-        .allow(null),
-    })
-  ),
-  otherInfo: Joi.string().allow('', null),
-  bankAccounts: Joi.array()
-    .items(
-      Joi.object().keys({
-        bankName: Joi.string().allow('', null),
-        branch: Joi.string().allow('', null),
-        accountHolder: Joi.string().allow('', null),
-        accountNumber: Joi.string().allow('', null),
+const contactBody = Joi.object()
+  .keys({
+    external_id: Joi.string().allow('', null),
+    displayName: Joi.string().required().label('Nama tampilan'),
+    contactType: Joi.array()
+      .items(Joi.string().valid('Pelanggan', 'Supplier', 'Karyawan', 'Unit', 'Lainnya').label('Tipe kontak'))
+      .min(1)
+      .required()
+      .label('Tipe kontak'),
+    contactGroups: Joi.array().items(Joi.string().custom(objectId)).max(3).label('Grup kontak'),
+    fullName: Joi.object()
+      .keys({
+        prefix: Joi.string().trim().allow('', null),
+        firstName: Joi.string().allow('', null),
+        middleName: Joi.string().allow('', null),
+        lastName: Joi.string().allow('', null),
       })
-    )
-    .custom((accounts, helpers) => {
-      try {
-        return normalizeBankAccounts(accounts);
-      } catch (error) {
-        return helpers.message(error.message);
-      }
-    }),
-  mappingAccount: Joi.object()
-    .keys({
-      arAccount: Joi.string().custom(objectId).allow('', null),
-      apAccount: Joi.string().custom(objectId).allow('', null),
-      defaultPaymentTerm: Joi.number().default(30),
-    })
-    .allow(null),
-});
+      .allow(null),
+    identity: Joi.object()
+      .keys({
+        type: Joi.string().allow('', null),
+        number: Joi.string().allow('', null),
+      })
+      .allow(null),
+    emails: Joi.array().items(Joi.string().email().label('Email')).min(1).required().label('Email'),
+    companyName: Joi.string().allow('', null),
+    phones: Joi.object()
+      .keys({
+        mobile: Joi.string().allow('', null),
+        telephone: Joi.string().allow('', null),
+        fax: Joi.string().allow('', null),
+      })
+      .allow(null),
+    npwp: Joi.string().allow('', null),
+    addresses: Joi.alternatives().try(
+      Joi.string().allow('', null),
+      Joi.object().keys({
+        billing: Joi.object()
+          .keys({
+            general: Joi.string().allow('', null),
+            detail: addressDetail,
+          })
+          .allow(null),
+        shipping: Joi.object()
+          .keys({
+            isSameAsBilling: Joi.boolean(),
+            general: Joi.string().allow('', null),
+            detail: addressDetail,
+          })
+          .allow(null),
+      })
+    ),
+    otherInfo: Joi.string().allow('', null),
+    bankAccounts: Joi.array()
+      .items(
+        Joi.object().keys({
+          bankName: Joi.string().allow('', null),
+          branch: Joi.string().allow('', null),
+          accountHolder: Joi.string().allow('', null),
+          accountNumber: Joi.string().allow('', null),
+        })
+      )
+      .custom((accounts, helpers) => {
+        try {
+          return normalizeBankAccounts(accounts);
+        } catch (error) {
+          return helpers.message(error.message);
+        }
+      }),
+    mappingAccount: Joi.object()
+      .keys({
+        arAccount: Joi.string().custom(objectId).allow('', null),
+        apAccount: Joi.string().custom(objectId).allow('', null),
+        defaultPaymentTerm: Joi.number().default(30),
+      })
+      .allow(null),
+  })
+  .messages({
+    'any.required': '{{#label}} wajib diisi.',
+    'any.only': '{{#label}} harus salah satu dari {{#valids}}.',
+    'string.base': '{{#label}} harus berupa teks.',
+    'string.empty': '{{#label}} wajib diisi.',
+    'string.email': 'Alamat email tidak valid.',
+    'array.base': '{{#label}} harus berupa daftar.',
+    'array.min': '{{#label}} wajib diisi minimal {{#limit}} pilihan.',
+    'array.max': '{{#label}} maksimal {{#limit}} pilihan.',
+    'number.base': '{{#label}} harus berupa angka.',
+    'object.unknown': '{{#label}} tidak dikenali.',
+  });
 
 module.exports.createContact = {
   body: contactBody,
@@ -135,6 +149,10 @@ module.exports.getSimpleContacts = {
     limit: Joi.number().integer().min(1).max(100).default(10),
     search: Joi.string().trim().allow(''),
   }),
+};
+
+module.exports.exportContacts = {
+  query: module.exports.getContacts.query,
 };
 
 module.exports.getContactDetail = {

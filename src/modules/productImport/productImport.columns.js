@@ -22,19 +22,30 @@ const address = (prefix, title, group) => {
   const suffix = prefix === 'billing' ? '' : ' Pengiriman';
   const base = `addresses.${prefix}`;
   return [
-    text(`${prefix}Address`, `Alamat ${title}`, group, { path: `${base}.general` }),
-    text(`${prefix}Province`, `Provinsi${suffix}`, group, { path: `${base}.detail.province`, source: 'provinces' }),
-    reference(
-      `${prefix}City`,
-      `Kota / Kabupaten${suffix}`,
-      group,
-      `${base}.detail.city`,
-      'cities',
-      'Referensi Wilayah',
-      'Kota / Kabupaten',
-      [{ label: 'Provinsi', key: 'province' }]
-    ),
-    text(`${prefix}Zip`, `Kode Pos${suffix}`, group, { path: `${base}.detail.zipCode`, digits: 5 }),
+    text(`${prefix}Address`, `Alamat ${title}`, group, { path: `${base}.general`, aliases: [`${prefix} Address`] }),
+    text(`${prefix}Province`, `Provinsi${suffix}`, group, {
+      path: `${base}.detail.province`,
+      source: 'provinces',
+      aliases: [`${prefix} Province`],
+    }),
+    {
+      ...reference(
+        `${prefix}City`,
+        `Kota / Kabupaten${suffix}`,
+        group,
+        `${base}.detail.city`,
+        'cities',
+        'Referensi Wilayah',
+        'Kota / Kabupaten',
+        [{ label: 'Provinsi', key: 'province' }]
+      ),
+      aliases: [`${prefix} City`],
+    },
+    text(`${prefix}Zip`, `Kode Pos${suffix}`, group, {
+      path: `${base}.detail.zipCode`,
+      digits: 5,
+      aliases: [`${prefix} Zip Code`],
+    }),
   ];
 };
 
@@ -237,7 +248,10 @@ const DEFINITIONS = {
       text('lastName', 'Nama Belakang', 'KONTAK PERSON / PIC', { path: 'fullName.lastName', aliases: ['Last Name'] }),
       ...address('billing', 'Penagihan', 'ALAMAT PENAGIHAN'),
       ...address('shipping', 'Pengiriman', 'ALAMAT PENGIRIMAN'),
-      reference('bankName', 'Nama Bank', 'REKENING BANK', 'bankAccounts.0.bankName', 'banks', 'Referensi Bank'),
+      {
+        ...reference('bankName', 'Nama Bank', 'REKENING BANK', 'bankAccounts.0.bankName', 'banks', 'Referensi Bank'),
+        aliases: ['Bank Name'],
+      },
       text('bankNumber', 'Nomor Rekening', 'REKENING BANK', {
         path: 'bankAccounts.0.accountNumber',
         digits: Infinity,
@@ -248,8 +262,14 @@ const DEFINITIONS = {
         aliases: ['Bank Account Holder'],
       }),
       text('bankBranch', 'Kantor Cabang', 'REKENING BANK', { path: 'bankAccounts.0.branch', aliases: ['Bank Branch'] }),
-      account('arAccount', 'Akun Piutang', 'PEMETAAN AKUN & TERMIN', 'mappingAccount.arAccount', 'receivable'),
-      account('apAccount', 'Akun Hutang', 'PEMETAAN AKUN & TERMIN', 'mappingAccount.apAccount', 'payable'),
+      {
+        ...account('arAccount', 'Akun Piutang', 'PEMETAAN AKUN & TERMIN', 'mappingAccount.arAccount', 'receivable'),
+        aliases: ['AR Account Code'],
+      },
+      {
+        ...account('apAccount', 'Akun Hutang', 'PEMETAAN AKUN & TERMIN', 'mappingAccount.apAccount', 'payable'),
+        aliases: ['AP Account Code'],
+      },
       text('termDays', 'Termin', 'PEMETAAN AKUN & TERMIN', {
         path: 'mappingAccount.defaultPaymentTerm',
         type: 'number',
@@ -257,6 +277,24 @@ const DEFINITIONS = {
         max: 365,
         defaultValue: 30,
         hint: 'hari',
+        aliases: ['Default Payment Term'],
+      }),
+    ],
+    legacyColumns: [
+      text('fax', 'Faks', 'INFORMASI UTAMA', { path: 'phones.fax', aliases: ['Fax'] }),
+      {
+        ...flag(
+          'shippingSameAsBilling',
+          'Pengiriman Sama Dengan Penagihan',
+          'ALAMAT PENGIRIMAN',
+          'addresses.shipping.isSameAsBilling'
+        ),
+        aliases: ['Shipping Same As Billing'],
+      },
+      text('external_id', 'Kode Eksternal', 'INFORMASI UTAMA'),
+      text('importError', 'Pembatasan Impor', 'INFORMASI IMPOR', {
+        ignorePayload: true,
+        rule: 'Jika terisi, baris ditolak agar data yang belum didukung template tidak hilang. Gunakan form kontak.',
       }),
     ],
   },

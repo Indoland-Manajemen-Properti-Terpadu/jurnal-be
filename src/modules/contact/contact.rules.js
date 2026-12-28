@@ -167,6 +167,29 @@ const findDuplicateDisplayNames = (rows) => {
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Shared list/export conditions; pagination is deliberately handled by the list only. */
+const buildContactFilter = (site, { search = '', contactType = '', archived = false } = {}) => {
+  const filter = { site, deleted: archived === true ? { $in: [true, false] } : false };
+  if (search.trim()) {
+    const pattern = new RegExp(escapeRegex(search.trim()), 'i');
+    filter.$or = [
+      'displayName',
+      'companyName',
+      'contactNumber',
+      'fullName.firstName',
+      'fullName.lastName',
+      'emails',
+      'phones.mobile',
+    ].map((field) => ({ [field]: pattern }));
+  }
+  const types = contactType
+    .split(',')
+    .map((type) => type.trim())
+    .filter(Boolean);
+  if (types.length) filter.contactType = { $in: types };
+  return filter;
+};
+
 /** Mongo condition matching a display name exactly, ignoring case and surrounding spaces. */
 const displayNameMatcher = (name) => new RegExp(`^\\s*${escapeRegex(String(name).trim())}\\s*$`, 'i');
 
@@ -183,5 +206,6 @@ module.exports = {
   resolvePaymentTermDays,
   findDuplicateDisplayNames,
   escapeRegex,
+  buildContactFilter,
   displayNameMatcher,
 };
