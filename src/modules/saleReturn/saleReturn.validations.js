@@ -50,6 +50,7 @@ module.exports.getSaleReturns = {
     sale: Joi.string().custom(objectId),
     startDate: Joi.date(),
     endDate: Joi.date(),
+    period: Joi.string().valid('all'),
     sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),

@@ -50,7 +50,7 @@ module.exports.getPaymentLedger = catchAsync(async (req, res) => {
 });
 
 module.exports.getSalePaymentSummary = catchAsync(async (req, res) => {
-  const summary = await salePaymentService.getSalePaymentSummary(req.site.id);
+  const summary = await salePaymentService.getSalePaymentSummary(req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payment summary success', summary);
 });
 

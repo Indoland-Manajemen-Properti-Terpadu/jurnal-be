@@ -175,7 +175,7 @@ const tabFilter = (tab) => {
  * @param {Array<{status: string, finalAmount: number, creditRemaining?: number, transactionDate: Date}>} rows
  * @param {Date} [now]
  */
-const summarize = (rows, now = new Date()) => {
+const summarize = (rows, now = new Date(), selectedRange = false) => {
   const { start, end } = jakartaMonthRange(now);
   const thisMonth = { amount: 0, count: 0 };
   const credit = { amount: 0, count: 0 };
@@ -201,7 +201,7 @@ const summarize = (rows, now = new Date()) => {
       } else {
         counts.completed += 1;
       }
-      if (row.transactionDate >= start && row.transactionDate <= end) {
+      if (selectedRange || (row.transactionDate >= start && row.transactionDate <= end)) {
         thisMonth.amount += row.finalAmount;
         thisMonth.count += 1;
       }

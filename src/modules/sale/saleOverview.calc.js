@@ -15,7 +15,18 @@ const money = (value, precision) => roundMoney(value, precision);
 const idOf = (doc) => String(doc._id || doc.id);
 
 /** Build the sales overview from raw site-scoped documents. Totals are rounded only after summing. */
-const buildSaleOverview = ({ sales, payments, returns, quotes, orders, customerNames = {}, asOf, precision }) => {
+const buildSaleOverview = ({
+  sales,
+  payments,
+  returns,
+  quotes,
+  orders,
+  comparisonSales,
+  selectedPeriod = false,
+  customerNames = {},
+  asOf,
+  precision,
+}) => {
   const now = date(asOf);
   const today = startOfDay(now);
   const tomorrow = endOfDay(now);
@@ -73,15 +84,16 @@ const buildSaleOverview = ({ sales, payments, returns, quotes, orders, customerN
   const netSale = (sale) => (Number(sale.subtotal) || 0) - (Number(sale.discountAmount) || 0);
   const inRange = (value, from, to) => date(value) >= from && date(value) < to;
   const monthAmount = issued
-    .filter((s) => inRange(s.transactionDate, monthStart, tomorrow))
+    .filter((s) => selectedPeriod || inRange(s.transactionDate, monthStart, tomorrow))
     .reduce((sum, s) => sum + netSale(s), 0);
-  const previousComparable = issued
+  const comparison = comparisonSales || issued;
+  const previousComparable = comparison
     .filter((s) => inRange(s.transactionDate, previousStart, previousCutoff < previousEnd ? previousCutoff : previousEnd))
     .reduce((sum, s) => sum + netSale(s), 0);
-  const previousFull = issued
+  const previousFull = comparison
     .filter((s) => inRange(s.transactionDate, previousStart, previousEnd))
     .reduce((sum, s) => sum + netSale(s), 0);
-  const cashThisMonth = payments.filter((p) => inRange(p.paymentDate, monthStart, tomorrow));
+  const cashThisMonth = selectedPeriod ? payments : payments.filter((p) => inRange(p.paymentDate, monthStart, tomorrow));
 
   const expired = (q) => q.status === QUOTE_STATUS.SENT && date(q.validUntil) < today;
   const accepted = quotes.filter((q) => q.status === QUOTE_STATUS.ACCEPTED).length;
@@ -171,7 +183,7 @@ const buildSaleOverview = ({ sales, payments, returns, quotes, orders, customerN
       current: money(monthAmount, precision),
       previousComparable: money(previousComparable, precision),
       previousFull: money(previousFull, precision),
-      invoiceCount: issued.filter((s) => inRange(s.transactionDate, monthStart, tomorrow)).length,
+      invoiceCount: issued.filter((s) => selectedPeriod || inRange(s.transactionDate, monthStart, tomorrow)).length,
     },
     quotes: {
       accepted,
