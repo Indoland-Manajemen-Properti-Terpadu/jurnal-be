@@ -70,6 +70,7 @@ const saleQuoteSchema = mongoose.Schema(
 
 saleQuoteSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 saleQuoteSchema.index({ site: 1, status: 1, transactionDate: -1 });
+saleQuoteSchema.index({ site: 1, transactionDate: -1 });
 saleQuoteSchema.index({ site: 1, customer: 1 });
 
 saleQuoteSchema.plugin(toJSON);

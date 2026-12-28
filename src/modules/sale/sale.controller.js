@@ -250,7 +250,7 @@ module.exports.getReceivableSummary = catchAsync(async (req, res) => {
 });
 
 module.exports.getSaleOverview = catchAsync(async (req, res) => {
-  const overview = await saleOverview.getSaleOverview(req.site.id);
+  const overview = await saleOverview.getSaleOverview(req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Ringkasan penjualan berhasil diambil', overview);
 });
 

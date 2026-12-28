@@ -1211,7 +1211,7 @@ const getSalePayments = async (
     filter.$or = searchConditions;
   }
 
-  if (startDate || endDate) {
+  if (!search && (startDate || endDate)) {
     filter.paymentDate = {};
     if (startDate) filter.paymentDate.$gte = moment(startDate).startOf('day').toDate();
     if (endDate) filter.paymentDate.$lte = moment(endDate).endOf('day').toDate();
@@ -1248,10 +1248,13 @@ const getSalePayments = async (
  * @returns {Promise<{thisMonth: {amount: number, count: number, monthStart: Date}, total: {amount: number, count: number},
  *   withholding: number, precision: number}>}
  */
-const getSalePaymentSummary = async (siteId) => {
+const getSalePaymentSummary = async (siteId, { startDate, endDate, period } = {}) => {
   const site = toObjectId(siteId, 'siteId');
   const base = { site, deleted: false };
-  const { start, end } = jakartaMonthRange();
+  const monthRange = jakartaMonthRange();
+  const start = startDate ? moment(startDate).startOf('day').toDate() : monthRange.start;
+  const end = endDate ? moment(endDate).endOf('day').toDate() : monthRange.end;
+  const selected = period === 'all' ? base : { ...base, paymentDate: { $gte: start, $lte: end } };
   const totals = async (match) => {
     const [row] = await SalePayment.aggregate([
       { $match: match },
@@ -1260,9 +1263,9 @@ const getSalePaymentSummary = async (siteId) => {
     return { amount: row ? row.amount : 0, count: row ? row.count : 0 };
   };
   const [all, month, paidSaleIds, precision] = await Promise.all([
-    totals(base),
-    totals({ ...base, paymentDate: { $gte: start, $lte: end } }),
-    SalePayment.distinct('sale', base),
+    totals(selected),
+    totals(selected),
+    SalePayment.distinct('sale', selected),
     settingService.getDecimalPrecision(siteId),
   ]);
   let withholding = 0;

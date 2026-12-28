@@ -73,4 +73,27 @@ describe('sales overview', () => {
     expect(result.workflow.orders).toBe(1);
     expect(result.credit.amount).toBe(1.001);
   });
+
+  test('uses the selected period for its invoice and cash figures', () => {
+    const result = buildSaleOverview({
+      ...base,
+      selectedPeriod: true,
+      sales: [
+        {
+          _id: 'prior',
+          status: 'SENT',
+          customer: 'c',
+          transactionDate: '2025-12-10',
+          subtotal: 50,
+          discountAmount: 0,
+          remainingAmount: 20,
+        },
+      ],
+      payments: [{ paymentDate: '2025-12-11', amount: 15 }],
+      comparisonSales: [],
+    });
+    expect(result.monthly.current).toBe(50);
+    expect(result.monthly.invoiceCount).toBe(1);
+    expect(result.cash.amount).toBe(15);
+  });
 });
