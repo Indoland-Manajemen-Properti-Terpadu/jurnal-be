@@ -1,0 +1,1996 @@
+{
+  "info": {
+    "name": "PRO-193 · Filter periode Pembelian dan Biaya",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Ringkasan",
+      "item": [
+        {
+          "name": "Ringkasan · bulan ini",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-dashboard/summary",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Tindakan luar periode tersedia', () => pm.expect(data.outsidePeriod).to.have.property('actions'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ringkasan · tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-dashboard/summary?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Tindakan luar periode tersedia', () => pm.expect(data.outsidePeriod).to.have.property('actions'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tindakan dalam periode",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-dashboard/actions?period=this_month",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Jumlah tindakan dihitung backend', () => pm.expect(data.total).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Permintaan",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-requests/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pesanan",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-orders/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Penerimaan",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/goods-receipts/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tagihan Vendor",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pembayaran (PR)",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payment-requests/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Payment Voucher",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-payments/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Retur Pembelian",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-returns/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Biaya",
+      "item": [
+        {
+          "name": "Bulan ini (default)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tahun lalu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses?period=last_year",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses?period=all",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cari dokumen semua tanggal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses?period=this_month&search=DOC-BULAN-LALU",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Pencarian lintas tanggal', () => pm.expect(data.period.searchAllDates).to.eql(true));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tanggal lain (inklusif)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses?period=custom&startDate=2025-01-01&endDate=2025-12-31",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.test('Periode efektif tersedia', () => pm.expect(data.period).to.have.property('mode'));",
+                  "  pm.test('Hasil dan total dipaginasi backend', () => pm.expect(data.totalResults).to.be.a('number'));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · XLSX",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses/export?period=last_year&format=xlsx",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses/export?period=last_year&format=csv",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ekspor sesuai periode · PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/v1/purchase-bills/expenses/export?period=last_year&format=pdf",
+            "description": "PRO-193: tanggal dokumen, kalender Asia/Jakarta. period: this_month (default), last_month, this_quarter, this_year, last_year, custom, all. Periode berjalan sampai akhir bulan/kuartal/tahun. custom menerima startDate/endDate inklusif (YYYY-MM-DD). Pencarian nonkosong mengabaikan periode sambil mempertahankan filter status/vendor/izin/site. Response data.period menjelaskan periode efektif. Ekspor memakai filter identik, seluruh halaman, 400 bila kosong, dan presisi site. Gunakan base_url/accessToken environment dev, staging, atau production. Rilis kode dahulu sebelum pengujian live; sesuaikan contoh nomor dokumen dan rentang custom."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Export berhasil atau daftar kosong', () => pm.expect([200,400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Lampiran tersedia', () => pm.expect(pm.response.headers.get('Content-Disposition')).to.include('attachment'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

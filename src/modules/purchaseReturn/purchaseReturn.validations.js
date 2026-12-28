@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const periodQuery = require('../purchase/purchase.period.validation');
 const { objectId } = require('../../validations/custom.validation');
 const { RETURN_STATUS, RETURN_SETTLEMENT } = require('./purchaseReturn.constant');
 
@@ -49,8 +50,7 @@ module.exports.getPurchaseReturns = {
     settlement,
     vendor: Joi.string().custom(objectId),
     bill: Joi.string().custom(objectId),
-    startDate: Joi.date(),
-    endDate: Joi.date(),
+    ...periodQuery,
     // only returns that still hold credit with the vendor
     withCredit: Joi.boolean(),
     sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'),
@@ -76,4 +76,8 @@ module.exports.refundPurchaseReturn = {
     // default: all the credit left
     amount: Joi.number().min(0.01),
   }),
+};
+
+module.exports.exportReturnsList = {
+  query: module.exports.getPurchaseReturns.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };

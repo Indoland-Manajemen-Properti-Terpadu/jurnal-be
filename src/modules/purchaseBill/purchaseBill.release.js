@@ -294,9 +294,10 @@ const takeBackRelease = async (bill, site, session) => {
 };
 
 /** Orders whose retention is held or being released (not yet fully released). */
-const heldOrdersOf = async (site, { vendor } = {}) =>
+const heldOrdersOf = async (site, { vendor, dateFilter = {} } = {}) =>
   PurchaseOrder.find({
     site,
+    ...dateFilter,
     'retention.totalAmount': { $gt: 0 },
     'retention.heldAmount': { $gt: 0 },
     status: { $in: PO_OPEN_STATUSES },
@@ -350,12 +351,15 @@ const vendorNamesOf = async (orders, site) => {
  * @param {string} site
  * @param {Object} [options] - `{ vendor, today }`
  */
-const getRetentionPayables = async (site, { vendor, today = new Date() } = {}) => {
-  const orders = await heldOrdersOf(site, { vendor });
+const getRetentionPayables = async (
+  site,
+  { vendor, today = new Date(), dateFilter = {}, precision: providedPrecision } = {}
+) => {
+  const orders = await heldOrdersOf(site, { vendor, dateFilter });
   const [states, vendorNames, precision] = await Promise.all([
     retentionStatesOf(orders, site, { today }),
     vendorNamesOf(orders, site),
-    getDecimalPrecision(site),
+    providedPrecision ?? getDecimalPrecision(site),
   ]);
   const rows = orders
     .map((order) => retentionRowOf(order, states.get(String(order._id)), vendorNames))
@@ -382,8 +386,8 @@ const getRetentionPayables = async (site, { vendor, today = new Date() } = {}) =
  * ("Lepas retensi").
  * @returns {Promise<Array<{type: string, title: string, dueDate: Date, purchaseOrder: string, ...}>>}
  */
-const getRetentionTasks = async (site, { today = new Date() } = {}) => {
-  const { rows } = await getRetentionPayables(site, { today });
+const getRetentionTasks = async (site, { today = new Date(), dateFilter = {} } = {}) => {
+  const { rows } = await getRetentionPayables(site, { today, dateFilter });
   const todayDay = retention.daysUntil(today, today);
   return rows
     .filter((row) => row.releasableFrom && row.state !== retention.RETENTION_STATE.RELEASING)

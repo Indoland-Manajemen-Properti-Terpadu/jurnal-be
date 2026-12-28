@@ -23,6 +23,8 @@ const TITLES = {
   bills: 'Tagihan Vendor',
   payments: 'Pembayaran Pembelian',
   expenses: 'Biaya',
+  returns: 'Retur Pembelian',
+  vouchers: 'Payment Voucher',
 };
 
 /** Only the part of a PV belonging to this PR counts, even when the PV pays several PRs. */
@@ -121,6 +123,18 @@ const columnsOf = (kind, prices, precision, vouchersByRequest) => {
         column('TERBAYAR', 19, (d) => d.paidAmount, 'money'),
         column('SISA HUTANG', 19, (d) => d.remainingAmount, 'money'),
       ];
+    case 'vouchers':
+      return [...common, vendor, status, column('JUMLAH', 19, (d) => d.totalAmount, 'money')];
+    case 'returns':
+      return [
+        ...common,
+        vendor,
+        column('FAKTUR', 24, (d) => d.billRef?.transactionNumber),
+        column('ALASAN', 40, (d) => d.reason),
+        column('PENYELESAIAN', 20, (d) => d.settlementLabel || d.settlement),
+        status,
+        column('NILAI RETUR', 19, (d) => d.finalAmount, 'money'),
+      ];
     case 'payments':
       return [
         ...common,
@@ -163,7 +177,7 @@ const columnsOf = (kind, prices, precision, vouchersByRequest) => {
 const buildPurchaseList = (
   kind,
   documents,
-  { precision, prices = false, vouchersByRequest = new Map(), exportedAt = new Date() } = {}
+  { precision, prices = false, vouchersByRequest = new Map(), exportedAt = new Date(), period: selectedPeriod } = {}
 ) => {
   const digits = normalizePrecision(precision);
   const columns = columnsOf(kind, prices, digits, vouchersByRequest);
@@ -208,7 +222,9 @@ const buildPurchaseList = (
     .map((d) => dateOf(d.transactionDate))
     .filter(Boolean)
     .sort();
-  const period = dates.length ? [...new Set([dates[0], dates[dates.length - 1]])].map(dateLabel).join(' - ') : '-';
+  const period =
+    selectedPeriod?.label ||
+    (dates.length ? [...new Set([dates[0], dates[dates.length - 1]])].map(dateLabel).join(' - ') : '-');
   const headline = {
     orders: ['NILAI', 'TOTAL NILAI PESANAN'],
     bills: ['SISA HUTANG', 'TOTAL SISA HUTANG'],

@@ -20,19 +20,20 @@ const roundRow = (row, precision) => ({
   ...Object.fromEntries(MONEY_KEYS.map((key) => [key, roundMoney(row[key], precision)])),
 });
 
-const getOpenPayableBills = (site, vendor) =>
+const getOpenPayableBills = (site, vendor, dateFilter = {}) =>
   PurchaseBill.find({
     site,
     ...(vendor ? { vendor } : {}),
+    ...dateFilter,
     status: { $in: BILL_PAYABLE_STATUSES },
     remainingAmount: { $gt: 0 },
   })
     .setOptions({ autopopulate: false })
-    .select('vendor remainingAmount dueDate transactionNumber vendorInvoiceNumber status')
+    .select('vendor remainingAmount dueDate transactionNumber vendorInvoiceNumber status transactionDate')
     .lean();
 
-const getOutstandingVendorCredits = async (site, vendor) => {
-  const match = { site: new mongoose.Types.ObjectId(String(site)), deleted: false };
+const getOutstandingVendorCredits = async (site, vendor, dateFilter = {}) => {
+  const match = { site: new mongoose.Types.ObjectId(String(site)), deleted: false, ...dateFilter };
   if (vendor) match.vendor = new mongoose.Types.ObjectId(String(vendor));
   const [advances, returns] = await Promise.all([
     PurchasePaymentRequest.aggregate([

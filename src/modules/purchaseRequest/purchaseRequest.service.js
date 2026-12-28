@@ -1,6 +1,7 @@
 /* eslint-disable no-param-reassign, no-restricted-syntax, no-await-in-loop */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const activity = require('../purchaseActivity/purchaseActivity.service');
@@ -358,11 +359,7 @@ const getPurchaseRequests = async (site, query, actor, options = {}) => {
   }
   if (query.route) scope['procurement.route'] = query.route;
   if (query.department) scope.department = query.department;
-  if (query.startDate || query.endDate) {
-    scope.transactionDate = {};
-    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
-  }
+  Object.assign(scope, periodFilter(query));
   const filter = { ...scope };
   if (query.search) {
     // number, purpose or an item description
@@ -419,7 +416,7 @@ const getPurchaseRequests = async (site, query, actor, options = {}) => {
       },
       options.all
     ),
-    summarizePurchaseList(PurchaseRequest, scope, metrics),
+    summarizePurchaseList(PurchaseRequest, filter, metrics),
   ]);
   const [users, orders, warehouses, scheduleOrders] = await Promise.all([
     usersOf(result.results.flatMap((d) => [d.requester, d.createdBy])),
@@ -450,7 +447,7 @@ const getPurchaseRequests = async (site, query, actor, options = {}) => {
     requesterInfo: pick(users, doc.requester || doc.createdBy),
     readyForOrder: doc.status === PR_STATUS.IN_PROCUREMENT && doc.procurement.status === PROCUREMENT_STATUS.APPROVED,
   }));
-  return { ...result, summary };
+  return { ...result, summary, period: resolvePeriod(query) };
 };
 
 /** The requester changes a request that is a draft or was returned. */

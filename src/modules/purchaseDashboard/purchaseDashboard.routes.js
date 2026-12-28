@@ -1,5 +1,6 @@
 const express = require('express');
 const Joi = require('joi');
+const periodQuery = require('../purchase/purchase.period.validation');
 const auth = require('../../middlewares/auth');
 const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
@@ -35,11 +36,11 @@ const read = [
   ),
 ];
 
-router.get('/summary', ...read, controller.getSummary);
+router.get('/summary', ...read, validate({ query: Joi.object().keys(periodQuery) }), controller.getSummary);
 router.get(
   '/actions',
   ...read,
-  validate({ query: Joi.object().keys({ targetType: Joi.string().valid(...ACTION_TARGET_TYPES) }) }),
+  validate({ query: Joi.object().keys({ ...periodQuery, targetType: Joi.string().valid(...ACTION_TARGET_TYPES) }) }),
   controller.getActions
 );
 // every document linked to one document ("Alur pembelian")

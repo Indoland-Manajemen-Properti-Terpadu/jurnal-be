@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const periodQuery = require('../purchase/purchase.period.validation');
 const { objectId } = require('../../validations/custom.validation');
 const { PAYMENT_STATUS } = require('./purchasePayment.constant');
 
@@ -47,8 +48,7 @@ module.exports.getPurchasePayments = {
     vendor: id,
     bill: id,
     paymentRequest: id,
-    startDate: Joi.date(),
-    endDate: Joi.date(),
+    ...periodQuery,
     sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber', 'totalAmount'),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),
@@ -85,4 +85,8 @@ module.exports.voidPurchasePayment = {
 module.exports.exportDocument = {
   ...module.exports.getPurchasePayment,
   query: Joi.object({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};
+
+module.exports.exportList = {
+  query: module.exports.getPurchasePayments.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
