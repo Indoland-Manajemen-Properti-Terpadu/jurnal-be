@@ -11,7 +11,8 @@ const { Sale } = require('../sale/sale.model');
 const { SALE_STATUS } = require('../sale/sale.constant');
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const settingService = require('../setting/setting.service');
-const { PDF_COLOR } = require('../../constant/pdf');
+const { salesPdfModel, renderSalesPdf, salesPdfOptions } = require('../sale/sale.documentPdf');
+const companyProfileService = require('../companyProfile/companyProfile.service');
 const journalService = require('../journal/journal.service');
 const { JOURNAL_SOURCE: SOURCE } = require('../journal/journal.source');
 const MediasModule = require('../medias');
@@ -1008,50 +1009,8 @@ const deleteLatestPaymentByExternalSaleId = async (externalId, siteId, performed
  * @param {Object} payment
  * @returns {string}
  */
-const generateReceiptHtml = (payment) => {
-  const sale = payment.sale || {};
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>Kwitansi ${payment.transactionNumber}</title>
-  <style>
-    body { font-family: Arial, sans-serif; font-size: 12px; color: #333; margin: 30px; }
-    h1 { color: ${PDF_COLOR}; font-size: 22px; }
-    .info { margin: 10px 0; }
-    .info strong { display: inline-block; width: 180px; }
-    .amount-box { border: 2px solid ${PDF_COLOR}; padding: 15px; margin: 20px 0; text-align: center; }
-    .amount-box .label { font-size: 14px; color: #666; }
-    .amount-box .value { font-size: 24px; font-weight: bold; color: ${PDF_COLOR}; }
-    .footer { margin-top: 50px; }
-    .signature { margin-top: 60px; display: flex; justify-content: space-between; }
-    .signature div { text-align: center; width: 200px; }
-    .signature .line { border-top: 1px solid #333; margin-top: 60px; padding-top: 5px; }
-  </style>
-</head>
-<body>
-  <h1>KWITANSI</h1>
-  <div class="info"><strong>No Kwitansi:</strong> ${payment.transactionNumber}</div>
-  <div class="info"><strong>Tanggal Pembayaran:</strong> ${moment(payment.paymentDate).format('DD/MM/YYYY')}</div>
-  <div class="info"><strong>No Penjualan:</strong> ${sale.transactionNumber || '-'}</div>
-  <div class="info"><strong>Pelanggan:</strong> ${sale.customer ? sale.customer.displayName : '-'}</div>
-  <div class="info"><strong>Cara Pembayaran:</strong> ${payment.paymentMethod ? payment.paymentMethod.name : '-'}</div>
-  <div class="info"><strong>Setor Ke:</strong> ${payment.depositAccount ? payment.depositAccount.name : '-'}</div>
-
-  <div class="amount-box">
-    <div class="label">Jumlah Pembayaran</div>
-    <div class="value">Rp ${payment.amount.toLocaleString('id-ID')}</div>
-  </div>
-
-  ${payment.memo ? `<div class="info"><strong>Memo:</strong> ${payment.memo}</div>` : ''}
-
-  <div class="signature">
-    <div><div class="line">Penerima</div></div>
-    <div><div class="line">Pembayar</div></div>
-  </div>
-</body>
-</html>`;
-};
+const generateReceiptHtml = (payment, { company, customer, precision } = {}) =>
+  renderSalesPdf(salesPdfModel('payment', payment, precision, { customer }), company || {});
 
 /**
  * Print receipt to PDF
@@ -1061,10 +1020,16 @@ const generateReceiptHtml = (payment) => {
  */
 const printReceiptToPdf = async (paymentId, siteId) => {
   const payment = await getSalePaymentById(paymentId, siteId);
-  const html = generateReceiptHtml(payment);
+  const customerId = payment.sale && (payment.sale.customer?._id || payment.sale.customer);
+  const [company, customer, precision] = await Promise.all([
+    companyProfileService.getCompanyForDocuments(siteId),
+    customerId ? Contact.findById(customerId).setOptions({ autopopulate: false }) : null,
+    settingService.getDecimalPrecision(siteId),
+  ]);
+  const html = generateReceiptHtml(payment, { company, customer, precision });
 
   try {
-    return await htmlToPdf(html);
+    return await htmlToPdf(html, salesPdfOptions(payment.transactionNumber));
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate receipt PDF');
   }
