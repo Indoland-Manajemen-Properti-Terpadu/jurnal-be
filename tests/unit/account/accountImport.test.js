@@ -127,18 +127,18 @@ test('styled template stays blank and round-trips entered rows with actual Excel
   expect(Tax.find).toHaveBeenCalledWith({ site: 'site-a' }, 'name taxCode');
   const saved = new ExcelJS.Workbook();
   await saved.xlsx.load(bytes);
-  const sheet = saved.getWorksheet('Account Template');
+  const sheet = saved.getWorksheet('Template Akun');
   expect(sheet.getCell('A1').font).toMatchObject({ name: 'Calibri', size: 14, bold: true, color: { argb: 'FF1E3A8A' } });
   expect(sheet.getCell('A4').fill.fgColor.argb).toBe('FF002B7F');
   expect(sheet.getCell('D4').fill.fgColor.argb).toBe('FF0284C7');
   expect(sheet.getRow(5).values.slice(1)).toEqual([
-    'Category *',
-    'Account Number *',
-    'Account Name *',
-    'Is Contra (Ya/Tidak)',
-    'Default Tax',
-    'Description',
-    'Head Account Number',
+    'Kategori *',
+    'Nomor Akun *',
+    'Nama Akun *',
+    'Akun Kontra (Ya/Tidak)',
+    'Pajak Default',
+    'Keterangan',
+    'Nomor Akun Induk',
   ]);
   expect(sheet.getCell('A6').value).toBeNull();
   expect(sheet.getCell('A6').numFmt).toBe('@');
@@ -160,12 +160,12 @@ test('styled template stays blank and round-trips entered rows with actual Excel
   });
   expect(saved.definedNames.model).toEqual(
     expect.arrayContaining([
-      { name: 'AccountCategories', ranges: ["'Reference & Options Guide'!$E$4:$E$6"] },
-      { name: 'AccountTaxes', ranges: ["'Reference & Options Guide'!$F$4"] },
+      { name: 'AccountCategories', ranges: ["'Panduan Pengisian'!$E$4:$E$6"] },
+      { name: 'AccountTaxes', ranges: ["'Panduan Pengisian'!$F$4"] },
     ])
   );
   expect(sheet.getCell('D6').dataValidation.formulae).toEqual(['"Ya,Tidak"']);
-  const guide = saved.getWorksheet('Reference & Options Guide');
+  const guide = saved.getWorksheet('Panduan Pengisian');
   expect(guide.getColumn('E').hidden).toBe(true);
   expect(guide.getColumn('F').hidden).toBe(true);
   expect(['E4', 'E5', 'E6'].map((address) => guide.getCell(address).value)).toEqual([
@@ -176,9 +176,9 @@ test('styled template stays blank and round-trips entered rows with actual Excel
   expect(saved.getWorksheet('Category Reference')).toBeUndefined();
   expect(saved.getWorksheet('Tax Reference')).toBeUndefined();
   expect(saved.worksheets.map((worksheet) => worksheet.name)).toEqual([
-    'Account Template',
-    'Reference & Options Guide',
-    'Account References',
+    'Template Akun',
+    'Panduan Pengisian',
+    'Referensi Akun',
   ]);
   expect(guide.getCell('F4').value).toBe('PPN 11%');
   readFile.mockReturnValue(bytes);
@@ -235,17 +235,17 @@ test('account references list eligible site accounts and a selected head round-t
   expect(JournalTransactionDetail.distinct).toHaveBeenCalledWith('account', { account: { $in: candidateIds } });
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
-  const reference = workbook.getWorksheet('Account References');
-  expect(reference.getRow(1).values.slice(1)).toEqual(['Account Number', 'Account Name', 'Category']);
+  const reference = workbook.getWorksheet('Referensi Akun');
+  expect(reference.getRow(1).values.slice(1)).toEqual(['Nomor Akun', 'Nama Akun', 'Kategori']);
   expect(reference.getColumn('A').values.slice(2)).toEqual(['1-10000', '1-10010', '1-10020', '1-10030', '1-10050']);
   expect(reference.getRow(2).values.slice(1)).toEqual(['1-10000', 'Kas tingkat 1', '1-XXXX Kas & Bank']);
   expect(reference.getCell('A2').numFmt).toBe('@');
   expect(reference.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
   expect(reference.autoFilter).toBe('A1:C1');
   expect(workbook.definedNames.model).toEqual(
-    expect.arrayContaining([{ name: 'ImportHeadAccounts', ranges: ["'Account References'!$A$2:$A$6"] }])
+    expect.arrayContaining([{ name: 'ImportHeadAccounts', ranges: ["'Referensi Akun'!$A$2:$A$6"] }])
   );
-  const sheet = workbook.getWorksheet('Account Template');
+  const sheet = workbook.getWorksheet('Template Akun');
   expect(sheet.getCell('G5005').dataValidation).toMatchObject({
     type: 'list',
     formulae: ['ImportHeadAccounts'],
@@ -269,8 +269,8 @@ test('head references can be empty while new parent accounts in the same workboo
   const bytes = await service.downloadImportTemplate('site-a');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
-  expect(workbook.getWorksheet('Account References').getCell('A2').value).toBeNull();
-  const sheet = workbook.getWorksheet('Account Template');
+  expect(workbook.getWorksheet('Referensi Akun').getCell('A2').value).toBeNull();
+  const sheet = workbook.getWorksheet('Template Akun');
   [
     ['1-XXXX Kas & Bank', '1-19000', 'Kas induk baru', 'Tidak', '', '', ''],
     templateInput.slice(0, 6).concat('1-19000'),
@@ -288,7 +288,7 @@ test('head references can be empty while new parent accounts in the same workboo
 
 test('styled template errors and formulas point to the entered row and cannot be approved', async () => {
   const workbook = createTemplateWorkbook();
-  const sheet = workbook.getWorksheet('Account Template');
+  const sheet = workbook.getWorksheet('Template Akun');
   templateInput.forEach((value, index) => {
     sheet.getCell(6, index + 1).value = value;
   });
@@ -296,19 +296,79 @@ test('styled template errors and formulas point to the entered row and cannot be
   readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
   const preview = await service.importAccount(file, 'site-a', 'actor');
   expect(part(preview, 'wrongData')[0]).toMatchObject({ item: { rowNumber: 6 }, errorItem: ['desc'] });
-  expect(part(preview, 'wrongMessages').flat()[0]).toContain('Row 6,');
+  expect(part(preview, 'wrongMessages').flat()[0]).toContain('Baris 6,');
   expect(part(preview, 'summary')).toMatchObject({ canImport: false, previewToken: null });
 });
 
 test('styled template rejects duplicate headers instead of silently reading the wrong column', async () => {
   const workbook = createTemplateWorkbook();
-  const sheet = workbook.getWorksheet('Account Template');
+  const sheet = workbook.getWorksheet('Template Akun');
   sheet.getCell('H5').value = 'Account Number';
   templateInput.forEach((value, index) => {
     sheet.getCell(6, index + 1).value = value;
   });
   readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
   await expect(service.importAccount(file, 'site-a', 'actor')).rejects.toThrow('Kolom ganda');
+});
+
+test.each([
+  ['Template Akun', ['Kategori *', 'Nomor Akun *', 'Nama Akun *'], ['1-XXXX Kas & Bank', '1-19001', 'Kas baru']],
+  ['Account Template', ['Category *', 'Account Number *', 'Account Name *'], ['Kas & Bank', '1-19001', 'Kas baru']],
+  ['Accounts', [...headers, 'Category Name', 'Balance'], [...input[0], 'Kas & Bank', 1000]],
+])('retains %s compatibility for preview and commit', async (sheetName, columnHeaders, values) => {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['Petunjuk saja']]), 'Petunjuk');
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([columnHeaders, values]), sheetName);
+  // Both named templates take precedence over instructions; an old export remains readable as the first sheet.
+  if (sheetName === 'Accounts') workbook.SheetNames.reverse();
+  readFile.mockReturnValue(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }));
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'summary')).toMatchObject({ totalRows: 1, validRows: 1, canImport: true });
+  expect(part(preview, 'correctData')[0]).toMatchObject({
+    accountNumber: '1-19001',
+    categoryID: 'KB',
+    category: 'category-KB',
+    rowNumber: 2,
+  });
+  await service.confirmImportAccount(undefined, 'site-a', {
+    file,
+    previewToken: part(preview, 'summary').previewToken,
+    performedBy: 'actor',
+  });
+  expect(service.createAccount).toHaveBeenCalledWith(
+    expect.objectContaining({ accountNumber: '1-19001', category: 'category-KB' }),
+    session
+  );
+  expect(session.commitTransaction).toHaveBeenCalledTimes(1);
+});
+
+test('localized template reports duplicate numbers and missing heads at their actual rows without approval', async () => {
+  const workbook = createTemplateWorkbook();
+  const sheet = workbook.getWorksheet('Template Akun');
+  [
+    ['Kas & Bank', '1-19001', 'Kas A', 'Tidak', '', '', ''],
+    ['Kas & Bank', '1-19001', 'Kas B', 'Tidak', '', '', ''],
+    ['Kas & Bank', '1-19002', 'Kas C', 'Tidak', '', '', '1-99999'],
+  ].forEach((values, row) => {
+    values.forEach((value, col) => {
+      sheet.getCell(row + 6, col + 1).value = value;
+    });
+  });
+  readFile.mockReturnValue(await workbook.xlsx.writeBuffer());
+  const preview = await service.importAccount(file, 'site-a', 'actor');
+  expect(part(preview, 'wrongMessages')).toEqual([
+    ['Baris 6, Nomor akun ganda di dalam file.'],
+    ['Baris 7, Nomor akun ganda di dalam file.'],
+    ['Baris 8, Nomor akun induk tidak ditemukan.'],
+  ]);
+  expect(part(preview, 'wrongData')).toMatchObject([
+    { item: { rowNumber: 6, accountNumber: '1-19001' }, errorItem: ['accountNumber'] },
+    { item: { rowNumber: 7, accountNumber: '1-19001' }, errorItem: ['accountNumber'] },
+    { item: { rowNumber: 8, headAccountNumber: '1-99999' }, errorItem: ['headAccountNumber'] },
+  ]);
+  expect(part(preview, 'summary')).toMatchObject({ validRows: 0, invalidRows: 3, canImport: false, previewToken: null });
+  expect(service.createAccount).not.toHaveBeenCalled();
+  expect(mongoose.startSession).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -348,8 +408,8 @@ test('a site without tax settings has no tax choices and rejects tax from anothe
   const bytes = await service.downloadImportTemplate('site-a');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
-  expect(workbook.getWorksheet('Reference & Options Guide').getCell('F4').value).toBeNull();
-  const sheet = workbook.getWorksheet('Account Template');
+  expect(workbook.getWorksheet('Panduan Pengisian').getCell('F4').value).toBeNull();
+  const sheet = workbook.getWorksheet('Template Akun');
   templateInput.forEach((value, index) => {
     sheet.getCell(6, index + 1).value = value;
   });
@@ -362,7 +422,7 @@ test('a site without tax settings has no tax choices and rejects tax from anothe
   expect(part(preview, 'wrongData')[0].errorItem).toContain('defaultTax');
   expect(part(preview, 'summary').canImport).toBe(false);
   expect(Tax.find.mock.calls.every(([filter]) => filter.site === 'site-a')).toBe(true);
-  await expect(service.downloadImportTemplate()).rejects.toThrow('Site ID is required');
+  await expect(service.downloadImportTemplate()).rejects.toThrow('ID site wajib diisi.');
 });
 
 test('data row limit excludes the styled title and headers', async () => {
@@ -435,7 +495,11 @@ test('an invalid parent invalidates descendant rows', async () => {
   ]);
   const preview = await service.importAccount(file, 'site-a', 'actor');
   expect(part(preview, 'summary')).toMatchObject({ totalRows: 3, validRows: 0, invalidRows: 3 });
-  expect(part(preview, 'wrongMessages').flat().join(' ')).toContain('akun induk');
+  expect(part(preview, 'wrongMessages').flat()).toEqual([
+    'Baris 2, Nama akun wajib diisi.',
+    'Baris 3, akun induk 1-19001 memiliki kesalahan pada file.',
+    'Baris 4, akun induk 1-19002 memiliki kesalahan pada file.',
+  ]);
 });
 
 test('a configured account cannot become a parent in the preview', async () => {
@@ -538,7 +602,7 @@ test('mixed valid and invalid rows retain row messages but cannot get commit app
   ]);
   const preview = await service.importAccount(file, 'site-a', 'actor');
   expect(part(preview, 'summary')).toMatchObject({ validRows: 1, invalidRows: 1, canImport: false, previewToken: null });
-  expect(part(preview, 'wrongMessages')[1]).toEqual(['Row 3, Account name is required']);
+  expect(part(preview, 'wrongMessages')[1]).toEqual(['Baris 3, Nama akun wajib diisi.']);
   await expect(
     service.confirmImportAccount(part(preview, 'correctData'), 'site-a', {
       performedBy: 'actor',
@@ -560,6 +624,56 @@ describe('COA CSV import', () => {
     expect(part(preview, 'summary').canImport).toBe(true);
     expect(part(preview, 'correctData')[0]).toMatchObject({ category: 'category-KB', defaultTax: 'tax-ppn' });
   });
+
+  test.each([',', ';'])(
+    'localized CSV headers retain tax, contra and hierarchy on %s-delimited commit',
+    async (delimiter) => {
+      Tax.find.mockReturnValue(query([{ _id: 'tax-ppn', name: 'PPN 11%', taxCode: 'PPN11' }]));
+      Account.findOne.mockReturnValue(query({ _id: 'parent' }));
+      csv(
+        [
+          [
+            'Kategori',
+            'Nomor Akun',
+            'Nama Akun',
+            'Akun Kontra (Ya/Tidak)',
+            'Pajak Default',
+            'Keterangan',
+            'Nomor Akun Induk',
+          ],
+          ['Kas & Bank', '1-19001', 'Kas kontra', 'Ya', 'PPN 11%', 'Keterangan impor', '1-19000'],
+          ['Kas & Bank', '1-19000', 'Kas induk', 'Tidak', '', '', ''],
+        ]
+          .map((row) => row.join(delimiter))
+          .join('\n')
+      );
+      const preview = await service.importAccount(csvFile, 'site-a', 'actor');
+      expect(part(preview, 'summary')).toMatchObject({ validRows: 2, invalidRows: 0, canImport: true });
+      await service.confirmImportAccount(undefined, 'site-a', {
+        file: csvFile,
+        previewToken: part(preview, 'summary').previewToken,
+        performedBy: 'actor',
+      });
+      expect(service.createAccount).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ accountNumber: '1-19000', isContra: false, defaultTax: null }),
+        session
+      );
+      expect(service.createAccount).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          accountNumber: '1-19001',
+          category: 'category-KB',
+          isContra: true,
+          defaultTax: 'tax-ppn',
+          desc: 'Keterangan impor',
+          headAccountId: 'parent',
+        }),
+        session
+      );
+      expect(session.commitTransaction).toHaveBeenCalledTimes(1);
+    }
+  );
 
   test.each([',', ';'])('previews and commits a %s-delimited UTF-8 CSV with BOM and quoted text', async (delimiter) => {
     csv(
@@ -597,7 +711,7 @@ describe('COA CSV import', () => {
     );
     const preview = await service.importAccount(csvFile, 'site-a', 'actor');
     expect(part(preview, 'summary')).toMatchObject({ validRows: 1, invalidRows: 3, canImport: false, previewToken: null });
-    expect(part(preview, 'wrongMessages').flat().join(' ')).toContain('Row 3,');
+    expect(part(preview, 'wrongMessages').flat().join(' ')).toContain('Baris 3,');
     expect(service.createAccount).not.toHaveBeenCalled();
   });
 

@@ -56,14 +56,14 @@ const IMPORT_COLUMNS = [
     // Keep the legacy key for the import preview API; the current template accepts category names.
     key: 'categoryID',
     required: true,
-    names: ['Category', 'Kategori', 'Category ID', 'Kategori ID', 'ID Kategori', 'Kode Kategori'],
+    names: ['Kategori', 'Category', 'Category ID', 'Kategori ID', 'ID Kategori', 'Kode Kategori'],
   },
-  { key: 'accountNumber', required: true, names: ['Account Number', 'Nomor Akun', 'Kode Akun', 'No Akun'] },
-  { key: 'name', required: true, names: ['Account Name', 'Nama Akun'] },
-  { key: 'isContraText', names: ['Is Contra', 'Kontra', 'Akun Kontra'] },
-  { key: 'defaultTaxText', names: ['Default Tax', 'Pajak Default'] },
-  { key: 'desc', names: ['Description', 'Deskripsi', 'Keterangan'] },
-  { key: 'headAccountNumber', names: ['Head Account Number', 'Nomor Akun Induk', 'Kode Akun Induk'] },
+  { key: 'accountNumber', required: true, names: ['Nomor Akun', 'Account Number', 'Kode Akun', 'No Akun'] },
+  { key: 'name', required: true, names: ['Nama Akun', 'Account Name'] },
+  { key: 'isContraText', names: ['Akun Kontra', 'Is Contra', 'Kontra'] },
+  { key: 'defaultTaxText', names: ['Pajak Default', 'Default Tax'] },
+  { key: 'desc', names: ['Keterangan', 'Description', 'Deskripsi'] },
+  { key: 'headAccountNumber', names: ['Nomor Akun Induk', 'Head Account Number', 'Kode Akun Induk'] },
 ];
 
 // "Is Contra (Ya/Tidak)" -> "is contra"
