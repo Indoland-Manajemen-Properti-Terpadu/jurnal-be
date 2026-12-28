@@ -5,8 +5,8 @@ module.exports.createPeriod = {
   body: Joi.object().keys({
     name: Joi.string().required(),
     type: Joi.string().valid('LOCK', 'CLOSE').required(),
-    startDate: Joi.date().format('YYYY-MM-DD').required(),
-    endDate: Joi.date().format('YYYY-MM-DD').required(),
+    startDate: Joi.date().format('YYYY-MM-DD').raw().required(),
+    endDate: Joi.date().format('YYYY-MM-DD').raw().required(),
     notes: Joi.string().allow('').optional(),
   }),
 };
@@ -19,8 +19,8 @@ module.exports.updatePeriod = {
     .keys({
       name: Joi.string(),
       type: Joi.string().valid('LOCK', 'CLOSE'),
-      startDate: Joi.date().format('YYYY-MM-DD'),
-      endDate: Joi.date().format('YYYY-MM-DD'),
+      startDate: Joi.date().format('YYYY-MM-DD').raw(),
+      endDate: Joi.date().format('YYYY-MM-DD').raw(),
       isActive: Joi.boolean(),
       notes: Joi.string().allow('').optional(),
     })

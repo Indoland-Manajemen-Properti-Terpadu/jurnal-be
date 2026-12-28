@@ -76,14 +76,18 @@ Syarat: tipe CLOSE, masih aktif, dan tidak ada Tutup Buku aktif lain dengan `end
 ```json
 {
   "id": "…", "name": "Tutup Buku 2025", "type": "CLOSE",
-  "startDate": "2025-01-01T00:00:00.000Z", "endDate": "2025-12-31T00:00:00.000Z",
+  "startDate": "2025-01-01T00:00:00.000+07:00", "endDate": "2025-12-31T23:59:59.999+07:00",
   "isActive": true, "site": "…", "notes": "",
   "createdBy": "…", "closedBy": "…", "closingJournalId": "…",
   "reopenedBy": null, "reopenedAt": null,
   "createdAt": "…", "updatedAt": "…"
 }
 ```
-Tampilkan tanggal sebagai tanggal kalender (`YYYY-MM-DD`), jangan dikonversi zona waktu.
+`startDate` dan `endDate` pada semua respons periode memakai ISO 8601 dengan offset WIB (`+07:00`). Bagian `YYYY-MM-DD` adalah tanggal kalender yang dipilih pengguna dan dapat dipakai untuk input tanggal. Batas penguncian tetap disimpan sebagai instant UTC: misalnya 1 Januari 2025 pukul 00:00 WIB = 31 Desember 2024 pukul 17:00 UTC. Jangan memanggil `toISOString().slice(0, 10)` untuk mengisi form karena itu mengambil tanggal UTC dan memundurkan tanggal awal.
+
+Saat create/update, tetap kirim `YYYY-MM-DD`. Backend memvalidasi format tanpa lebih dulu mengubahnya menjadi tengah malam zona waktu server, lalu menghitung batas hari WIB. Nilai `from`/`to` untuk perubahan `startDate`/`endDate` di `activities[].changes` juga memakai offset WIB. Timestamp kejadian seperti `createdAt`, `performedAt`, `deletedAt`, dan `reopenedAt` tetap timestamp UTC biasa.
+
+Perubahan format respons ini mencegah tanggal mundur saat form dibuka dan disimpan ulang (PRO-84). Data lama yang tanggalnya sudah telanjur berubah karena simpan ulang tetap membutuhkan pemeriksaan dan koreksi tanggal oleh pengguna; backend tidak menebak tanggal aslinya atau menulis ulang riwayat audit.
 
 ## 5. Error
 
