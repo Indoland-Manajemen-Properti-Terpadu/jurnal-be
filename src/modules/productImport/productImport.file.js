@@ -58,6 +58,15 @@ const readRows = (bytes, filename, definition) => {
           if (sheet[XLSX.utils.encode_cell({ r: rowNumber - 1, c: col })]?.f)
             errors.push({ field: key, message: 'Gunakan nilai, bukan rumus Excel.' });
         });
+        if (definition.rejectAllFormulas) {
+          for (let col = 0; col <= range.e.c; col += 1) {
+            if (
+              ![...columns.values()].includes(col) &&
+              (sheet[XLSX.utils.encode_cell({ r: rowNumber - 1, c: col })]?.f || /^=/.test(String(row[col] ?? '').trim()))
+            )
+              errors.push({ field: 'file', message: 'Gunakan nilai, bukan rumus Excel, termasuk pada kolom tambahan.' });
+          }
+        }
         return { rowNumber, values, errors };
       })
       .filter((row) => row.errors.length || Object.values(row.values).some((value) => String(value).trim()));

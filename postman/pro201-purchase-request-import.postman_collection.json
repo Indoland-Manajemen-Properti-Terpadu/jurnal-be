@@ -1,0 +1,318 @@
+{
+  "info": {
+    "name": "PRO-201 · Impor Permintaan Pembelian",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nDisinkronkan via MCP ke All Features > Purchase (Pembelian) > 13. PRO-201 · Impor Permintaan Pembelian."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:3000"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "purchaseRequestImportPreviewToken",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "PRO-201 · 1. Unduh template terbaru",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/purchase-requests/import/template",
+        "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nResponse XLSX berbahasa Indonesia dengan dropdown barang/jasa, satuan dan gudang site terbaru.",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Template XLSX', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PRO-201 · 2. Pratinjau tanpa menyimpan",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-requests/import",
+        "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nTidak menyimpan data. data: totalRows, validRows, invalidRows, totalRequests, canImport, columns, rows[{rowNumber,values,errors[{field,message}]}], previewToken. Satu kesalahan membuat canImport=false dan token=null. Token 30 menit terikat file, site, actor dan hasil resolusi referensi. 409 untuk file yang sudah selesai.",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "description": "File .xlsx atau CSV UTF-8 yang akan diperiksa dan dipakai kembali saat commit."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('purchaseRequestImportPreviewToken');",
+              "pm.test('Preview 200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              " const d = pm.response.json().data;",
+              " pm.test('Counts and row errors', () => { pm.expect(d.totalRows).to.eql(d.validRows + d.invalidRows); pm.expect(d.totalRequests).to.be.above(0); d.rows.forEach(r => { pm.expect(r.rowNumber).to.be.a('number'); pm.expect(r.errors).to.be.an('array'); }); });",
+              " pm.test('Whole-file approval only', () => { pm.expect(d.canImport).to.eql(d.invalidRows === 0); if (!d.canImport) pm.expect(d.previewToken).to.eql(null); });",
+              " if (d.canImport) { pm.collectionVariables.set('purchaseRequestImportPreviewToken', d.previewToken); pm.collectionVariables.set('purchaseRequestImportExpectedDrafts', d.totalRequests); pm.collectionVariables.set('purchaseRequestImportExpectedLines', d.totalRows); }",
+              "}"
+            ]
+          }
+        }
+      ],
+      "response": [
+        {
+          "name": "Kontrak contoh · tiga baris menjadi dua draf",
+          "originalRequest": {
+            "method": "POST",
+            "url": "{{base_url}}/v1/purchase-requests/import",
+            "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nTidak menyimpan data. data: totalRows, validRows, invalidRows, totalRequests, canImport, columns, rows[{rowNumber,values,errors[{field,message}]}], previewToken. Satu kesalahan membuat canImport=false dan token=null. Token 30 menit terikat file, site, actor dan hasil resolusi referensi. 409 untuk file yang sudah selesai.",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "File .xlsx atau CSV UTF-8 yang akan diperiksa dan dipakai kembali saat commit."
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"code\": 200,\n  \"message\": \"Pratinjau permintaan pembelian\",\n  \"data\": {\n    \"kind\": \"PURCHASE_REQUEST\",\n    \"totalRows\": 3,\n    \"validRows\": 3,\n    \"invalidRows\": 0,\n    \"totalRequests\": 2,\n    \"canImport\": true,\n    \"columns\": [\n      {\n        \"key\": \"purpose\",\n        \"title\": \"Keperluan\"\n      },\n      {\n        \"key\": \"quantity\",\n        \"title\": \"Qty\"\n      }\n    ],\n    \"rows\": [\n      {\n        \"rowNumber\": 6,\n        \"values\": {\n          \"purpose\": \"Perbaikan lobi\",\n          \"quantity\": \"2\"\n        },\n        \"errors\": []\n      },\n      {\n        \"rowNumber\": 7,\n        \"values\": {\n          \"purpose\": \"Perbaikan lobi\",\n          \"quantity\": \"3\"\n        },\n        \"errors\": []\n      },\n      {\n        \"rowNumber\": 8,\n        \"values\": {\n          \"purpose\": \"Perbaikan kantor\",\n          \"quantity\": \"1\"\n        },\n        \"errors\": []\n      }\n    ],\n    \"previewToken\": \"EXAMPLE_ONLY_SIGNED_PREVIEW_TOKEN\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "PRO-201 · 3. Simpan seluruh draf",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-requests/commit/import",
+        "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nMengunggah file asli + previewToken. Semua data dan referensi divalidasi ulang. Satu transaksi membuat nomor, draf, activity dan receipt impor. Jika gagal tidak ada simpan sebagian. Response 201: imported (jumlah draf), importedLines, failed=0, requests[{id,transactionNumber,status:DRAFT}]. 400 token/data berubah; 409 replay. Draf dapat dibuka dan diajukan melalui endpoint submit yang sudah ada.",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "description": "Pilih file yang sama persis dengan pratinjau."
+            },
+            {
+              "key": "previewToken",
+              "type": "text",
+              "value": "{{purchaseRequestImportPreviewToken}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('All drafts created', () => { pm.response.to.have.status(201); const d = pm.response.json().data; pm.expect(d.imported).to.eql(Number(pm.collectionVariables.get('purchaseRequestImportExpectedDrafts'))); pm.expect(d.importedLines).to.eql(Number(pm.collectionVariables.get('purchaseRequestImportExpectedLines'))); pm.expect(d.failed).to.eql(0); pm.expect(d.requests).to.have.lengthOf(d.imported); d.requests.forEach(r => { pm.expect(r.status).to.eql('DRAFT'); pm.expect(r.transactionNumber).to.be.a('string').and.not.empty; }); if (d.requests.length) pm.collectionVariables.set('purchaseRequestImportedId', d.requests[0].id); });"
+            ]
+          }
+        }
+      ],
+      "response": [
+        {
+          "name": "Kontrak contoh · dua draf tersimpan",
+          "originalRequest": {
+            "method": "POST",
+            "url": "{{base_url}}/v1/purchase-requests/commit/import",
+            "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nMengunggah file asli + previewToken. Semua data dan referensi divalidasi ulang. Satu transaksi membuat nomor, draf, activity dan receipt impor. Jika gagal tidak ada simpan sebagian. Response 201: imported (jumlah draf), importedLines, failed=0, requests[{id,transactionNumber,status:DRAFT}]. 400 token/data berubah; 409 replay. Draf dapat dibuka dan diajukan melalui endpoint submit yang sudah ada.",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pilih file yang sama persis dengan pratinjau."
+                },
+                {
+                  "key": "previewToken",
+                  "type": "text",
+                  "value": "{{purchaseRequestImportPreviewToken}}"
+                }
+              ]
+            }
+          },
+          "status": "Created",
+          "code": 201,
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"code\": 201,\n  \"message\": \"Permintaan pembelian disimpan sebagai draf\",\n  \"data\": {\n    \"imported\": 2,\n    \"importedLines\": 3,\n    \"failed\": 0,\n    \"requests\": [\n      {\n        \"id\": \"507f1f77bcf86cd799439011\",\n        \"transactionNumber\": \"FPPBJ/2026/12/0001\",\n        \"status\": \"DRAFT\"\n      },\n      {\n        \"id\": \"507f1f77bcf86cd799439012\",\n        \"transactionNumber\": \"FPPBJ/2026/12/0002\",\n        \"status\": \"DRAFT\"\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "PRO-201 · 4. Campuran valid dan salah harus diblokir",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-requests/import",
+        "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nUji negatif manual: response 200 dengan canImport=false, invalidRows>0, previewToken=null dan nomor baris beserta alasan. Tidak ada draft tersimpan.",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "description": "Pilih file campuran benar/salah, misalnya Qty 0, produk tidak ditemukan atau tanggal terbalik."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Invalid batch cannot be committed', () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d.canImport).to.eql(false); pm.expect(d.previewToken).to.eql(null); pm.expect(d.invalidRows).to.be.above(0); pm.expect(d.rows.some(r => r.errors.length > 0)).to.eql(true); });"
+            ]
+          }
+        }
+      ],
+      "response": [
+        {
+          "name": "Kontrak contoh · satu baris salah memblokir semua",
+          "originalRequest": {
+            "method": "POST",
+            "url": "{{base_url}}/v1/purchase-requests/import",
+            "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nUji negatif manual: response 200 dengan canImport=false, invalidRows>0, previewToken=null dan nomor baris beserta alasan. Tidak ada draft tersimpan.",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pilih file campuran benar/salah, misalnya Qty 0, produk tidak ditemukan atau tanggal terbalik."
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"code\": 200,\n  \"message\": \"Pratinjau permintaan pembelian\",\n  \"data\": {\n    \"kind\": \"PURCHASE_REQUEST\",\n    \"totalRows\": 2,\n    \"validRows\": 1,\n    \"invalidRows\": 1,\n    \"totalRequests\": 1,\n    \"canImport\": false,\n    \"columns\": [\n      {\n        \"key\": \"quantity\",\n        \"title\": \"Qty\"\n      }\n    ],\n    \"rows\": [\n      {\n        \"rowNumber\": 6,\n        \"values\": {\n          \"quantity\": \"2\"\n        },\n        \"errors\": []\n      },\n      {\n        \"rowNumber\": 7,\n        \"values\": {\n          \"quantity\": \"0\"\n        },\n        \"errors\": [\n          {\n            \"field\": \"quantity\",\n            \"message\": \"Qty minimal 1. Gunakan titik desimal tanpa pemisah ribuan (contoh 1000 atau 1.5).\"\n          }\n        ]\n      }\n    ],\n    \"previewToken\": null\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "PRO-201 · 5. Unggah ulang file selesai harus ditolak",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-requests/import",
+        "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nUji negatif manual sesudah commit berhasil: file yang sama ditolak 409, data.errorCode IMPORT_ALREADY_COMPLETED, tanpa membuat permintaan kedua.",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": [],
+              "description": "Pilih file yang telah berhasil melalui langkah 3 pada site ini."
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Replay rejected', () => { pm.response.to.have.status(409); pm.expect(pm.response.json().data.errorCode).to.eql('IMPORT_ALREADY_COMPLETED'); });"
+            ]
+          }
+        }
+      ],
+      "response": [
+        {
+          "name": "Kontrak contoh · file sudah selesai",
+          "originalRequest": {
+            "method": "POST",
+            "url": "{{base_url}}/v1/purchase-requests/import",
+            "description": "PRO-201. Bearer {{accessToken}}; site mengikuti user login. Permission JP-PURCH-FPPBJ create (template juga read). .xlsx/CSV UTF-8, max 5 MB / 5.000 baris. Pilih file secara manual di Postman tanpa header Content-Type multipart. Keperluan + Tanggal Permintaan + Dibutuhkan Pada mengelompokkan baris menjadi DRAFT. Catatan/lokasi/memo di baris pertama; satuan/gudang kosong memakai default. Tidak ada harga.\nUji negatif manual sesudah commit berhasil: file yang sama ditolak 409, data.errorCode IMPORT_ALREADY_COMPLETED, tanpa membuat permintaan kedua.",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pilih file yang telah berhasil melalui langkah 3 pada site ini."
+                }
+              ]
+            }
+          },
+          "status": "Conflict",
+          "code": 409,
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"code\": 409,\n  \"message\": \"File ini sudah berhasil diimport. Data tidak dibuat ulang.\",\n  \"data\": {\n    \"errorCode\": \"IMPORT_ALREADY_COMPLETED\"\n  }\n}"
+        }
+      ]
+    }
+  ]
+}
