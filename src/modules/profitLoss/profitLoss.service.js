@@ -4,6 +4,7 @@ const { CompanyProfile } = require('../companyProfile/companyProfile.model');
 const { buildFunds, fundPeriod } = require('./profitLoss.funds');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
+const { loadClosingDetailIds } = require('../journal/journal.closing');
 const { JournalTransaction } = require('../journal/journal.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
@@ -204,12 +205,15 @@ module.exports.getProfitLoss = async ({
       .map((headId) => byId.get(headId))
       .filter(Boolean);
 
-  const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
+  const [{ detailIds }, closingDetailIds] = await Promise.all([
+    loadSupersededOpeningBalance(JournalTransaction, siteId),
+    loadClosingDetailIds(JournalTransaction, siteId),
+  ]);
   const ids = reportAccounts.map((a) => a._id);
   const taxNumbers = incomeTaxAccountNumbers();
   const split = profile?.is_profit === false;
   const reserve = allAccounts.find((a) => a.accountNumber === '3-10001');
-  const activity = { siteId, accountIds: ids, detailIds, split, activityOnly: true };
+  const activity = { siteId, accountIds: ids, detailIds: [...detailIds, ...closingDetailIds], split, activityOnly: true };
   const reserveAt = async (from, to) => {
     if (!split || !reserve) return false;
     const [balance] = await JournalTransactionDetail.aggregate([
@@ -323,14 +327,17 @@ module.exports.getProfitLoss = async ({
 module.exports.getNetProfit = async ({ site, startDate, endDate, includeClosing = false }) => {
   const siteId = new mongoose.Types.ObjectId(site);
   const accounts = await loadAccounts(siteId);
-  const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
+  const [{ detailIds }, closingDetailIds] = await Promise.all([
+    loadSupersededOpeningBalance(JournalTransaction, siteId),
+    includeClosing ? [] : loadClosingDetailIds(JournalTransaction, siteId),
+  ]);
   const totalsById = await loadTotals({
     siteId,
     start: startDate ? moment(startDate).startOf('day').toDate() : null,
     end: moment(endDate).endOf('day').toDate(),
     accountIds: accounts.map((a) => a._id),
     includeClosing,
-    detailIds,
+    detailIds: [...detailIds, ...closingDetailIds],
   });
   const { summary } = buildProfitLoss({
     accounts,
