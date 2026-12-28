@@ -1,4 +1,7 @@
 const httpStatus = require('http-status');
+const voucherService = require('../purchasePayment/purchasePayment.service');
+const returnService = require('../purchaseReturn/purchaseReturn.service');
+const { resolvePeriod } = require('./purchase.period');
 const ApiError = require('../../utils/ApiError');
 const { canReadPrices } = require('./purchase.access');
 const settingService = require('../setting/setting.service');
@@ -64,6 +67,8 @@ const exportPurchaseList = async (kind, site, query, actor) => {
     receipts: () => receiptService.getGoodsReceipts(site, filters, options),
     bills: () => billService.getPurchaseBills(site, filters, options),
     payments: () => paymentService.getPaymentRequests(site, filters, options),
+    vouchers: () => voucherService.getPurchasePayments(site, filters, actor, options),
+    returns: () => returnService.getPurchaseReturns(site, filters, options),
   };
   const { results } = await readers[kind]();
   if (!results.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada dokumen sesuai filter untuk diekspor');
@@ -71,7 +76,12 @@ const exportPurchaseList = async (kind, site, query, actor) => {
     companyProfileService.getCompanyForDocuments(site),
     kind === 'payments' ? vouchersFor(results, site) : new Map(),
   ]);
-  const report = buildPurchaseList(kind, results, { precision, prices: canReadPrices(actor), vouchersByRequest });
+  const report = buildPurchaseList(kind, results, {
+    precision,
+    prices: canReadPrices(actor),
+    vouchersByRequest,
+    period: resolvePeriod(filters),
+  });
   const render = { xlsx: builders.toXlsx, csv: builders.toCsv, pdf: builders.toPdf }[format];
   const buffer = await render(report, company);
   return { buffer, filename: `${report.filename}.${format}`, precision };

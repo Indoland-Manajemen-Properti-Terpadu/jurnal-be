@@ -1,10 +1,11 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
+const { queryList } = require('../purchase/purchase.listQuery');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { roundMoney, roundAll } = require('../../utils/money');
-const { queryList } = require('../purchase/purchase.listQuery');
 const { expenseAmounts } = require('./purchaseBill.expense.presentation');
 const { PurchaseBill } = require('./purchaseBill.model');
 const { Tax } = require('../tax/tax.model');
@@ -1218,13 +1219,11 @@ const statusFilter = (status, today) => {
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const summaryFor = async (site, precision) => {
-  const start = moment.tz(APP_TIMEZONE).startOf('month').toDate();
-  const end = moment.tz(APP_TIMEZONE).add(1, 'month').startOf('month').toDate();
-  const objectId = mongoose.Types.ObjectId.isValid(String(site)) ? new mongoose.Types.ObjectId(String(site)) : site;
+const summaryFor = async (site, precision, filter = {}) => {
+  const match = PurchaseBill.find({ ...filter, site, type: BILL_TYPE.EXPENSE, deleted: false }).cast(PurchaseBill);
   const [summary, monthRows] = await Promise.all([
     PurchaseBill.aggregate([
-      { $match: { site: objectId, type: BILL_TYPE.EXPENSE, deleted: false } },
+      { $match: match },
       {
         $group: {
           _id: null,
@@ -1258,12 +1257,7 @@ const summaryFor = async (site, precision) => {
     PurchaseBill.aggregate([
       {
         $match: {
-          site: objectId,
-          type: BILL_TYPE.EXPENSE,
-          expenseStage: EXPENSE_STAGE.POSTED,
-          status: { $ne: BILL_STATUS.VOID },
-          bookedAt: { $gte: start, $lt: end },
-          deleted: false,
+          $and: [match, { expenseStage: EXPENSE_STAGE.POSTED, status: { $ne: BILL_STATUS.VOID } }],
         },
       },
       { $unwind: '$items' },
@@ -1302,11 +1296,7 @@ const getExpenses = async (site, query = {}, actor = null, options = {}) => {
     filter['items.expenseCategory'] = new RegExp(escapeRegex(query.category.trim()), 'i');
   }
   if (query.tag) filter.tags = query.tag;
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = moment.tz(query.startDate, APP_TIMEZONE).startOf('day').toDate();
-    if (query.endDate) filter.transactionDate.$lte = moment.tz(query.endDate, APP_TIMEZONE).endOf('day').toDate();
-  }
+  Object.assign(filter, periodFilter(query));
   if (query.bookedThisMonth) {
     filter.expenseStage = EXPENSE_STAGE.POSTED;
     filter.status = { $ne: BILL_STATUS.VOID };
@@ -1350,10 +1340,11 @@ const getExpenses = async (site, query = {}, actor = null, options = {}) => {
       },
       options.all
     ),
-    options.all ? null : summaryFor(site, precision),
+    options.all ? null : summaryFor(site, precision, filter),
   ]);
   const items = await toExpenseViews(result.results, { site, actor });
   return {
+    period: resolvePeriod(query),
     items: items.map((item) => {
       const { lines, ...amounts } = expenseAmounts(item);
       return { ...item, displayAmounts: roundAll(amounts, precision) };

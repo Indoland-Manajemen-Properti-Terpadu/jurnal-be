@@ -1,4 +1,5 @@
 const httpStatus = require('http-status');
+const { resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const settingService = require('../setting/setting.service');
 const companyService = require('../companyProfile/companyProfile.service');
@@ -45,7 +46,7 @@ const exportExpenseList = async (site, query, actor) => {
       const amounts = expenseAmounts(doc);
       return { ...doc, amounts, expenseNames: [...new Set(amounts.lines.map((line) => line.name))].join(', ') };
     }),
-    { precision }
+    { precision, period: resolvePeriod(filters) }
   );
   const buffer = await { xlsx: listRenderers.toXlsx, csv: listRenderers.toCsv, pdf: listRenderers.toPdf }[format](
     report,

@@ -1,5 +1,6 @@
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const activity = require('../purchaseActivity/purchaseActivity.service');
@@ -468,11 +469,7 @@ const getPaymentRequests = async (site, query = {}, options = {}) => {
   if (query.vendor) scope.$or = [{ vendor: query.vendor }, { vendors: query.vendor }];
   if (query.purchaseOrder) scope.purchaseOrder = query.purchaseOrder;
   if (query.bill) scope['items.bill'] = query.bill;
-  if (query.startDate || query.endDate) {
-    scope.transactionDate = {};
-    if (query.startDate) scope.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) scope.transactionDate.$lte = new Date(query.endDate);
-  }
+  Object.assign(scope, periodFilter(query));
   const filter = { ...scope };
   if (query.search) Object.assign(filter, common.numberSearch(query.search));
   if (query.status) filter.status = { $in: [].concat(query.status) };
@@ -497,11 +494,11 @@ const getPaymentRequests = async (site, query = {}, options = {}) => {
       },
       options.all
     ),
-    summarizePurchaseList(PurchasePaymentRequest, scope, metrics),
+    summarizePurchaseList(PurchasePaymentRequest, filter, metrics),
   ]);
   const links = await linksOf(result.results, site);
   result.results = result.results.map((doc) => ({ ...doc.toJSON(), ...labels(doc), ...links.get(String(doc._id)) }));
-  return { ...result, summary };
+  return { ...result, summary, period: resolvePeriod(query) };
 };
 
 /** Change a draft or rejected request. */

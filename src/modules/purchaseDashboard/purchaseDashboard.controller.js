@@ -5,12 +5,12 @@ const ApiResponse = require('../../utils/ApiResponse');
 const service = require('./purchaseDashboard.service');
 
 module.exports.getSummary = catchAsync(async (req, res) => {
-  const result = await service.getSummary(req.site.id, req.user);
+  const result = await service.getSummary(req.site.id, req.user, undefined, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Ringkasan pembelian', result);
 });
 
 module.exports.getActions = catchAsync(async (req, res) => {
-  const result = await service.getActions(req.site.id, req.user, undefined, req.query.targetType);
+  const result = await service.getActions(req.site.id, req.user, undefined, req.query.targetType, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Tindakan pembelian yang menunggu', result);
 });
 

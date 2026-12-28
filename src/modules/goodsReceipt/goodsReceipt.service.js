@@ -2,6 +2,7 @@
 /* eslint-disable no-param-reassign */
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
+const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const activity = require('../purchaseActivity/purchaseActivity.service');
@@ -648,11 +649,7 @@ const getGoodsReceipts = async (site, query = {}, options = {}) => {
   if (query.kind) filter.kind = query.kind;
   if (query.purchaseOrder) filter.purchaseOrder = new mongoose.Types.ObjectId(query.purchaseOrder);
   if (query.vendor) filter.vendor = new mongoose.Types.ObjectId(query.vendor);
-  if (query.startDate || query.endDate) {
-    filter.transactionDate = {};
-    if (query.startDate) filter.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) filter.transactionDate.$lte = new Date(query.endDate);
-  }
+  Object.assign(filter, periodFilter(query));
 
   const page = Number(query.page) || 1;
   const limit = Number(query.limit) || 10;
@@ -680,7 +677,7 @@ const getGoodsReceipts = async (site, query = {}, options = {}) => {
       $facet: {
         rows: [listFilter, ...(options.all ? [] : [{ $skip: (page - 1) * limit }, { $limit: limit }])],
         totals: [listFilter, { $count: 'count' }],
-        summary: listSummaryStages(metrics),
+        summary: [listFilter, ...listSummaryStages(metrics)],
       },
     },
   ]);
@@ -703,6 +700,7 @@ const getGoodsReceipts = async (site, query = {}, options = {}) => {
     ];
   });
   return {
+    period: resolvePeriod(query),
     results,
     page,
     limit,

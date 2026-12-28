@@ -155,10 +155,10 @@ const receiptStatusFieldsOf = async (receipt, site) => {
   return receiptStatusFields(row?.displayStatus || GR_DISPLAY_STATUS.UNBILLED, row?.coveredByAdvance);
 };
 
-const getUnbilledReceiptSummary = async (site) => {
+const getUnbilledReceiptSummary = async (site, dateFilter = {}) => {
   const siteId = new mongoose.Types.ObjectId(site);
   const [result] = await GoodsReceipt.aggregate([
-    { $match: { site: siteId, deleted: false, status: GR_STATUS.POSTED } },
+    { $match: { site: siteId, deleted: false, status: GR_STATUS.POSTED, ...dateFilter } },
     verifiedReceiptBills(siteId),
     billingOrder(siteId),
     {
