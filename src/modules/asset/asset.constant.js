@@ -1,6 +1,7 @@
 /** `sourceType` written on the journals this module creates. */
 const JOURNAL_SOURCE = {
   PURCHASE: 'ASSET_PURCHASE',
+  OPENING: 'ASSET_OPENING',
   DEPRECIATION: 'ASSET_DEPRECIATION',
   DISPOSAL: 'ASSET_DISPOSAL',
 };

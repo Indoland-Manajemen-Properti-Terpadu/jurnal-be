@@ -38,6 +38,33 @@ const monthlySchedule = (method, price, residual, lifeYears) => {
   return schedule;
 };
 
+/**
+ * Remaining-life schedule for an existing asset being brought into the books. Its current net book value
+ * is spread over the months left in its useful life; the final month absorbs rounding differences.
+ */
+const remainingMonthlySchedule = (method, bookValue, residual, months, lifeYears) => {
+  if (method === 'none' || months <= 0 || lifeYears <= 0) return [];
+  const depreciable = Math.max(0, round(bookValue - residual));
+  if (method === 'straight_line') return spread(depreciable, months);
+  if (method !== 'double_declining') return [];
+
+  let currentBookValue = round(bookValue);
+  const schedule = [];
+  const annualRate = 2 / lifeYears;
+  for (let index = 0; index < months; index += 1) {
+    const monthsLeft = months - index;
+    const straightLine = round(Math.max(0, currentBookValue - residual) / monthsLeft);
+    const declining = round((currentBookValue * annualRate) / 12);
+    const amount =
+      index === months - 1
+        ? round(Math.max(0, currentBookValue - residual))
+        : Math.min(round(Math.max(0, currentBookValue - residual)), Math.max(straightLine, declining));
+    schedule.push(amount);
+    currentBookValue = round(currentBookValue - amount);
+  }
+  return schedule;
+};
+
 /** Months since year 0 of a date, in UTC so the month does not shift with the server's time zone. */
 const monthIndex = (date) => {
   const d = new Date(date);
@@ -71,6 +98,42 @@ const calendarSchedule = (method, price, residual, lifeYears, startDate) => {
   });
 };
 
+/** Calendar-year view of a remaining-life schedule, including the pre-import accumulated balance. */
+const calendarRemainingSchedule = (method, price, openingAccumulated, residual, lifeYears, monthsLeft, startDate) => {
+  const monthly = remainingMonthlySchedule(method, price - openingAccumulated, residual, monthsLeft, lifeYears);
+  const firstMonth = monthIndex(startDate);
+  const byYear = new Map();
+  monthly.forEach((amount, index) => {
+    const year = Math.floor((firstMonth + index) / 12);
+    const row = byYear.get(year) || { months: 0, expense: 0 };
+    row.months += 1;
+    row.expense += amount;
+    byYear.set(year, row);
+  });
+
+  let accumulated = openingAccumulated;
+  return [...byYear.entries()].map(([year, row]) => {
+    const beginning = round(price - accumulated);
+    const expense = round(row.expense);
+    accumulated = round(accumulated + expense);
+    return { year, months: row.months, beginning, expense, accumulated, ending: round(price - accumulated) };
+  });
+};
+
+/** The stored remainder fields distinguish legacy assets from a new acquisition schedule. */
+const monthlyScheduleForAsset = (asset) => {
+  if (asset.depreciationRemainderMonths != null && asset.depreciationRemainderStartDate) {
+    return remainingMonthlySchedule(
+      asset.depreciationMethod,
+      asset.acquisitionCost - (asset.openingAccumulatedDepreciation || 0),
+      asset.residualValue,
+      asset.depreciationRemainderMonths,
+      asset.usefulLifeYears
+    );
+  }
+  return monthlySchedule(asset.depreciationMethod, asset.acquisitionCost, asset.residualValue, asset.usefulLifeYears);
+};
+
 /**
  * What disposing an active asset books: depreciation is brought up to the month before the disposal month (the
  * months from the start month on), then the asset leaves at its book value. Shared by the disposal and its preview
@@ -84,12 +147,15 @@ const calendarSchedule = (method, price, residual, lifeYears, startDate) => {
 const disposalFigures = (asset, disposalDate, disposalPrice) => {
   const cost = asset.acquisitionCost;
   const depreciates = asset.depreciationMethod !== 'none';
-  const first = monthIndex(asset.depreciationStartDate || asset.acquisitionDate);
+  const customRemainder = asset.depreciationRemainderMonths != null && asset.depreciationRemainderStartDate;
+  const first = monthIndex(
+    customRemainder ? asset.depreciationRemainderStartDate : asset.depreciationStartDate || asset.acquisitionDate
+  );
   const last = monthIndex(disposalDate) - 1;
   const months = depreciates ? Math.max(0, last - first + 1) : 0;
-  const scheduled = monthlySchedule(asset.depreciationMethod, cost, asset.residualValue, asset.usefulLifeYears)
+  const scheduled = monthlyScheduleForAsset(asset)
     .slice(0, months)
-    .reduce((sum, amount) => sum + amount, 0);
+    .reduce((sum, amount) => sum + amount, customRemainder ? asset.openingAccumulatedDepreciation || 0 : 0);
   const accumulated = depreciates
     ? Math.min(round(cost - asset.residualValue), Math.max(asset.accumulatedDepreciation, round(scheduled)))
     : 0;
@@ -104,4 +170,11 @@ const disposalFigures = (asset, disposalDate, disposalPrice) => {
   };
 };
 
-module.exports = { monthlySchedule, calendarSchedule, disposalFigures };
+module.exports = {
+  monthlySchedule,
+  remainingMonthlySchedule,
+  monthlyScheduleForAsset,
+  calendarSchedule,
+  calendarRemainingSchedule,
+  disposalFigures,
+};
