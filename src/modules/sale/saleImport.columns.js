@@ -1,0 +1,51 @@
+const columns = [
+  ['transactionNumber', 'Nomor Faktur', 'INFORMASI UMUM', true],
+  ['customer', 'Pelanggan', 'INFORMASI UMUM', true],
+  ['transactionDate', 'Tanggal Transaksi', 'INFORMASI UMUM', true],
+  ['paymentTerm', 'Syarat Pembayaran', 'INFORMASI UMUM'],
+  ['dueDate', 'Tanggal Jatuh Tempo', 'INFORMASI UMUM'],
+  ['unitTower', 'Unit / Tower', 'INFORMASI UMUM'],
+  ['customerRefNumber', 'Nomor Referensi Pelanggan', 'INFORMASI UMUM'],
+  ['billingAddress', 'Alamat Penagihan', 'INFORMASI UMUM'],
+  ['product', 'Produk / Jasa', 'RINCIAN PRODUK & JASA', true],
+  ['description', 'Deskripsi', 'RINCIAN PRODUK & JASA'],
+  ['quantity', 'Qty', 'RINCIAN PRODUK & JASA', true],
+  ['unitPrice', 'Harga Satuan', 'RINCIAN PRODUK & JASA'],
+  ['tax', 'Pajak', 'RINCIAN PRODUK & JASA'],
+  ['secondTax', 'Pajak Kedua', 'RINCIAN PRODUK & JASA'],
+  ['isPriceIncludeTax', 'Harga Termasuk Pajak', 'RINCIAN PRODUK & JASA'],
+  ['discountType', 'Tipe Diskon', 'DISKON & TAMBAHAN'],
+  ['discountValue', 'Nilai Diskon', 'DISKON & TAMBAHAN'],
+  ['taxInvoiceSerial', 'Nomor Seri Faktur Pajak', 'DISKON & TAMBAHAN'],
+  ['otherTaxBase', 'DPP Nilai Lain', 'DISKON & TAMBAHAN'],
+  ['message', 'Pesan di Faktur', 'DISKON & TAMBAHAN'],
+  ['memo', 'Memo Internal', 'DISKON & TAMBAHAN'],
+  ['status', 'Simpan Sebagai', 'DISKON & TAMBAHAN'],
+  ['paidAmount', 'Sudah Dibayar', 'FAKTUR LAMA'],
+].map(([key, title, group, required]) => ({ key, title, group, required: Boolean(required) }));
+
+const definition = {
+  sheet: 'Template Faktur',
+  filename: 'template-impor-faktur-penjualan.xlsx',
+  columns,
+};
+const headerFields = [
+  'customer',
+  'transactionDate',
+  'paymentTerm',
+  'dueDate',
+  'unitTower',
+  'customerRefNumber',
+  'billingAddress',
+  'isPriceIncludeTax',
+  'discountType',
+  'discountValue',
+  'taxInvoiceSerial',
+  'otherTaxBase',
+  'message',
+  'memo',
+  'status',
+  'paidAmount',
+];
+
+module.exports = { definition, headerFields };

@@ -1,0 +1,7 @@
+# PRO-189 — Impor Faktur Penjualan
+
+`GET /v1/sales/import/template` returns an Indonesian workbook with one line per product and live customer, sold product, payment term, and active tax choices. Data starts on row 6. `POST /v1/sales/import` accepts `.xlsx` or UTF-8 `.csv` up to 5 MB and 5,000 nonempty data rows. It returns line errors, invoice totals, a site/user/file-bound preview token, and opening-balance warnings. `POST /v1/sales/commit/import` requires the original file and token, revalidates references, then saves all invoices and their journals in one transaction. A committed file cannot be imported twice.
+
+Rows sharing a `Nomor Faktur` become one invoice. Invoice-level fields belong on the first row. Blank unit price, tax, due date, and billing address use current product/customer defaults. `Terbit` is the default status. Taxes and discounts use the regular sales calculation and journal paths.
+
+For dates on or before the published opening-balance period, the imported invoice is marked `isLegacy`. It does not post sales revenue or receivable journals because the receivable is already in Saldo Awal. `Sudah Dibayar` becomes `initialPaidAmount` and reduces remaining receivable. Preview warns when the combined outstanding legacy invoices per receivable account differ from the published opening-balance snapshot. The normal aging workbench includes these invoices without treating the absent sales journal as an error.
