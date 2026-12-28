@@ -15,6 +15,7 @@ const { PL_CATEGORIES, toUnits, buildRows } = require('./budget.calc');
 const { normalizeBudget, normalizeStatus, toView, withCurrentApproverNames } = require('./budget.view');
 const approvalService = require('../approval/approval.service');
 const { submitForApproval, recordApproval, recordRejection, approvalView } = require('../approval/approval.engine');
+const { eligibleAccounts, sectionName, RARELY_BUDGETED } = require('./budget.importRules');
 
 const siteObjectId = (site) => new mongoose.Types.ObjectId(site);
 const approvalOptions = (actor) => ({ segregation: !isUnrestricted(actor) });
@@ -67,8 +68,10 @@ const loadAccounts = async (site, ids, includeArchived = false) => {
   return new Map(docs.map((doc) => [String(doc._id), doc]));
 };
 
+/** Validate draft/template account inputs with the same posting and money rules before any write. */
 const validateLines = async (site, lines, precision) => {
   const keys = new Set();
+  const accountTotals = new Map();
   const ids = [...new Set(lines.map((line) => line.account))];
   const accounts = await loadAccounts(site, ids);
   if (accounts.size !== ids.length) {
@@ -86,28 +89,36 @@ const validateLines = async (site, lines, precision) => {
     const amountUnits = toUnits(line.amount, precision);
     if (amountUnits === null)
       throw new ApiError(httpStatus.BAD_REQUEST, `Nominal anggaran harus memiliki paling banyak ${precision} desimal`);
+    const total = (accountTotals.get(line.account) || 0) + amountUnits;
+    if (!Number.isSafeInteger(total))
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Jumlah anggaran setahun melampaui batas presisi yang didukung');
+    accountTotals.set(line.account, total);
     return { account: line.account, month: line.month, amountUnits };
   });
   return normalized;
 };
+module.exports.validateLines = validateLines;
 
 /** Active, postable profit and loss accounts available for this site's budget. */
 module.exports.accounts = async (site) => {
   const precision = await settingService.getDecimalPrecision(site);
   const docs = await Account.find({ site, deleted: false, isArchived: false })
     .setOptions({ autopopulate: false })
-    .populate({ path: 'category', select: 'categoryID', options: { autopopulate: false } })
+    .populate({ path: 'category', select: 'categoryID isDebit', options: { autopopulate: false } })
     .select('name accountNumber category level subAccount isContra')
     .sort({ accountNumber: 1 })
     .lean();
-  const accounts = docs
-    .filter((doc) => !isHeadAccount(doc) && doc.category && PL_CATEGORIES.has(doc.category.categoryID))
-    .map((doc) => ({
-      id: String(doc._id),
-      name: doc.name,
-      accountNumber: doc.accountNumber,
-      categoryID: doc.category.categoryID,
-    }));
+  const accounts = eligibleAccounts(docs).map((doc) => ({
+    id: String(doc._id),
+    name: doc.name,
+    accountNumber: doc.accountNumber,
+    categoryID: doc.category.categoryID,
+    normalBalance: getNormalBalance(doc),
+    isHead: false,
+    isPostable: true,
+    section: sectionName(doc),
+    rarelyBudgeted: RARELY_BUDGETED.has(doc.accountNumber),
+  }));
   return { accounts, precision };
 };
 
@@ -312,7 +323,13 @@ module.exports.update = async (site, actor, year, input) => {
   }
   const changedAt = new Date();
   const doc = await Budget.findOneAndUpdate(
-    { _id: old._id, site, revision: stored.revision === undefined ? { $exists: false } : input.revision, deleted: false },
+    {
+      _id: old._id,
+      site,
+      revision: stored.revision === undefined ? { $exists: false } : input.revision,
+      status: stored.status === undefined ? { $exists: false } : stored.status,
+      deleted: false,
+    },
     {
       $set: {
         name: input.name,

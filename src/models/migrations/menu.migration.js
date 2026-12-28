@@ -56,8 +56,8 @@ const data = [
     description:
       'Rencana pendapatan dan biaya per akun laba rugi dan bulan, dibandingkan dengan jurnal yang sudah dibukukan.',
     actions: {
-      create: 'Membuat anggaran tahunan.',
-      read: 'Melihat anggaran, riwayat revisi, dan perbandingan dengan realisasi jurnal.',
+      create: 'Membuat anggaran tahunan serta memeriksa dan memasukkan isian Excel/CSV ke formulir anggaran.',
+      read: 'Melihat anggaran, riwayat revisi, perbandingan dengan realisasi jurnal, dan mengunduh template anggaran.',
       update: 'Merevisi nilai anggaran dan menyimpan riwayat sebelumnya.',
     },
     enabled: ['c', 'r', 'u'],
