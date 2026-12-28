@@ -28,8 +28,9 @@ const {
   emailFailureStatus,
   RESEND_MIN_SECONDS,
 } = require('./saleQuote.email');
-const { renderDocument, toPdfBuffer } = require('../purchase/purchase.print');
-const { buildQuoteDocument } = require('./saleQuote.print');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
+const companyProfileService = require('../companyProfile/companyProfile.service');
+const { salesPdfModel, renderSalesPdf, salesPdfOptions } = require('../sale/sale.documentPdf');
 const {
   idOf,
   assertReferences,
@@ -207,11 +208,15 @@ const transition = async (quoteId, action, to, fields, site, userId, extraFilter
 
 /** @returns {Promise<{buffer: Buffer, filename: string}>} */
 const printSaleQuote = async (quoteId, site) => {
-  const [doc, precision] = await Promise.all([getSaleQuoteById(quoteId, site), settingService.getDecimalPrecision(site)]);
-  const html = renderDocument(buildQuoteDocument(doc, precision));
+  const [doc, precision, company] = await Promise.all([
+    getSaleQuoteById(quoteId, site),
+    settingService.getDecimalPrecision(site),
+    companyProfileService.getCompanyForDocuments(site),
+  ]);
+  const html = renderSalesPdf(salesPdfModel('quote', doc, precision, { status: getDisplayStatus(doc) }), company);
   // numbers can hold `/` (PNW/2026/11/0001), which does not belong in a file name
   const filename = `penawaran-${doc.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`;
-  return { buffer: await toPdfBuffer(html), filename };
+  return { buffer: await htmlToPdf(html, salesPdfOptions(doc.transactionNumber)), filename };
 };
 
 /** Email the quote PDF to `recipients`. Throws on any failure; the callers decide whether that is fatal. */

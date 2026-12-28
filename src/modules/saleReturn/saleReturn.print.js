@@ -70,7 +70,7 @@ const buildReturnDocument = (ret, status, precision) => {
       ['Potong tagihan faktur', money(ret.appliedToInvoice)],
       ['Kredit pelanggan', money(ret.finalAmount - ret.appliedToInvoice)],
     ],
-    memo: ret.memo || '',
+    memo: '',
   };
 };
 
