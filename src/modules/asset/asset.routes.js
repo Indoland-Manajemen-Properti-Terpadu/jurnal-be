@@ -7,6 +7,9 @@ const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const assetController = require('./asset.controller');
 const assetValidation = require('./asset.validations');
 const { uploadPhotos } = require('./asset.upload');
+const { upload } = require('../../utils/multer');
+const importController = require('./asset.import.controller');
+const importValidation = require('../productImport/productImport.validations');
 
 const router = express.Router();
 
@@ -37,6 +40,14 @@ const remove = (...additionalMiddlewares) => [
 router.route('/photos').post(create(uploadPhotos, assetController.uploadPhotos));
 
 router.route('/summary').get(read(assetController.getSummary));
+
+router.route('/import/template').get(read(importController.template));
+router
+  .route('/import/preview')
+  .post(create(upload.single('file'), importValidation.validateUpload(importValidation.preview), importController.preview));
+router
+  .route('/import')
+  .post(create(upload.single('file'), importValidation.validateUpload(importValidation.commit), importController.commit));
 
 // books the monthly depreciation (journals); the same right as activating an asset
 router.route('/depreciation/run').post(update(validate(assetValidation.runDepreciation), assetController.runDepreciation));

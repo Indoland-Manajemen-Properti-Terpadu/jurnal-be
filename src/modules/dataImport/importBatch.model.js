@@ -21,6 +21,7 @@ const importBatchSchema = mongoose.Schema(
         'TAX',
         'NUMBER_FORMAT',
         'SALE_INVOICE',
+        'ASSET',
       ],
       required: true,
     },
