@@ -20,6 +20,7 @@ const importBatchSchema = mongoose.Schema(
         'PAYMENT_METHOD',
         'TAX',
         'NUMBER_FORMAT',
+        'SALE_INVOICE',
       ],
       required: true,
     },
