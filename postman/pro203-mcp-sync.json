@@ -1,0 +1,86 @@
+{
+  "collectionId": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+  "workspaceId": "7b83344e-a6b2-472d-802b-c928a3912300",
+  "folderId": "a55d2ff6-03c9-4ee8-b68f-886c2ffbf1fe",
+  "folderName": "PRO-203 · Impor Anggaran Tahunan",
+  "method": "Postman MCP createCollectionFolder/createCollectionRequest; verified by getCollectionFolder(populate=true)",
+  "requests": [
+    {
+      "id": "23276931-32b9-4a22-af66-7ff3447d3bf4",
+      "name": "11 · Kembalikan anggaran",
+      "method": "POST",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}/reject",
+      "hasAssertions": true
+    },
+    {
+      "id": "59f746c5-54a8-4bc6-bd62-439de7d4d445",
+      "name": "02 · Detail draf dan revisi",
+      "method": "GET",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}",
+      "hasAssertions": true
+    },
+    {
+      "id": "5fc6925d-68e8-4e94-b29d-678351ad5da4",
+      "name": "07 · Simpan draf tahun baru",
+      "method": "POST",
+      "url": "{{base_url}}/v1/budgets",
+      "hasAssertions": true
+    },
+    {
+      "id": "6768d23c-db5e-4c0b-a363-841b0837670b",
+      "name": "05 · Pratinjau Excel CSV anggaran",
+      "method": "POST",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}/import",
+      "hasAssertions": true
+    },
+    {
+      "id": "8cd461da-f8fd-4003-935c-624ffdf7d764",
+      "name": "10 · Setujui tingkat saat ini",
+      "method": "POST",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}/approve",
+      "hasAssertions": true
+    },
+    {
+      "id": "972d9e80-8c3a-423a-a2eb-83597f9393a5",
+      "name": "06 · Masukkan ke editor tanpa menyimpan",
+      "method": "POST",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}/import/apply",
+      "hasAssertions": true
+    },
+    {
+      "id": "9c00441e-0e8a-495b-bfd3-71c59126859f",
+      "name": "01 · Daftar akun anggaran",
+      "method": "GET",
+      "url": "{{base_url}}/v1/budgets/accounts",
+      "hasAssertions": true
+    },
+    {
+      "id": "a194e662-91dc-4001-92b7-9ed4f0a4b67a",
+      "name": "09 · Ajukan persetujuan",
+      "method": "POST",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}/submit",
+      "hasAssertions": true
+    },
+    {
+      "id": "e081040b-7e6f-4502-93e6-ec61fdb38219",
+      "name": "03 · Template dari draf tersimpan",
+      "method": "GET",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}/import/template",
+      "hasAssertions": true
+    },
+    {
+      "id": "eed834b6-6a8e-4721-ac1a-2cb54be91996",
+      "name": "04 · Template dari editor belum disimpan",
+      "method": "POST",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}/import/template",
+      "hasAssertions": true
+    },
+    {
+      "id": "f48c020f-3574-4446-84b3-d15956999b6a",
+      "name": "08 · Simpan draf revisi",
+      "method": "PUT",
+      "url": "{{base_url}}/v1/budgets/{{budget_year}}",
+      "hasAssertions": true
+    }
+  ]
+}

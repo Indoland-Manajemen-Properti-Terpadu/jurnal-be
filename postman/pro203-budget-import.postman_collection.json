@@ -1,0 +1,519 @@
+{
+  "info": {
+    "name": "PRO-203 · Impor Anggaran Tahunan",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:3000"
+    },
+    {
+      "key": "budget_year",
+      "value": "2026"
+    },
+    {
+      "key": "budget_revision",
+      "value": "0"
+    },
+    {
+      "key": "budget_editor_lines",
+      "value": "[]"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Daftar akun anggaran",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/v1/budgets/accounts",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nSemua akun referensi aktif/postable, urut laporan Laba Rugi; rarelyBudgeted tidak diprefill kecuali sudah ada dalam editor."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json().data;",
+              "pm.test('Akun postable dan presisi site', () => { pm.expect(data.precision).within(0,4); pm.expect(data.accounts.every(a => a.isPostable && !a.isHead && a.normalBalance)).to.be.true; });"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "02 · Detail draf dan revisi",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\n404 berarti tahun belum disusun. Detail memuat lines, approvedVersion, canEdit, canDecide, status, precision. Revision disimpan untuk request berikutnya."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Detail atau tahun baru', () => pm.expect(pm.response.code).oneOf([200,404]));",
+              "if (pm.response.code === 200) pm.collectionVariables.set('budget_revision', pm.response.json().data.revision);"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "03 · Template dari draf tersimpan",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}/import/template",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nUnduh XLSX dari draf yang tersimpan. Tidak ada write. Untuk angka yang sedang diedit gunakan request 04."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('XLSX', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type')).include('spreadsheetml'); });"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "04 · Template dari editor belum disimpan",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}/import/template",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nSet budget_editor_lines ke JSON array seluruh editor. Tidak ada write. Template menyertakan angka nol dan akun jarang dianggarkan yang sudah dipilih.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"revision\": {{budget_revision}}, \"lines\": {{budget_editor_lines}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('XLSX editor', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type')).include('spreadsheetml'); });"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "05 · Pratinjau Excel CSV anggaran",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}/import",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nPilih .xlsx/.csv <=5 MB dan <=5000 baris. Contoh CSV: Akun,Setahun kemudian kode-akun,120000001. Preview tidak menyimpan. Jika satu baris salah, canApply false dan token null.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "revision",
+              "type": "text",
+              "value": "{{budget_revision}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json().data;",
+              "pm.test('Validasi atomik', () => { pm.expect(data.canApply).eql(data.invalidRows === 0); if (!data.canApply) pm.expect(data.previewToken).eql(null); });",
+              "pm.collectionVariables.set('budget_preview_token', data.previewToken || '');"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "06 · Masukkan ke editor tanpa menyimpan",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}/import/apply",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nPilih file yang SAMA dengan preview. Gabungkan hanya akun dari data.lines ke editor. Akun kosong/absen tidak berubah. Token terikat file/site/user/tahun/revisi dan berlaku 30 menit. Simpan hasil JSON untuk request save.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": []
+            },
+            {
+              "key": "revision",
+              "type": "text",
+              "value": "{{budget_revision}}"
+            },
+            {
+              "key": "previewToken",
+              "type": "text",
+              "value": "{{budget_preview_token}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json().data;",
+              "pm.test('Input parsial, 12 bulan per akun, rupiah utuh', () => { pm.expect(data.replaceAll).eql(false); pm.expect(data.lines.length).eql(data.applied * 12); pm.expect(data.lines.every(l => Number.isSafeInteger(l.amount) && l.amount >= 0)).eql(true); });",
+              "pm.collectionVariables.set('budget_import_lines', JSON.stringify(data.lines));",
+              "pm.collectionVariables.set('budget_editor_lines', JSON.stringify(data.lines));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "07 · Simpan draf tahun baru",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/v1/budgets",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nMenyimpan draf, bukan persetujuan. JP-BUDGET create. Untuk editor nyata, gabungkan hasil impor dengan akun lama sebelum mengirim lines. budget_import_lines di sini hanya contoh hasil request 06.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"year\": {{budget_year}}, \"name\": \"Anggaran {{budget_year}}\", \"note\": \"Impor PRO-203\", \"lines\": {{budget_import_lines}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Tersimpan', () => pm.expect(pm.response.code).oneOf([200,201]));",
+              "pm.collectionVariables.set('budget_revision', pm.response.json().data.revision);"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "08 · Simpan draf revisi",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nJP-BUDGET update, revision terkini. Alasan revisi wajib untuk anggaran berlaku. 409 jika revisi/status berubah. Versi berlaku tidak diganti sampai persetujuan akhir.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"revision\": {{budget_revision}}, \"name\": \"Anggaran {{budget_year}}\", \"note\": \"Penyesuaian anggaran dari impor\", \"lines\": {{budget_editor_lines}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Tersimpan', () => pm.expect(pm.response.code).oneOf([200,201]));",
+              "pm.collectionVariables.set('budget_revision', pm.response.json().data.revision);"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "09 · Ajukan persetujuan",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}/submit",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nJP-BUDGET update. Mengajukan draf yang sudah disimpan ke alur persetujuan BUDGET site. Pengguna penyusun tidak boleh memutuskan sendiri kecuali Super Admin.",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Menunggu persetujuan', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.status).eql('PENDING_APPROVAL'); });"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "10 · Setujui tingkat saat ini",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}/approve",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nJP-BUDGET-APR update dan canDecide. Gunakan token Chief Finance lalu Building Manager sesuai konfigurasi site. Hanya persetujuan terakhir mengganti approvedVersion.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"note\":\"Diperiksa\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Keputusan dicatat', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.status).oneOf(['PENDING_APPROVAL','APPROVED']); });"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "11 · Kembalikan anggaran",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/v1/budgets/{{budget_year}}/reject",
+        "description": "PRO-203. Bearer accessToken/site aktif. JP-BUDGET read untuk GET dan create untuk POST impor; hanya pemilik atau Super Admin, dilarang saat menunggu persetujuan. Revision 0 berarti tahun baru. Lihat docs/PRO-203_BUDGET_IMPORT.md.\n\nJP-BUDGET-APR update dan canDecide. Alasan wajib. Setelah diperbaiki, simpan draf baru sebelum pengajuan ulang.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"reason\":\"Mohon periksa nominal impor\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('budget_year')) pm.collectionVariables.set('budget_year', '2026');",
+              "if (!pm.collectionVariables.has('budget_revision')) pm.collectionVariables.set('budget_revision', '0');",
+              "if (!pm.collectionVariables.get('budget_editor_lines')) pm.collectionVariables.set('budget_editor_lines', '[]');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Dikembalikan', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.status).eql('REJECTED'); });"
+            ]
+          }
+        }
+      ],
+      "response": []
+    }
+  ]
+}
