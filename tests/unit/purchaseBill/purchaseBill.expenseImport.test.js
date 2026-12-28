@@ -5,7 +5,7 @@ const {
   inspectRows,
   referenceChoices,
 } = require('../../../src/modules/purchaseBill/purchaseBill.expenseImport.rules');
-const { createTemplateWorkbook } = require('../../../src/modules/productImport/productImport.template');
+const { createTemplateWorkbook } = require('../../../src/modules/purchaseBill/purchaseBill.expenseImport.template');
 const { readRows } = require('../../../src/modules/productImport/productImport.file');
 
 const context = () => ({
@@ -173,7 +173,7 @@ describe('PRO-202 expense import contract', () => {
 
 describe('PRO-202 Excel and CSV', () => {
   test('workbook matches prototype groups, row 6, reference dropdowns and site precision', async () => {
-    const workbook = createTemplateWorkbook(definitionOf(context()), {}, 3);
+    const workbook = createTemplateWorkbook(context(), 3);
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
       'Template Biaya',
       'Petunjuk Pengisian',
@@ -189,6 +189,20 @@ describe('PRO-202 Excel and CSV', () => {
     expect(sheet.getCell('A5').value).toBe('Penerima *');
     expect(sheet.getCell('K6').numFmt).toContain('0.000');
     expect(sheet.dataValidations.model['A6:A5005'].type).toBe('list');
+    expect(sheet.getRow(1).height).toBe(26);
+    expect(sheet.getRow(4).height).toBe(24);
+    expect(sheet.getRow(5).height).toBe(32);
+    expect(sheet.getCell('A1').font.color.argb).toBe('FF1E3A8A');
+    expect(sheet.getColumn(11).width).toBe(22);
+    expect(sheet.getColumn(14).width).toBe(20);
+    const guide = workbook.getWorksheet('Petunjuk Pengisian');
+    expect(guide.getColumn(1).width).toBe(27);
+    expect(guide.getColumn(2).width).toBe(96);
+    expect(guide.getRow(4).height).toBe(56);
+    expect(guide.getCell('C4').value).toBe('PLN');
+    expect(workbook.getWorksheet('Referensi Pajak').getRow(1).values.slice(1)).toEqual(['Pajak', 'Sifat', 'Pajak Kedua']);
+    expect(workbook.getWorksheet('Referensi Pajak').getCell('B2').value).toBe('Menambah tagihan');
+    expect(workbook.getWorksheet('Referensi Pajak').getCell('B3').value).toBe('Memotong pembayaran');
     const source = row().values;
     definitionOf().columns.forEach((column, index) => {
       sheet.getCell(6, index + 1).value = source[column.key] || '';

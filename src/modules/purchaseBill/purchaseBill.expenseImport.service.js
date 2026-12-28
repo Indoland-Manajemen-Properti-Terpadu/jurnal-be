@@ -16,7 +16,7 @@ const receipts = require('../dataImport/importBatch.service');
 const lock = require('../settingsImport/settingsImport.lock');
 const { fingerprint, signPreview, verifyPreview } = require('../dataImport/import.preview');
 const { readRows } = require('../productImport/productImport.file');
-const { createTemplateWorkbook } = require('../productImport/productImport.template');
+const { createTemplateWorkbook } = require('./purchaseBill.expenseImport.template');
 const { definitionOf, inspectRows } = require('./purchaseBill.expenseImport.rules');
 
 const KIND = 'EXPENSE';
@@ -85,7 +85,7 @@ const inspect = async (bytes, filename, site, actor, precision, session = null) 
 const getTemplateBuffer = async (site) => {
   const context = await loadContext(site, null, false);
   const precision = await settingService.getDecimalPrecision(site);
-  const workbook = createTemplateWorkbook(definitionOf(context), {}, precision);
+  const workbook = createTemplateWorkbook(context, precision);
   // Excel still offers the labelled dropdown, while accepting a typed account code after confirmation.
   const accountValidation = workbook.getWorksheet('Template Biaya').dataValidations.model['J6:J5005'];
   accountValidation.errorStyle = 'warning';
