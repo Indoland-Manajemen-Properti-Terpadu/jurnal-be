@@ -1,0 +1,35 @@
+{
+  "source": "https://github.com/ProgrammerMuda/Web-Jurnal-Proapps/tree/a1b4f42",
+  "files": [
+    "src/lib/importSheet.js",
+    "src/lib/xlsx.js",
+    "src/pages/Anggaran/budgetImport.js"
+  ],
+  "year": 2026,
+  "accounts": [
+    {
+      "_id": "expense",
+      "accountNumber": "6-10001",
+      "name": "Beban Listrik",
+      "category": {
+        "categoryID": "BOP"
+      }
+    },
+    {
+      "_id": "income",
+      "accountNumber": "4-10001",
+      "name": "Pendapatan Iuran",
+      "category": {
+        "categoryID": "PDP"
+      }
+    },
+    {
+      "_id": "rare",
+      "accountNumber": "4-30001",
+      "name": "Retur Penjualan",
+      "category": {
+        "categoryID": "PDP"
+      }
+    }
+  ]
+}
