@@ -39,6 +39,8 @@ const { jakartaDay } = require('./purchaseBill.aging');
 const { checkBillLines, sourceTermOf } = require('./purchaseBill.sources');
 const { attachmentKindError, addKindedAttachments, withAttachmentKinds } = require('./purchaseBill.attachments');
 const { verificationErrors } = require('./purchaseBill.verification');
+const { invoiceIdentityChanged } = require('./purchaseBill.invoiceIdentity');
+const { assertUniqueVendorInvoice } = require('./purchaseBill.invoiceUniqueness');
 const { billDateErrors } = require('../purchase/purchase.required');
 const MediasModule = require('../medias');
 const credit = require('./purchaseBill.credit');
@@ -915,6 +917,7 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
       missing
     );
   }
+  await assertUniqueVendorInvoice(bill, session);
   assertDifferentUser(
     bill.createdBy,
     actor,
@@ -1147,6 +1150,7 @@ const createPurchaseBill = async (data, site, actor) => {
       await assertLineAccounts(lines, site);
       await common.assertItemReferences(lines, site);
       const vendor = await resolveVendor(data, lines, docs, site, session);
+      await assertUniqueVendorInvoice({ site, vendor: vendor._id, vendorInvoiceNumber: data.vendorInvoiceNumber }, session);
       const priced = await priceBill({ ...data, session }, lines, docs, vendor, site);
       holdBilled(lines, docs, 1);
       assertOrderInvoiceTotal(
@@ -1558,6 +1562,15 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
     await assertTagsBelongToSite(data.tags, site, session);
     const bill = await getPurchaseBillById(billId, site, { session });
     common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya faktur draf yang bisa diubah');
+    const nextIdentity = {
+      _id: bill._id,
+      site,
+      vendor: bill.vendor,
+      type: bill.type,
+      kind: bill.kind,
+      vendorInvoiceNumber: data.vendorInvoiceNumber ?? bill.vendorInvoiceNumber,
+    };
+    if (invoiceIdentityChanged(bill, nextIdentity)) await assertUniqueVendorInvoice(nextIdentity, session);
     const current = bill.items.map((i) => i.toObject());
     const request = data.items
       ? data.items
