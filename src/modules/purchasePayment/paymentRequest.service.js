@@ -236,10 +236,11 @@ const getVendorOptions = async (site, source) => {
 
 /**
  * Check the bills of a settlement: verified, of the vendors chosen (any number of vendors), and each amount fits what
- * is left of the bill after other open requests. Amounts default to what is left.
+ * is left of the bill after other open requests. Amounts default to what is left. A planned transfer cannot precede
+ * any selected invoice, comparing calendar dates in Jakarta.
  * @returns {Promise<{items: Array, amount: number, dueDate: Date, vendor, vendors: Array}>}
  */
-const prepareSettlement = async ({ items, vendors, site, excludeId, session }) => {
+const prepareSettlement = async ({ items, vendors, paymentSchedule, site, excludeId, session }) => {
   const billIds = items.map((i) => String(i.bill));
   if (new Set(billIds).size !== billIds.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Faktur tidak boleh dobel');
   const bills = await PurchaseBill.find({ _id: { $in: billIds }, site }).session(session || null);
@@ -256,6 +257,12 @@ const prepareSettlement = async ({ items, vendors, site, excludeId, session }) =
     }
     if (!BILL_PAYABLE_STATUSES.includes(bill.status)) {
       throw new ApiError(httpStatus.BAD_REQUEST, `Faktur ${bill.transactionNumber} belum diverifikasi atau sudah lunas`);
+    }
+    if (required.isDayBefore(paymentSchedule, bill.transactionDate)) {
+      throw new ApiError(
+        httpStatus.BAD_REQUEST,
+        `Jadwal transfer tidak boleh sebelum tanggal faktur ${bill.transactionNumber}`
+      );
     }
     const free = round(bill.remainingAmount - (held.get(String(bill._id)) || 0), 2);
     const amount = round(item.amount ?? free, 2);
@@ -372,7 +379,14 @@ const prepareAdvance = async ({ purchaseOrder, amount, site, excludeId, session 
 const prepare = (kind, data, site, excludeId, session) =>
   kind === PAYMENT_REQUEST_KIND.DP
     ? prepareAdvance({ purchaseOrder: data.purchaseOrder, amount: data.amount, site, excludeId, session })
-    : prepareSettlement({ items: data.items || [], vendors: data.vendors, site, excludeId, session });
+    : prepareSettlement({
+        items: data.items || [],
+        vendors: data.vendors,
+        paymentSchedule: data.paymentSchedule,
+        site,
+        excludeId,
+        session,
+      });
 
 /** The account a down payment is posted to: the one chosen, else the `purchase_advance_payment` mapping. */
 const resolveAdvanceAccount = async (account, site) => {
@@ -518,6 +532,7 @@ const updatePaymentRequest = async (requestId, data, site, userId) => {
         amount: data.amount ?? doc.amount,
         items: data.items || doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
         vendors: data.vendors,
+        paymentSchedule: data.paymentSchedule || doc.paymentSchedule,
       },
       site,
       doc._id,
@@ -586,6 +601,7 @@ const submitPaymentRequest = async (requestId, site, userId) => {
       amount: doc.amount,
       items: doc.items.map((i) => ({ bill: idOf(i.bill), amount: i.amount })),
       vendors: vendorsOf(doc),
+      paymentSchedule: doc.paymentSchedule,
     },
     site,
     doc._id
