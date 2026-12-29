@@ -138,7 +138,8 @@ const deleteTagById = async (tagId, siteId) => {
       { $pull: { tags: tag._id } },
       { session }
     );
-    await tag.delete({ session });
+    tag.$session(session);
+    await tag.delete();
     await session.commitTransaction();
   } catch (error) {
     await session.abortTransaction();
