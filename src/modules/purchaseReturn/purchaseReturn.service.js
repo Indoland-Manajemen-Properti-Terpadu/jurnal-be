@@ -31,6 +31,7 @@ const { assertPostableAccounts } = require('../account/account.hierarchy');
 const journalService = require('../journal/journal.service');
 const common = require('../purchase/purchase.common');
 const { refsOf, pick } = require('../purchase/purchase.refs');
+const { journalsOf } = require('../purchase/purchase.journals');
 
 const SORTABLE = ['transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'];
 // a bill can be returned against once it is verified and until it is void
@@ -44,10 +45,27 @@ const baseView = (doc) => ({
   settlementLabel: RETURN_SETTLEMENT_LABEL[doc.settlement],
 });
 
-const toView = async (doc, site) => ({
-  ...baseView(doc),
-  billRef: pick(await refsOf('PurchaseBill', [doc.bill], site), doc.bill),
-});
+const toView = async (doc, site) => {
+  const [bills, journals] = await Promise.all([
+    refsOf('PurchaseBill', [doc.bill], site),
+    journalsOf(
+      [
+        { id: doc.journalTransaction, role: 'RETURN', label: 'Posting retur pembelian' },
+        { id: doc.refundJournal, role: 'REFUND', label: 'Refund dari vendor' },
+      ],
+      site
+    ),
+  ]);
+  const history = [
+    { type: 'CREATED', label: 'Retur dibuat', at: doc.createdAt, by: doc.createdBy },
+    ...(doc.postedAt ? [{ type: 'POSTED', label: 'Retur diposting', at: doc.postedAt, by: doc.postedBy }] : []),
+    ...(doc.refundDate ? [{ type: 'REFUND', label: 'Refund dicatat', at: doc.refundDate }] : []),
+    ...(doc.status === RETURN_STATUS.VOID
+      ? [{ type: 'VOID', label: 'Retur dibatalkan', at: doc.updatedAt, by: doc.updatedBy, reason: doc.voidReason }]
+      : []),
+  ];
+  return { ...baseView(doc), billRef: pick(bills, doc.bill), journals, history };
+};
 
 const getPurchaseReturnById = async (returnId, site, { session } = {}) => {
   const doc = await PurchaseReturn.findOne({ _id: returnId, site }).session(session || null);
@@ -93,6 +111,21 @@ const getReturnableBill = async (billId, site, session) => {
   if (!bill) throw new ApiError(httpStatus.NOT_FOUND, 'Faktur vendor tidak ditemukan');
   common.assertStatus(bill, RETURNABLE_BILL_STATUSES, 'Retur hanya bisa dibuat untuk faktur yang sudah diverifikasi');
   return bill;
+};
+
+/** Preview the journal-facing return amount and how it settles the bill before saving. */
+const previewPurchaseReturn = async (data, site) => {
+  const bill = await getReturnableBill(data.bill, site);
+  const fields = returnFields(bill, data.items);
+  const remaining = billRemaining(bill);
+  const appliedToBill = Math.min(fields.finalAmount, remaining);
+  return {
+    ...fields,
+    billStatus: bill.status,
+    billRemaining: remaining,
+    appliedToBill,
+    vendorCredit: round(fields.finalAmount - appliedToBill, 2),
+  };
 };
 
 /**
@@ -473,7 +506,6 @@ const voidPurchaseReturn = async (returnId, reason, site, userId) => {
       if (doc.refundJournal) {
         await common.assertPeriodOpen(doc.refundDate, site);
         await journalService.voidJournalTransaction(doc.refundJournal, userId, { session, bypassSourceBlock: true });
-        doc.refundJournal = null;
         doc.refundAmount = 0;
       }
       const voided = await journalService.voidJournalTransaction(doc.journalTransaction, userId, {
@@ -601,6 +633,7 @@ module.exports = {
   toView,
   refundPurchaseReturn,
   getPurchaseReturnById,
+  previewPurchaseReturn,
   createPurchaseReturn,
   getPurchaseReturns,
   updatePurchaseReturn,

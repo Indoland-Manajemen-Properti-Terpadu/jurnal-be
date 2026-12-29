@@ -24,6 +24,13 @@ module.exports.createPurchaseReturn = {
   }),
 };
 
+module.exports.previewPurchaseReturn = {
+  body: Joi.object().keys({
+    bill: Joi.string().custom(objectId).required(),
+    items: Joi.array().items(returnItem).min(1).required(),
+  }),
+};
+
 module.exports.updatePurchaseReturn = {
   ...idParam,
   body: Joi.object()
@@ -80,4 +87,9 @@ module.exports.refundPurchaseReturn = {
 
 module.exports.exportReturnsList = {
   query: module.exports.getPurchaseReturns.query.keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
+};
+
+module.exports.exportReturnDetail = {
+  ...idParam,
+  query: Joi.object().keys({ format: Joi.string().valid('xlsx', 'csv', 'pdf').default('xlsx') }),
 };
