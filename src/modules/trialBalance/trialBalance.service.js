@@ -9,6 +9,7 @@ const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
 const settingService = require('../setting/setting.service');
 const { loadJournalStats } = require('../profitLoss/profitLoss.service');
 const { buildTrialBalance, buildStatement } = require('./trialBalance.calc');
+const reportTags = require('../../utils/reportTags');
 
 /**
  * Trial balance of a site for a period (layout of the PRO-GL "TRIAL BALANCE" sheet).
@@ -29,6 +30,8 @@ module.exports.getTrialBalance = async ({
   startDate,
   endDate,
   accountIds,
+  tagIds,
+  untagged,
   allAccounts = false,
   page = 1,
   limit = null,
@@ -48,12 +51,14 @@ module.exports.getTrialBalance = async ({
     loadSupersededOpeningBalance(JournalTransaction, siteId),
     loadClosingDetailIds(JournalTransaction, siteId),
   ]);
+  const tagFilter = await reportTags.resolve(site, tagIds, untagged);
   const detailIds = [...supersededOpening.detailIds, ...closingDetailIds];
   const totalsPipeline = (dateMatch) => [
     // the closing journal of a period zeroes the nominal accounts; the trial balance is the one before closing
     {
       $match: {
         ...postingFilter(detailIds),
+        ...tagFilter.match,
         site: siteId,
         deleted: false,
         transactionDate: dateMatch,
@@ -75,7 +80,7 @@ module.exports.getTrialBalance = async ({
     JournalTransactionDetail.aggregate(totalsPipeline({ $lt: start })),
     JournalTransactionDetail.aggregate(totalsPipeline({ $gte: start, $lte: end })),
     JournalTransactionDetail.aggregate(totalsPipeline({ $lt: yearStart })),
-    loadJournalStats({ siteId, start, end }),
+    loadJournalStats({ siteId, start, end, tagMatch: tagFilter.match }),
   ]);
   const toMap = (rows) => new Map(rows.map((r) => [String(r._id), { debit: r.debit, credit: r.credit }]));
 
@@ -102,6 +107,7 @@ module.exports.getTrialBalance = async ({
     endDate: moment(end).format('YYYY-MM-DD'),
     precision,
     negativeFormat,
+    tagLabels: tagFilter.labels,
     accounts: items,
     totals,
     balancing,

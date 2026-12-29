@@ -11,6 +11,7 @@ const {
 const { TRANSACTION_TYPES, MANUAL_TRANSACTION_TYPES } = require('./journal.constant');
 const { MODULE_KEYS } = require('./journal.source');
 const { PERIOD, maxOneYear: reportMaxOneYear } = require('../../utils/reportFilter');
+const { query: reportTagQuery } = require('../../utils/reportTags');
 
 const SORT_OPTIONS = ['transactionDate', 'transactionNumber', 'createdAt'].flatMap((f) => [f, `${f}:asc`, `${f}:desc`]);
 
@@ -193,6 +194,7 @@ module.exports.importJournalFile = {
 
 // General journal report (Laporan > Jurnal Umum): the period is a preset (default this month) or custom dates
 const generalJournalQuery = {
+  ...reportTagQuery,
   period: Joi.string()
     .valid(...Object.values(PERIOD))
     .default(PERIOD.THIS_MONTH),

@@ -67,6 +67,9 @@ const footerNote = (data, startDate, endDate) => {
 };
 
 const fileName = (startDate, endDate, ext) => `buku-besar-${startDate}_${endDate}.${ext}`;
+const { withReportTags } = require('../../utils/reportTagText');
+
+const taggedPeriod = (data, startDate, endDate) => withReportTags(periodLabel(startDate, endDate), data);
 
 const toHtml = (data, startDate, endDate, companyName) => {
   const rows = [];
@@ -116,7 +119,7 @@ const toHtml = (data, startDate, endDate, companyName) => {
   tr.closing td { background: #f1f5fd; font-weight: bold; color: ${PDF_COLOR}; }
   .note { margin-top: 10px; color: #5b6473; font-size: 8px; font-style: italic; }
 ${REPORT_PDF_THEME_STYLES}</style></head><body>
-${reportPdfHeaderHtml(companyName || '', TITLE, periodLabel(startDate, endDate))}
+${reportPdfHeaderHtml(companyName || '', TITLE, taggedPeriod(data, startDate, endDate))}
 <div class="content"><table><colgroup><col style="width:12%"><col style="width:10%"><col style="width:36%"><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup><thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Keterangan</th><th>Debit</th><th>Kredit</th><th>Saldo</th></tr></thead>
 <tbody>${rows.join('')}</tbody></table><p class="note">${escapeHtml(footerNote(data, startDate, endDate))}</p></div>
 </body></html>`;
@@ -125,7 +128,7 @@ ${reportPdfHeaderHtml(companyName || '', TITLE, periodLabel(startDate, endDate))
 const toPdf = (data, startDate, endDate, companyName) =>
   htmlToPdf(
     toHtml(data, startDate, endDate, companyName),
-    reportPdfOptions(companyName, TITLE, periodLabel(startDate, endDate))
+    reportPdfOptions(companyName, TITLE, taggedPeriod(data, startDate, endDate))
   );
 
 const toXlsx = async (data, startDate, endDate, companyName) => {
@@ -148,7 +151,7 @@ const toXlsx = async (data, startDate, endDate, companyName) => {
 
   band(companyName || '', { bold: true, size: 18, color: { argb: white } }, brand, 30);
   band(TITLE, { size: 13, color: { argb: white } }, brand, 22);
-  band(periodLabel(startDate, endDate), { italic: true, color: { argb: brand } }, section, 20);
+  band(taggedPeriod(data, startDate, endDate), { italic: true, color: { argb: brand } }, section, 20);
   sheet.addRow([]);
   const heading = sheet.addRow(['Tanggal', 'No. Jurnal', 'Keterangan', 'Debit', 'Kredit', 'Saldo']);
   heading.height = 22;
@@ -230,7 +233,7 @@ const toXlsx = async (data, startDate, endDate, companyName) => {
 
 const toCsv = (data, startDate, endDate, companyName) =>
   new Promise((resolve, reject) => {
-    const rows = [[safeCsvCell(companyName || '')], [TITLE], [periodLabel(startDate, endDate)], [], CSV_HEADER];
+    const rows = [[safeCsvCell(companyName || '')], [TITLE], [taggedPeriod(data, startDate, endDate)], [], CSV_HEADER];
     data.accounts.forEach((entry) => {
       const category = safeCsvCell(categoryName(entry));
       const accountNumber = safeCsvCell(entry.account.accountNumber);

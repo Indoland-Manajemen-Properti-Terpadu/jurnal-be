@@ -321,7 +321,7 @@ const generalJournalFilters = (query) => {
   const asArray = (value) => (value === undefined ? undefined : [].concat(value));
   const { account, status, module: moduleKey, ...rest } = query;
   return {
-    ...pick(rest, ['period', 'startDate', 'endDate', 'search']),
+    ...pick(rest, ['period', 'startDate', 'endDate', 'search', 'tagIds', 'untagged']),
     status: asArray(status),
     modules: asArray(moduleKey),
     accounts: asArray(account),

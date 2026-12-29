@@ -14,6 +14,7 @@ const { Contact } = require('../contact/contact.model');
 const { AccountMapping } = require('../setting/setting.model');
 const { JournalTransaction } = require('../journal/journal.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const reportTags = require('../../utils/reportTags');
 const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { accountFlags, computeBalance } = require('../account/account.hierarchy');
 const { AGING_BUCKETS } = require('../purchaseBill/purchaseBill.aging');
@@ -121,6 +122,14 @@ const getSnapshot = async (site, kind, options = {}) => {
       documentType: 'expense',
     })),
   ];
+  const tagSelection = reportTags.normalize(options.tagIds, options.untagged);
+  const tagSelected = tagSelection.ids.length > 0 || tagSelection.untagged;
+  const documentHasTag = (doc) => {
+    const ids = (doc.tags || []).map(idOf);
+    return ids.some((id) => tagSelection.ids.includes(id)) || (tagSelection.untagged && ids.length === 0);
+  };
+  const selectedDocumentIds = new Set(allDocuments.filter(documentHasTag).map(idOf));
+  const tagLabels = tagSelected ? await reportTags.labels(siteId, tagSelection) : [];
   const allPayments = [
     ...payments,
     ...expensePayments.map((payment) => ({ ...payment, items: [{ bill: payment.expense, amount: payment.amount }] })),
@@ -292,10 +301,13 @@ const getSnapshot = async (site, kind, options = {}) => {
           ledgerRows.filter((row) => ids.has(idOf(row.account))).reduce((sum, row) => sum + signedBalance(row), 0)
         ),
       }));
-  const rawFutureInvoices = isAr ? futureInvoiceRows(allDocuments, contacts, bounds) : [];
+  const selectedInvoices = tagSelected ? invoices.filter((invoice) => selectedDocumentIds.has(invoice.id)) : invoices;
+  const rawFutureInvoices = isAr
+    ? futureInvoiceRows(tagSelected ? allDocuments.filter(documentHasTag) : allDocuments, contacts, bounds)
+    : [];
   const futureDocuments = isAr
     ? rawFutureInvoices
-    : allDocuments.filter(
+    : (tagSelected ? allDocuments.filter(documentHasTag) : allDocuments).filter(
         (doc) =>
           !['DRAFT', 'VOID'].includes(doc.status) &&
           !doc.deleted &&
@@ -310,7 +322,7 @@ const getSnapshot = async (site, kind, options = {}) => {
       : 'Faktur setelah tanggal laporan belum masuk umur hutang.',
   };
   stageStartedAt = Date.now();
-  const matrix = buildMatrix(invoices, { ...options, precision });
+  const matrix = buildMatrix(selectedInvoices, { ...options, precision });
   if (profile) {
     profile.matrixMs = Date.now() - stageStartedAt;
     profile.totalMs = Date.now() - profile.startedAt;
@@ -320,12 +332,13 @@ const getSnapshot = async (site, kind, options = {}) => {
     }
   }
   return {
-    rawInvoices: filterInvoices(invoices, options),
+    rawInvoices: filterInvoices(selectedInvoices, options),
     rawFutureInvoices: filterInvoices(rawFutureInvoices, options),
     isToday: bounds.asOf === reportBounds().asOf,
     kind,
     asOf: bounds.asOf,
     precision,
+    tagLabels,
     groupBy: options.groupBy || 'party',
     buckets: AGING_BUCKETS,
     ...matrix,

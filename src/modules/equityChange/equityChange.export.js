@@ -20,11 +20,12 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 const day = (d) => moment(d).format('DD/MM/YYYY');
+const { withReportTags } = require('../../utils/reportTagText');
 
 const headerLines = (report, companyName) => [
   report.title || 'LAPORAN PERUBAHAN MODAL',
   companyName || '',
-  `PERIODE ${day(report.startDate)} S/D ${day(report.endDate)}`,
+  withReportTags(`PERIODE ${day(report.startDate)} S/D ${day(report.endDate)}`, report),
   '(dalam Rupiah)',
 ];
 

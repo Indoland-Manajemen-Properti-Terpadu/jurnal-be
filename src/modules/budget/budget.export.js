@@ -20,11 +20,18 @@ const escapeHtml = (value) =>
 const csvCell = (value) => `"${String(safeCsvCell(value)).replace(/"/g, '""')}"`;
 
 const toCsv = (report) =>
-  `\ufeff${[headers, ...report.rows.map(values)].map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+  `\ufeff${[
+    ...(report.tagNote ? [[`Tag: ${report.tagLabels.join(', ')}`, report.tagNote]] : []),
+    headers,
+    ...report.rows.map(values),
+  ]
+    .map((row) => row.map(csvCell).join(','))
+    .join('\r\n')}`;
 
 const toXlsx = async (report) => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(`Anggaran ${report.year}`);
+  if (report.tagNote) sheet.addRow([`Tag: ${report.tagLabels.join(', ')}`, report.tagNote]);
   sheet.addRow(headers);
   report.rows.forEach((row) => sheet.addRow(values(row)));
   sheet.columns = [18, 38, 12, 22, 22, 22].map((width) => ({ width }));
@@ -56,7 +63,9 @@ const toPdf = (report, company) => {
       company,
       report.name,
       String(report.year)
-    )}<div class="content">
+    )}<div class="content">${
+      report.tagNote ? `<p>${escapeHtml(`Tag: ${report.tagLabels.join(', ')}`)}. ${escapeHtml(report.tagNote)}</p>` : ''
+    }
     <table><thead><tr>${headers
       .map((header) => `<th>${header}</th>`)
       .join('')}</tr></thead><tbody>${body}</tbody></table></div></body></html>`,

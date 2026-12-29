@@ -25,6 +25,9 @@ const escapeHtml = (value) =>
     .replace(/'/g, '&#39;');
 
 const fileName = (report, ext) => `neraca-${report.endDate}.${ext}`;
+const { withReportTags } = require('../../utils/reportTagText');
+
+const taggedPeriod = (report) => withReportTags(periodLabel(report), report);
 
 /** Negative amounts in brackets, zero as a dash: `(27.522.500,00)`. */
 const formatAmount = (value, precision, negativeFormat) => {
@@ -87,7 +90,7 @@ const toHtml = (report, companyName) => {
   tr.blank td { border: none; padding: 5px; }
   .note { color: #5b6473; font-style: italic; font-size: 10px; margin-top: 10px; }
 ${REPORT_PDF_THEME_STYLES}</style></head><body>
-${reportPdfHeaderHtml(companyName || '', report.title || 'Neraca', periodLabel(report))}
+${reportPdfHeaderHtml(companyName || '', report.title || 'Neraca', taggedPeriod(report))}
 <div class="content">
 <table><thead><tr><th>Kode</th><th>Akun</th>${head}</tr></thead><tbody>${body}</tbody></table>
 <div class="note">${escapeHtml(footerNote(report))}</div>
@@ -96,7 +99,7 @@ ${reportPdfHeaderHtml(companyName || '', report.title || 'Neraca', periodLabel(r
 
 /** @returns {Promise<Buffer>} */
 const toPdf = (report, companyName) =>
-  htmlToPdf(toHtml(report, companyName), reportPdfOptions(companyName, report.title || 'Neraca', periodLabel(report)));
+  htmlToPdf(toHtml(report, companyName), reportPdfOptions(companyName, report.title || 'Neraca', taggedPeriod(report)));
 
 const ARGB = {
   brand: 'FF14327A',
@@ -135,7 +138,7 @@ const toXlsx = async (report, companyName, exportedAt = new Date()) => {
   };
   band(1, companyName || '', { font: { bold: true, size: 18, color: { argb: ARGB.white } }, argb: ARGB.brand, height: 30 });
   band(2, report.title || 'Neraca', { font: { size: 13, color: { argb: ARGB.white } }, argb: ARGB.brand, height: 22 });
-  band(3, periodLabel(report), { font: { italic: true, color: { argb: ARGB.text } }, argb: ARGB.section, height: 20 });
+  band(3, taggedPeriod(report), { font: { italic: true, color: { argb: ARGB.text } }, argb: ARGB.section, height: 20 });
 
   const header = sheet.getRow(5);
   header.values = ['Kode', 'Akun', ...columns.map((column) => column.title)];
@@ -189,7 +192,7 @@ const toCsv = (report, companyName) =>
     const rows = [
       [safeCsvCell(companyName || '')],
       [report.title || 'Neraca'],
-      [periodLabel(report)],
+      [taggedPeriod(report)],
       [],
       ['Kode', 'Akun', ...columns.map((column) => column.title)],
       ...buildRows(report)

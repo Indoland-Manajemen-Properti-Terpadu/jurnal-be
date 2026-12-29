@@ -1,5 +1,6 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../../validations/custom.validation');
+const { query: tagQuery } = require('../../utils/reportTags');
 
 const indexedAccountIds = Joi.object()
   .pattern(/^\d+$/, Joi.string().custom(objectId))
@@ -11,6 +12,7 @@ const indexedAccountIds = Joi.object()
   );
 
 const generalLedgerQuery = {
+  ...tagQuery,
   startDate: Joi.date().format('YYYY-MM-DD').required(),
   endDate: Joi.date().format('YYYY-MM-DD').min(Joi.ref('startDate')).required(),
   accountIds: Joi.alternatives()

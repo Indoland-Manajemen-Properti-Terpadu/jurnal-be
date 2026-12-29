@@ -11,6 +11,7 @@ const { summarizeAccounts, grandTotals, paginate, buildTransactions } = require(
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const settingService = require('../setting/setting.service');
 const { roundMoney } = require('../../utils/money');
+const reportTags = require('../../utils/reportTags');
 const ApiError = require('../../utils/ApiError');
 
 /**
@@ -31,11 +32,12 @@ const ApiError = require('../../utils/ApiError');
  * @returns {Promise<Object>}
  */
 module.exports.getGeneralLedger = async (filter) => {
-  const { site, startDate, endDate, accountIds, page = 1, limit = null, rawAmounts = false, maxRows = null } = filter;
+  const { site, startDate, endDate, accountIds, tagIds, untagged, page = 1, limit = null, rawAmounts = false, maxRows = null } = filter;
   const siteId = new mongoose.Types.ObjectId(site);
   const start = moment(startDate).startOf('day').toDate();
   const end = moment(endDate).endOf('day').toDate();
   const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
+  const tagFilter = await reportTags.resolve(site, tagIds, untagged);
 
   // -- Build account filter --
   const accountMatch = { site: siteId, deleted: false };
@@ -62,6 +64,7 @@ module.exports.getGeneralLedger = async (filter) => {
       endDate,
       precision,
       negativeFormat,
+      tagLabels: tagFilter.labels,
       ...paginate([], page, limit),
     };
   }
@@ -79,6 +82,7 @@ module.exports.getGeneralLedger = async (filter) => {
     {
       $match: {
         ...postingFilter(detailIds),
+        ...tagFilter.match,
         account: { $in: allMemberIds },
         site: siteId,
         deleted: false,
@@ -118,6 +122,7 @@ module.exports.getGeneralLedger = async (filter) => {
         {
           $match: {
             ...postingFilter(detailIds),
+            ...tagFilter.match,
             account: { $in: pageMemberIds },
             site: siteId,
             transactionDate: { $gte: start, $lte: end },
@@ -202,6 +207,7 @@ module.exports.getGeneralLedger = async (filter) => {
     endDate,
     precision,
     negativeFormat,
+    tagLabels: tagFilter.labels,
     periodLockInfo: lockPeriod
       ? { name: lockPeriod.name, type: lockPeriod.type, startDate: lockPeriod.startDate, endDate: lockPeriod.endDate }
       : null,

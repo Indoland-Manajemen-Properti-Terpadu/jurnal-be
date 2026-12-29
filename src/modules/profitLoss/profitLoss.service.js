@@ -14,6 +14,7 @@ const { resolvePeriod, paginateRows } = require('../../utils/reportFilter');
 const { roundMoney, roundAll } = require('../../utils/money');
 const config = require('../../config/config');
 const settingService = require('../setting/setting.service');
+const reportTags = require('../../utils/reportTags');
 const {
   buildProfitLoss,
   buildRows,
@@ -61,12 +62,14 @@ const loadTotals = async ({
   detailIds = [],
   split = false,
   activityOnly = false,
+  tagMatch = {},
 }) => {
   const closingFilter = includeClosing ? {} : { transactionType: { $ne: 'CLOSING' } };
   const rows = await JournalTransactionDetail.aggregate([
     {
       $match: {
         ...postingFilter(detailIds),
+        ...tagMatch,
         site: siteId,
         deleted: false,
         account: { $in: accountIds },
@@ -99,22 +102,24 @@ const loadTotals = async ({
  * together with the replaced snapshot, consistently with the report amounts.
  * @returns {Promise<{journalCount: number, modules: Object}>}
  */
-const loadJournalStats = async ({ siteId, start, end, accountIds, detailIds = [], activityOnly = false }) => {
-  const sourceLines = accountIds
-    ? await JournalTransactionDetail.find({
-        ...postingFilter(detailIds),
-        site: siteId,
-        deleted: false,
-        account: { $in: accountIds },
-        transactionDate: { $gte: start, $lte: end },
-        ...(activityOnly
-          ? { isOpeningBalance: { $ne: true }, transactionType: { $nin: ['CLOSING', 'OPENING_BALANCE'] } }
-          : { transactionType: { $ne: 'CLOSING' } }),
-        $or: [{ debit: { $gt: 0 } }, { credit: { $gt: 0 } }],
-      })
-        .setOptions({ autopopulate: false })
-        .distinct('_id')
-    : null;
+const loadJournalStats = async ({ siteId, start, end, accountIds, detailIds = [], activityOnly = false, tagMatch = {} }) => {
+  const sourceLines =
+    accountIds || Object.keys(tagMatch).length
+      ? await JournalTransactionDetail.find({
+          ...postingFilter(detailIds),
+          ...tagMatch,
+          site: siteId,
+          deleted: false,
+          ...(accountIds ? { account: { $in: accountIds } } : {}),
+          transactionDate: { $gte: start, $lte: end },
+          ...(activityOnly
+            ? { isOpeningBalance: { $ne: true }, transactionType: { $nin: ['CLOSING', 'OPENING_BALANCE'] } }
+            : { transactionType: { $ne: 'CLOSING' } }),
+          $or: [{ debit: { $gt: 0 } }, { credit: { $gt: 0 } }],
+        })
+          .setOptions({ autopopulate: false })
+          .distinct('_id')
+      : null;
   const rows = await JournalTransaction.aggregate([
     {
       $match: {
@@ -166,6 +171,8 @@ module.exports.getProfitLoss = async ({
   compareStartDate,
   compareEndDate,
   accountIds,
+  tagIds,
+  untagged,
   lang,
   page = 1,
   limit = null,
@@ -209,11 +216,19 @@ module.exports.getProfitLoss = async ({
     loadSupersededOpeningBalance(JournalTransaction, siteId),
     loadClosingDetailIds(JournalTransaction, siteId),
   ]);
+  const tagFilter = await reportTags.resolve(site, tagIds, untagged);
   const ids = reportAccounts.map((a) => a._id);
   const taxNumbers = incomeTaxAccountNumbers();
   const split = profile?.is_profit === false;
   const reserve = allAccounts.find((a) => a.accountNumber === '3-10001');
-  const activity = { siteId, accountIds: ids, detailIds: [...detailIds, ...closingDetailIds], split, activityOnly: true };
+  const activity = {
+    siteId,
+    accountIds: ids,
+    detailIds: [...detailIds, ...closingDetailIds],
+    split,
+    activityOnly: true,
+    tagMatch: tagFilter.match,
+  };
   const reserveAt = async (from, to) => {
     if (!split || !reserve) return false;
     const [balance] = await JournalTransactionDetail.aggregate([
@@ -223,6 +238,7 @@ module.exports.getProfitLoss = async ({
           deleted: false,
           account: reserve._id,
           ...postingFilter(detailIds),
+          ...tagFilter.match,
           transactionDate: { $lte: to },
         },
       },
@@ -298,6 +314,7 @@ module.exports.getProfitLoss = async ({
     lang: lang || null,
     precision,
     negativeFormat,
+    tagLabels: tagFilter.labels,
     sections: report.sections.map(({ key, total }) => ({
       key,
       title: labelsOf(lang).sections[key],

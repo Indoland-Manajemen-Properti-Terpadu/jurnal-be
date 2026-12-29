@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { reportBounds } = require('./agingReport.calc');
+const { query: tagQuery } = require('../../utils/reportTags');
 
 const asOf = Joi.string().custom((value, helpers) => {
   try {
@@ -11,6 +12,7 @@ const asOf = Joi.string().custom((value, helpers) => {
   }
 });
 const fields = (unit) => ({
+  ...tagQuery,
   asOf,
   groupBy: Joi.string()
     .valid(...(unit ? ['party', 'invoice', 'unit'] : ['party', 'invoice']))
