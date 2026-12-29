@@ -106,45 +106,50 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
   const instructions = [
     ['Nama Kolom', 'Aturan Pengisian', 'Contoh Isian'],
     ...definition.columns.map((column) => [
-      column.title,
+      column.guideTitle || column.title,
       ruleFor(column),
-      column.options?.[0] || referenceOptionsSafe(column, context)[0]?.value || (column.type === 'money' ? '1000.25' : '—'),
+      column.example ||
+        column.options?.[0] ||
+        referenceOptionsSafe(column, context)[0]?.value ||
+        (column.type === 'money' ? '1000.25' : '—'),
     ]),
-    ...(definition.sheet === 'Template Gudang'
-      ? [
-          [
-            'Stok',
-            'Jumlah stok tidak diimpor di sini. Isi stok awal di Persediaan → Mutasi Stok → Tambah mutasi → Stok awal.',
-            '—',
-          ],
-          ['Status', 'Gudang baru langsung berstatus Aktif.', '—'],
-        ]
-      : []),
-    ...(definition.sheet === 'Template Kontak' ? [['Nomor kontak', 'Dibuat otomatis saat disimpan.', '—']] : []),
-    ...(definition.notes || []),
-    [
-      'Cara mengisi',
-      definition.howTo ||
-        'Isi data baru mulai baris 6. Baris kosong diabaikan. Maksimal 5000 baris. Gunakan nilai, bukan rumus. Salin format baris bila perlu.',
-      '',
-    ],
-    [
-      'CSV',
-      'CSV UTF-8 diterima dengan header kolom yang sama. Jangan sertakan sheet petunjuk/referensi. Simpan telepon, NPWP, NIK, rekening, dan kode pos sebagai teks agar nol di depan tidak hilang.',
-      '',
-    ],
-    [
-      'Hasil impor',
-      definition.result ||
-        'Periksa pratinjau. Semua baris harus valid sebelum disimpan. Jika ada kesalahan, tidak ada data tersimpan. File yang sudah berhasil tidak boleh diimpor ulang.',
-      '',
-    ],
-    [
-      'Referensi',
-      definition.referenceNote ||
-        'Pilihan diambil dari data terbaru site aktif. Produk: kategori dan satuan harus dibuat lebih dahulu. Kosongkan bagian penjualan/pembelian/persediaan yang tidak diaktifkan. Gambar dan stok awal tidak diimpor di sini.',
-      '',
-    ],
+    ...(definition.guideFooter || [
+      ...(definition.sheet === 'Template Gudang'
+        ? [
+            [
+              'Stok',
+              'Jumlah stok tidak diimpor di sini. Isi stok awal di Persediaan → Mutasi Stok → Tambah mutasi → Stok awal.',
+              '—',
+            ],
+            ['Status', 'Gudang baru langsung berstatus Aktif.', '—'],
+          ]
+        : []),
+      ...(definition.sheet === 'Template Kontak' ? [['Nomor kontak', 'Dibuat otomatis saat disimpan.', '—']] : []),
+      ...(definition.notes || []),
+      [
+        'Cara mengisi',
+        definition.howTo ||
+          'Isi data baru mulai baris 6. Baris kosong diabaikan. Maksimal 5000 baris. Gunakan nilai, bukan rumus. Salin format baris bila perlu.',
+        '',
+      ],
+      [
+        'CSV',
+        'CSV UTF-8 diterima dengan header kolom yang sama. Jangan sertakan sheet petunjuk/referensi. Simpan telepon, NPWP, NIK, rekening, dan kode pos sebagai teks agar nol di depan tidak hilang.',
+        '',
+      ],
+      [
+        'Hasil impor',
+        definition.result ||
+          'Periksa pratinjau. Semua baris harus valid sebelum disimpan. Jika ada kesalahan, tidak ada data tersimpan. File yang sudah berhasil tidak boleh diimpor ulang.',
+        '',
+      ],
+      [
+        'Referensi',
+        definition.referenceNote ||
+          'Pilihan diambil dari data terbaru site aktif. Produk: kategori dan satuan harus dibuat lebih dahulu. Kosongkan bagian penjualan/pembelian/persediaan yang tidak diaktifkan. Gambar dan stok awal tidak diimpor di sini.',
+        '',
+      ],
+    ]),
   ];
   instructions.forEach((values, index) => {
     const row = guide.getRow(index + 3);
@@ -152,7 +157,7 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
     row.height = index ? 62 : 26;
     row.eachCell((cell) => styleCell(cell, !index, !index ? 'FF002B7F' : ['FFF8FAFC', 'FFFFFFFF'][index % 2]));
   });
-  const exampleRow = instructions.length + 6;
+  const exampleRow = definition.exampleRow || instructions.length + 6;
   guide.mergeCells(exampleRow, 1, exampleRow, 3);
   guide.getCell(exampleRow, 1).value = 'CONTOH SAJA — ganti sesuai data Anda';
   styleCell(guide.getCell(exampleRow, 1), true, 'FF0284C7');
@@ -171,7 +176,9 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
       if (!references.has(ref.sheet)) references.set(ref.sheet, new Map());
       const fields = references.get(ref.sheet);
       if (!fields.has(ref.label)) {
-        const options = column.options ? column.options.map((value) => ({ value })) : referenceOptions(column, context);
+        const options =
+          column.referenceOptions ||
+          (column.options ? column.options.map((value) => ({ value })) : referenceOptions(column, context));
         fields.set(
           ref.label,
           options.map((option) => option.value)
@@ -218,21 +225,28 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
     }
     if (!column.multi && (column.options || column.source)) {
       const options = column.options || referenceOptions(column, context).map((option) => option.value);
-      const sourceColumn = guide.getColumn(index + 5);
-      sourceColumn.hidden = true;
-      options.forEach((value, row) => {
-        guide.getCell(row + 4, index + 5).value = value;
-      });
-      const name = `ImportOptions${number}`;
-      workbook.definedNames.add(
-        `'Petunjuk Pengisian'!$${sourceColumn.letter}$4:$${sourceColumn.letter}$${Math.max(4, options.length + 3)}`,
-        name
-      );
+      let formula;
+      if (definition.directReferenceValidations && column.ref)
+        formula = `'${column.ref.sheet}'!$A$2:$A$${Math.max(2, options.length + 1)}`;
+      else if (definition.inlineOptionValidations && column.options) formula = `"${options.join(',')}"`;
+      else {
+        const sourceColumn = guide.getColumn(index + 5);
+        sourceColumn.hidden = true;
+        options.forEach((value, row) => {
+          guide.getCell(row + 4, index + 5).value = value;
+        });
+        const name = `ImportOptions${number}`;
+        workbook.definedNames.add(
+          `'Petunjuk Pengisian'!$${sourceColumn.letter}$4:$${sourceColumn.letter}$${Math.max(4, options.length + 3)}`,
+          name
+        );
+        formula = name;
+      }
       const { letter } = sheet.getColumn(number);
       sheet.dataValidations.add(`${letter}6:${letter}${HEADER_ROW + MAX_IMPORT_ROWS}`, {
         type: 'list',
         allowBlank: !column.required,
-        formulae: [name],
+        formulae: [formula],
         showErrorMessage: true,
         errorStyle: 'stop',
         errorTitle: 'Pilihan tidak valid',
