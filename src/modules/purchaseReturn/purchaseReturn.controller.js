@@ -92,7 +92,7 @@ module.exports.exportReturnDetail = catchAsync(async (req, res) => {
     settingService.getDecimalPrecision(req.site.id),
     companyProfileService.getCompanyForDocuments(req.site.id),
   ]);
-  const report = buildReturnDetail(await service.toView(doc, req.site.id), { precision });
+  const report = buildReturnDetail(await service.toView(doc, req.site.id, { includeJournals: false }), { precision });
   const render = { xlsx: builders.toXlsx, csv: builders.toCsv, pdf: builders.toPdf }[format];
   const buffer = await render(report, company);
   res.set({
