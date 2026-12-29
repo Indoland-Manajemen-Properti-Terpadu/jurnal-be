@@ -35,7 +35,7 @@ function readNumbers(fields, values, errors) {
     if (raw === '') continue;
     const text = r.percent ? raw.replace(/\s*%$/, '') : raw;
     // eslint-disable-next-line security/detect-unsafe-regex -- anchored decimal grammar, without overlapping alternatives.
-    const n = /^-?\d+([.,]\d+)?$/.test(text) ? Number(text.replace(',', '.')) : NaN;
+    const n = /^-?\d+([.,]\d+)?$/.test(text) && !/^[1-9]\d{0,2}[.,]\d{3}$/.test(text) ? Number(text.replace(',', '.')) : NaN;
     const scale = 10 ** (r.decimals ?? 0);
     if (Number.isNaN(n)) errors.push(`${label} "${raw}" bukan angka`);
     else if (n < r.min || n > r.max)
@@ -46,7 +46,7 @@ function readNumbers(fields, values, errors) {
   }
 }
 
-function settingImport({ noun, heading, title, sheet, file, fields, notes, examples, start, build, columns }) {
+function settingImport({ noun, heading, title, sheet, file, fields, notes, examples, start, infer, build, columns }) {
   return {
     noun,
     title: `Impor ${title}`,
@@ -67,6 +67,7 @@ function settingImport({ noun, heading, title, sheet, file, fields, notes, examp
       return rows.map(({ n, cells }) => {
         const { values, errors } = checkCells(cells, fields);
         readNumbers(fields, values, errors);
+        if (infer) infer(cells, values);
         errors.push(...rule(values, n, (key) => cells[key] !== '').filter(Boolean));
         return { n, values, errors };
       });
@@ -179,7 +180,7 @@ const termFieldsList = [
     group: MUKA,
     width: 26,
     options: labels(ADVANCE),
-    rule: `Kosong berarti ${NO_ADVANCE}.`,
+    rule: `Kosong berarti ${NO_ADVANCE}, kecuali Uang Muka (%) diisi: otomatis ${PARTIAL}.`,
     example: PARTIAL,
   },
   {
@@ -195,11 +196,11 @@ const termFieldsList = [
   {
     key: 'dpOut',
     label: 'Uang Muka di Luar Termin',
-    hint: 'Ya/Tidak',
+    hint: 'Ya/Tidak, khusus Jasa',
     group: MUKA,
     width: 26,
     options: YA_TIDAK,
-    rule: `Ya bila termin dihitung dari sisa setelah uang muka. Hanya untuk ${SERVICE} dengan ${STAGED} dan uang muka sebagian. Kosong berarti Tidak: tiap termin dipotong uang muka saat difaktur.`,
+    rule: `Hanya untuk ${SERVICE} dengan ${STAGED} dan uang muka sebagian. Kosongkan untuk Barang (PO).`,
     example: 'Tidak',
   },
   {
@@ -262,6 +263,9 @@ const termImport = (terms) =>
       ],
       [`Kontrak tahunan | ${SERVICE}`, `${REPEAT} | Bulanan | Jumlah Periode 12`, 'Ditagih tiap bulan'],
     ],
+    infer(cells, values) {
+      if (!cells.advance && values.dpPct != null) values.advance = PARTIAL;
+    },
     start() {
       const unique = uniqueChecker(
         'Nama Termin',
@@ -298,7 +302,9 @@ const termImport = (terms) =>
         if (advanceKnown) {
           need('dpPct', v.advance === PARTIAL, `Pembayaran di Muka ${PARTIAL}`);
           only('dpPct', v.advance === PARTIAL, `Pembayaran di Muka ${PARTIAL}`);
-          if (v.split && v.scope)
+          if (v.dpOut === 'Ya' && v.scope && v.scope !== SERVICE)
+            errors.push('Kosongkan Uang Muka di Luar Termin. Untuk Barang (PO), uang muka selalu dipotong di tiap faktur');
+          else if (v.split && v.scope)
             only(
               'dpOut',
               v.scope === SERVICE && v.split === STAGED && v.advance === PARTIAL,

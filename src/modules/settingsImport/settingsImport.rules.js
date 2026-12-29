@@ -26,8 +26,7 @@ const specOf = (kind, context = {}) => {
   if (kind === 'PAYMENT_TERM') {
     const spec = termImport(existing.map((term) => ({ label: term.name })));
     const advance = spec.fields.find((field) => field.key === 'dpOut');
-    advance.rule =
-      'Untuk Jasa (SPK), Termin / milestone, dan uang muka sebagian wajib Ya. Backend menagih uang muka terpisah dan menghitung termin dari sisanya. Tidak/kosong pada kombinasi ini belum didukung.';
+    advance.rule = 'Untuk Jasa (SPK), Termin / milestone, dan uang muka sebagian wajib Ya. Kosongkan untuk Barang (PO).';
     advance.example = 'Ya';
     return spec;
   }
@@ -157,7 +156,7 @@ const inspectRows = (kind, rows, context = {}) => {
       errors.push({
         field: 'dpOut',
         message:
-          'Backend menagih uang muka terpisah dan menghitung termin dari sisanya. Isi Uang Muka di Luar Termin dengan Ya; Tidak atau kosong belum didukung.',
+          'Untuk Jasa (SPK) dengan uang muka sebagian dan beberapa termin, pilih Ya. Uang muka ditagih lebih dulu, lalu termin membagi sisanya.',
       });
     if (kind === 'TAX' && row.values.dpp && !row.values.dpp.split('/').every((part) => Number.isSafeInteger(Number(part))))
       errors.push({
@@ -173,7 +172,7 @@ const inspectRows = (kind, rows, context = {}) => {
           errors.push({
             field: 'scope',
             message:
-              'Backend belum mendukung termin barang dengan uang muka atau retensi pada penagihan bertahap. Gunakan syarat terpisah untuk barang dan jasa.',
+              'Syarat Barang dengan uang muka atau retensi dan beberapa termin belum dapat dipakai pada PO. Pilih Sekali tagih, atau gunakan beberapa termin tanpa uang muka dan retensi.',
           });
         normalizePaymentTerm(payload).errors.forEach((message) => errors.push({ field: 'file', message }));
       }
