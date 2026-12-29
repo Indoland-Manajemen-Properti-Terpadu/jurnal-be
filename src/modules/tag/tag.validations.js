@@ -3,7 +3,12 @@ const { objectId } = require('../../validations/custom.validation');
 
 module.exports.createTag = {
   body: Joi.object().keys({
-    name: Joi.string().trim().required(),
+    name: Joi.string()
+      .trim()
+      .min(1)
+      .max(40)
+      .pattern(/^[^,]+$/)
+      .required(),
     color: Joi.string().trim().allow('', null),
   }),
 };
@@ -13,7 +18,11 @@ module.exports.updateTag = {
     tagId: Joi.string().custom(objectId).required(),
   }),
   body: Joi.object().keys({
-    name: Joi.string().trim(),
+    name: Joi.string()
+      .trim()
+      .min(1)
+      .max(40)
+      .pattern(/^[^,]+$/),
     color: Joi.string().trim().allow('', null),
   }),
 };

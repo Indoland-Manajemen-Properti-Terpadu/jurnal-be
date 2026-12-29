@@ -8,6 +8,7 @@ const productSchema = mongoose.Schema(
   {
     site: { type: mongoose.Schema.Types.ObjectId, ref: 'Site', required: true, autopopulate: false },
     productCategory: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductCategory', autopopulate: true },
+    tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag', autopopulate: true }],
     unit: { type: mongoose.Schema.Types.ObjectId, ref: 'Unit', autopopulate: true },
     name: { type: String, required: true, trim: true },
     // Jenis produk: goods (barang) atau service (jasa). Jasa tidak bisa dilacak stoknya.
@@ -50,6 +51,7 @@ productSchema.index(
   { site: 1, sku: 1 },
   { unique: true, partialFilterExpression: { deleted: false, sku: { $type: 'string' } } }
 );
+productSchema.index({ site: 1, tags: 1 });
 
 productSchema.plugin(toJSON);
 productSchema.plugin(paginate);
