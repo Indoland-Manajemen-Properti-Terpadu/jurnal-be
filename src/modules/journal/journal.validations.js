@@ -20,6 +20,18 @@ module.exports.getJournalDetail = {
   }),
 };
 
+module.exports.exportJournalDetail = module.exports.getJournalDetail;
+
+module.exports.exportAccountTransactions = {
+  params: Joi.object().keys({ account: Joi.string().required().custom(objectId) }),
+  query: Joi.object().keys({
+    startDate: Joi.date().format('YYYY-MM-DD').required(),
+    endDate: Joi.date().format('YYYY-MM-DD').min(Joi.ref('startDate')).required(),
+    search: Joi.string().trim().max(100).allow(''),
+    query: Joi.string().trim().max(100).allow(''),
+  }),
+};
+
 const moduleKeys = Joi.alternatives().try(
   Joi.string().valid(...MODULE_KEYS),
   Joi.array().items(Joi.string().valid(...MODULE_KEYS))
