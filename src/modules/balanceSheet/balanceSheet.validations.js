@@ -1,8 +1,10 @@
 const Joi = require('joi').extend(require('@joi/date'));
 const { COMPARE } = require('./balanceSheet.compare');
+const { query: tagQuery } = require('../../utils/reportTags');
 
 const query = Joi.object()
   .keys({
+    ...tagQuery,
     date: Joi.date().format('YYYY-MM-DD'),
     endDate: Joi.date().format('YYYY-MM-DD'),
     // Legacy PRO-129 query aliases; new clients should use endDate/date and compare=custom.

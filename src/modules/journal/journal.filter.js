@@ -32,6 +32,7 @@ const buildJournalListFilter = ({
   source,
   modules,
   tags,
+  untagged,
   search,
   detailIds,
   searchDetailIds,
@@ -54,7 +55,16 @@ const buildJournalListFilter = ({
   const moduleFilters = modules ? [].concat(modules).map(getModuleFilter).filter(Boolean) : [];
   if (moduleFilters.length) and.push({ $or: moduleFilters });
 
-  if (tags && tags.length) filter.tags = { $in: tags };
+  if (untagged)
+    and.push({
+      $or: [
+        ...(tags && tags.length ? [{ tags: { $in: tags } }] : []),
+        { tags: { $size: 0 } },
+        { tags: { $exists: false } },
+        { tags: null },
+      ],
+    });
+  else if (tags && tags.length) filter.tags = { $in: tags };
 
   if (detailIds) and.push({ transactionDetail: { $in: detailIds } });
 

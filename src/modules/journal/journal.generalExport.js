@@ -16,6 +16,7 @@ const { PDF_COLOR } = require('../../constant/pdf');
 const { formatMoney, excelMoneyFormat } = require('../../utils/money');
 const { formatDateId } = require('../../utils/formatDateId');
 const { safeCell } = require('./journal.export');
+const { withReportTags } = require('../../utils/reportTagText');
 
 const ROW = { JOURNAL: 'journal', LINE: 'line', TOTAL: 'total', GRAND: 'grand' };
 const HEADER = ['Tanggal', 'No. Jurnal', 'Akun', 'Keterangan', 'Debit', 'Kredit'];
@@ -41,7 +42,8 @@ const escapeHtml = (value) =>
     .replace(/'/g, '&#39;');
 
 const numberLabel = (journal) => `#${journal.transactionNumber}`;
-const periodLabel = (report) => `${formatDateId(report.startDate)} s.d. ${formatDateId(report.endDate)}`;
+const periodLabel = (report) =>
+  withReportTags(`${formatDateId(report.startDate)} s.d. ${formatDateId(report.endDate)}`, report);
 const fileName = (report, ext) => `jurnal-umum-${report.startDate}_${report.endDate}.${ext}`;
 
 /**

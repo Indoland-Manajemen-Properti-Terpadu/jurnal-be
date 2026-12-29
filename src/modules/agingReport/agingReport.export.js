@@ -135,7 +135,7 @@ const toHtml = (report, companyName) => {
   ${REPORT_PDF_THEME_STYLES}</style></head><body>${reportPdfHeaderHtml(
     companyName || '',
     titleOf(report),
-    `Per ${report.asOf}`
+    `Per ${report.asOf}${report.tagLabels?.length ? ` | Tag: ${report.tagLabels.join(', ')}` : ''}`
   )}<div class="content"><div class="currency">(Dinyatakan dalam Rupiah)</div><table><thead><tr>${headings
     .map((label, index) => `<th class="${index ? 'money' : ''}">${escape(label)}</th>`)
     .join('')}</tr></thead><tbody>${matrix}${percentages}</tbody></table>${
@@ -152,7 +152,11 @@ const toHtml = (report, companyName) => {
 /** @returns {Promise<Buffer>} */
 const toPdf = (report, companyName) =>
   htmlToPdf(toHtml(report, companyName), {
-    ...reportPdfOptions(companyName, titleOf(report), `Per ${report.asOf}`),
+    ...reportPdfOptions(
+      companyName,
+      titleOf(report),
+      `Per ${report.asOf}${report.tagLabels?.length ? ` | Tag: ${report.tagLabels.join(', ')}` : ''}`
+    ),
     continuationHeader: null,
     landscape: true,
   });
@@ -165,6 +169,7 @@ const exportMeta = (report, company) => {
     ['Alamat', identity.address || ''],
     ['Laporan', titleOf(report)],
     ['Per tanggal', report.asOf],
+    ...(report.tagLabels?.length ? [['Tag', report.tagLabels.join(', ')]] : []),
     ['Mata uang', 'IDR (Rupiah)'],
   ];
 };

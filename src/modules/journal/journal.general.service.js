@@ -5,6 +5,7 @@ const settingService = require('../setting/setting.service');
 const { getModuleFilter } = require('./journal.source');
 const { toReportJournal, buildModuleCounts, buildSummary, generalJournalSort } = require('./journal.general');
 const { resolvePeriod } = require('../../utils/reportFilter');
+const { normalize, labels } = require('../../utils/reportTags');
 
 /** The filter of a query the way mongoose casts it (ids, dates), so it can be used in an aggregation. */
 const castFilter = (filter) => JournalTransaction.find(filter).cast(JournalTransaction);
@@ -54,6 +55,11 @@ const periodOf = ({ period, startDate, endDate }) => resolvePeriod(period || 'cu
  */
 module.exports.getGeneralJournal = async ({ site, filters = {}, order = 'asc', page = 1, limit = 50 }) => {
   const { period, startDate, endDate, ...rest } = filters;
+  const selection = normalize(rest.tagIds, rest.untagged);
+  delete rest.tagIds;
+  delete rest.untagged;
+  if (selection.ids.length) rest.tags = selection.ids;
+  if (selection.untagged) rest.untagged = true;
   const range = periodOf({ period, startDate, endDate });
   const precision = await settingService.getDecimalPrecision(site);
 
@@ -82,6 +88,7 @@ module.exports.getGeneralJournal = async ({ site, filters = {}, order = 'asc', p
     startDate: moment(range.startDate).format('YYYY-MM-DD'),
     endDate: moment(range.endDate).format('YYYY-MM-DD'),
     precision,
+    tagLabels: await labels(site, selection),
     summary: buildSummary(totals, precision),
     modules,
     results: journals.map((journal) => toReportJournal(journal, precision)),
@@ -100,6 +107,11 @@ module.exports.getGeneralJournal = async ({ site, filters = {}, order = 'asc', p
  */
 module.exports.getGeneralJournalForExport = async ({ site, filters = {}, order = 'asc', maxJournals, format }) => {
   const { period, startDate, endDate, ...rest } = filters;
+  const selection = normalize(rest.tagIds, rest.untagged);
+  delete rest.tagIds;
+  delete rest.untagged;
+  if (selection.ids.length) rest.tags = selection.ids;
+  if (selection.untagged) rest.untagged = true;
   const range = periodOf({ period, startDate, endDate });
   const exportFilters = { ...rest, startDate: range.startDate, endDate: range.endDate, searchAccounts: true };
   const [journals, precision, totals] = await Promise.all([
@@ -117,6 +129,7 @@ module.exports.getGeneralJournalForExport = async ({ site, filters = {}, order =
     startDate: moment(range.startDate).format('YYYY-MM-DD'),
     endDate: moment(range.endDate).format('YYYY-MM-DD'),
     precision,
+    tagLabels: await labels(site, selection),
     summary: buildSummary(totals, precision),
     results: journals.map((journal) => toReportJournal(journal, precision)),
   };

@@ -5,6 +5,7 @@
 const moment = require('moment');
 const Joi = require('joi').extend(require('@joi/date'));
 const { objectId } = require('../validations/custom.validation');
+const { query: tagQuery } = require('./reportTags');
 
 const PERIOD = {
   THIS_MONTH: 'this_month',
@@ -59,6 +60,7 @@ const paginateRows = (rows, page = 1, limit = null) => {
 
 // same filter as the general ledger, plus the period presets
 const reportFilterQuery = {
+  ...tagQuery,
   period: Joi.string()
     .valid(...Object.values(PERIOD))
     .default(PERIOD.CUSTOM),

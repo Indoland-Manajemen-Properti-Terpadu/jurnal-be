@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
+const { query: tagQuery } = require('../../utils/reportTags');
 const importValidation = require('../productImport/productImport.validations');
 
 const line = Joi.object({
@@ -15,7 +16,7 @@ const body = Joi.object({
 const year = Joi.number().integer().min(2000).max(2100).required();
 
 module.exports.list = { query: Joi.object({ year: year.optional() }) };
-module.exports.get = { params: Joi.object({ year }) };
+module.exports.get = { params: Joi.object({ year }), query: Joi.object(tagQuery) };
 const importRevision = Joi.number().integer().min(0).required();
 const importParams = Joi.object({ year });
 module.exports.importTemplate = {
@@ -35,6 +36,7 @@ module.exports.importApply = {
 module.exports.evidence = {
   params: Joi.object({ year }),
   query: Joi.object({
+    ...tagQuery,
     account: Joi.string().custom(objectId).required(),
     month: Joi.number().integer().min(1).max(12).required(),
   }),
@@ -57,6 +59,7 @@ module.exports.reject = {
 module.exports.export = {
   params: Joi.object({ year, format: Joi.string().valid('pdf', 'xlsx', 'csv').required() }),
   query: Joi.object({
+    ...tagQuery,
     mode: Joi.string().valid('month', 'ytd', 'year').default('year'),
     month: Joi.number().integer().min(1).max(12).default(12),
   }),

@@ -9,6 +9,7 @@ const { computeBalance, getNormalBalance } = require('../account/account.hierarc
 const { assertPostableAccounts, isHeadAccount } = require('../account/account.hierarchy');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const settingService = require('../setting/setting.service');
+const reportTags = require('../../utils/reportTags');
 const { Budget } = require('./budget.model');
 const { isUnrestricted } = require('../../utils/permissionRights');
 const { PL_CATEGORIES, toUnits, buildRows } = require('./budget.calc');
@@ -140,11 +141,12 @@ module.exports.list = async (site, year) => {
 };
 
 /** Read one budget and compare it with posted journal lines for the same months. */
-module.exports.get = async (site, year, actor) => {
+module.exports.get = async (site, year, actor, tagOptions = {}) => {
   const stored = await Budget.findOne({ site, year, deleted: false }).setOptions({ autopopulate: false }).lean();
   if (!stored) throw new ApiError(httpStatus.NOT_FOUND, 'Anggaran tidak ditemukan');
   const doc = normalizeBudget(stored);
   const precision = await settingService.getDecimalPrecision(site);
+  const tagFilter = await reportTags.resolve(site, tagOptions.tagIds, tagOptions.untagged);
   const reportLines = effectiveLines(doc);
   const accountDocs = reportLines.length
     ? await Account.find({ site, deleted: false })
@@ -160,7 +162,7 @@ module.exports.get = async (site, year, actor) => {
   const ids = [...accounts.keys()];
   const totals = ids.length
     ? await JournalTransactionDetail.aggregate([
-        { $match: postingMatch(site, year, ids) },
+        { $match: { ...postingMatch(site, year, ids), ...tagFilter.match } },
         {
           $group: {
             _id: { account: '$account', month: { $month: { date: '$transactionDate', timezone: 'UTC' } } },
@@ -202,11 +204,13 @@ module.exports.get = async (site, year, actor) => {
     canEdit: isUnrestricted(actor) || String(doc.createdBy) === String(actor.id || actor._id),
     precision,
     rows,
+    tagLabels: tagFilter.labels,
+    tagNote: tagFilter.selected ? 'Filter tag hanya berlaku untuk realisasi; anggaran tidak disusun per tag.' : null,
   };
 };
 
 /** Trace one budget actual to the exact journal detail rows used by the annual report. */
-module.exports.evidence = async (site, year, accountId, month) => {
+module.exports.evidence = async (site, year, accountId, month, tagOptions = {}) => {
   const stored = await Budget.findOne({ site, year, deleted: false }).setOptions({ autopopulate: false }).lean();
   if (!stored) throw new ApiError(httpStatus.NOT_FOUND, 'Anggaran tidak ditemukan');
   const doc = normalizeBudget(stored);
@@ -216,8 +220,9 @@ module.exports.evidence = async (site, year, accountId, month) => {
   if (!approvedLines.length || !account.category || !PL_CATEGORIES.has(account.category.categoryID))
     throw new ApiError(httpStatus.NOT_FOUND, 'Akun dan bulan tidak ada dalam anggaran');
   const precision = await settingService.getDecimalPrecision(site);
+  const tagFilter = await reportTags.resolve(site, tagOptions.tagIds, tagOptions.untagged);
   const [result] = await JournalTransactionDetail.aggregate([
-    { $match: postingMatch(site, year, [accountId], month) },
+    { $match: { ...postingMatch(site, year, [accountId], month), ...tagFilter.match } },
     {
       $facet: {
         totals: [{ $group: { _id: null, debit: { $sum: '$debit' }, credit: { $sum: '$credit' }, count: { $sum: 1 } } }],

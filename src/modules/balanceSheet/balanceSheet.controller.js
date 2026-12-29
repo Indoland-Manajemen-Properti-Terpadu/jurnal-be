@@ -18,6 +18,8 @@ const load = (req) => {
     compare_as_of: compareAsOf,
     compareStartDate,
     compareEndDate,
+    tagIds,
+    untagged,
   } = req.query;
   return balanceSheetService.getBalanceSheet({
     site: req.site.id,
@@ -28,6 +30,8 @@ const load = (req) => {
     compare: compareAsOf ? COMPARE.CUSTOM : compare,
     compareStartDate: compareAsOf ? defaultStartDate(compareAsOf) : compareStartDate,
     compareEndDate: compareAsOf || compareEndDate,
+    tagIds,
+    untagged,
   });
 };
 

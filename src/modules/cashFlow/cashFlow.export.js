@@ -24,7 +24,9 @@ const day = (d) => moment(d).format('DD/MM/YYYY');
 const headerLines = (report, companyName) => [
   `LAPORAN ARUS KAS${report.method ? ` - METODE ${report.method === 'direct' ? 'LANGSUNG' : 'TIDAK LANGSUNG'}` : ''}`,
   companyName || '',
-  `PERIODE ${day(report.startDate)} S/D ${day(report.endDate)}`,
+  `PERIODE ${day(report.startDate)} S/D ${day(report.endDate)}${
+    report.tagLabels?.length ? ` | Tag: ${report.tagLabels.join(', ')}` : ''
+  }`,
   '(dalam Rupiah)',
 ];
 

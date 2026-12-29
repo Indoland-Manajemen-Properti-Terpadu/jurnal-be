@@ -4,6 +4,7 @@ const { validatePeriods } = require('./cashFlow.period');
 const { objectId } = require('../../validations/custom.validation');
 const { indirectDefinitions } = require('./cashFlow.statement');
 const { ACCOUNT_ROLES, INDIRECT_TYPES, LINES, GROUPS } = require('./cashFlow.mapping');
+const { query: tagQuery } = require('../../utils/reportTags');
 
 const date = Joi.date().format('YYYY-MM-DD');
 const month = Joi.string().pattern(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -13,6 +14,7 @@ const year = Joi.number().integer().min(1000).max(9999);
 module.exports.getCashFlow = {
   query: Joi.object()
     .keys({
+      ...tagQuery,
       period: Joi.string().valid(...Object.values(PERIOD), 'last_year'),
       startDate: date,
       endDate: date.min(Joi.ref('startDate')),

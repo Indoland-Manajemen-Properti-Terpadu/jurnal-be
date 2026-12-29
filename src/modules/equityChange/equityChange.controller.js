@@ -16,6 +16,8 @@ const load = (req) =>
     compareEndDate: req.query.compareEndDate,
     startDate: req.query.startDate,
     endDate: req.query.endDate,
+    tagIds: req.query.tagIds,
+    untagged: req.query.untagged,
   });
 
 const send = (res, contentType, disposition, body) => {
