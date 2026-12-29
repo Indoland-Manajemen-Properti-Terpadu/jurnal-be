@@ -17,7 +17,7 @@ const PURCHASE_NUMBER_TYPES = [
 const SALE_NUMBER_TYPES = ['saleQuote', 'saleOrder', 'saleReturn'];
 
 /** `NumberFormat.type` of stock documents. */
-const STOCK_NUMBER_TYPES = ['stockTransfer', 'stockOpname'];
+const STOCK_NUMBER_TYPES = ['stockTransfer', 'stockOpname', 'stockOpening'];
 
 /** `NumberFormat.type` of expense (biaya) documents: the expense and the payment of an unpaid one. */
 const EXPENSE_NUMBER_TYPES = ['expense', 'expensePayment'];
@@ -40,6 +40,7 @@ const DEFAULT_NUMBER_PREFIX = {
   purchaseReturn: 'RB',
   stockTransfer: 'PDH',
   stockOpname: 'SO',
+  stockOpening: 'SA',
   expense: 'EXP',
   expensePayment: 'EXPPAY',
 };

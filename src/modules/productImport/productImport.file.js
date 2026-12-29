@@ -58,6 +58,9 @@ const readRows = (bytes, filename, definition) => {
           if (sheet[XLSX.utils.encode_cell({ r: rowNumber - 1, c: col })]?.f)
             errors.push({ field: key, message: 'Gunakan nilai, bukan rumus Excel.' });
         });
+        if (definition.strictWidth && row.slice(rows[headerIndex].length).some((value) => String(value).trim())) {
+          errors.push({ field: 'file', message: 'Kolom berlebih. Jangan gunakan pemisah ribuan.' });
+        }
         if (definition.rejectAllFormulas) {
           for (let col = 0; col <= range.e.c; col += 1) {
             if (

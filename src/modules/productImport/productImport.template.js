@@ -28,7 +28,7 @@ const SPECIAL_RULES = {
   purchaseUnit: 'Wajib bila Dibeli = Ya. Pilih satuan yang sudah terdaftar.',
   purchaseAccount: 'Wajib bila Dibeli = Ya. Pilih akun pembelian yang dapat diposting.',
   isTracked:
-    'Ya/Tidak. Kosong = Ya untuk Barang, Tidak untuk Jasa. Jasa tidak boleh dilacak stoknya. Stok awal tidak diimpor di sini.',
+    'Ya/Tidak. Kosong = Ya untuk Barang, Tidak untuk Jasa. Jasa tidak boleh dilacak stoknya. Isi stok awal di Persediaan → Mutasi Stok → Tambah mutasi → Stok awal.',
   unit: 'Satuan dasar bila Lacak Stok = Ya. Kosong memakai Satuan Beli, lalu Satuan Jual. Bukan konversi satuan.',
   inventoryAccount: 'Wajib bila Lacak Stok = Ya. Pilih akun persediaan yang dapat diposting.',
   isDefault:
@@ -112,7 +112,11 @@ const createTemplateWorkbook = (definition, context = {}, precision) => {
     ]),
     ...(definition.sheet === 'Template Gudang'
       ? [
-          ['Stok', 'Jumlah stok tidak diimpor di sini. Stok berasal dari transaksi, pindah barang, dan stok opname.', '—'],
+          [
+            'Stok',
+            'Jumlah stok tidak diimpor di sini. Isi stok awal di Persediaan → Mutasi Stok → Tambah mutasi → Stok awal.',
+            '—',
+          ],
           ['Status', 'Gudang baru langsung berstatus Aktif.', '—'],
         ]
       : []),
