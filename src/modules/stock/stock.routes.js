@@ -7,7 +7,24 @@ const controller = require('./stock.controller');
 const { hideStockValues } = require('./stock.values.guard');
 const validation = require('./stock.validations');
 
+const opening = require('./opening.controller');
+const { upload } = require('../../utils/multer');
+
 const router = express.Router();
+const readOpening = [auth(), menuAccess(MENU.STOCK_OPENING, ACCESS_METHOD.READ)];
+const createOpening = [auth(), menuAccess(MENU.STOCK_OPENING, ACCESS_METHOD.CREATE)];
+const decideOpening = [auth(), menuAccess(MENU.STOCK_OPENING_APPROVAL, ACCESS_METHOD.UPDATE)];
+const deleteOpening = [auth(), menuAccess(MENU.STOCK_OPENING, ACCESS_METHOD.DELETE)];
+router.get('/openings', ...readOpening, opening.list);
+router.get('/openings/options', ...readOpening, opening.options);
+router.get('/openings/import/template', ...readOpening, opening.template);
+router.post('/openings/import', ...createOpening, upload.single('file'), opening.preview);
+router.post('/openings/commit/import', ...createOpening, upload.single('file'), opening.commit);
+router.post('/openings', ...createOpening, opening.submit);
+router.patch('/openings/:id/approve', ...decideOpening, opening.action('approve'));
+router.patch('/openings/:id/reject', ...decideOpening, opening.action('reject'));
+router.patch('/openings/:id/withdraw', ...deleteOpening, opening.action('withdraw'));
+router.patch('/openings/:id/cancel', ...deleteOpening, opening.action('cancel'));
 
 // Mutasi Stok page: read only
 // the answers of these routes lose their money fields for a role without Nilai Persediaan (STOCK_VALUE)

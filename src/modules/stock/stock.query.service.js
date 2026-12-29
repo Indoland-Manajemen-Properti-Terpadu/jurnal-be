@@ -12,6 +12,7 @@ const { Warehouse } = require('../warehouse/warehouse.model');
 const { WarehouseMinStock } = require('../warehouse/warehouseMinStock.model');
 const { GoodsReceipt } = require('../goodsReceipt/goodsReceipt.model');
 const { PurchaseReturn } = require('../purchaseReturn/purchaseReturn.model');
+const { StockOpening } = require('./opening.model');
 const { StockOpname } = require('./stockOpname.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { Account } = require('../account/account.model');
@@ -217,7 +218,7 @@ const getBalances = async (site, { asOf, warehouse, q, categoryId } = {}) => {
 /** Document number of the documents that moved stock, by `sourceType`. */
 const loadDocumentNumbers = async (site, movements) => {
   const idsOf = (type) => [...new Set(movements.filter((m) => m.sourceType === type).map((m) => String(m.sourceId)))];
-  const [receipts, purchaseReturns, transfers, opnames] = await Promise.all([
+  const [receipts, purchaseReturns, transfers, opnames, openings] = await Promise.all([
     GoodsReceipt.find({ _id: { $in: idsOf(STOCK_SOURCE.RECEIPT) }, site })
       .setOptions({ autopopulate: false })
       .select('transactionNumber')
@@ -229,11 +230,14 @@ const loadDocumentNumbers = async (site, movements) => {
     StockTransfer.find({ _id: { $in: idsOf(STOCK_SOURCE.TRANSFER) }, site })
       .select('transactionNumber')
       .lean(),
+    StockOpening.find({ site, _id: { $in: idsOf(STOCK_SOURCE.OPENING) } })
+      .select('number')
+      .lean(),
     StockOpname.find({ _id: { $in: idsOf(STOCK_SOURCE.OPNAME) }, site })
       .select('number')
       .lean(),
   ]);
-  const opnameNumbers = opnames.map((o) => ({ _id: o._id, transactionNumber: o.number }));
+  const opnameNumbers = [...opnames, ...openings].map((o) => ({ _id: o._id, transactionNumber: o.number }));
   return new Map(
     [...receipts, ...purchaseReturns, ...transfers, ...opnameNumbers].map((d) => [String(d._id), d.transactionNumber])
   );
@@ -248,7 +252,7 @@ const roundBreakdown = (b, precision) => ({
 /** Ids of the documents (receipts, returns, transfers, opnames) whose number contains the text. */
 const sourceIdsOfDocuments = async (site, text) => {
   const number = { $regex: escapeRegex(text), $options: 'i' };
-  const [receipts, purchaseReturns, transfers, opnames] = await Promise.all([
+  const [receipts, purchaseReturns, transfers, opnames, openings] = await Promise.all([
     GoodsReceipt.find({ site, transactionNumber: number })
       .setOptions({ autopopulate: false })
       .select('_id')
@@ -260,9 +264,10 @@ const sourceIdsOfDocuments = async (site, text) => {
       .limit(500)
       .lean(),
     StockTransfer.find({ site, transactionNumber: number }).select('_id').limit(500).lean(),
+    StockOpening.find({ site, number }).select('_id').limit(500).lean(),
     StockOpname.find({ site, number }).select('_id').limit(500).lean(),
   ]);
-  return [...receipts, ...purchaseReturns, ...transfers, ...opnames].map((d) => d._id);
+  return [...receipts, ...purchaseReturns, ...transfers, ...opnames, ...openings].map((d) => d._id);
 };
 
 /**

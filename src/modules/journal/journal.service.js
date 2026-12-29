@@ -43,13 +43,14 @@ const { isSaleReturnSource, isSaleInvoiceSource, isSalePaymentSource } = require
 const PURCHASE_SOURCE_PREFIX = 'PURCHASE';
 const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWith(PURCHASE_SOURCE_PREFIX);
 
-const isStockOpnameJournal = (journal) => journal.sourceType === 'STOCK_OPNAME';
+const isStockAdjustmentJournal = (journal) => ['STOCK_OPNAME', 'STOCK_OPENING'].includes(journal.sourceType);
 
 const EXPENSE_SOURCE_PREFIX = 'EXPENSE';
 const isExpenseJournal = (journal) => String(journal.sourceType || '').startsWith(EXPENSE_SOURCE_PREFIX);
 
 const VOID_BLOCK_REASON = {
-  OPENING_BALANCE: 'Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.',
+  OPENING_BALANCE:
+    'Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.',
   STOCK_OPNAME:
     'Jurnal ini dibuat oleh stok opname dan tidak bisa dibatalkan dari menu jurnal. Batalkan opnamenya di menu Stok Opname.',
   ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
@@ -72,6 +73,8 @@ const VOID_BLOCK_REASON = {
     'Jurnal ini memakai akun kas kecil yang masih aktif sehingga jurnal pembaliknya akan ditolak. Koreksi lewat menu Kas Kecil.',
   PERIOD_LOCKED: 'Tanggal jurnal berada dalam periode yang dikunci atau ditutup buku.',
 };
+const stockBlockReason = (journal) =>
+  journal.sourceType === 'STOCK_OPENING' ? 'Batalkan stok awal melalui Mutasi Stok.' : VOID_BLOCK_REASON.STOCK_OPNAME;
 
 /**
  * Petty cash funds that are not closed yet and use one of `accountIds`.
@@ -126,7 +129,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       if (journal.status === 'VOID') reason = VOID_BLOCK_REASON.ALREADY_VOID;
       else if (isOpeningBalanceJournal(journal)) reason = VOID_BLOCK_REASON.OPENING_BALANCE;
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
-      else if (isStockOpnameJournal(journal)) reason = VOID_BLOCK_REASON.STOCK_OPNAME;
+      else if (isStockAdjustmentJournal(journal)) reason = stockBlockReason(journal);
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
       else if (isExpenseJournal(journal)) reason = VOID_BLOCK_REASON.EXPENSE;
       else if (isSaleReturnSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_RETURN;
@@ -200,7 +203,12 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
   }
   const [journal] = await attachAssetInfo([data.toJSON()]);
   const voidability = await getVoidability([journal], site, performedBy);
-  return { ...journal, sourceType: journalSourceType(journal), sourceLabel: getSourceLabel(journalSourceType(journal)), ...voidability.get(String(journal.id)) };
+  return {
+    ...journal,
+    sourceType: journalSourceType(journal),
+    sourceLabel: getSourceLabel(journalSourceType(journal)),
+    ...voidability.get(String(journal.id)),
+  };
 };
 
 /**
@@ -622,8 +630,8 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     if (isPettyCashJournal(journal)) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PETTY_CASH);
     }
-    if (isStockOpnameJournal(journal) && !bypassSourceBlock) {
-      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.STOCK_OPNAME);
+    if (isStockAdjustmentJournal(journal) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, stockBlockReason(journal));
     }
     if (isPurchaseJournal(journal) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PURCHASE);

@@ -12,6 +12,7 @@ const MONTHLY_NUMBER_TYPES = [
   'saleReturn',
   'stockTransfer',
   'stockOpname',
+  'stockOpening',
   ...EXPENSE_NUMBER_TYPES,
 ];
 

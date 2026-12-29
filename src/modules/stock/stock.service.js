@@ -89,7 +89,7 @@ const commit = async ({
 }) => {
   // a warehouse being counted takes no movement; the opname's own posting passes `bypassFreeze`
   if (!bypassFreeze) await assertNotFrozen(balance.site, balance.warehouse, session);
-  if (calc.isBackdated(date, balance.lastMovementDate)) {
+  if (type !== MOVEMENT_TYPE.OPENING && calc.isBackdated(date, balance.lastMovementDate)) {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
       'Tanggal pergerakan stok tidak boleh lebih awal dari pergerakan stok terakhir produk ini di gudang yang sama'
@@ -130,6 +130,29 @@ const commit = async ({
     ],
     { session }
   );
+  // Opening stock may predate transfers. Keep booked amounts intact and rebuild
+  // only the derived running figures used by historical cards and balances.
+  if (type === MOVEMENT_TYPE.OPENING && last && new Date(last) >= new Date(date)) {
+    const history = await StockMovement.find({ site: balance.site, warehouse: balance.warehouse, product: balance.product })
+      .sort({ movementDate: 1, createdAt: 1, _id: 1 })
+      .session(session)
+      .lean();
+    let running = { quantity: 0, value: 0 };
+    const updates = [];
+    history.forEach((row) => {
+      running = calc.applyDelta(running, row);
+      if (row.runningQty !== running.quantity || row.runningValue !== running.value || row.avgCost !== running.avgCost) {
+        updates.push({
+          updateOne: {
+            filter: { _id: row._id },
+            update: { $set: { runningQty: running.quantity, runningValue: running.value, avgCost: running.avgCost } },
+            timestamps: false,
+          },
+        });
+      }
+    });
+    if (updates.length) await StockMovement.bulkWrite(updates, { session });
+  }
   return doc;
 };
 
