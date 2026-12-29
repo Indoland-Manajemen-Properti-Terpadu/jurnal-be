@@ -330,7 +330,7 @@ const referenceOptions = (column, context) => {
       id: String(user._id),
       aliases: [user.name, user.email].filter(Boolean),
     }));
-  if (['categories', 'units', 'taxes', 'contactGroups'].includes(column.source))
+  if (['categories', 'units', 'taxes', 'contactGroups', 'openingWarehouses', 'openingProducts'].includes(column.source))
     return (context[column.source] || [])
       .filter((item) => !item.deleted && item.isActive !== false)
       .map((item) => ({ ...item, value: item.name, id: String(item._id) }));

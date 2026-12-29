@@ -35,6 +35,7 @@ const STOCK_SOURCE = {
   PURCHASE_RETURN: 'PurchaseReturn',
   TRANSFER: 'StockTransfer',
   OPNAME: 'StockOpname',
+  OPENING: 'StockOpening',
 };
 
 /**

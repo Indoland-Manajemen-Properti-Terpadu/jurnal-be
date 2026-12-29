@@ -25,6 +25,7 @@ const MODULE_LABEL = {
   SALE_RETURN: 'Retur Penjualan',
   BANK_RECONCILIATION: 'Rekonsiliasi Bank',
   STOCK_OPNAME: 'Gudang',
+  STOCK_OPENING: 'Stok awal',
   EXPENSE_PAYMENT: 'Pembayaran Biaya',
   EXPENSE: 'Biaya',
   OPENING_BALANCE: 'Saldo Awal',
