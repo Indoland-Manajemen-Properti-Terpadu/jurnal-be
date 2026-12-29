@@ -195,7 +195,10 @@ module.exports.getJournalTransactionDetail = catchAsync(async (req, res) => {
 });
 
 const sendDetailXlsx = (res, rows, precision, filename) => {
-  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(rows), precision);
+  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(rows, { cellDates: true }), precision);
+  Object.keys(ws).forEach((address) => {
+    if (ws[address] && ws[address].t === 'd') ws[address].z = 'dd/mm/yyyy';
+  });
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Jurnal Transaksi');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -204,15 +207,19 @@ const sendDetailXlsx = (res, rows, precision, filename) => {
 };
 
 const sendDetailPdf = async (res, html, company, title, filename) => {
+  const { footerTemplate } = reportPdfOptions(company, title, '');
   const buffer = await htmlToPdf(html, {
-    ...reportPdfOptions(company, title, ''),
-    continuationHeader: null,
+    format: 'A4',
+    margin: { top: '12mm', right: '14mm', bottom: '16mm', left: '14mm' },
+    footerTemplate,
     landscape: true,
   });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   return res.send(buffer);
 };
+
+const filenamePart = (value) => String(value || 'tanpa-nomor').replace(/[^a-zA-Z0-9._-]+/g, '-');
 
 const loadJournalDetailReport = async (req) => {
   const [journal, precision] = await Promise.all([
@@ -232,13 +239,18 @@ module.exports.exportJournalDetailPdf = catchAsync(async (req, res) => {
     detailExport.journalPdf(report, company),
     company,
     'Detail Jurnal',
-    `jurnal-${req.params.id}.pdf`
+    `jurnal-${filenamePart(report.number)}.pdf`
   );
 });
 
 module.exports.exportJournalDetailXlsx = catchAsync(async (req, res) => {
   const report = await loadJournalDetailReport(req);
-  return sendDetailXlsx(res, detailExport.journalRows(report), report.precision, `jurnal-${req.params.id}.xlsx`);
+  return sendDetailXlsx(
+    res,
+    detailExport.journalSheetRows(report),
+    report.precision,
+    `jurnal-${filenamePart(report.number)}.xlsx`
+  );
 });
 
 const loadAccountReport = async (req, maxRows) => {
@@ -268,14 +280,19 @@ module.exports.exportAccountTransactionsPdf = catchAsync(async (req, res) => {
     res,
     detailExport.accountPdf(report, company),
     company,
-    'Jurnal Transaksi Akun',
-    `jurnal-akun-${req.params.account}.pdf`
+    'Jurnal Transaksi',
+    `jurnal-akun-${filenamePart(report.account.accountNumber)}.pdf`
   );
 });
 
 module.exports.exportAccountTransactionsXlsx = catchAsync(async (req, res) => {
   const report = await loadAccountReport(req, 10000);
-  return sendDetailXlsx(res, detailExport.accountRows(report), report.precision, `jurnal-akun-${req.params.account}.xlsx`);
+  return sendDetailXlsx(
+    res,
+    detailExport.accountSheetRows(report),
+    report.precision,
+    `jurnal-akun-${filenamePart(report.account.accountNumber)}.xlsx`
+  );
 });
 
 module.exports.getJournalTransactionByAccountReconcile = catchAsync(async (req, res) => {

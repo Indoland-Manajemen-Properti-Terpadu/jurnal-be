@@ -2,9 +2,11 @@ const XLSX = require('xlsx');
 const {
   journalReport,
   journalRows,
+  journalSheetRows,
   journalPdf,
   accountReport,
   accountRows,
+  accountSheetRows,
   accountPdf,
 } = require('../../../src/modules/journal/journal.detailExport');
 const { formatSheetMoney } = require('../../../src/utils/money');
@@ -61,5 +63,48 @@ describe('PRO-197 detail exports', () => {
     expect(sheet.D9.z).toBe(precision ? '#,##0.0000' : '#,##0');
     expect(sheet.D9.v).toBe(precision ? 10.1234 : 10);
     expect(journalPdf(report, 'Company')).toContain(precision ? '10,1234' : '10');
+  });
+
+  test('journal PDF repeats identity and document details in the table header', () => {
+    const report = journalReport(
+      {
+        transactionNumber: 33085,
+        transactionDate: '2026-12-29',
+        sourceType: 'SALE',
+        sourceId: '6b0c00000000000000000000',
+        transactionType: 'DEFAULT',
+        referenceNumber: 'INV-33085',
+        notes: 'Catatan jurnal',
+        transactionDetail: [{ account: { accountNumber: '1-10300', name: 'Persediaan' }, debit: 1, credit: 0 }],
+      },
+      2
+    );
+    const pdf = journalPdf(report, 'Company');
+    expect(report.sourceDocument).toBe('INV-33085');
+    expect(report.type).toBe('Jurnal Umum');
+    expect(pdf).toMatch(/<thead>[\s\S]*Company[\s\S]*No\. Jurnal[\s\S]*33085[\s\S]*Dokumen sumber[\s\S]*INV-33085/);
+    expect(pdf).toContain('Catatan jurnal');
+    expect(pdf).not.toContain('6b0c00000000000000000000');
+    expect(journalSheetRows(report)[1][1]).toBeInstanceOf(Date);
+  });
+
+  test('account PDF includes account, period, search and opening balance; Excel dates are date cells', () => {
+    const report = accountReport(
+      {
+        account: { accountNumber: '1-10300', name: 'Persediaan' },
+        openingBalance: 77321571.18,
+        transactions: [
+          { transactionDate: '2026-12-29', transactionNumber: 33085, description: 'Stok', balance: 77321571.18 },
+        ],
+      },
+      { startDate: '2026-12-01', endDate: '2026-12-29', search: 'Stok', precision: 2 }
+    );
+    const pdf = accountPdf(report, 'Company');
+    expect(pdf).toMatch(/<thead>[\s\S]*1-10300[\s\S]*Persediaan[\s\S]*Periode[\s\S]*01\/12\/2026/);
+    expect(pdf).toContain('Stok');
+    expect(pdf).toContain('77.321.571,18');
+    const sheet = XLSX.utils.aoa_to_sheet(accountSheetRows(report), { cellDates: true });
+    expect(sheet.A7.t).toBe('d');
+    expect(accountRows({ ...report, search: '' })[2][1]).toBe('');
   });
 });
