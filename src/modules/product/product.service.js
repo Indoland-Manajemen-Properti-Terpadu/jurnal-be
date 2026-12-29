@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const { StockOpname } = require('../stock/stockOpname.model');
 const { Product } = require('./product.model');
+const { Tag } = require('../tag/tag.model');
 const { Sale } = require('../sale/sale.model');
 const ApiError = require('../../utils/ApiError');
 const { assertPostableAccounts, accountFlags } = require('../account/account.hierarchy');
@@ -17,6 +18,7 @@ const {
   productTypeFilter,
   productTypeViolation,
 } = require('./product.rules');
+const { parseProductTags, tagKey } = require('./product.tags');
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'updatedAt', 'name', 'sku'];
 
@@ -36,6 +38,20 @@ const productAccountIds = (payload) => [
   payload.sellingInfo && payload.sellingInfo.accountReceivable,
   payload.inventoryInfo && payload.inventoryInfo.inventoryAccount,
 ];
+
+const resolveProductTags = async (names, siteId, session) => {
+  return parseProductTags(names).reduce(async (pending, name) => {
+    const ids = await pending;
+    const key = tagKey(name);
+    let tag = await Tag.findOne({ site: siteId, name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' } })
+      .setOptions({ autopopulate: false })
+      .session(session);
+    if (!tag) {
+      [tag] = await Tag.create([{ site: siteId, name, nameKey: key }], { session });
+    }
+    return [...ids, tag._id];
+  }, Promise.resolve([]));
+};
 
 /**
  * Sales / purchase / inventory account must come from a matching category (revenue / cost & expense / inventory).
@@ -145,12 +161,26 @@ const createProduct = async (rawPayload, session = null) => {
   await assertPostableAccounts(productAccountIds(payload), { session });
   await assertProductAccountCategories(payload, null, session);
   await assertUniqueProductFields(toObjectId(payload.site, 'siteId'), payload, null, session);
-  return saveProduct(new Product(payload), session);
+  if (payload.tags === undefined) return saveProduct(new Product(payload), session);
+  const ownSession = !session;
+  const activeSession = session || (await mongoose.startSession());
+  try {
+    if (ownSession) activeSession.startTransaction();
+    payload.tags = await resolveProductTags(payload.tags, payload.site, activeSession);
+    const product = await saveProduct(new Product(payload), activeSession);
+    if (ownSession) await activeSession.commitTransaction();
+    return product.populate('tags');
+  } catch (error) {
+    if (ownSession) await activeSession.abortTransaction();
+    throw error;
+  } finally {
+    if (ownSession) await activeSession.endSession();
+  }
 };
 
 const getProducts = async (
   siteId,
-  { page = 1, limit = 10, search, hasExternalCode, productType, sortBy = 'createdAt', sortOrder = 'desc' } = {}
+  { page = 1, limit = 10, search, hasExternalCode, productType, tag, sortBy = 'createdAt', sortOrder = 'desc' } = {}
 ) => {
   // countDocuments does not run the model's find hooks, so deleted products are excluded here explicitly.
   const filter = { site: toObjectId(siteId, 'siteId'), deleted: { $ne: true } };
@@ -163,6 +193,8 @@ const getProducts = async (
   if (productType) {
     filter.productType = productTypeFilter(productType);
   }
+
+  if (tag) filter.tags = { $in: Array.isArray(tag) ? tag : [tag] };
 
   if (hasExternalCode !== undefined) {
     if (String(hasExternalCode) === 'true') {
@@ -244,8 +276,24 @@ const updateProductById = async (productId, rawPayload, siteId) => {
   await assertProductAccountCategories(payload, product);
   await assertUniqueProductFields(toObjectId(siteId, 'siteId'), payload, product);
   await assertNotBeingCounted(siteId, product, payload);
-  Object.assign(product, payload);
-  await saveProduct(product);
+  if (payload.tags === undefined) {
+    Object.assign(product, payload);
+    await saveProduct(product);
+  } else {
+    const session = await mongoose.startSession();
+    try {
+      session.startTransaction();
+      payload.tags = await resolveProductTags(payload.tags, siteId, session);
+      Object.assign(product, payload);
+      await saveProduct(product, session);
+      await session.commitTransaction();
+    } catch (error) {
+      await session.abortTransaction();
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  }
   return getProductById(productId, siteId);
 };
 

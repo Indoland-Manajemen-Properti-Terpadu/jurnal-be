@@ -15,6 +15,7 @@ const accessMiddleware = (...additionalMiddlewares) => ({
     menuAccess.any(
       [
         MENU.SETTING,
+        MENU.PRODUCT,
         MENU.PURCHASE,
         MENU.PURCHASE_PAYMENT_REQUEST,
         MENU.PURCHASE_PAYMENT,
