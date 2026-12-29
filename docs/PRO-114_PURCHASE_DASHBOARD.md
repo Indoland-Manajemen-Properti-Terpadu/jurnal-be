@@ -1,0 +1,21 @@
+# PRO-114: konsistensi Ringkasan Pembelian
+
+Verifikasi komentar Raga 10670 (28 Desember 2026) terhadap `origin/dev` menemukan satu masalah backend: tindakan Ajukan DP lama masih dibuat untuk PO/SPK yang bisa difaktur, termasuk status Selesai. Default bulan berjalan dan informasi luar periode sudah mengikuti acceptance [PRO-193](https://proapps1.atlassian.net/browse/PRO-193). Snapshot aging sudah mengecualikan draft; tidak perlu mengubah perhitungan hutang atau data historis.
+
+## Kontrak setelah perbaikan
+
+- `GET /v1/purchase-dashboard/summary` dan `/actions` tanpa periode/tanggal memakai bulan berjalan, sesuai PRO-193. Hutang November yang masih terbuka saat Desember ada di `outsidePeriod.payables={count,amount}`. Tindakan November ada di `outsidePeriod.actions`, dengan `total`, `late`, `bySeverity`, `oldest`, dan `items`.
+- Periode eksplisit, misalnya `period=this_year` atau `period=all`, tetap menyaring menurut tanggal dokumen. Tanggal tanpa `period` tetap menjadi rentang custom. `period.label` menjelaskan cakupan efektif.
+- `summary.actions.total` dan hasil `/actions` memakai aktor, periode, dan deduplikasi satu tindakan per `target.type` + `target.id` yang sama. Sidebar memakai semua tanggal, sehingga perbandingannya adalah tindakan dalam periode ditambah di luar periode untuk target menu yang sama. Sidebar mengelompokkan target: `purchaseRequest` ke `requests`, `purchaseOrder` ke `orders`, `goodsReceipt` ke `receipts`, `purchaseBill` ke `bills`, serta `paymentRequest` dan `purchasePayment` ke `payments`. Target `expense` dan `purchaseReturn` bukan lima badge Pembelian. Total `flow`, total dokumen tabel, dan jumlah tindakan memiliki arti berbeda.
+- DP baru dicatat sebagai faktur DP dari baris `ADVANCE`, lalu dibayar lewat payment request `SETTLEMENT`. Aksi Catat faktur dari PO/SPK tetap membutuhkan hak create Pembelian. Aksi Ajukan DP lama di PO/SPK dihapus; proses approval/PV untuk payment request DP legacy yang sudah ada tetap berlaku sesuai hak dan tingkat approval.
+- Hutang tetap memakai snapshot `agingReportService.getSnapshot`, termasuk Biaya yang dibukukan, tanpa draft. Saldo negatif dan aturan aging tidak diubah. `payables.total` adalah saldo operasional dalam periode; faktur masa depan tetap mengikuti kontrak PRO-193. Untuk membandingkan dengan Hutang Usaha, samakan cakupan/tanggal dan periksa `payables.futureInvoices`, lalu bandingkan dengan `totals.totalRemaining`, bukan `totals.netPayable` yang mengurangi DP belum terpakai.
+- Presisi uang tetap dari pengaturan site, diambil sekali untuk request ringkasan dan diteruskan ke snapshot.
+
+## Handoff frontend untuk Rizky
+
+1. Daftar `/v1/purchase-requests`, `/purchase-orders`, `/goods-receipts`, dan `/purchase-bills` tetap default bulan berjalan. Tampilkan pemilih periode serta `data.period.label`; gunakan `period=all` untuk semua tanggal. Pencarian nonkosong melintasi tanggal dan ditandai `period.searchAllDates=true`.
+2. Pertahankan default Bulan ini pada Ringkasan. Tampilkan `outsidePeriod.payables.count/amount` dan `outsidePeriod.actions.total` secara terlihat, beserta akses meninjau tagihan/tindakan lama. Jangan menyebut hutang periode sebagai seluruh hutang site. Hutang operasional semua tanggal adalah nilai dalam periode ditambah luar periode; kedua komponen respons dibulatkan untuk tampilan, jadi jangan memakainya sebagai input perhitungan finansial baru.
+3. Gunakan `/purchase-dashboard/actions?targetType=...` dengan periode yang sama untuk dialog per menu. Tampilkan tindakan dalam dan luar periode secara terpisah; untuk badge global gunakan jumlah keduanya, atau hasil eksplisit `period=all`. Menu Pembayaran menggabungkan target `paymentRequest` dan `purchasePayment`. Jangan membandingkan badge tindakan dengan `totalResults` tabel atau `flow[].count`.
+4. Buka tindakan berdasarkan `target.type` dan `target.id` dari respons. DP invoice-first memakai tindakan faktur; tidak perlu menambahkan tombol pembuatan payment request DP pada SPK Selesai.
+
+Regresi memakai fixture tanpa database: hutang November Rp687.701.639,63, dua draft Rp1.120.000, Biaya terposting, presisi 0/4, periode eksplisit/custom, invoice-first DP, deduplikasi target, serta peran Chief Finance dengan pemisahan tugas. Angka fixture membuktikan perilaku kode; bukan rekonsiliasi ulang data Demo Site atau bukti deployment/UAT.

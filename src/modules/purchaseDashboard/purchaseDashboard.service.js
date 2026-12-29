@@ -211,14 +211,6 @@ const getActions = async (site, actor, now = new Date(), targetType, query = { p
       },
     })
   );
-  const advanceRequests = await lean(
-    PurchasePaymentRequest.find({
-      site,
-      kind: PAYMENT_REQUEST_KIND.DP,
-      status: { $in: [...PAYMENT_REQUEST_OPEN_STATUSES, PAYMENT_REQUEST_STATUS.PAID] },
-    })
-  );
-  const withAdvance = new Set(advanceRequests.map((r) => String(r.purchaseOrder)));
   const receipts = await lean(
     GoodsReceipt.find({ site, status: { $in: [GR_STATUS.POSTED, GR_STATUS.PENDING_APPROVAL, GR_STATUS.REJECTED] } })
   );
@@ -296,17 +288,8 @@ const getActions = async (site, actor, now = new Date(), targetType, query = { p
       return;
     }
     const label = o.isService ? 'SPK' : 'PO';
-    if (o.advanceAmount > 0 && !withAdvance.has(String(o._id)) && can(MENU.PURCHASE_PAYMENT_REQUEST, CREATE)) {
-      add({
-        key: `d-${o._id}`,
-        title: 'Ajukan DP / CBD',
-        subtitle: `${o.transactionNumber} · ${vendor(o)}`,
-        cta: 'Buka',
-        target: open('purchaseOrder', o),
-        since: o.sentAt || o.transactionDate,
-        limit: SLA_DAYS.prDp,
-      });
-    }
+    // New DP requests are invoice-first. ADVANCE lines use the direct-billing action below;
+    // existing legacy requests continue through the payment-request actions, never a new DP CTA on the order.
     const receivable = o.withReceipt !== false && PO_RECEIVABLE_STATUSES.includes(o.status);
     const toReceive = (o.items || []).some((i) => !isBillOnly(i) && i.quantity - i.receivedQty - (i.pendingQty || 0) > 0);
     if (receivable && toReceive && can(MENU.PURCHASE_RECEIPT, CREATE)) {
