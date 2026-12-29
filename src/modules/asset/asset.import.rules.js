@@ -248,7 +248,8 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
     if (categoryName && !category) addError('categoryName', 'Kategori tidak ditemukan pada daftar kategori aset site ini.');
     if (category && (!assetAccount || !accumDeprAccount))
       addError('categoryName', 'Akun aset atau pasangan akumulasi untuk kategori ini belum tersedia di site ini.');
-    if (location.length > 500) addError('location', 'Lokasi maksimal 500 karakter.');
+    if (!location) addError('location', 'Lokasi wajib diisi.');
+    else if (location.length > 500) addError('location', 'Lokasi maksimal 500 karakter.');
     [
       ['brand', 255, 'Merek'],
       ['modelType', 255, 'Tipe/model'],
