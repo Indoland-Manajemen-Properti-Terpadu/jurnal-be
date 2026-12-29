@@ -3,7 +3,7 @@ const { PR_STATUS, PR_STATUS_LABEL, PROCUREMENT_STATUS } = require('../purchaseR
 const { PO_STATUS, orderStatusLabelOf } = require('../purchaseOrder/purchaseOrder.constant');
 const { GR_STATUS, GR_STATUS_LABEL } = require('../goodsReceipt/goodsReceipt.constant');
 const { PAYMENT_REQUEST_STATUS, PAYMENT_REQUEST_STATUS_LABEL } = require('../purchasePayment/paymentRequest.constant');
-const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL } = require('../purchasePayment/purchasePayment.constant');
+const { PAYMENT_STATUS, paymentStatusLabelOf } = require('../purchasePayment/purchasePayment.constant');
 
 const statusOf = (model, doc) => {
   if (model === 'PurchaseRequest') {
@@ -60,7 +60,7 @@ const statusOf = (model, doc) => {
     if (doc.status === PAYMENT_STATUS.REJECTED) warning = 'Voucher ini ditolak';
     return {
       documentStatus: doc.status,
-      documentStatusLabel: PAYMENT_STATUS_LABEL[doc.status] || doc.status,
+      documentStatusLabel: paymentStatusLabelOf(doc),
       documentWarning: warning,
     };
   }
@@ -86,13 +86,13 @@ const signatureDocumentStatus = async (document, number) => {
   if (document && document.id && mongoose.Types.ObjectId.isValid(document.id)) {
     doc = await Model.findOne({ _id: document.id })
       .setOptions({ autopopulate: false })
-      .select('status procurement.status isService')
+      .select('status procurement.status isService approvalRequired')
       .lean();
   } else if (!document && number) {
     // Older QR tokens identify only the document number. Use it only when the match is unambiguous across sites.
     const matches = await Model.find({ transactionNumber: number })
       .setOptions({ autopopulate: false })
-      .select('status procurement.status isService')
+      .select('status procurement.status isService approvalRequired')
       .limit(2)
       .lean();
     if (matches.length !== 1) return null;

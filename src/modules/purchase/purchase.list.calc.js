@@ -2,7 +2,7 @@ const moment = require('moment-timezone');
 const { roundMoney, roundAll, formatMoney, normalizePrecision } = require('../../utils/money');
 const { PROCUREMENT_ROUTE_LABEL, PR_STATUS_LABEL } = require('../purchaseRequest/purchaseRequest.constant');
 const { PAYMENT_REQUEST_STATUS_LABEL, PAYMENT_REQUEST_KIND_LABEL } = require('../purchasePayment/paymentRequest.constant');
-const { PAYMENT_STATUS_LABEL } = require('../purchasePayment/purchasePayment.constant');
+const { paymentStatusLabelOf } = require('../purchasePayment/purchasePayment.constant');
 const { receiptQuantityFields } = require('../goodsReceipt/goodsReceipt.quantities');
 
 const idOf = (value) => String(value?._id || value?.id || value || '');
@@ -158,7 +158,7 @@ const columnsOf = (kind, prices, precision, vouchersByRequest) => {
               [
                 v.transactionNumber,
                 nameOf(v.vendor) || nameOf(d.vendor),
-                PAYMENT_STATUS_LABEL[v.status] || v.status,
+                paymentStatusLabelOf(v),
                 `Rp ${formatMoney(voucherAmountOf(d, v), precision)}`,
               ]
                 .filter(Boolean)

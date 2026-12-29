@@ -90,6 +90,35 @@ test('empty filtered list refuses export before rendering or loading company', a
   expect(builders.toXlsx).not.toHaveBeenCalled();
 });
 
+test('bill export forwards multiple selected tags and every active scope without pagination', async () => {
+  const reader = require('../../../src/modules/purchaseBill/purchaseBill.service').getPurchaseBills;
+  const filters = {
+    tag: ['507f1f77bcf86cd799439011', '507f1f77bcf86cd799439012'],
+    vendor: 'vendor-a',
+    search: 'Vendor',
+    status: ['VERIFIED', 'PARTIAL_PAID'],
+    displayStatus: 'OVERDUE',
+    purchaseOrder: 'order-a',
+    goodsReceipt: 'receipt-a',
+    source: 'RECEIPT',
+    period: 'custom',
+    startDate: '2026-12-01',
+    endDate: '2026-12-28',
+    sortBy: 'transactionNumber',
+    sortOrder: 'asc',
+  };
+  await exportPurchaseList('bills', 'site-a', { ...filters, format: 'csv', page: 5, limit: 1 }, actor);
+  expect(reader).toHaveBeenCalledWith('site-a', filters, { all: true, precision: 3 });
+  expect(settings.getDecimalPrecision).toHaveBeenCalledTimes(1);
+});
+
+test('PR export loads voucher approval context before choosing its label', async () => {
+  await exportPurchaseList('payments', 'site-a', { format: 'csv' }, actor);
+  expect(PurchasePayment.find.mock.results[0].value.select).toHaveBeenCalledWith(
+    expect.stringContaining('approvalRequired')
+  );
+});
+
 test.each(['returns', 'vouchers'])(
   '%s exports use the same filters and selected period with site precision',
   async (kind) => {

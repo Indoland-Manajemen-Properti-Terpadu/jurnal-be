@@ -3,7 +3,8 @@ const crypto = require('crypto');
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
-const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
+const { resolvePeriod } = require('../purchase/purchase.period');
+const { buildPurchaseBillFilter } = require('./purchaseBill.query');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { reconcileBillTaxes } = require('./purchaseBill.taxResidual');
@@ -23,7 +24,6 @@ const {
   BILL_SOURCE,
   BILL_EDITABLE_STATUSES,
   BILL_PAYABLE_STATUSES,
-  BILL_DISPLAY_STATUS,
   BILL_DISPLAY_STATUS_LABEL,
   PRICE_TOLERANCE_PERCENT,
   VARIANCE_TYPE,
@@ -1448,20 +1448,7 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
 
 /** List bills. `overdue` lists unpaid bills past their due date; `payable` the ones that can still be paid. */
 const getPurchaseBills = async (site, query = {}, options = {}) => {
-  const scope = { site };
-  if (query.type && query.type !== 'all') {
-    scope.type = query.type;
-  } else if (!query.type) {
-    // Existing PurchaseBill records predate the discriminator and are vendor invoices.
-    scope.$or = [{ type: BILL_TYPE.INVOICE }, { type: { $exists: false } }];
-  }
-  if (query.vendor) scope.vendor = query.vendor;
-  if (query.tag) scope.tags = query.tag;
-  if (query.source) scope.source = query.source;
-  if (query.purchaseOrder) scope.purchaseOrders = query.purchaseOrder;
-  if (query.goodsReceipt) scope.goodsReceipts = query.goodsReceipt;
-  Object.assign(scope, periodFilter(query));
-  const filter = { ...scope };
+  let search;
   if (query.search) {
     const vendors = await Contact.find({
       site,
@@ -1470,41 +1457,17 @@ const getPurchaseBills = async (site, query = {}, options = {}) => {
       .setOptions({ autopopulate: false })
       .select('_id')
       .lean();
-    const search = {
+    search = {
       $or: [
         common.numberSearch(query.search),
         common.numberSearch(query.search, 'vendorInvoiceNumber'),
         { vendor: { $in: vendors.map((vendor) => vendor._id) } },
       ],
     };
-    if (filter.$or) {
-      filter.$and = [...(filter.$and || []), { $or: filter.$or }, search];
-      delete filter.$or;
-    } else {
-      Object.assign(filter, search);
-    }
-  }
-  if (query.status) filter.status = { $in: [].concat(query.status) };
-  if (query.payable) {
-    filter.status = { $in: BILL_PAYABLE_STATUSES };
-    filter.remainingAmount = { $gt: 0 };
   }
   const now = new Date();
   const today = jakartaDay(now).toDate();
-  if (query.overdue || query.displayStatus === BILL_DISPLAY_STATUS.OVERDUE) {
-    filter.status = { $in: BILL_PAYABLE_STATUSES };
-    filter.remainingAmount = { $gt: 0 };
-    filter.dueDate = { $lt: today };
-  } else if (query.displayStatus === BILL_DISPLAY_STATUS.UNPAID) {
-    filter.status = { $in: BILL_PAYABLE_STATUSES };
-    filter.remainingAmount = { $gt: 0 };
-    filter.dueDate = { $gte: today };
-  } else if (query.displayStatus === BILL_DISPLAY_STATUS.PAID) {
-    filter.status = { $in: [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID] };
-    filter.remainingAmount = { $lte: 0 };
-  } else if (query.displayStatus === BILL_DISPLAY_STATUS.DRAFT || query.displayStatus === BILL_DISPLAY_STATUS.VOID) {
-    filter.status = query.displayStatus;
-  }
+  const filter = buildPurchaseBillFilter(site, query, { search, now });
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
   const open = { $and: [{ $in: ['$status', BILL_PAYABLE_STATUSES] }, { $gt: ['$remainingAmount', 0] }] };

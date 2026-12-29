@@ -119,7 +119,7 @@ module.exports.getPurchaseBills = {
     type: Joi.string().valid('faktur', 'biaya', 'all'),
     source: Joi.string().valid(...Object.values(BILL_SOURCE)),
     vendor: id,
-    tag: id,
+    tag: Joi.alternatives().try(id, Joi.array().items(id).min(1)),
     purchaseOrder: id,
     goodsReceipt: id,
     overdue: Joi.boolean(),
