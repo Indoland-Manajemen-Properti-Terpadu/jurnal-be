@@ -16,7 +16,7 @@ const {
   PAYMENT_REQUEST_STATUS_LABEL,
   PAYMENT_REQUEST_KIND,
 } = require('../purchasePayment/paymentRequest.constant');
-const { PAYMENT_STATUS, PAYMENT_STATUS_LABEL } = require('../purchasePayment/purchasePayment.constant');
+const { PAYMENT_STATUS, paymentStatusLabelOf } = require('../purchasePayment/purchasePayment.constant');
 const { round } = require('../../utils/math');
 const { goodsReceiptBlockReason } = require('./purchaseOrder.receipt');
 
@@ -202,7 +202,7 @@ const advanceStateOf = (order, { bills = [], requests = [], vouchers = [] } = {}
       id: key(v),
       transactionNumber: v.transactionNumber,
       status: v.status,
-      statusLabel: PAYMENT_STATUS_LABEL[v.status] || v.status,
+      statusLabel: paymentStatusLabelOf(v),
       paidAt: v.paidAt || null,
     })),
   };

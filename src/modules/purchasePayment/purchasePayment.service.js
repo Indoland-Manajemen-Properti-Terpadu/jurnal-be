@@ -9,7 +9,7 @@ const { round } = require('../../utils/math');
 const { PurchasePayment } = require('./purchasePayment.model');
 const {
   PAYMENT_STATUS,
-  PAYMENT_STATUS_LABEL,
+  paymentStatusLabelOf,
   PAYMENT_VOIDABLE_STATUSES,
   isPayableVoucher,
 } = require('./purchasePayment.constant');
@@ -122,7 +122,7 @@ const linesOf = async (vouchers, site) => {
 
 const baseView = (doc, actor) => ({
   ...doc.toJSON(),
-  statusLabel: doc.status === PAYMENT_STATUS.DRAFT && doc.approvalRequired ? 'Draf' : PAYMENT_STATUS_LABEL[doc.status],
+  statusLabel: paymentStatusLabelOf(doc),
   ...engine.approvalView(doc, actor),
 });
 

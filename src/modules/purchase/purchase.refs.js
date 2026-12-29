@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { paymentStatusLabelOf } = require('../purchasePayment/purchasePayment.constant');
 
 /**
  * Small references of linked purchase documents and users for API responses, so the frontend can show "PO/2026/11/0001"
@@ -14,7 +15,7 @@ const FIELDS = {
   GoodsReceipt: 'transactionNumber status kind transactionDate',
   PurchaseBill: 'transactionNumber status vendorInvoiceNumber dueDate finalAmount remainingAmount',
   PurchasePaymentRequest: 'transactionNumber status kind amount',
-  PurchasePayment: 'transactionNumber status transactionDate totalAmount paidAt',
+  PurchasePayment: 'transactionNumber status transactionDate totalAmount paidAt approvalRequired',
   PurchaseReturn: 'transactionNumber status settlement finalAmount',
   SaleReturn: 'transactionNumber status finalAmount',
   Warehouse: 'code name isActive',
@@ -35,7 +36,12 @@ const refsOf = async (model, ids, site) => {
     .setOptions({ autopopulate: false })
     .select(FIELDS[model])
     .lean();
-  return new Map(docs.map(({ _id, ...rest }) => [String(_id), { id: String(_id), ...rest }]));
+  return new Map(
+    docs.map(({ _id, ...rest }) => [
+      String(_id),
+      { id: String(_id), ...rest, ...(model === 'PurchasePayment' ? { statusLabel: paymentStatusLabelOf(rest) } : {}) },
+    ])
+  );
 };
 
 /**
