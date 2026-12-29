@@ -185,7 +185,10 @@ const buildPurchaseList = (
   const totals = columns.map((c, index) =>
     c.type === 'money'
       ? roundMoney(
-          sum(rawRows, (row) => row[index]),
+          sum(
+            kind === 'returns' ? rawRows.filter((row, rowIndex) => documents[rowIndex].status !== 'VOID') : rawRows,
+            (row) => row[index]
+          ),
           digits
         )
       : ''

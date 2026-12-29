@@ -21,6 +21,8 @@ router
   .get(...read, validate(validation.getPurchaseReturns), controller.getPurchaseReturns);
 
 router.get('/export', ...read, validate(validation.exportReturnsList), controller.exportReturnsList);
+router.post('/preview', ...create, validate(validation.previewPurchaseReturn), controller.previewPurchaseReturn);
+router.get('/:returnId/export', ...read, validate(validation.exportReturnDetail), controller.exportReturnDetail);
 
 router
   .route('/:returnId')
