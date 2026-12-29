@@ -6,18 +6,29 @@ const { safeCell, escapeHtml } = require('./journal.export');
 const { REPORT_PDF_HEADER_STYLES, REPORT_PDF_THEME_STYLES, reportPdfHeaderHtml } = require('../../utils/reportPdfLayout');
 
 const date = (value) => (value ? moment(value).format('DD/MM/YYYY') : '-');
+const excelDate = (value) => (value ? new Date(`${moment(value).format('YYYY-MM-DD')}T00:00:00.000Z`) : '');
 const sum = (rows, key) => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
+const TYPE_LABELS = {
+  DEFAULT: 'Jurnal Umum',
+  TRANSFER_MONEY: 'Transfer Uang',
+  RECEIVE_MONEY: 'Terima Uang',
+  SEND_MONEY: 'Kirim Uang',
+  OPENING_BALANCE: 'Saldo Awal',
+  EXPENSE: 'Biaya',
+  CLOSING: 'Tutup Buku',
+};
 
 const journalReport = (journal, precision) => {
   const lines = journal.transactionDetail || [];
   const debit = sum(lines, 'debit');
   const credit = sum(lines, 'credit');
   return {
-    number: String(journal.referenceNumber || journal.transactionNumber || '-'),
+    number: String(journal.transactionNumber || journal.referenceNumber || '-'),
     date: date(journal.transactionDate),
+    transactionDate: journal.transactionDate,
     source: getSourceLabel(journal.sourceType),
-    sourceDocument: journal.sourceId ? String(journal.sourceId) : '-',
-    type: journal.transactionType || '-',
+    sourceDocument: journal.sourceDocumentNumber || journal.asset?.code || journal.referenceNumber || '-',
+    type: TYPE_LABELS[journal.transactionType] || journal.transactionType || '-',
     notes: journal.notes || '',
     lines: lines.map((line) => ({
       accountNumber: line.account?.accountNumber || '-',
@@ -52,6 +63,11 @@ const journalRows = (report) => [
   ['Total', '', '', report.totalDebit, report.totalCredit],
   ['Selisih', '', '', report.difference],
 ];
+const journalSheetRows = (report) => {
+  const rows = journalRows(report);
+  rows[1][1] = excelDate(report.transactionDate);
+  return rows;
+};
 
 const matches = (row, search) =>
   !search ||
@@ -72,6 +88,7 @@ const accountReport = (entry, { startDate, endDate, search = '', precision }) =>
     openingBalance: roundMoney(entry.openingBalance, precision),
     rows: rows.map((row) => ({
       date: date(row.transactionDate),
+      transactionDate: row.transactionDate,
       number: row.referenceNumber || row.transactionNumber || '-',
       description: row.description || row.notes || '',
       debit: roundMoney(row.debit, precision),
@@ -87,7 +104,7 @@ const accountReport = (entry, { startDate, endDate, search = '', precision }) =>
 const accountRows = (report) => [
   ['Jurnal Transaksi Akun', safeCell(`${report.account.accountNumber} ${report.account.name}`)],
   ['Periode', `${date(report.startDate)} s.d. ${date(report.endDate)}`],
-  ['Pencarian', safeCell(report.search || '-')],
+  ['Pencarian', safeCell(report.search || '')],
   ['Saldo awal', report.openingBalance],
   [],
   ['Tanggal', 'No. jurnal', 'Keterangan', 'Debit', 'Kredit', 'Saldo berjalan'],
@@ -101,21 +118,44 @@ const accountRows = (report) => [
   ]),
   ['Total', '', '', report.totalDebit, report.totalCredit, report.closingBalance],
 ];
+const accountSheetRows = (report) => {
+  const rows = accountRows(report);
+  report.rows.forEach((row, index) => {
+    rows[6 + index][0] = excelDate(row.transactionDate);
+  });
+  return rows;
+};
 
 const html = (
   company,
   title,
   subtitle,
+  metadata,
   headers,
   rows,
   precision
 ) => `<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>
 ${REPORT_PDF_HEADER_STYLES}${REPORT_PDF_THEME_STYLES}
-body{font-family:Arial,sans-serif;font-size:10px;margin:20px}td,th{padding:5px;border-bottom:1px solid #ddd;text-align:left}
+body{font-family:Arial,sans-serif;font-size:10px}td,th{padding:5px;border-bottom:1px solid #ddd;text-align:left}
 td.number{text-align:right}thead{display:table-header-group}
-</style></head><body>${reportPdfHeaderHtml(company, title, subtitle)}<div class="content"><table><thead><tr>${headers
-  .map((h) => `<th>${escapeHtml(h)}</th>`)
-  .join('')}</tr></thead>
+tr.report-heading th,tr.metadata th{background:white;color:#0f172a;border:0;padding:0}
+.meta-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px;padding:12px 0 16px}
+.meta-cell{background:#f8fafc;padding:7px;min-width:0;overflow-wrap:anywhere}
+.meta-label{display:block;color:#64748b;font-size:8px;font-weight:bold;text-transform:uppercase;margin-bottom:3px}
+.meta-value{display:block;font-size:10px;font-weight:normal}
+.report-heading .period{white-space:normal;overflow-wrap:anywhere}
+</style></head><body><table><thead><tr class="report-heading"><th colspan="${headers.length}">${reportPdfHeaderHtml(
+  company,
+  title,
+  subtitle
+)}</th></tr><tr class="metadata"><th colspan="${headers.length}"><div class="meta-grid">${metadata
+  .map(
+    ([label, value]) =>
+      `<div class="meta-cell"><span class="meta-label">${escapeHtml(label)}</span><span class="meta-value">${escapeHtml(
+        value
+      )}</span></div>`
+  )
+  .join('')}</div></th></tr><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
 <tbody>${rows
   .map(
     (row) =>
@@ -128,13 +168,22 @@ td.number{text-align:right}thead{display:table-header-group}
         )
         .join('')}</tr>`
   )
-  .join('')}</tbody></table></div></body></html>`;
+  .join('')}</tbody></table></body></html>`;
 
 const journalPdf = (report, company) =>
   html(
     company,
     'Detail Jurnal',
-    `${report.number} · ${report.date} · ${report.source} · Dokumen ${report.sourceDocument} · ${report.type}`,
+    `#${report.number}`,
+    [
+      ['No. Jurnal', report.number],
+      ['Tanggal', report.date],
+      ['Dokumen sumber', report.sourceDocument],
+      ['Jenis transaksi', report.type],
+      ['Sumber', report.source],
+      ['Catatan', report.notes || '-'],
+      ['Selisih', formatMoney(report.difference, report.precision)],
+    ],
     ['Kode akun', 'Nama akun', 'Keterangan', 'Debit', 'Kredit'],
     journalRows(report).slice(8),
     report.precision
@@ -142,13 +191,27 @@ const journalPdf = (report, company) =>
 const accountPdf = (report, company) =>
   html(
     company,
-    'Jurnal Transaksi Akun',
-    `${report.account.accountNumber} ${report.account.name} · ${date(report.startDate)} s.d. ${date(
-      report.endDate
-    )} · Pencarian: ${report.search || '-'} · Saldo awal: ${formatMoney(report.openingBalance, report.precision)}`,
+    'Jurnal Transaksi',
+    `${report.account.accountNumber} · ${report.account.name}`,
+    [
+      ['Kode akun', report.account.accountNumber],
+      ['Nama akun', report.account.name],
+      ['Periode', `${date(report.startDate)} s.d. ${date(report.endDate)}`],
+      ...(report.search ? [['Pencarian', report.search]] : []),
+      ['Saldo awal', formatMoney(report.openingBalance, report.precision)],
+    ],
     ['Tanggal', 'No. jurnal', 'Keterangan', 'Debit', 'Kredit', 'Saldo berjalan'],
     accountRows(report).slice(6),
     report.precision
   );
 
-module.exports = { journalReport, journalRows, journalPdf, accountReport, accountRows, accountPdf };
+module.exports = {
+  journalReport,
+  journalRows,
+  journalSheetRows,
+  journalPdf,
+  accountReport,
+  accountRows,
+  accountSheetRows,
+  accountPdf,
+};
