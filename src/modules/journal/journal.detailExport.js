@@ -13,7 +13,7 @@ const journalReport = (journal, precision) => {
   const debit = sum(lines, 'debit');
   const credit = sum(lines, 'credit');
   return {
-    number: journal.referenceNumber || journal.transactionNumber || '-',
+    number: String(journal.referenceNumber || journal.transactionNumber || '-'),
     date: date(journal.transactionDate),
     source: getSourceLabel(journal.sourceType),
     sourceDocument: journal.sourceId ? String(journal.sourceId) : '-',
@@ -34,7 +34,7 @@ const journalReport = (journal, precision) => {
 };
 
 const journalRows = (report) => [
-  ['Detail Jurnal', report.number],
+  ['Detail Jurnal', safeCell(report.number)],
   ['Tanggal', report.date],
   ['Dokumen sumber', safeCell(report.sourceDocument)],
   ['Sumber', safeCell(report.source)],
