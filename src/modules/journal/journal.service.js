@@ -31,7 +31,8 @@ const { buildAssetInfo } = require('../asset/asset.info');
 const { withLiveVendor } = require('../asset/asset.vendor');
 const { normalizeReferenceNumber, MESSAGES: JOURNAL_RULE_MESSAGES } = require('./journal.rules');
 const { buildReversalDetails } = require('./journal.reversal');
-const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
+const { getAccountLedgerPage } = require('../generalLedger/generalLedger.account');
+const settingService = require('../setting/setting.service');
 const { assertPostableAccounts, buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
@@ -379,85 +380,19 @@ module.exports.attachJournalDetails = attachJournalDetails;
 module.exports.EXPORT_MAX_JOURNALS = EXPORT_MAX_JOURNALS;
 module.exports.EXPORT_MAX_JOURNALS_PDF = EXPORT_MAX_JOURNALS_PDF;
 
+/** Load an account's journal page; cumulative balances still include its complete posting history. */
 module.exports.getJournalTransactionByAccount = async (filter, options = {}, performedBy = null) => {
-  const { transactionDetail, ...transactionFilterBase } = filter;
-  const accountId = transactionDetail.account;
-
-  const account = await Account.findOne({ _id: accountId, site: filter.site });
-
-  const transactionDateRange = options.transactionDate
-    ? {
-        $gte: moment(options.transactionDate).startOf('day').toDate(),
-        $lte: moment(options.transactionDate).endOf('day').toDate(),
-      }
-    : null;
-
-  const detailFilter = {
-    ...transactionDetail,
-    site: filter.site,
-    deleted: false,
-    ...(transactionDateRange ? { transactionDate: transactionDateRange } : {}),
-  };
-
-  const detailDocs = await JournalTransactionDetail.find(detailFilter, {}, { autopopulate: false });
-  // .populate({
-  //   path: 'account',
-  //   match: { _id: accountId },
-  //   deleted: false,
-  //   options: { autopopulate: false },
-  // });
-
-  // running balance over every posting of the account (like the general ledger), not only this page or day
-  const allPostings = await JournalTransactionDetail.find(
-    { account: accountId, site: filter.site, deleted: false },
-    { debit: 1, credit: 1, transactionDate: 1, createdAt: 1 },
-    { autopopulate: false }
-  ).lean();
-  const runningById = computeRunningBalances(allPostings, account);
-
-  const detailById = detailDocs.reduce((accumulator, detailDoc) => {
-    const detail = detailDoc.toJSON();
-    accumulator[detail.id] = detail;
-    return accumulator;
-  }, {});
-
-  const journalFilter = {
-    ...transactionFilterBase,
-    transactionDetail: { $in: Object.keys(detailById) },
-    deleted: false,
-    ...(transactionDateRange ? { transactionDate: transactionDateRange } : {}),
-  };
-
-  const paginateOptions = {
-    ...options,
-    // newest transaction date first; a unique tie breaker keeps pagination stable
-    sortBy: options.sortBy || 'transactionDate:desc,_id:desc',
-    autopopulate: false,
-  };
-
-  const paginatedJournal = await JournalTransaction.paginate(journalFilter, paginateOptions);
-  paginatedJournal.results = (paginatedJournal.results || []).map((journalDoc) => {
-    const journal = journalDoc.toJSON();
-
-    const transactionDetails = (journal.transactionDetail || [])
-      .map((detailId) => detailById[detailId])
-      .filter((detailId) => Boolean(detailId))
-      .map((detail) => ({ ...detail, balance: balanceAfterJournal([detail.id], runningById) }));
-
-    const credit = _.sumBy(transactionDetails, 'credit') || 0;
-    const debit = _.sumBy(transactionDetails, 'debit') || 0;
-    const balance = balanceAfterJournal(
-      transactionDetails.map((detail) => detail.id),
-      runningById
-    );
-
-    return {
-      ...journal,
-      transactionDetail: transactionDetails,
-      credit,
-      debit,
-      balance,
-    };
+  const [account, precision] = await Promise.all([
+    Account.findOne({ _id: filter.transactionDetail.account, site: filter.site }),
+    settingService.getDecimalPrecision(filter.site),
+  ]);
+  const paginatedJournal = await getAccountLedgerPage({
+    JournalTransaction,
+    JournalTransactionDetail,
+    account,
+    filter,
+    options,
+    precision,
   });
 
   const voidability = await getVoidability(paginatedJournal.results, filter.site, performedBy);
