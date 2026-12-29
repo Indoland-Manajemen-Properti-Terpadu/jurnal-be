@@ -217,6 +217,9 @@ const keyOf = (v) =>
 // Angka Excel, atau teks angka tanpa pemisah ribuan ("1.500" bisa berarti dua hal, jadi ditolak).
 const amountOf = (v) => {
   if (typeof v === 'number') return v;
+  // In text and CSV, a single group of three digits is ambiguous: 2.500/2,500
+  // must not silently become 2.5. Numeric Excel cells are already numbers.
+  if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(v)) return NaN;
   // eslint-disable-next-line security/detect-unsafe-regex -- anchored numeric grammar; decimal separator cannot overlap digits.
   return /^-?\d+([.,]\d{1,4})?$/.test(v) ? Number(v.replace(',', '.')) : NaN;
 };
