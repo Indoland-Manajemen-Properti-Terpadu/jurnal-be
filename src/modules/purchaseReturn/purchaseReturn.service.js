@@ -45,16 +45,18 @@ const baseView = (doc) => ({
   settlementLabel: RETURN_SETTLEMENT_LABEL[doc.settlement],
 });
 
-const toView = async (doc, site) => {
+const toView = async (doc, site, { includeJournals = true } = {}) => {
   const [bills, journals] = await Promise.all([
     refsOf('PurchaseBill', [doc.bill], site),
-    journalsOf(
-      [
-        { id: doc.journalTransaction, role: 'RETURN', label: 'Posting retur pembelian' },
-        { id: doc.refundJournal, role: 'REFUND', label: 'Refund dari vendor' },
-      ],
-      site
-    ),
+    includeJournals
+      ? journalsOf(
+          [
+            { id: doc.journalTransaction, role: 'RETURN', label: 'Posting retur pembelian' },
+            { id: doc.refundJournal, role: 'REFUND', label: 'Refund dari vendor' },
+          ],
+          site
+        )
+      : [],
   ]);
   const history = [
     { type: 'CREATED', label: 'Retur dibuat', at: doc.createdAt, by: doc.createdBy },
