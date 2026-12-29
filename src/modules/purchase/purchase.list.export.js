@@ -19,8 +19,10 @@ const periodLine = (report) =>
   [report.period, `${report.count} dokumen sesuai filter`, report.foot.length ? 'Dalam rupiah' : '']
     .filter(Boolean)
     .join(' - ');
-const cellText = (value, column, report) =>
-  column.type === 'money' && typeof value === 'number' ? formatMoney(value, report.precision) : String(value ?? '');
+const cellText = (value, column, report) => {
+  if (column.type === 'date' && value) return dateLabel(value);
+  return column.type === 'money' && typeof value === 'number' ? formatMoney(value, report.precision) : String(value ?? '');
+};
 
 /** Landscape report with the company identity and table header repeated on every page. */
 const toHtml = (report, company = {}) => {
