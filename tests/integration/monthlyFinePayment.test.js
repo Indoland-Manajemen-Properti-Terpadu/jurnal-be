@@ -16,6 +16,8 @@ const payments = require('../../src/modules/salePayment/salePayment.service');
 const pending = require('../../src/modules/pendingChange/pendingChange.service');
 const sales = require('../../src/modules/sale/sale.service');
 const receivables = require('../../src/modules/sale/sale.receivables');
+const agingReport = require('../../src/modules/agingReport/agingReport.service');
+const { getReceivableSummaryReport } = require('../../src/modules/agingReport/agingReport.today');
 const journals = require('../../src/modules/journal/journal.service');
 const { API_ACTOR } = require('../../src/constant/actor');
 
@@ -199,6 +201,79 @@ replicaSuite('monthly fine payment transactions', () => {
       ['IMPORT-PART', 60000, 40000],
     ]);
     expect((await receivables.getCustomers(site._id)).data[0]).toMatchObject({ total: 1160000, invoiceCount: 2 });
+  });
+
+  test('the aging report states the receivables total for older fines and imported paid amounts (PRO-192)', async () => {
+    const category = await CategoryAccount.create({ name: 'Piutang', categoryID: 'AR', isDebit: true });
+    await Account.updateMany({ site: site._id, name: { $in: ['AR', 'Fine AR'] } }, { category: category._id });
+    const feeAr = await Account.findOne({ site: site._id, name: 'Fine AR' });
+    const revenue = await Account.findOne({ site: site._id, name: 'Fine Revenue' });
+    const post = (account, amount, transactionDate, description, source = {}) =>
+      journals.createJournalTransaction(
+        {
+          site: site._id,
+          transactionDate: new Date(transactionDate),
+          ...source,
+          transactionDetail: [
+            { account: account._id, debit: amount, credit: 0, description },
+            { account: revenue._id, debit: 0, credit: amount },
+          ],
+        },
+        null,
+        API_ACTOR
+      );
+    const fined = await invoice({
+      transactionNumber: 'LATE-FEE',
+      transactionDate: new Date('2026-07-11'),
+      lateFeeAmount: 100000,
+      finalAmount: 1100000,
+      remainingAmount: 1100000,
+    });
+    await post(receivable, 1000000, '2026-07-11', 'Faktur', { sourceType: 'SALE', sourceId: fined._id });
+    await post(feeAr, 100000, '2026-11-05', 'Penambahan Denda Keterlambatan Invoice LATE-FEE');
+    const imported = (transactionNumber, paidAmount) =>
+      invoice({
+        externalId: transactionNumber,
+        transactionNumber,
+        transactionDate: new Date('2024-04-01'),
+        isLegacy: true,
+        initialPaidAmount: 40000,
+        finalAmount: 100000,
+        paidAmount,
+        remainingAmount: 100000 - paidAmount,
+        status: paidAmount === 100000 ? 'PAID' : 'SENT',
+      });
+    await imported('IMPORT-PART', 40000);
+    const settled = await imported('IMPORT-PAID', 100000);
+    await SalePayment.collection.insertOne({
+      site: site._id,
+      sale: settled._id,
+      amount: 60000,
+      paymentDate: new Date('2026-12-01'),
+      deleted: false,
+    });
+
+    const siteId = String(site._id);
+    const balances = (report) =>
+      Object.fromEntries(
+        report.rows.flatMap((row) => row.invoices).map((row) => [row.transactionNumber, row.remainingAmount])
+      );
+    const today = { 'LATE-FEE': 1100000, 'IMPORT-PART': 60000 };
+    const full = await agingReport.getReport(siteId, 'receivable');
+    const page = await getReceivableSummaryReport(siteId);
+    expect(balances(full)).toEqual(today);
+    expect(balances(page)).toEqual(today);
+    expect(page.summary).toEqual(full.summary);
+    expect(page.totals).toEqual(full.totals);
+    expect(page.reconciliation).toMatchObject({ ledgerBalance: 1100000, difference: 60000 });
+    expect(full.reconciliation).toMatchObject(page.reconciliation);
+    expect((await receivables.getOverview(site._id)).summary.total).toEqual({ amount: 1160000, count: 2 });
+    // before the fine and before the receipt
+    expect(balances(await getReceivableSummaryReport(siteId, { asOf: '2026-10-31' }))).toEqual({
+      'LATE-FEE': 1000000,
+      'IMPORT-PART': 60000,
+      'IMPORT-PAID': 60000,
+    });
   });
 
   test('consumes legacy fine AR before recognizing new revenue', async () => {

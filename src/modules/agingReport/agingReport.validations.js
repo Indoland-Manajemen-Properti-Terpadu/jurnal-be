@@ -19,6 +19,8 @@ const fields = (unit) => ({
     .default('party'),
   search: Joi.string().trim().max(200).allow('').default(''),
   partyId: Joi.string().custom(objectId),
+  // summary: what the page shows at once; the reconciliation journals and warnings are read later with full
+  detail: Joi.string().valid('summary', 'full').default('full'),
 });
 module.exports = {
   receivable: { query: Joi.object().keys(fields(true)) },
