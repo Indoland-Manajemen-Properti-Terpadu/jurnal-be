@@ -11,11 +11,13 @@ jest.mock('../../../src/middlewares/auth', () => () => (req, res, next) => {
   return next();
 });
 jest.mock('../../../src/modules/agingReport/agingReport.service', () => ({ getReport: jest.fn() }));
+jest.mock('../../../src/modules/agingReport/agingReport.today', () => ({ getReceivableSummaryReport: jest.fn() }));
 jest.mock('../../../src/utils/htmlToPdf', () => ({ htmlToPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-test')) }));
 const express = require('express');
 const request = require('supertest');
 const routes = require('../../../src/modules/agingReport/agingReport.routes');
 const service = require('../../../src/modules/agingReport/agingReport.service');
+const { getReceivableSummaryReport } = require('../../../src/modules/agingReport/agingReport.today');
 const { agingReportFixture } = require('../../fixtures/agingReport.fixture');
 
 const app = express();
@@ -38,7 +40,18 @@ test('reader gets envelope; defaults and trimmed search reach service', async ()
     asOf: '2026-09-30',
     groupBy: 'party',
     search: 'ABC',
+    untagged: false,
   });
+});
+test('the page asks for the summary; exports and payables always get the full report', async () => {
+  getReceivableSummaryReport.mockResolvedValue({ asOf: '2026-12-30' });
+  const get = (path) => request(app).get(`/v1/reports${path}`).set('Authorization', 'Bearer ar-reader');
+  expect((await get('/receivable-aging?detail=summary')).body.data).toEqual({ asOf: '2026-12-30' });
+  expect(getReceivableSummaryReport).toHaveBeenCalledWith('site-a', { groupBy: 'party', search: '', untagged: false });
+  expect(service.getReport).not.toHaveBeenCalled();
+  await get('/receivable-aging/export/csv?detail=summary');
+  expect(service.getReport).toHaveBeenCalledTimes(1);
+  expect((await get('/receivable-aging?detail=other')).status).toBe(400);
 });
 test.each([
   '/receivable-aging',

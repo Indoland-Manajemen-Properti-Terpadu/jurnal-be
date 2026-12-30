@@ -13,6 +13,9 @@ const idOf = (value) => {
 };
 const number = (value) => Number(value) || 0;
 const before = (value, end) => Boolean(value) && new Date(value) <= end;
+// Fine and adjustment journals made before 10 Nov 2026 carry no source: only this system text names their invoice.
+const UNSOURCED_ADJUSTMENT =
+  /^(?:Penambahan Denda Keterlambatan|Koreksi Pengurangan AR Denda|Penyesuaian (?:Penambahan|Pengurangan) Piutang) .*Invoice (.+)$/;
 const emptyBuckets = () => Object.fromEntries(AGING_BUCKETS.map(({ key }) => [key, 0]));
 
 /** Strict report date in the business timezone; injectable clock keeps boundary tests deterministic. */
@@ -81,6 +84,8 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
     if (!journal) return;
     if (journal.reversedBy) knownJournalIds.add(idOf(journal.reversedBy));
     if (!postingByJournal.has(key)) {
+      // postings after the report date are not loaded, so their absence says nothing about the mapping
+      if (!before(journal.transactionDate, bounds.end)) return;
       warnings.push({
         code: 'MISSING_INVOICE_CONTROL_POSTING',
         invoiceId,
@@ -110,6 +115,16 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
       (doc.items || []).forEach((item) => linkBase(idOf(doc), item.journalTransaction));
     }
   });
+  if (kind === 'receivable') {
+    const idByNumber = new Map(documents.filter((doc) => !doc.deleted).map((doc) => [doc.transactionNumber, idOf(doc)]));
+    postings.forEach((row) => {
+      const journal = journalById.get(idOf(row.journalId));
+      if (!journal || journal.sourceType || journal.reverses) return;
+      const invoiceId = idByNumber.get(UNSOURCED_ADJUSTMENT.exec(row.description || '')?.[1]);
+      // without a posted base the document value below already holds the adjustment
+      if (baseByInvoice.has(invoiceId)) linkBase(invoiceId, journal._id);
+    });
+  }
   // A fine recognized on payment raises the invoice through its own journal, tagged SALE_PAYMENT. An invoice
   // without a posted base keeps the document value below, which already holds the fine.
   if (kind === 'receivable')
@@ -247,7 +262,10 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
       ? baseByInvoice.get(key)
       : number(doc.finalAmount) + (kind === 'receivable' ? number(doc.returnedAmount) : 0);
     if (!hasPosting) contribute(key, originalAmount, null, 'Faktur tanpa posting kontrol terhubung');
-    const paidAmount = paid.get(key) || 0;
+    // "Sudah Dibayar" of an imported invoice was received before go-live: it has no payment record and no journal
+    const initialPaidAmount = number(doc.initialPaidAmount);
+    contribute(key, -initialPaidAmount, null, 'Pembayaran sebelum impor faktur');
+    const paidAmount = (paid.get(key) || 0) + initialPaidAmount;
     const returnedAmount = returned.get(key) || 0;
     const creditAppliedAmount = credited.get(key) || 0;
     // When the invoice itself has been reversed its settlements are reversed too. A zero base is not an open invoice.

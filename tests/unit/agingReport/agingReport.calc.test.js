@@ -253,3 +253,54 @@ test('AP return of a paid bill remains a negative invoice until refund or transf
   expect(rows.find((entry) => entry.id === 'other').remainingAmount).toBe(80);
   expect(rows.reduce((sum, entry) => sum + entry.remainingAmount, 0)).toBe(70);
 });
+describe('older invoices that are not fully journaled (PRO-192)', () => {
+  const imported = (extra = {}) =>
+    invoice({ journalTransaction: undefined, items: [], isLegacy: true, initialPaidAmount: 40, ...extra });
+  const noJournals = { journals: [], postings: [] };
+
+  test('an imported invoice owes its total less the paid amount it was imported with', () => {
+    const result = reconstruct({ ...noJournals, documents: [imported()] });
+    expect(result.invoices[0]).toMatchObject({ originalAmount: 100, paidAmount: 40, remainingAmount: 60 });
+    expect(result.contributions.reduce((sum, { amount }) => sum + amount, 0)).toBe(60);
+  });
+  test('an imported invoice settled by a later receipt is open before the receipt and gone after it', () => {
+    const settledOn = (paymentDate) =>
+      reconstruct({ ...noJournals, documents: [imported()], payments: [{ sale: 'i', amount: 60, paymentDate }] });
+    expect(settledOn('2026-09-30').invoices).toEqual([]);
+    expect(settledOn('2026-10-01').invoices[0].remainingAmount).toBe(60);
+  });
+
+  const fine = (id, date, description, amount, extra = {}) => ({
+    journals: [journal('j', '2026-01-01'), journal(id, date, extra)],
+    postings: [
+      { journalId: 'j', account: 'ar', debit: 100 },
+      { journalId: id, account: 'ar', debit: Math.max(amount, 0), credit: Math.max(-amount, 0), description },
+    ],
+  });
+  test.each([
+    ['Penambahan Denda Keterlambatan Invoice INV/01', 25, 125],
+    ['Koreksi Pengurangan AR Denda Invoice INV/01', -25, 75],
+    ['Penyesuaian Penambahan Piutang Invoice INV/01', 25, 125],
+    ['Penyesuaian Pengurangan Piutang Air Bersih - Invoice INV/01', -25, 75],
+  ])('a journal without a source belongs to the invoice it names: %s', (description, amount, balance) => {
+    const result = reconstruct(fine('f', '2026-05-01', description, amount));
+    expect(result.invoices[0].remainingAmount).toBe(balance);
+    expect(result.contributions).toContainEqual(expect.objectContaining({ journalId: 'f', amount }));
+  });
+  test('it counts from its own date, once, and only when the system wrote it for a known invoice', () => {
+    const text = 'Penambahan Denda Keterlambatan Invoice INV/01';
+    const balance = (...args) => reconstruct(fine(...args)).invoices[0].remainingAmount;
+    expect(balance('f', '2026-10-01', text, 25)).toBe(100);
+    expect(balance('f', '2026-05-01', text, 25, { sourceType: 'SALE_ADJUSTMENT', sourceId: 'i' })).toBe(125);
+    expect(balance('f', '2026-05-01', 'Penambahan Denda Keterlambatan Invoice INV/99', 25)).toBe(100);
+    expect(balance('f', '2026-05-01', 'Koreksi manual Invoice INV/01', 25)).toBe(100);
+  });
+  test('an invoice journal after the report date is not a mapping problem', () => {
+    const result = reconstruct({
+      documents: [invoice({ transactionDate: '2026-10-05' })],
+      journals: [journal('j', '2026-10-05')],
+      postings: [],
+    });
+    expect(result.warnings).toEqual([]);
+  });
+});
