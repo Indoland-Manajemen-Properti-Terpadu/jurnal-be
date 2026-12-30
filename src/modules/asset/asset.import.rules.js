@@ -32,7 +32,8 @@ const parseDate = (value) => {
   return null;
 };
 
-const dateOnly = (date) => date && date.toISOString().slice(0, 10);
+// Stored assets read with lean() may hold legacy text dates.
+const dateOnly = (date) => date && new Date(date).toISOString().slice(0, 10);
 const monthIndex = (date) => date.getUTCFullYear() * 12 + date.getUTCMonth();
 
 const startOfMonth = (value) => {
