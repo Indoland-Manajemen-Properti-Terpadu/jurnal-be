@@ -38,6 +38,7 @@ const SPECIAL_RULES = {
   termDays: 'Opsional. Bilangan bulat 0–365 hari, kosong = 30.',
   bankName: 'Opsional. Satu rekening per baris. Jika diisi, nama bank, nomor rekening, dan atas nama wajib lengkap.',
   identityNumber: 'Opsional. KTP harus tepat 16 digit. Format Teks menjaga angka nol di depan.',
+  npwp: 'Opsional. 15 atau 16 digit angka; titik dan tanda hubung diabaikan. Format Teks menjaga angka nol di depan.',
   billingCity: 'Opsional. Harus sesuai provinsi, lihat Referensi Wilayah. Provinsi dapat dikosongkan jika nama kota unik.',
   shippingCity: 'Opsional. Harus sesuai provinsi. Jika seluruh alamat pengiriman kosong, salin alamat penagihan.',
   arAccount: 'Opsional. Akun piutang yang dapat diposting. Kosong mengikuti mapping default pada site.',
@@ -47,9 +48,9 @@ const ruleFor = (column) => {
   if (column.rule) return column.rule;
   let rule = SPECIAL_RULES[column.key];
   if (!rule && column.digits)
-    rule = `Opsional. Maksimal ${
-      Number.isFinite(column.digits) ? column.digits : 'tanpa batas'
-    } digit angka. Gunakan format Teks agar nol di depan tetap utuh.`;
+    rule = `Opsional. ${
+      Number.isFinite(column.digits) ? `Maksimal ${column.digits} digit angka` : 'Hanya digit angka, panjang bebas'
+    }. Gunakan format Teks agar nol di depan tetap utuh.`;
   if (!rule && column.type === 'productType') rule = 'Wajib. Pilih Barang atau Jasa.';
   if (!rule && column.type === 'boolean') rule = `Pilih Ya/Tidak, kosong = ${column.defaultValue ? 'Ya' : 'Tidak'}.`;
   if (!rule && column.source)

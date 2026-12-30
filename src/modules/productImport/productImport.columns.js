@@ -2,6 +2,7 @@ const { MAX_UNIT_PRICE } = require('../product/product.rules');
 const { PRODUCT_ACCOUNT_RULES } = require('../product/product.accounts');
 const { isHeadAccount } = require('../account/account.hierarchy');
 const { BANK_NAMES } = require('../contact/contact.constant');
+const { NPWP_ERROR } = require('../contact/contact.rules');
 const REGIONS = require('../contact/data/indonesiaRegions.json');
 
 const MAX_IMPORT_ROWS = 5000;
@@ -236,7 +237,7 @@ const DEFINITIONS = {
         digits: 16,
         aliases: ['Identity Number'],
       }),
-      text('npwp', 'NPWP', 'INFORMASI UTAMA', { digits: 16 }),
+      text('npwp', 'NPWP', 'INFORMASI UTAMA', { digits: 16, digitsMessage: NPWP_ERROR }),
       text('otherInfo', 'Catatan', 'INFORMASI UTAMA'),
       text('prefix', 'Sapaan', 'KONTAK PERSON / PIC', {
         path: 'fullName.prefix',

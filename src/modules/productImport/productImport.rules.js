@@ -5,7 +5,7 @@ const categoryValidation = require('../productCategory/productCategory.validatio
 const unitValidation = require('../unit/unit.validations');
 const warehouseValidation = require('../warehouse/warehouse.validations');
 const contactValidation = require('../contact/contact.validations');
-const { getIdentityError } = require('../contact/contact.rules');
+const { getIdentityError, getNpwpError, normalizeBankAccounts } = require('../contact/contact.rules');
 const { nextCode } = require('../warehouse/warehouse.rules');
 const { referenceOptions, columnsOf, REGIONS } = require('./productImport.columns');
 const { priceInputError } = require('./productImport.price');
@@ -76,6 +76,16 @@ const checkContact = (payload, raw, context, fail) => {
   if (raw.importError) fail('importError', String(raw.importError));
   const identityError = getIdentityError(payload.identity);
   if (identityError) fail('identityNumber', identityError);
+  const npwpError = getNpwpError(payload.npwp);
+  if (npwpError) fail('npwp', npwpError);
+  try {
+    normalizeBankAccounts(payload.bankAccounts);
+  } catch (error) {
+    // One bank account per row: point at the missing column, without the "Rekening 1:" list prefix of the form.
+    const field = { 'Bank Name': 'bankName', 'Bank Account Number': 'bankNumber', 'Bank Account Holder': 'bankHolder' };
+    fail(field[error.field] || 'bankName', `${error.message.replace(/^Rekening \d+: /, '')}.`);
+    payload.bankAccounts = [];
+  }
   ['billing', 'shipping'].forEach((prefix) => {
     const { detail } = payload.addresses[prefix];
     if (detail.city) {
@@ -161,7 +171,9 @@ const inspectRows = (kind, definition, rows, context, precision) => {
     const errors = [...(row.errors || [])];
     const payload = {};
     const values = {};
-    const fail = (field, message) => errors.push({ field, message });
+    const fail = (field, message) => {
+      if (!errors.some((error) => error.field === field && error.message === message)) errors.push({ field, message });
+    };
     columns.forEach((column) => {
       if (definition.legacyColumns?.includes(column) && row.values[column.key] === undefined) return;
       const raw = cellText(row.values[column.key]);
@@ -219,7 +231,11 @@ const inspectRows = (kind, definition, rows, context, precision) => {
       if (column.digits && raw) {
         value = raw.replace(/[\s.()+-]/g, '');
         if (!/^\d+$/.test(value) || value.length > column.digits)
-          fail(column.key, `Isi digit angka${Number.isFinite(column.digits) ? ` maksimal ${column.digits} digit` : ''}.`);
+          fail(
+            column.key,
+            column.digitsMessage ||
+              `Isi digit angka${Number.isFinite(column.digits) ? ` maksimal ${column.digits} digit` : ''}.`
+          );
         values[column.key] = value;
       }
       if (kind === 'WAREHOUSE' && column.key === 'code') {
@@ -254,14 +270,23 @@ const inspectRows = (kind, definition, rows, context, precision) => {
       checkContact(payload, row.values, context, fail);
     }
     const validated = SCHEMAS[kind].validate(payload, { abortEarly: false });
-    if (validated.error)
+    if (validated.error) {
+      // A column already explained by the checks above keeps that message instead of a second, generic schema one.
+      const reported = new Set(errors.map((error) => error.field));
       validated.error.details.forEach((detail) => {
         const path = detail.path.join('.');
-        const column = columns.find(
-          (item) => item.path === path || (kind === 'CONTACT' && path.startsWith(`${item.path}.`))
-        );
-        fail(column?.key || detail.path[0], detail.message);
+        const column =
+          columns.find((item) => item.path === path || (kind === 'CONTACT' && path.startsWith(`${item.path}.`))) ||
+          columns.find((item) => item.path?.startsWith(`${path}.`));
+        const field = column?.key || detail.path[0];
+        if (reported.has(field)) return;
+        // Schema labels are API keys; show the template column title instead.
+        const label = detail.context?.label;
+        const message =
+          column && label && label === path ? detail.message.replace(/^"?[\w.[\]]+"?/, column.title) : detail.message;
+        fail(field, message);
       });
+    }
     return { rowNumber: row.rowNumber, values, errors, payload: validated.value };
   });
 };

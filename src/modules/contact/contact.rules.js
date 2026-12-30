@@ -10,6 +10,8 @@ const CONTACT_ACCOUNT_RULES = [
 ];
 
 const KTP_NUMBER_PATTERN = /^\d{16}$/;
+const NPWP_PATTERN = /^\d{15,16}$/;
+const NPWP_ERROR = 'NPWP harus 15 atau 16 digit angka.';
 
 /** Error of one import row; `field` is the template column the problem is in. */
 class ContactRowError extends Error {
@@ -102,6 +104,17 @@ const getIdentityError = (identity) => {
     return `NIK KTP harus 16 digit angka (diisi "${number}")`;
   }
   return null;
+};
+
+/**
+ * Error message for an invalid NPWP, null when empty or valid. Same rule as the contact form: 15 (old) or 16 digits.
+ * @param {*} npwp digits only; formatting is stripped by the caller (import) before this check
+ * @returns {string|null}
+ */
+const getNpwpError = (npwp) => {
+  const value = String(npwp ?? '').trim();
+  if (!value) return null;
+  return NPWP_PATTERN.test(value) ? null : NPWP_ERROR;
 };
 
 /** Keep only complete bank accounts; a blank form/import row means no account. */
@@ -202,6 +215,8 @@ module.exports = {
   findCategoryViolations,
   normalizeIdentityNumber,
   getIdentityError,
+  NPWP_ERROR,
+  getNpwpError,
   normalizeBankAccounts,
   resolvePaymentTermDays,
   findDuplicateDisplayNames,

@@ -1,21 +1,21 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
-const { normalizeBankAccounts } = require('./contact.rules');
+const { normalizeBankAccounts, getNpwpError } = require('./contact.rules');
 
 const addressDetail = Joi.object().keys({
-  no: Joi.string().allow('', null),
-  rt: Joi.string().allow('', null),
-  rw: Joi.string().allow('', null),
-  zipCode: Joi.string().allow('', null),
-  kelurahan: Joi.string().allow('', null),
-  kecamatan: Joi.string().allow('', null),
-  city: Joi.string().allow('', null),
-  province: Joi.string().allow('', null),
+  no: Joi.string().allow('', null).label('Nomor'),
+  rt: Joi.string().allow('', null).label('RT'),
+  rw: Joi.string().allow('', null).label('RW'),
+  zipCode: Joi.string().allow('', null).label('Kode pos'),
+  kelurahan: Joi.string().allow('', null).label('Kelurahan'),
+  kecamatan: Joi.string().allow('', null).label('Kecamatan'),
+  city: Joi.string().allow('', null).label('Kota / kabupaten'),
+  province: Joi.string().allow('', null).label('Provinsi'),
 });
 
 const contactBody = Joi.object()
   .keys({
-    external_id: Joi.string().allow('', null),
+    external_id: Joi.string().allow('', null).label('Kode eksternal'),
     displayName: Joi.string().required().label('Nama tampilan'),
     contactType: Joi.array()
       .items(Joi.string().valid('Pelanggan', 'Supplier', 'Karyawan', 'Unit', 'Lainnya').label('Tipe kontak'))
@@ -25,28 +25,31 @@ const contactBody = Joi.object()
     contactGroups: Joi.array().items(Joi.string().custom(objectId)).max(3).label('Grup kontak'),
     fullName: Joi.object()
       .keys({
-        prefix: Joi.string().trim().allow('', null),
-        firstName: Joi.string().allow('', null),
-        middleName: Joi.string().allow('', null),
-        lastName: Joi.string().allow('', null),
+        prefix: Joi.string().trim().allow('', null).label('Sapaan'),
+        firstName: Joi.string().allow('', null).label('Nama depan'),
+        middleName: Joi.string().allow('', null).label('Nama tengah'),
+        lastName: Joi.string().allow('', null).label('Nama belakang'),
       })
-      .allow(null),
+      .allow(null)
+      .label('Nama kontak'),
     identity: Joi.object()
       .keys({
-        type: Joi.string().allow('', null),
-        number: Joi.string().allow('', null),
+        type: Joi.string().allow('', null).label('Jenis identitas'),
+        number: Joi.string().allow('', null).label('Nomor identitas'),
       })
-      .allow(null),
+      .allow(null)
+      .label('Identitas'),
     emails: Joi.array().items(Joi.string().email().label('Email')).min(1).required().label('Email'),
-    companyName: Joi.string().allow('', null),
+    companyName: Joi.string().allow('', null).label('Nama perusahaan'),
     phones: Joi.object()
       .keys({
-        mobile: Joi.string().allow('', null),
-        telephone: Joi.string().allow('', null),
-        fax: Joi.string().allow('', null),
+        mobile: Joi.string().allow('', null).label('No. handphone'),
+        telephone: Joi.string().allow('', null).label('No. telepon'),
+        fax: Joi.string().allow('', null).label('Faks'),
       })
-      .allow(null),
-    npwp: Joi.string().allow('', null),
+      .allow(null)
+      .label('Telepon'),
+    npwp: Joi.string().allow('', null).label('NPWP'),
     addresses: Joi.alternatives().try(
       Joi.string().allow('', null),
       Joi.object().keys({
@@ -65,16 +68,17 @@ const contactBody = Joi.object()
           .allow(null),
       })
     ),
-    otherInfo: Joi.string().allow('', null),
+    otherInfo: Joi.string().allow('', null).label('Catatan'),
     bankAccounts: Joi.array()
       .items(
         Joi.object().keys({
-          bankName: Joi.string().allow('', null),
-          branch: Joi.string().allow('', null),
-          accountHolder: Joi.string().allow('', null),
-          accountNumber: Joi.string().allow('', null),
+          bankName: Joi.string().allow('', null).label('Nama bank'),
+          branch: Joi.string().allow('', null).label('Kantor cabang'),
+          accountHolder: Joi.string().allow('', null).label('Atas nama'),
+          accountNumber: Joi.string().allow('', null).label('Nomor rekening'),
         })
       )
+      .label('Rekening bank')
       .custom((accounts, helpers) => {
         try {
           return normalizeBankAccounts(accounts);
@@ -84,11 +88,12 @@ const contactBody = Joi.object()
       }),
     mappingAccount: Joi.object()
       .keys({
-        arAccount: Joi.string().custom(objectId).allow('', null),
-        apAccount: Joi.string().custom(objectId).allow('', null),
-        defaultPaymentTerm: Joi.number().default(30),
+        arAccount: Joi.string().custom(objectId).allow('', null).label('Akun piutang'),
+        apAccount: Joi.string().custom(objectId).allow('', null).label('Akun hutang'),
+        defaultPaymentTerm: Joi.number().default(30).label('Termin'),
       })
-      .allow(null),
+      .allow(null)
+      .label('Pemetaan akun'),
   })
   .messages({
     'any.required': '{{#label}} wajib diisi.',
@@ -100,18 +105,34 @@ const contactBody = Joi.object()
     'array.min': '{{#label}} wajib diisi minimal {{#limit}} pilihan.',
     'array.max': '{{#label}} maksimal {{#limit}} pilihan.',
     'number.base': '{{#label}} harus berupa angka.',
+    'boolean.base': '{{#label}} harus Ya atau Tidak.',
     'object.unknown': '{{#label}} tidak dikenali.',
-  });
+  })
+  .prefs({ errors: { wrap: { label: false } } });
+
+/**
+ * Same NPWP rule as the contact form and import. ProApps (API token, and the sync endpoint) keeps the loose rule so
+ * existing integrations that send formatted NPWP are not broken.
+ */
+const strictNpwp = Joi.string()
+  .allow('', null)
+  .custom((value, helpers) => {
+    if (helpers.prefs.context?.isApiToken) return value;
+    const error = getNpwpError(value);
+    return error ? helpers.message(error) : value;
+  })
+  .label('NPWP');
+const formBody = contactBody.keys({ npwp: strictNpwp });
 
 module.exports.createContact = {
-  body: contactBody,
+  body: formBody,
 };
 
 module.exports.updateContact = {
   params: Joi.object().keys({
     contactId: Joi.string().custom(objectId).required(),
   }),
-  body: contactBody.fork(['displayName', 'contactType', 'emails'], (schema) => schema.optional()),
+  body: formBody.fork(['displayName', 'contactType', 'emails'], (schema) => schema.optional()),
 };
 
 module.exports.updateContactByExternalId = {
