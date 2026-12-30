@@ -145,7 +145,13 @@ const codePlan = (assets, rows) => {
 };
 
 const duplicateKey = (row) =>
-  [normalized(row.categoryName), dateOnly(row.acquisitionDate), row.acquisitionCost, normalized(row.location)].join('|');
+  [
+    normalized(row.name),
+    normalized(row.categoryName),
+    dateOnly(row.acquisitionDate),
+    row.acquisitionCost,
+    normalized(row.location),
+  ].join('|');
 
 const inActivePeriod = (date, periods) =>
   periods.some((period) => new Date(period.startDate) <= date && new Date(period.endDate) >= date);
@@ -186,6 +192,7 @@ const catchUpFor = (payload, through) => {
 const inspectRows = (rows, context, precision, today = todayJakarta()) => {
   const seenSerials = new Set();
   const seenTuples = new Set();
+  const bankRemaining = new Map();
   const existingSerials = new Set(context.assets.map((asset) => normalized(asset.serialNumber)).filter(Boolean));
   const existingTuples = new Set(context.assets.map((asset) => duplicateKey(asset)));
   const accountsByNumber = new Map(context.accounts.map((account) => [String(account.accountNumber), account]));
@@ -459,6 +466,13 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
       recordedDate,
     };
     const tuple = duplicateKey(payload);
+    if (recordType !== 'opening' && activate && creditAccount?.isBankAndCash && cost > 0) {
+      const id = accountId(creditAccount);
+      const remaining = bankRemaining.has(id) ? bankRemaining.get(id) : Number(creditAccount.amount) || 0;
+      if (remaining < cost)
+        addError('creditAccount', `Saldo akun ${creditAccount.accountNumber} tidak cukup untuk transaksi ini.`);
+      else bankRemaining.set(id, remaining - cost);
+    }
     if (name && categoryName && acquisitionDate && cost > 0 && location) {
       if (existingTuples.has(tuple) || seenTuples.has(tuple))
         addWarning('name', 'Data mirip dengan aset yang sudah ada. Pastikan aset ini belum dibuat dari faktur pembelian.');
