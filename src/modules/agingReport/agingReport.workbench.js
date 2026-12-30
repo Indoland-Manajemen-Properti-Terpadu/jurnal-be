@@ -166,14 +166,17 @@ const overviewView = (snapshot, credits) => {
     aging: agingOf(snapshot.rawInvoices, snapshot.precision),
     agingAsOf: snapshot.asOf,
     futureInvoices: { ...snapshot.futureInvoices, count: future.length, amount: futureAmount },
-    reconciliation: {
-      ...snapshot.reconciliation,
-      forward: {
-        adjustment: roundMoney(snapshot.summary.total - workbenchTotal, snapshot.precision),
-        invoiceCount: future.length,
-        roundingAdjustment: roundMoney(snapshot.summary.total - workbenchTotal + futureAmount, snapshot.precision),
+    // Only the ledger rebuild of a past date has something to reconcile; see the aging report for today.
+    ...(snapshot.reconciliation && {
+      reconciliation: {
+        ...snapshot.reconciliation,
+        forward: {
+          adjustment: roundMoney(snapshot.summary.total - workbenchTotal, snapshot.precision),
+          invoiceCount: future.length,
+          roundingAdjustment: roundMoney(snapshot.summary.total - workbenchTotal + futureAmount, snapshot.precision),
+        },
       },
-    },
+    }),
   };
 };
 /** Legacy sales cards share the aging snapshot, with an optional invoice-date filter. */

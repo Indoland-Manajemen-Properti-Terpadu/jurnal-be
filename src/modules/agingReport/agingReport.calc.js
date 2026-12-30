@@ -304,6 +304,37 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
   };
 };
 
+/** An invoice as a report row, with the amounts the document itself holds. */
+const documentRow = (doc, contact) => {
+  const party = {
+    id: idOf(doc.customer),
+    name: contact?.companyName || contact?.displayName || idOf(doc.customer),
+    contactNumber: contact?.contactNumber || '',
+  };
+  return {
+    id: idOf(doc),
+    transactionNumber: doc.transactionNumber,
+    documentType: 'sale',
+    referenceNumber: doc.customerRefNumber || '',
+    transactionDate: doc.transactionDate,
+    dueDate: doc.dueDate || null,
+    party,
+    unit: (contact?.contactType || []).includes('Unit') ? party : null,
+    originalAmount: number(doc.finalAmount) + number(doc.returnedAmount),
+    paidAmount: number(doc.paidAmount) - number(doc.creditAppliedAmount),
+    returnedAmount: number(doc.returnedAmount),
+    creditAppliedAmount: number(doc.creditAppliedAmount),
+    remainingAmount: number(doc.remainingAmount),
+    metadata: {
+      status: doc.status,
+      emails: doc.emails || [],
+      emailSentAt: doc.emailSentAt || null,
+      saleOrderId: idOf(doc.saleOrder) || null,
+      outstandingLateFee: Math.max(0, number(doc.lateFeeAmount) - number(doc.lateFeePaidAmount)),
+    },
+  };
+};
+
 /** Operational exception: future AR invoices remain visible in today's workbench, outside historical aging. */
 const futureInvoiceRows = (documents, contacts, bounds) => {
   const contactById = new Map(contacts.map((contact) => [idOf(contact), contact]));
@@ -316,39 +347,12 @@ const futureInvoiceRows = (documents, contacts, bounds) => {
         !before(doc.transactionDate, bounds.end) &&
         number(doc.remainingAmount) !== 0
     )
-    .map((doc) => {
-      const contact = contactById.get(idOf(doc.customer));
-      const party = {
-        id: idOf(doc.customer),
-        name: contact?.companyName || contact?.displayName || idOf(doc.customer),
-        contactNumber: contact?.contactNumber || '',
-      };
-      return {
-        id: idOf(doc),
-        transactionNumber: doc.transactionNumber,
-        documentType: 'sale',
-        referenceNumber: doc.customerRefNumber || '',
-        transactionDate: doc.transactionDate,
-        dueDate: doc.dueDate || null,
-        party,
-        unit: (contact?.contactType || []).includes('Unit') ? party : null,
-        daysPastDue: 0,
-        agingBucket: null,
-        excludedFromAging: true,
-        originalAmount: number(doc.finalAmount) + number(doc.returnedAmount),
-        paidAmount: number(doc.paidAmount) - number(doc.creditAppliedAmount),
-        returnedAmount: number(doc.returnedAmount),
-        creditAppliedAmount: number(doc.creditAppliedAmount),
-        remainingAmount: number(doc.remainingAmount),
-        metadata: {
-          status: doc.status,
-          emails: doc.emails || [],
-          emailSentAt: doc.emailSentAt || null,
-          saleOrderId: idOf(doc.saleOrder) || null,
-          outstandingLateFee: Math.max(0, number(doc.lateFeeAmount) - number(doc.lateFeePaidAmount)),
-        },
-      };
-    });
+    .map((doc) => ({
+      ...documentRow(doc, contactById.get(idOf(doc.customer))),
+      daysPastDue: 0,
+      agingBucket: null,
+      excludedFromAging: true,
+    }));
 };
 
 /** Apply report row filters before grouping, without rounding invoice values. */
@@ -458,6 +462,7 @@ module.exports = {
   reportBounds,
   activeAt,
   reconstructInvoices,
+  documentRow,
   futureInvoiceRows,
   filterInvoices,
   buildMatrix,
