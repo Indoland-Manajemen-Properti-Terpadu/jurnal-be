@@ -11,25 +11,9 @@ const {
   pageFooter,
 } = require('../purchase/purchase.pdfLayout');
 
-const APP_TIMEZONE = 'Asia/Jakarta';
-const STATUS = {
-  DRAFT: 'Draf',
-  SENT: 'Menunggu Jawaban',
-  ACCEPTED: 'Diterima',
-  REJECTED: 'Ditolak',
-  EXPIRED: 'Kedaluwarsa',
-  VOID: 'Dibatalkan',
-  WAITING_CONFIRMATION: 'Menunggu Konfirmasi',
-  CONFIRMED: 'Dikonfirmasi',
-  CANCELLED: 'Dibatalkan',
-  COMPLETED: 'Selesai',
-  PENDING_APPROVAL: 'Menunggu Persetujuan',
-  ISSUED: 'Terbit',
-  UNPAID: 'Belum Lunas',
-  PAID: 'Lunas',
-  OVERDUE: 'Jatuh Tempo',
-};
+const { statusLabel, documentItems, documentTotal, invoiceAmounts, settlementLabel } = require('./saleDocument.values');
 
+const APP_TIMEZONE = 'Asia/Jakarta';
 const dateLabel = (value) => (value ? moment.tz(value, APP_TIMEZONE).locale('id').format('D MMM YYYY') : '-');
 const customerName = (contact) => (contact && (contact.companyName || contact.displayName)) || '-';
 const emailOf = (contact) => (contact && contact.emails && contact.emails.find(Boolean)) || '';
@@ -41,34 +25,14 @@ const moneyOf = (precision) => (value) => {
 const taxRows = (doc) =>
   (doc.taxBreakdown || []).map((tax) => [tax.name, tax.effect === 'deduct' ? -tax.amount : tax.amount]);
 
-const itemRows = (doc, kind) =>
-  (doc.items || []).map((item) => {
-    const name = (item.product && item.product.name) || item.description || '-';
-    const tax = (item.taxBreakdown || []).map((row) => row.name).join(', ') || 'Tanpa pajak';
-    const unitPrice =
-      kind === 'return'
-        ? Number(item.unitPrice || 0) || Number(item.amount || 0) / Number(item.quantity || 1)
-        : item.unitPrice;
-    return {
-      name,
-      description: item.description && item.description !== name ? item.description : '',
-      quantity: item.quantity,
-      unitPrice,
-      tax,
-      total:
-        Number(item.amount || 0) -
-        Number(item.discountAmount || 0) +
-        Number(item.taxAmount || 0) -
-        Number(item.withholdingAmount || 0),
-    };
-  });
-
 const totalsOf = (doc) => [
   ['Subtotal', doc.subtotal || 0],
   ...(doc.discountAmount ? [['Diskon', -doc.discountAmount]] : []),
   ...taxRows(doc),
-  ...(!(doc.taxBreakdown || []).length && doc.taxAmount ? [['Pajak', doc.taxAmount]] : []),
-  ...(!(doc.taxBreakdown || []).length && doc.withholdingAmount ? [['Potongan (PPh)', -doc.withholdingAmount]] : []),
+  ...(!(doc.taxBreakdown || []).some((tax) => tax.effect === 'add') && doc.taxAmount ? [['Pajak', doc.taxAmount]] : []),
+  ...(!(doc.taxBreakdown || []).some((tax) => tax.effect === 'deduct') && doc.withholdingAmount
+    ? [['Potongan (PPh)', -doc.withholdingAmount]]
+    : []),
 ];
 
 /** One customer-facing model for each PDF, built only from the selected document. */
@@ -77,8 +41,8 @@ const salesPdfModel = (kind, doc, precision, { customer, status } = {}) => {
   const party = customer || doc.customer || (doc.sale && doc.sale.customer);
   const partyPanel = { caption: 'Pelanggan', title: customerName(party), rows: [['Email', emailOf(party)]] };
   const number = doc.transactionNumber;
-  const shownStatus = STATUS[status || doc.status] || status || doc.status || '-';
-  const common = { number, customer: partyPanel, status: shownStatus, money, items: itemRows(doc, kind) };
+  const shownStatus = statusLabel(kind, doc, status);
+  const common = { number, customer: partyPanel, status: shownStatus, money, items: documentItems(kind, doc, precision) };
 
   if (kind === 'quote') {
     return {
@@ -98,7 +62,7 @@ const salesPdfModel = (kind, doc, precision, { customer, status } = {}) => {
         ['Pesan', doc.message],
       ],
       totals: totalsOf(doc),
-      final: ['Total penawaran', doc.finalAmount ?? doc.total],
+      final: ['Total penawaran', documentTotal(doc)],
     };
   }
   if (kind === 'order') {
@@ -120,14 +84,11 @@ const salesPdfModel = (kind, doc, precision, { customer, status } = {}) => {
         ['Pesan', doc.message],
       ],
       totals: totalsOf(doc),
-      final: ['Total pesanan', doc.finalAmount ?? doc.total],
+      final: ['Total pesanan', documentTotal(doc)],
     };
   }
   if (kind === 'invoice') {
-    const returned = Number(doc.returnedAmount || 0);
-    const paid = Number(doc.paidAmount || 0);
-    const billed = Number(doc.finalAmount || 0) + returned;
-    const voided = doc.status === 'VOID';
+    const { billed, deductions, remaining } = invoiceAmounts(doc, precision);
     return {
       ...common,
       title: 'FAKTUR PENJUALAN',
@@ -144,14 +105,8 @@ const salesPdfModel = (kind, doc, precision, { customer, status } = {}) => {
         ['Alamat Penagihan (Billing)', doc.billingAddress],
         ['Pesan', doc.message],
       ],
-      totals: [
-        ...totalsOf(doc),
-        ['Total tagihan', billed],
-        ...(returned ? [['Potongan retur', -returned]] : []),
-        ...(paid ? [['Sudah dibayar', -paid]] : []),
-        ...(voided ? [['Pembatalan', -Math.max(0, Number(doc.finalAmount || 0) - paid)]] : []),
-      ],
-      final: ['Sisa tagihan', voided ? 0 : doc.remainingAmount || 0],
+      totals: [...totalsOf(doc), ['Total tagihan', billed], ...deductions],
+      final: ['Sisa tagihan', remaining],
     };
   }
   if (kind === 'return') {
@@ -166,15 +121,19 @@ const salesPdfModel = (kind, doc, precision, { customer, status } = {}) => {
       ],
       secondary: {
         caption: 'Penyelesaian',
-        title: doc.settlement === 'CUSTOMER_CREDIT' ? 'Kredit pelanggan' : 'Potong tagihan faktur',
+        title: settlementLabel(doc),
       },
       notes: [['Alasan retur', doc.reason]],
       totals: [
         ['Subtotal retur', doc.amount || 0],
         ...(doc.discountAmount ? [['Diskon', -doc.discountAmount]] : []),
         ...taxRows(doc),
-        ...(!(doc.taxBreakdown || []).length && doc.taxAmount ? [['Koreksi pajak', doc.taxAmount]] : []),
-        ...(!(doc.taxBreakdown || []).length && doc.withholdingAmount ? [['Potongan (PPh)', -doc.withholdingAmount]] : []),
+        ...(!(doc.taxBreakdown || []).some((tax) => tax.effect === 'add') && doc.taxAmount
+          ? [['Koreksi pajak', doc.taxAmount]]
+          : []),
+        ...(!(doc.taxBreakdown || []).some((tax) => tax.effect === 'deduct') && doc.withholdingAmount
+          ? [['Potongan (PPh)', -doc.withholdingAmount]]
+          : []),
       ],
       final: ['Total retur', doc.finalAmount || 0],
       settlement: [
@@ -191,7 +150,7 @@ const salesPdfModel = (kind, doc, precision, { customer, status } = {}) => {
       meta: [
         ['Tanggal pembayaran', dateLabel(doc.paymentDate)],
         ['Faktur', (doc.sale && doc.sale.transactionNumber) || '-'],
-        ['Status', 'Diterima'],
+        ['Status', shownStatus],
       ],
       secondary: {
         caption: 'Cara pembayaran',
@@ -271,7 +230,7 @@ const renderSalesPdf = (model, company) => {
       .map(noteBlock)
       .join('')}`;
   const extraCss = `<style>
-    body { font-family: "Times New Roman", Times, serif; color: #0f172a; }
+    body { font-family: Arial, sans-serif; color: #0f172a; }
     .doc h1 { font-size: 21px; }
     .sales-meta.cols-3 .meta { grid-template-columns: repeat(3, 1fr); }
     .sales-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5mm; margin-top: 6mm; }

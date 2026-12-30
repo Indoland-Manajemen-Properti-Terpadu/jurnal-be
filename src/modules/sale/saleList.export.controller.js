@@ -23,12 +23,12 @@ const allPages = async (load, query) => {
   return docs;
 };
 
-const exportList = (kind, load) =>
+const exportList = (kind, load, { paginated = true } = {}) =>
   catchAsync(async (req, res) => {
     const { format } = req.params;
     if (!['pdf', 'xlsx', 'csv'].includes(format)) throw new ApiError(httpStatus.BAD_REQUEST, 'Format ekspor tidak valid');
     const [docs, company, precision] = await Promise.all([
-      allPages((query) => load(req.site.id, query), req.query),
+      paginated ? allPages((query) => load(req.site.id, query), req.query) : load(req.site.id, req.query),
       getReportCompany(req.site),
       settingService.getDecimalPrecision(req.site.id),
     ]);

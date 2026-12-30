@@ -1,3 +1,4 @@
+jest.mock('../../../src/modules/companyProfile/companyProfile.service', () => ({ getCompanyForDocuments: jest.fn() }));
 jest.mock('../../../src/modules/agingReport/agingReport.service', () => ({ getSnapshot: jest.fn() }));
 /* QA notes on sales: invoice number, zero total, tax account, status counts. Every collaborator is mocked
    because mongoose cannot load under Jest 26 on this Node. */
@@ -56,7 +57,13 @@ const { SalePayment } = require('../../../src/modules/salePayment/salePayment.mo
 const { Tax } = require('../../../src/modules/tax/tax.model');
 const settingService = require('../../../src/modules/setting/setting.service');
 const journalService = require('../../../src/modules/journal/journal.service');
-const { sendSale, getSales, getStatusCounts, trySendInvoiceEmail } = require('../../../src/modules/sale/sale.service');
+const {
+  sendSale,
+  getSales,
+  getSalesForExport,
+  getStatusCounts,
+  trySendInvoiceEmail,
+} = require('../../../src/modules/sale/sale.service');
 const { describeEmailError } = require('../../../src/modules/sale/sale.email');
 
 // queued findOne results must not leak into the next test
@@ -202,6 +209,29 @@ describe('sales list payment date (PRO-178)', () => {
       { id: 'credit-only', transactionNumber: 'INV-credit-only', status: 'PAID', paymentDate: null },
     ]);
     expect(JSON.parse(JSON.stringify(result)).data[0].paymentDate).toBe('2026-12-18T03:00:00.000Z');
+  });
+
+  test('exports the full filtered invoice list without loading unrelated details or payment dates', async () => {
+    const rows = [{ transactionNumber: 'FQ/01' }];
+    const query = mockChain(rows);
+    Sale.find.mockReturnValue(query);
+    const result = await getSalesForExport('site1', {
+      paymentStatus: 'RETURNED',
+      sortBy: 'transactionNumber',
+      sortOrder: 'asc',
+      page: 2,
+      limit: 10,
+    });
+    expect(result).toEqual(rows);
+    expect(Sale.find.mock.calls[0][0]).toMatchObject({
+      deleted: false,
+      $and: [expect.objectContaining({ $or: [{ returnedAmount: { $gt: 0 } }, { 'items.returnedQty': { $gt: 0 } }] })],
+    });
+    expect(query.sort).toHaveBeenCalledWith({ transactionNumber: 1, _id: 1 });
+    expect(query.skip).not.toHaveBeenCalled();
+    expect(query.limit).not.toHaveBeenCalled();
+    expect(SalePayment.aggregate).not.toHaveBeenCalled();
+    expect(Sale.countDocuments).not.toHaveBeenCalled();
   });
 
   test('loads the latest non-deleted payment date once for only this site and page', async () => {
