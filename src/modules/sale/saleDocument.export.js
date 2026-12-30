@@ -1,7 +1,9 @@
 const ExcelJS = require('exceljs');
 const moment = require('moment-timezone');
 const { safeCsvCell } = require('../../utils/safeCsvCell');
-const { excelSignedMoneyFormat } = require('../../utils/money');
+const { excelSignedMoneyFormat, roundMoney } = require('../../utils/money');
+
+const { statusLabel, documentItems, documentTotal, invoiceAmounts, settlementLabel } = require('./saleDocument.values');
 
 const day = (value) => (value ? moment.tz(value, 'Asia/Jakarta').format('YYYY-MM-DD') : '');
 const nameOf = (value) => value?.companyName || value?.displayName || value?.name || '';
@@ -16,8 +18,12 @@ const LABELS = {
   payment: 'Pembayaran Masuk',
 };
 
+const isMoney = (row, index) => typeof row[index] === 'number' && index > 0 && !(index === 2 && typeof row[0] === 'number');
+const roundRows = (rows, precision) =>
+  rows.map((row) => row.map((value, index) => (isMoney(row, index) ? roundMoney(value, precision) : value)));
+
 /** Both formats consume these rows, so every amount and section is identical. */
-const rowsOf = (kind, doc, company = {}) => {
+const rowsOf = (kind, doc, company = {}, precision = doc.precision) => {
   const sale = kind === 'payment' ? doc.sale || {} : {};
   const source = kind === 'payment' ? sale : doc;
   const date = kind === 'payment' ? doc.paymentDate : doc.transactionDate;
@@ -29,7 +35,7 @@ const rowsOf = (kind, doc, company = {}) => {
     ['Nomor dokumen', doc.transactionNumber || ''],
     ['Tanggal', day(date)],
     ['Pelanggan', nameOf(source.customer)],
-    ['Status', kind === 'payment' ? 'Tercatat' : doc.displayStatus || doc.status || ''],
+    ['Status', statusLabel(kind, doc)],
   ];
   if (kind === 'payment') {
     rows.push(
@@ -40,59 +46,59 @@ const rowsOf = (kind, doc, company = {}) => {
       ['Kas masuk', number(doc.amount)],
       ['PPh faktur (bukan alokasi cicilan)', number(sale.withholdingAmount)]
     );
-    return rows;
+    return roundRows(rows, precision);
   }
   if (kind === 'return') {
     rows.push(
       ['Faktur asal', doc.saleNumber || ''],
       ['Alasan retur', doc.reason || ''],
-      ['Penyelesaian', doc.settlement || '']
+      ['Penyelesaian', settlementLabel(doc)]
     );
   }
-  rows.push([], ['No', 'Produk / jasa', 'Qty', 'Harga satuan', 'Jumlah', 'Diskon', 'Pajak', 'PPh', 'Total']);
-  (doc.items || []).forEach((item, index) => {
-    const amount = number(item.amount);
-    const discount = number(item.discountAmount);
-    const tax = number(item.taxAmount);
-    const withholding = number(item.withholdingAmount);
+  rows.push(
+    [],
+    ['No', 'Produk / jasa', 'Qty', 'Harga satuan', 'Jumlah harga', 'Diskon', 'Pajak', 'PPh', 'Total neto', 'Jenis pajak']
+  );
+  documentItems(kind, doc, precision).forEach((item, index) => {
     rows.push([
       index + 1,
-      nameOf(item.product) || item.description || '',
-      number(item.quantity),
-      kind === 'return'
-        ? number(item.unitPrice || (number(item.quantity) && amount / number(item.quantity)))
-        : number(item.unitPrice),
-      amount,
-      discount,
-      tax,
-      withholding,
-      amount - discount + tax - withholding,
+      item.name,
+      item.quantity,
+      item.unitPrice,
+      item.total,
+      item.discount,
+      item.taxAmount,
+      item.withholding,
+      item.net,
+      item.tax,
     ]);
   });
+  const invoice = kind === 'invoice' ? invoiceAmounts(doc, precision) : null;
   rows.push(
     [],
     ['Subtotal', number(doc.subtotal ?? doc.amount)],
     ['Diskon', number(doc.discountAmount)],
     ['Pajak', number(doc.taxAmount)],
     ['PPh', number(doc.withholdingAmount)],
-    ['Total', number(doc.finalAmount ?? doc.total)]
+    ['Total', invoice ? invoice.billed : documentTotal(doc)]
   );
+  if (invoice) rows.push(...invoice.deductions, ['Sisa tagihan', invoice.remaining]);
   if (kind === 'return') {
     rows.push(
       ['Potong tagihan', number(doc.appliedToInvoice)],
       ['Kredit pelanggan', number(doc.finalAmount) - number(doc.appliedToInvoice)]
     );
   }
-  return rows;
+  return roundRows(rows, precision);
 };
 
-const toXlsx = async (kind, doc, company, precision = 2) => {
+const toXlsx = async (kind, doc, company, precision = doc.precision) => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(LABELS[kind]);
   sheet.getColumn(1).width = 33;
   sheet.getColumn(2).width = 34;
-  for (let index = 3; index <= 9; index += 1) sheet.getColumn(index).width = 18;
-  rowsOf(kind, doc, company).forEach((values) => {
+  for (let index = 3; index <= 10; index += 1) sheet.getColumn(index).width = 18;
+  rowsOf(kind, doc, company, precision).forEach((values) => {
     const row = sheet.addRow(values);
     if (values[0] === 'Tanggal' && values[1]) {
       row.getCell(2).value = new Date(`${values[1]}T00:00:00.000Z`);
@@ -100,7 +106,7 @@ const toXlsx = async (kind, doc, company, precision = 2) => {
     }
     if (['Nomor dokumen', 'Faktur asal'].includes(values[0])) row.getCell(2).numFmt = '@';
     values.forEach((value, index) => {
-      if (typeof value === 'number' && index > 0 && !(values[0] === 'No' || (index === 2 && values.length === 9))) {
+      if (isMoney(values, index)) {
         row.getCell(index + 1).numFmt = excelSignedMoneyFormat(precision, 'parentheses');
       }
     });
@@ -109,14 +115,14 @@ const toXlsx = async (kind, doc, company, precision = 2) => {
   return workbook.xlsx.writeBuffer();
 };
 
-const toCsv = (kind, doc, company) => {
+const toCsv = (kind, doc, company, precision = doc.precision) => {
   const cell = (value) => {
     const safe = typeof value === 'number' ? value : safeCsvCell(value ?? '');
     const text = typeof safe === 'string' && /^0\d+$/.test(safe) ? `'${safe}` : safe;
     return `"${String(text).replace(/"/g, '""')}"`;
   };
   return Buffer.from(
-    `\uFEFF${rowsOf(kind, doc, company)
+    `\uFEFF${rowsOf(kind, doc, company, precision)
       .map((row) => row.map(cell).join(','))
       .join('\r\n')}`,
     'utf8'

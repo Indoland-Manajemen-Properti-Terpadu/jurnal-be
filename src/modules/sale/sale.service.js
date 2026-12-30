@@ -759,18 +759,9 @@ const ALLOWED_SORT = [
   'status',
 ];
 
-/**
- * Get all sales with filter, search, pagination
- * @param {string} siteId
- * @param {Object} options
- * @param {string|string[]} [options.paymentStatus] - one or more display statuses ("UNPAID,PAID,OVERDUE")
- * @param {boolean} [options.excludeDraft] - leave drafts out
- * @returns {Promise<Object>}
- */
-const getSales = async (
-  siteId, {
-    page = 1,
-    limit = 10,
+const salesListQuery = async (
+  siteId,
+  {
     sortBy = 'transactionDate',
     sortOrder = 'desc',
     status,
@@ -779,7 +770,10 @@ const getSales = async (
     ...listOptions
   } = {}
 ) => {
-  const filter = await buildSaleListFilter(siteId, listOptions);
+  const filter = await buildSaleListFilter(siteId, {
+    ...listOptions,
+    customer: listOptions.customer || listOptions.customerId,
+  });
 
   if (status) filter.status = status;
   // Draft / Belum Lunas / Lunas / Jatuh Tempo (derived from the remaining amount and due date)
@@ -793,6 +787,33 @@ const getSales = async (
     [safeSortBy]: direction,
     _id: direction,
   };
+  return { filter, sort };
+};
+
+/** One projection for the entire export, without per-page payment aggregation or item population. */
+const getSalesForExport = async (siteId, options) => {
+  const { filter, sort } = await salesListQuery(siteId, options);
+  return Sale.find(filter)
+    .setOptions({ autopopulate: false })
+    .select(
+      'transactionNumber transactionDate dueDate customer discountAmount finalAmount paidAmount returnedAmount remainingAmount status items.returnedQty'
+    )
+    .populate({ path: 'customer', select: 'displayName', options: { autopopulate: false } })
+    .sort(sort)
+    .lean();
+};
+
+/**
+ * Get all sales with filter, search, pagination
+ * @param {string} siteId
+ * @param {Object} options
+ * @param {string|string[]} [options.paymentStatus] - one or more display statuses ("UNPAID,PAID,OVERDUE")
+ * @param {boolean} [options.excludeDraft] - leave drafts out
+ * @returns {Promise<Object>}
+ */
+const getSales = async (siteId, options = {}) => {
+  const { page = 1, limit = 10 } = options;
+  const { filter, sort } = await salesListQuery(siteId, options);
   const skip = (page - 1) * limit;
 
   const [data, total] = await Promise.all([
@@ -2226,6 +2247,7 @@ module.exports = {
   calculateSaleTotals,
   createSale,
   getSales,
+  getSalesForExport,
   getSaleById,
   getSaleByTransactionNumber,
   updateSaleById,

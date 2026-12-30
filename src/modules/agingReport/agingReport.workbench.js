@@ -44,7 +44,8 @@ const invoiceView = (invoice, precision, metadata = {}) => ({
   daysPastDue: invoice.daysPastDue,
   aging: invoice.agingBucket || 'current',
   excludedFromAging: Boolean(invoice.excludedFromAging),
-  finalAmount: roundMoney(invoice.originalAmount, precision),
+  // Sale consumers add the returned amount to finalAmount to display the original bill.
+  finalAmount: roundMoney(invoice.originalAmount - (invoice.returnedAmount ?? 0), precision),
   paidAmount: roundMoney(invoice.paidAmount, precision),
   remainingAmount: roundMoney(invoice.remainingAmount, precision),
   returnedAmount: roundMoney(invoice.returnedAmount, precision),

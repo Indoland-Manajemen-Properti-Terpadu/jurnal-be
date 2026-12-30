@@ -35,7 +35,7 @@ module.exports.exportReturns = catchAsync(async (req, res) => {
     getReportCompany(req.site),
     settingService.getDecimalPrecision(req.site.id),
   ]);
-  const report = buildReturns(docs, company, new Date(), precision);
+  const report = buildReturns(docs, company, new Date(), precision, req.query);
   return send(res, report, req.params.format, company, 'Retur-Penjualan');
 });
 
