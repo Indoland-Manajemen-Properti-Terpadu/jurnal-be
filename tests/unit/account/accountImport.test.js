@@ -40,7 +40,7 @@ const {
 } = require('../../../src/modules/journal');
 const accountValidation = require('../../../src/modules/account/account.validations');
 const categories = require('../../../src/modules/categoryAccount/categoryAccount.service');
-const { findReferencesTo } = require('../../../src/modules/account/account.references');
+const { findReferencesTo, describeReferences } = require('../../../src/modules/account/account.references');
 const { readFile, removeFile } = require('../../../src/utils/multer');
 const receipts = require('../../../src/modules/dataImport/importBatch.service');
 const service = require('../../../src/modules/account/account.service');
@@ -210,7 +210,7 @@ test('styled template stays blank and round-trips entered rows with actual Excel
   );
 });
 
-test('account references list eligible site accounts and a selected head round-trips through import', async () => {
+test('account references list every active account, flag eligible heads, and a selected head round-trips through import', async () => {
   const chain = Array.from({ length: 5 }, (_, index) => ({
     _id: `depth-${index + 1}`,
     accountNumber: `1-${10000 + index * 10}`,
@@ -228,6 +228,7 @@ test('account references list eligible site accounts and a selected head round-t
   Account.find.mockImplementation(({ site }) => query(site === 'site-a' ? accounts : []));
   JournalTransactionDetail.distinct.mockResolvedValue(['posted']);
   findReferencesTo.mockResolvedValue(new Map([['mapped', [{ model: 'AccountMapping' }]]]));
+  describeReferences.mockReturnValue('Pengaturan akun default');
 
   const bytes = await service.downloadImportTemplate('site-a');
   expect(Account.find).toHaveBeenCalledWith({ site: 'site-a' }, 'accountNumber name category subAccount isArchived');
@@ -236,14 +237,36 @@ test('account references list eligible site accounts and a selected head round-t
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
   const reference = workbook.getWorksheet('Referensi Akun');
-  expect(reference.getRow(1).values.slice(1)).toEqual(['Nomor Akun', 'Nama Akun', 'Kategori']);
-  expect(reference.getColumn('A').values.slice(2)).toEqual(['1-10000', '1-10010', '1-10020', '1-10030', '1-10050']);
-  expect(reference.getRow(2).values.slice(1)).toEqual(['1-10000', 'Kas tingkat 1', '1-XXXX Kas & Bank']);
+  expect(reference.getRow(1).values.slice(1, 6)).toEqual([
+    'Nomor Akun',
+    'Nama Akun',
+    'Kategori',
+    'Bisa Jadi Induk',
+    'Alasan Tidak Bisa Jadi Induk',
+  ]);
+  // Archived accounts are left out; every other account is listed as a reference.
+  expect(reference.getColumn('A').values.slice(2)).toEqual([
+    '1-10000',
+    '1-10010',
+    '1-10020',
+    '1-10030',
+    '1-10040',
+    '1-10050',
+    '1-10070',
+    '1-10080',
+  ]);
+  expect(reference.getRow(2).values.slice(1, 5)).toEqual(['1-10000', 'Kas tingkat 1', '1-XXXX Kas & Bank', 'Ya']);
+  const rowOf = (number) => reference.getColumn('A').values.indexOf(number);
+  expect(reference.getRow(rowOf('1-10040')).values.slice(4, 6)).toEqual(['Tidak', 'Melebihi 5 level']);
+  expect(reference.getRow(rowOf('1-10070')).values.slice(4, 6)).toEqual(['Tidak', 'Sudah diposting']);
+  expect(reference.getRow(rowOf('1-10080')).values.slice(4, 6)).toEqual(['Tidak', 'Dipakai Pengaturan akun default']);
+  expect(reference.getColumn('G').values.slice(2)).toEqual(['1-10000', '1-10010', '1-10020', '1-10030', '1-10050']);
+  expect(reference.getColumn('G').hidden).toBe(true);
   expect(reference.getCell('A2').numFmt).toBe('@');
   expect(reference.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
-  expect(reference.autoFilter).toBe('A1:C1');
+  expect(reference.autoFilter).toBe('A1:E1');
   expect(workbook.definedNames.model).toEqual(
-    expect.arrayContaining([{ name: 'ImportHeadAccounts', ranges: ["'Referensi Akun'!$A$2:$A$6"] }])
+    expect.arrayContaining([{ name: 'ImportHeadAccounts', ranges: ["'Referensi Akun'!$G$2:$G$6"] }])
   );
   const sheet = workbook.getWorksheet('Template Akun');
   expect(sheet.getCell('G5005').dataValidation).toMatchObject({

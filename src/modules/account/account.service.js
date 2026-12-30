@@ -1994,26 +1994,33 @@ module.exports.downloadImportTemplate = async (site) => {
       .lean(),
   ]);
   const categoriesById = new Map(categories.map((category) => [idOf(category), category]));
-  const candidates = accounts.filter((account) => !account.isArchived && categoriesById.has(idOf(account.category)));
-  let headAccounts = [];
-  if (candidates.length) {
-    const candidateIds = candidates.map((account) => account._id);
+  // Every active account is listed as a reference; only some of them may become a parent.
+  const activeAccounts = accounts.filter((account) => !account.isArchived && categoriesById.has(idOf(account.category)));
+  let referenceAccounts = [];
+  if (activeAccounts.length) {
+    const activeIds = activeAccounts.map((account) => account._id);
     const [usedAccounts, postedIds] = await Promise.all([
-      findReferencesTo(candidateIds),
-      JournalTransactionDetail.distinct('account', { account: { $in: candidateIds } }),
+      findReferencesTo(activeIds),
+      JournalTransactionDetail.distinct('account', { account: { $in: activeIds } }),
     ]);
     const posted = new Set(postedIds.map(String));
     const hierarchy = { childrenOf: buildAccountTree(accounts).childrenOf, headOf: buildHeadOf(accounts) };
-    headAccounts = candidates
-      .filter(
-        (account) =>
-          !(usedAccounts.get(idOf(account)) || []).length &&
-          !posted.has(idOf(account)) &&
-          !checkHeadPlacement({ headId: idOf(account), ...hierarchy })
-      )
-      .map((account) => ({ ...account, category: categoriesById.get(idOf(account.category)) }));
+    referenceAccounts = activeAccounts.map((account) => {
+      const id = idOf(account);
+      const references = usedAccounts.get(id) || [];
+      const reasons = [];
+      if (references.length) reasons.push(`Dipakai ${describeReferences(references)}`);
+      if (posted.has(id)) reasons.push('Sudah diposting');
+      if (checkHeadPlacement({ headId: id, ...hierarchy })) reasons.push(`Melebihi ${MAX_ACCOUNT_DEPTH} level`);
+      return {
+        ...account,
+        category: categoriesById.get(idOf(account.category)),
+        canBeHead: !reasons.length,
+        headBlockReason: reasons.join('. '),
+      };
+    });
   }
-  return createTemplateWorkbook(categories, taxes, headAccounts).xlsx.writeBuffer();
+  return createTemplateWorkbook(categories, taxes, referenceAccounts).xlsx.writeBuffer();
 };
 
 /** Read-only reset preflight, scoped to the same site used by the reset transaction. */
