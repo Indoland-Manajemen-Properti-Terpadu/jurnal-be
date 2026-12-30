@@ -4,12 +4,29 @@ const XLSX = require('xlsx');
 const { parse } = require('csv/sync');
 const ApiError = require('../../utils/ApiError');
 
+/**
+ * Read an Excel workbook keeping formula cells that have no cached result (files saved by programs
+ * other than Excel). SheetJS drops those cells by default, so they read as blank and the importers'
+ * `cell.f` check never sees them (e.g. a fee silently becomes empty). Empty stubs without a formula
+ * are removed again so blank cells read exactly as before.
+ */
+const readExcelWorkbook = (bytes, options = {}) => {
+  const workbook = XLSX.read(bytes, { ...options, type: 'buffer', sheetStubs: true });
+  Object.keys(workbook.Sheets).forEach((name) => {
+    const sheet = workbook.Sheets[name];
+    Object.keys(sheet).forEach((address) => {
+      if (address[0] !== '!' && sheet[address].t === 'z' && !sheet[address].f) delete sheet[address];
+    });
+  });
+  return workbook;
+};
+
 /** Decode CSV into string cells so codes and whitespace retain their original meaning. */
 const readAccountWorkbook = (filename, bytes) => {
   if (!/\.(xlsx|xls|csv)$/i.test(filename || '')) {
     throw new ApiError(400, 'Gunakan file Excel (.xlsx/.xls) atau CSV (.csv).');
   }
-  if (!/\.csv$/i.test(filename)) return XLSX.read(bytes, { type: 'buffer' });
+  if (!/\.csv$/i.test(filename)) return readExcelWorkbook(bytes);
 
   try {
     const source = bytes.toString('utf8');
@@ -29,4 +46,4 @@ const readAccountWorkbook = (filename, bytes) => {
   }
 };
 
-module.exports = { readAccountWorkbook };
+module.exports = { readAccountWorkbook, readExcelWorkbook };

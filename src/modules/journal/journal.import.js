@@ -7,6 +7,7 @@ const XLSX = require('xlsx');
 const { parse } = require('csv/sync');
 const moment = require('moment');
 const ApiError = require('../../utils/ApiError');
+const { readExcelWorkbook } = require('../account/account.importFile');
 const { getLineError, hasDistinctAccounts, isTransactionDateAllowed, MESSAGES } = require('./journal.rules');
 
 const MAX_IMPORT_ROWS = 5000;
@@ -88,7 +89,7 @@ const readImportRows = (buffer, filename) => {
     } else {
       if (extension === '.xlsx' && buffer.slice(0, 2).toString() !== 'PK') throw new Error('Invalid workbook');
       // Keep serials: SheetJS cellDates conversion ignores the 1904 epoch in some workbooks.
-      const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: false });
+      const workbook = readExcelWorkbook(buffer, { cellDates: false });
       sheet = workbook.Sheets['Journal Template'] || workbook.Sheets[workbook.SheetNames[0]];
       if (!sheet || !sheet['!ref']) throw new Error('Empty workbook');
       const range = XLSX.utils.decode_range(sheet['!ref']);
@@ -119,7 +120,10 @@ const readImportRows = (buffer, filename) => {
   });
   const rows = [];
   matrix.slice(headerIndex + 1).forEach((values, index) => {
-    if (values.every(isBlank)) return;
+    // A formula without a cached result reads as blank; keep the row so the formula is rejected.
+    const hasFormula =
+      sheet && indexes.some((col) => sheet[XLSX.utils.encode_cell({ r: headerIndex + index + 1, c: col })]?.f);
+    if (values.every(isBlank) && !hasFormula) return;
     const row = { row: headerIndex + index + 2 };
     COLUMNS.forEach((column, i) => {
       if (sheet) {

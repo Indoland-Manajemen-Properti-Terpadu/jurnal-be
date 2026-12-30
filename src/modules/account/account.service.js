@@ -852,6 +852,8 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       }))
       .filter(
         (item) =>
+          // A formula without a cached result reads as blank; keep the row so the formula is rejected.
+          Object.values(columns).some((col) => sheet[XLSX.utils.encode_cell({ r: item.rowNumber - 1, c: col })]?.f) ||
           item.accountNumber ||
           item.name ||
           item.categoryID ||
