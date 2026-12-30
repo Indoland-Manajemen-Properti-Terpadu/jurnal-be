@@ -6,6 +6,7 @@ jest.mock('../../../src/modules/product/product.model', () => ({ Product: { find
 jest.mock('../../../src/modules/productCategory/productCategory.model', () => ({ ProductCategory: { find: jest.fn() } }));
 jest.mock('../../../src/modules/unit/unit.model', () => ({ Unit: { find: jest.fn() } }));
 jest.mock('../../../src/modules/tax/tax.model', () => ({ Tax: { find: jest.fn() } }));
+jest.mock('../../../src/modules/tag/tag.model', () => ({ Tag: { find: jest.fn() } }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: { find: jest.fn() } }));
 jest.mock('../../../src/modules/account/account.hierarchy', () => ({
   ...jest.requireActual('../../../src/modules/account/account.hierarchy'),
@@ -46,6 +47,7 @@ const { Product } = require('../../../src/modules/product/product.model');
 const { ProductCategory } = require('../../../src/modules/productCategory/productCategory.model');
 const { Unit } = require('../../../src/modules/unit/unit.model');
 const { Tax } = require('../../../src/modules/tax/tax.model');
+const { Tag } = require('../../../src/modules/tag/tag.model');
 const { Account } = require('../../../src/modules/account/account.model');
 const { assertPostableAccounts } = require('../../../src/modules/account/account.hierarchy');
 const { createProduct } = require('../../../src/modules/product/product.service');
@@ -76,8 +78,8 @@ const creators = {
 let session;
 beforeEach(() => {
   jest.clearAllMocks();
-  [Product, ProductCategory, Unit, Tax, Account, Warehouse, Contact, ContactGroup, AccountMapping, User].forEach((Model) =>
-    Model.find.mockReturnValue(query([]))
+  [Product, ProductCategory, Unit, Tax, Tag, Account, Warehouse, Contact, ContactGroup, AccountMapping, User].forEach(
+    (Model) => Model.find.mockReturnValue(query([]))
   );
   [
     [ProductCategory, context.categories],
@@ -216,7 +218,7 @@ test('a duplicate receipt or a later write failure rolls back the entire import'
 test('every reference query is scoped to the authenticated site, and no integration database is used', async () => {
   validCSV('PRODUCT');
   await service.previewImport('PRODUCT', file, 'site-a', 'actor');
-  [Product, ProductCategory, Unit, Tax, Account].forEach((Model) => {
+  [Product, ProductCategory, Unit, Tax, Tag, Account].forEach((Model) => {
     expect(Model.find).toHaveBeenCalledWith(expect.objectContaining({ site: 'site-a', deleted: { $ne: true } }));
   });
   expect(removeFile).toHaveBeenCalledWith(file.path);

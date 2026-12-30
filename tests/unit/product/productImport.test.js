@@ -37,13 +37,17 @@ test('product template has site reference choices, typed account options and con
   const saved = new ExcelJS.Workbook();
   await saved.xlsx.load(await workbook.xlsx.writeBuffer());
   const sheet = saved.getWorksheet('Template Produk');
-  expect(sheet.getCell('H6').numFmt).toBe('#,##0.000');
+  expect(sheet.getCell('I6').numFmt).toBe('#,##0.000');
   expect(sheet.getCell('D5005').dataValidation).toMatchObject({ type: 'list', errorStyle: 'stop' });
-  expect(sheet.getCell('I6').dataValidation.formulae).toEqual(['ImportOptions9']);
+  expect(sheet.getCell('J6').dataValidation.formulae).toEqual(['ImportOptions10']);
+  // Tag boleh lebih dari satu dan boleh baru, jadi tanpa dropdown.
+  expect(sheet.getCell('G5').value).toBe('Tag');
+  expect(sheet.getCell('G6').dataValidation).toBeFalsy();
   expect(saved.worksheets.map((item) => item.name)).toEqual([
     'Template Produk',
     'Petunjuk Pengisian',
     'Referensi Kategori',
+    'Referensi Tag',
     'Referensi Satuan',
     'Referensi Pajak',
     'Referensi Akun',
@@ -75,6 +79,17 @@ test('resolves references from names and account numbers while retaining raw pri
     buyingInfo: { unit: id(2), isPurchased: true, purchaseTax: id(3), purchaseAccount: id(4), unitPrice: 12.34567 },
   });
   expect(result.values.purchasePrice).toBe(12.346);
+});
+
+test('product tags take names like the form: existing spelling kept, new names allowed, duplicates dropped', () => {
+  const result = inspect({ ...validValues('PRODUCT', 'Bertag'), tags: 'proyek a, Tag Baru, PROYEK A,, Lantai 3' });
+  expect(result.errors).toEqual([]);
+  expect(result.payload.tags).toEqual(['Proyek A', 'Tag Baru', 'Lantai 3']);
+  expect(result.values.tags).toBe('Proyek A, Tag Baru, Lantai 3');
+  expect(inspect({ ...validValues('PRODUCT', 'Tanpa tag') }).payload.tags).toEqual([]);
+  expect(inspect({ ...validValues('PRODUCT', 'X'), tags: 'x'.repeat(41) }).errors).toEqual(
+    expect.arrayContaining([expect.objectContaining({ field: 'tags' })])
+  );
 });
 
 test.each([

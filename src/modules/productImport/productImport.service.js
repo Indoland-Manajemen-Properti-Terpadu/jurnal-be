@@ -8,6 +8,7 @@ const { Product } = require('../product/product.model');
 const { ProductCategory } = require('../productCategory/productCategory.model');
 const { Unit } = require('../unit/unit.model');
 const { Tax } = require('../tax/tax.model');
+const { Tag } = require('../tag/tag.model');
 const { Account } = require('../account/account.model');
 const { assertPostableAccounts } = require('../account/account.hierarchy');
 const productService = require('../product/product.service');
@@ -48,6 +49,7 @@ const loadContext = async (kind, site, session = null) => {
     tasks.categories = () => read(ProductCategory, 'name description isActive');
     tasks.units = () => read(Unit, 'name description');
     tasks.taxes = () => read(Tax, 'name isActive');
+    tasks.tags = () => read(Tag, 'name');
   }
   if (kind === 'PRODUCT' || kind === 'CONTACT')
     tasks.accounts = () =>

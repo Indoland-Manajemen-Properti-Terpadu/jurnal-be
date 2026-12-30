@@ -10,6 +10,10 @@ const context = {
   taxes: [{ _id: id(3), name: 'PPN 11%' }],
   users: [{ _id: id(10), name: 'PIC Gudang', email: 'pic@example.com' }],
   contactGroups: [{ _id: id(11), name: 'Vendor' }],
+  tags: [
+    { _id: id(14), name: 'Proyek A' },
+    { _id: id(15), name: 'Lantai 3' },
+  ],
   accounts: [
     { _id: id(4), accountNumber: '6-10001', name: 'Biaya', category: { categoryID: 'BOP', name: 'Beban' } },
     { _id: id(5), accountNumber: '4-10001', name: 'Penjualan', category: { categoryID: 'PDP', name: 'Pendapatan' } },

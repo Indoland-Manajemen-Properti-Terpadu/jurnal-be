@@ -17,6 +17,7 @@ const SPECIAL_RULES = {
   displayName: 'Wajib. Kombinasi nama tampilan dan email harus unik, tanpa membedakan huruf besar/kecil.',
   email: 'Wajib alamat email yang valid; pisahkan beberapa email dengan koma. Kombinasi nama tampilan dan email harus unik.',
   contactType: 'Wajib. Pilih tipe pada Referensi Tipe. Boleh lebih dari satu, pisahkan dengan koma.',
+  tags: 'Opsional. Nama tag dipisah koma, maksimal 40 karakter per tag. Tag yang belum ada di Referensi Tag dibuat otomatis.',
   contactGroups: 'Opsional, maksimal 3 grup yang sudah terdaftar. Pisahkan dengan koma; lihat Referensi Grup.',
   isSold: 'Ya/Tidak, kosong = Tidak. Minimal salah satu Dijual atau Dibeli harus Ya.',
   salesPrice:
