@@ -2204,10 +2204,15 @@ const sendSale = async (saleId, siteId, performedBy = null, { emails } = {}) => 
  */
 const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
   const precision = await settingService.getDecimalPrecision(siteId);
-  const snapshot = await agingReportService.getSnapshot(siteId, 'receivable', { precision });
   const match = { site: toObjectId(siteId, 'siteId'), deleted: false };
   const dateRange = buildTransactionDateFilter(startDate, endDate);
   if (dateRange) match.transactionDate = dateRange;
+  // The cards only need invoice balances: no reconciliation, and only the invoices of the period.
+  const snapshot = await agingReportService.getSnapshot(siteId, 'receivable', {
+    precision,
+    invoiceJournalsOnly: true,
+    documentDates: dateRange,
+  });
 
   const [row] = await Sale.aggregate([
     { $match: { ...match, status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT] } } },
