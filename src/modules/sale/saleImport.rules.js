@@ -25,15 +25,19 @@ const parseDate = (value, field, row) => {
   if (!date?.isValid()) row.errors.push({ field, message: 'Tanggal tidak valid. Gunakan DD/MM/YYYY.' });
   return date?.isValid() ? date.format('YYYY-MM-DD') : null;
 };
-const parseNumber = (value, field, row, { positive = false } = {}) => {
+const parseNumber = (value, field, row, { positive = false, integer = false } = {}) => {
   const raw = text(value);
   const parts = raw.split('.');
   const digits = (part) => part.length > 0 && [...part].every((char) => char >= '0' && char <= '9');
-  if (parts.length > 2 || parts.some((part) => !digits(part))) {
+  if (parts.length > 2 || parts.some((part) => !digits(part)) || (typeof value === 'string' && parts[1]?.length === 3)) {
     row.errors.push({ field, message: 'Gunakan angka tanpa Rp atau pemisah ribuan.' });
     return null;
   }
   const amount = Number(raw);
+  if (integer && Number.isFinite(amount) && !Number.isInteger(amount)) {
+    row.errors.push({ field, message: 'Qty harus bilangan bulat.' });
+    return null;
+  }
   if (!Number.isFinite(amount) || (positive && amount <= 0))
     row.errors.push({ field, message: 'Nilai harus lebih dari nol.' });
   return amount;
@@ -70,8 +74,7 @@ const inspectRows = (rows, context) => {
     });
     const product = text(v.product) ? match(context.products, v.product, 'product', row) : null;
     if (!product) row.errors.push({ field: 'product', message: 'Produk / Jasa wajib diisi.' });
-    const quantity = parseNumber(v.quantity, 'quantity', row, { positive: true });
-    if (quantity !== null && quantity < 0.01) row.errors.push({ field: 'quantity', message: 'Qty minimal 0,01.' });
+    const quantity = parseNumber(v.quantity, 'quantity', row, { positive: true, integer: true });
     const unitPrice = parseNumber(
       text(v.unitPrice) === '' ? product?.sellingInfo?.unitPrice : v.unitPrice,
       'unitPrice',

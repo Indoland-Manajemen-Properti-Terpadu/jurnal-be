@@ -120,3 +120,62 @@ describe('PRO-191 asset import workbook', () => {
     expect(rows[0].values.location).toBe('Ruang Mesin');
   });
 });
+
+describe('PRO-191 preview retest', () => {
+  const row = (rowNumber, name, acquisitionCost = 12000000) => ({
+    rowNumber,
+    values: {
+      name,
+      recordType: 'Perolehan baru',
+      categoryName: 'Mesin & genset',
+      acquisitionDate: '05/11/2026',
+      acquisitionCost,
+      location: 'Ruang Mesin',
+      activate: 'Ya',
+      creditAccount: '1-10001',
+    },
+    errors: [],
+  });
+  it('compares the asset name before warning about a duplicate', () => {
+    const ctx = context();
+    ctx.assets = [
+      {
+        name: 'Aset Lama',
+        categoryName: 'Mesin & genset',
+        acquisitionDate: new Date('2026-11-05'),
+        acquisitionCost: 12000000,
+        location: 'Ruang Mesin',
+      },
+    ];
+    const result = inspectRows([row(6, 'Nama Lain Sekali'), row(7, 'Nama Berbeda')], ctx, 2, '2026-12-29');
+    expect(result.map((item) => item.preview.warnings)).toEqual([[], []]);
+    expect(inspectRows([row(6, 'Aset Lama')], ctx, 2, '2026-12-29')[0].preview.warnings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'name' })])
+    );
+  });
+  it('rejects an unaffordable cash payment on the source row', () => {
+    const ctx = context();
+    const cash = ctx.accounts.find((item) => item.accountNumber === '1-10001');
+    cash.isBankAndCash = true;
+    cash.amount = 100000;
+    const result = inspectRows([row(6, 'Aset Sangat Mahal', 999999999999)], ctx, 2, '2026-12-29');
+    expect(result[0].preview.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'creditAccount', message: expect.stringContaining('tidak cukup') }),
+      ])
+    );
+  });
+  it('checks the remaining bank balance across rows', () => {
+    const ctx = context();
+    const cash = ctx.accounts.find((item) => item.accountNumber === '1-10001');
+    cash.isBankAndCash = true;
+    cash.amount = 100000;
+    const first = row(6, 'Mesin A', 60000);
+    const second = row(7, 'Mesin B', 60000);
+    first.values.depreciationMethod = 'Tidak disusutkan';
+    second.values.depreciationMethod = 'Tidak disusutkan';
+    const result = inspectRows([first, second], ctx, 2, '2026-12-29');
+    expect(result[0].preview.errors).toEqual([]);
+    expect(result[1].preview.errors).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'creditAccount' })]));
+  });
+});

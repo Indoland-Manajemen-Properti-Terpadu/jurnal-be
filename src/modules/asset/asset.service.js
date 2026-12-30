@@ -28,9 +28,12 @@ const { REPORT_STATUS } = require('../assetReport/assetReport.constant');
 const { deletionBlocker } = require('./asset.deletion');
 const { summarizeAssets } = require('./asset.summary');
 const { installmentsDue, previousMonth, lastDayOf, isFullyDepreciated } = require('./asset.depreciation');
+const { createCatchUpJournal } = require('./asset.catchUp');
 const { withLiveVendor } = require('./asset.vendor');
 const contactService = require('../contact/contact.service');
 const ApiError = require('../../utils/ApiError');
+
+const todayJakarta = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -446,6 +449,8 @@ const activateAsset = async (siteId, assetId, data, actorId = null) => {
     await postPurchaseJournal(siteId, asset, data, opening, actorId, session, `asset-${asset._id}-purchase`);
     applyActivation(asset, data, opening);
     await asset.save({ session });
+    const lastClosedMonth = previousMonth(todayJakarta());
+    await createCatchUpJournal(asset, siteId, actorId, session, lastClosedMonth, 2, 'form');
 
     await session.commitTransaction();
   } catch (error) {
@@ -770,8 +775,6 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
 
   return getAssetById(asset._id, siteId);
 };
-
-const todayJakarta = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
 /**
  * The depreciation of an asset that is due (up to last month) but not booked yet, for its detail screen.
