@@ -5,6 +5,8 @@ const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./saleReturn.controller');
 const validation = require('./saleReturn.validations');
+const service = require('./saleReturn.service');
+const { exportDocument } = require('../sale/saleDocument.export.controller');
 const followupExport = require('../sale/saleFollowup.export.controller');
 
 const router = express.Router();
@@ -28,6 +30,13 @@ router
   .delete(...remove, validate(validation.deleteSaleReturn), controller.deleteSaleReturn);
 
 router.get('/:returnId/print', ...read, validate(validation.getSaleReturn), controller.printSaleReturn);
+
+router.get(
+  '/:returnId/export/:format',
+  ...read,
+  validate(validation.exportSaleReturn),
+  exportDocument('return', (id, req) => service.getSaleReturnDetail(id, req.site.id, req.user), 'returnId')
+);
 
 const decide = [auth(), menuAccess(MENU.SALES_RETURN_APPROVAL, ACCESS_METHOD.UPDATE)];
 router.post('/:returnId/submit', ...update, validate(validation.postSaleReturn), controller.postSaleReturn);

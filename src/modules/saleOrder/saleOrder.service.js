@@ -227,7 +227,15 @@ const getSaleOrders = async (site, query = {}) => {
   const [page, summaryGroups, precision] = await Promise.all([
     SaleOrder.paginate(filter, { sortBy, page: query.page, limit: query.limit, autopopulate: true }),
     SaleOrder.aggregate([
-      { $match: { ...base, deleted: false } },
+      // Aggregation does not cast string ids like paginate/find do.
+      {
+        $match: {
+          ...base,
+          site: new mongoose.Types.ObjectId(site),
+          ...(base.customer && { customer: new mongoose.Types.ObjectId(base.customer) }),
+          deleted: false,
+        },
+      },
       {
         $group: {
           _id: '$status',

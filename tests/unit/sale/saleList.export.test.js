@@ -36,7 +36,7 @@ describe('sale list export', () => {
     expect(report.headers).toHaveLength(columnCount);
     expect(report.headers[0]).toBe(firstColumn);
     expect(report.rows[3]).toEqual([`DAFTAR ${title.toUpperCase()}`]);
-    expect(report.rows[7][1]).toBe('3 Nov 2026 - 3 Nov 2026');
+    expect(report.rows[7][1]).toBe('Semua tanggal');
     expect(report.rows[9]).toBe(report.headers);
     expect(report.rows[10][totalIndex]).toBe(report.total);
     const csv = toCsv(report).toString('utf8');
