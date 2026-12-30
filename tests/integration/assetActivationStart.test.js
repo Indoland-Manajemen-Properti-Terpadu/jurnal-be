@@ -6,6 +6,7 @@ const { Site } = require('../../src/models/site.model');
 const { Asset } = require('../../src/modules/asset/asset.model');
 const { Account } = require('../../src/modules/account/account.model');
 const { AccountingPeriod } = require('../../src/modules/accountingPeriod/accountingPeriod.model');
+const { createCatchUpJournal } = require('../../src/modules/asset/asset.catchUp');
 const assetService = require('../../src/modules/asset/asset.service');
 const journalService = require('../../src/modules/journal/journal.service');
 const proappsClient = require('../../src/modules/asset/proapps.client');
@@ -134,6 +135,48 @@ describe('Depreciation start of an asset activated from the form (PRO-191)', () 
     ).rejects.toThrow('Tanggal perolehan berada dalam periode');
     expect(createInProapps).not.toHaveBeenCalled();
     expect(await Asset.countDocuments({ site: site._id })).toBe(0);
+  });
+
+  test('an imported opening asset with 0 depreciation keeps its full schedule and books the missed months', async () => {
+    const id = () => String(new mongoose.Types.ObjectId());
+    const session = await mongoose.startSession();
+    let asset;
+    await session.withTransaction(async () => {
+      ({ asset } = await assetService.createImportedAsset(
+        site.id,
+        {
+          code: 'AST/MSN/0001',
+          name: 'Mesin lama',
+          recordType: 'opening',
+          acquisitionDate: dayOfMonth(-13, 10),
+          acquisitionCost: 96000000,
+          recordedDate: dayOfMonth(-1, 28),
+          depreciationRemainderMonths: null,
+          depreciationRemainderStartDate: null,
+          openingEquityAccount: id(),
+          activation: {
+            assetAccount: id(),
+            accumDeprAccount: id(),
+            deprExpenseAccount: id(),
+            depreciationMethod: 'straight_line',
+            usefulLifeYears: 8,
+            residualValue: 0,
+            accumulatedDepreciation: 0,
+            depreciationStartDate: dayOfMonth(-13, 1),
+          },
+        },
+        null,
+        session
+      ));
+      const through = dayOfMonth(-1, 1).toISOString().slice(0, 7);
+      expect((await createCatchUpJournal(asset, site.id, null, session, through, 2)).amount).toBe(13000000);
+    });
+    await session.endSession();
+    const saved = await Asset.findById(asset._id).setOptions({ autopopulate: false });
+    expect(saved.monthlyEstimate).toBe(1000000);
+    expect(saved.accumulatedDepreciation).toBe(13000000);
+    expect(saved.netBookValue).toBe(83000000);
+    expect(saved.schedule.reduce((sum, row) => sum + row.months, 0)).toBe(96);
   });
 
   test('a start date picked in the form is kept', async () => {
