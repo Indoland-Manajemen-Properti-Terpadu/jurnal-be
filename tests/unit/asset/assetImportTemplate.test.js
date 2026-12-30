@@ -251,8 +251,61 @@ describe('PRO-191 row messages', () => {
     expect(result.preview.warnings).toEqual([expect.objectContaining({ field: 'assetAccount' })]);
   });
 
+  it('gives one reason per mistake', () => {
+    const all = (values) => inspect({ deprExpenseAccount: '6-50000', ...values }).map((error) => error.field);
+    expect(all({ categoryName: 'Tidak ada' })).toEqual(['categoryName']);
+    expect(all({ deprExpenseAccount: '1-10001' })).toEqual(['deprExpenseAccount']);
+    expect(all({ creditAccount: '1-20003' })).toEqual(['creditAccount']);
+    expect(all({ usefulLifeYears: 'abc' })).toEqual(['usefulLifeYears']);
+    expect(all({ activate: 'x' })).toEqual(['activate']);
+    expect(messages({ depreciationMethod: 'Tidak disusutkan', usefulLifeYears: 41 }, 'usefulLifeYears')).toEqual([
+      expect.stringContaining('tidak berlaku'),
+    ]);
+    expect(messages({ tags: 'A, B' }, 'tags')).toHaveLength(2);
+  });
+
   it('reports an invalid useful life once', () => {
     expect(messages({ usefulLifeYears: 41 }, 'usefulLifeYears')).toHaveLength(1);
+  });
+});
+
+describe('PRO-191 opening balance depreciation', () => {
+  const opening = (values, today = '2026-12-30') => {
+    const ctx = context();
+    ctx.accounts.push(account('6-50001', 'Biaya Peny. Mesin', 'BOP'));
+    ctx.openingEquityAccount = account('3-10000', 'Ekuitas Saldo Awal', 'EKU');
+    const row = {
+      name: 'Mesin lama',
+      recordType: 'Saldo awal',
+      categoryName: 'Mesin & genset',
+      acquisitionDate: '10/11/2025',
+      acquisitionCost: 96000000,
+      usefulLifeYears: 8,
+      accumulatedDepreciation: 0,
+      recordedDate: '30/11/2026',
+      location: 'Ruang Mesin',
+      ...values,
+    };
+    return inspectRows([{ rowNumber: 6, values: row, errors: [] }], ctx, 2, today)[0];
+  };
+
+  it('books every missed month when the asset was never depreciated', () => {
+    const { payload, preview } = opening({});
+    expect(preview.errors).toEqual([]);
+    expect(preview.catchUp).toBe(13000000);
+    expect(preview.bookValue).toBe(83000000);
+    expect(payload.depreciationRemainderMonths).toBeNull();
+    expect(payload.depreciationRemainderStartDate).toBeNull();
+  });
+
+  it('still continues over the remaining life when depreciation was booked before', () => {
+    const { payload, preview } = opening({
+      acquisitionDate: '12/09/2021',
+      acquisitionCost: 540000000,
+      accumulatedDepreciation: 340000000,
+    });
+    expect(payload.depreciationRemainderMonths).toBe(34);
+    expect(preview.catchUp).toBe(5882352);
   });
 });
 
