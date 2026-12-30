@@ -88,6 +88,7 @@ jobs:
             docker compose -f ${{ env.COMPOSE_FILE }} up -d --no-deps --wait --wait-timeout 180 ${{ env.COMPOSE_SERVICES }}
             # Target only reset menus/default Super Admin; never rerun the broad role migration.
             docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/sync-reset-permissions.js
+            docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/sync-stock-opening-permissions.js
             docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/sync-reset-permissions.js --apply
             if [ "${{ env.TAG }}" = "production" ]; then
               docker compose -f ${{ env.COMPOSE_FILE }} exec -T backend node scripts/default-employee-advance-account.js
