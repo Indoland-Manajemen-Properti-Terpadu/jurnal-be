@@ -103,3 +103,26 @@ describe('invoice import row inspection', () => {
     expect(rows[0].errors).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'paidAmount' })]));
   });
 });
+
+describe('PRO-189 numeric text retest', () => {
+  const valid = {
+    transactionNumber: 'INV-RETEST',
+    customer: 'Pelanggan A',
+    transactionDate: '26/12/2026',
+    product: 'Jasa A',
+    quantity: 1,
+    unitPrice: 10000,
+  };
+  test.each([
+    ['unitPrice', '10.000'],
+    ['quantity', '1.000'],
+    ['discountValue', '2.500'],
+    ['paidAmount', '1.000'],
+    ['quantity', '1,5'],
+    ['quantity', '1.5'],
+    ['quantity', 1.5],
+  ])('rejects %s = %s in source row', (field, value) => {
+    const result = inspectRows([line(6, { ...valid, [field]: value })], context);
+    expect(result.rows[0].errors).toEqual(expect.arrayContaining([expect.objectContaining({ field })]));
+  });
+});
