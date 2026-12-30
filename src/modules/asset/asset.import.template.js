@@ -31,7 +31,10 @@ const GUIDE = {
   location: ['Wajib. Tempat aset berada.', 'Tower C · Basement · Ruang Genset'],
   personInCharge: ['Opsional. Nama PIC.', 'Rudi Hermawan'],
   vendor: ['Opsional. Pilih dari daftar. Tambahkan vendor baru lebih dulu di menu Kontak.', 'Firman GM'],
-  tags: ['Opsional. Beberapa tag dipisah koma.', 'Kritikal, Listrik'],
+  tags: [
+    'Opsional. Beberapa tag dipisah koma. Tag harus sudah terdaftar di Pengaturan > Tag Transaksi; tag yang belum terdaftar ditolak.',
+    'Kritikal, Listrik',
+  ],
   notes: ['Opsional. Keterangan tambahan.', 'Kapasitas 40 kVA'],
   activate: [
     'Opsional. Kosong berarti Ya: jurnal perolehan dan penyusutannya langsung dibuat. Bila Tidak, aset menunggu diaktifkan Accounting dan kolom di kanannya dikosongkan.',

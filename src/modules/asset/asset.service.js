@@ -27,10 +27,17 @@ const { AssetReport } = require('../assetReport/assetReport.model');
 const { REPORT_STATUS } = require('../assetReport/assetReport.constant');
 const { deletionBlocker } = require('./asset.deletion');
 const { summarizeAssets } = require('./asset.summary');
-const { installmentsDue, previousMonth, lastDayOf, isFullyDepreciated } = require('./asset.depreciation');
+const {
+  installmentsDue,
+  previousMonth,
+  lastDayOf,
+  isFullyDepreciated,
+  defaultDepreciationStart,
+} = require('./asset.depreciation');
 const { createCatchUpJournal } = require('./asset.catchUp');
 const { withLiveVendor } = require('./asset.vendor');
 const contactService = require('../contact/contact.service');
+const accountingPeriodService = require('../accountingPeriod/accountingPeriod.service');
 const ApiError = require('../../utils/ApiError');
 
 const todayJakarta = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
@@ -353,6 +360,31 @@ const assertActivationInput = async (siteId, data, cost, session = null) => {
   await assertAccounts(siteId, selected, session);
 };
 
+const assertPeriodOpen = async (siteId, date, label) => {
+  const period = await accountingPeriodService.findActivePeriodForDate(date, siteId);
+  if (period) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `${label} berada dalam periode yang dikunci atau ditutup (${period.name})`);
+  }
+};
+
+/**
+ * Refuse an activation whose journals would land in a locked or closed period, as the import does: the purchase
+ * journal is dated on the acquisition date and the catch-up depreciation, when any is due, today.
+ */
+const assertActivationPeriods = async (siteId, data, { acquisitionDate, acquisitionCost }) => {
+  await assertPeriodOpen(siteId, acquisitionDate, 'Tanggal perolehan');
+  const today = todayJakarta();
+  const due = installmentsDue(
+    {
+      ...data,
+      acquisitionCost,
+      depreciationStartDate: data.depreciationStartDate || defaultDepreciationStart(acquisitionDate),
+    },
+    previousMonth(today)
+  );
+  if (due.length) await assertPeriodOpen(siteId, `${today}T00:00:00.000Z`, 'Tanggal jurnal penyusutan susulan (hari ini)');
+};
+
 /** The purchase journal. An asset bought earlier comes with the depreciation booked so far: the counter account only carries the book value. */
 const postPurchaseJournal = (siteId, asset, data, opening, actorId, session, externalId, options = {}) => {
   const description = `Perolehan Aset ${asset.code} - ${asset.name}`;
@@ -384,6 +416,7 @@ const applyActivation = (asset, data, opening) => {
   const method = data.depreciationMethod;
   const depreciates = method !== 'none';
   const life = depreciates ? data.usefulLifeYears : 0;
+  const depreciationStartDate = data.depreciationStartDate || defaultDepreciationStart(asset.acquisitionDate);
   Object.assign(asset, {
     status: isFullyDepreciated({
       acquisitionCost: asset.acquisitionCost,
@@ -397,7 +430,7 @@ const applyActivation = (asset, data, opening) => {
     depreciationMethod: method,
     usefulLifeYears: life,
     residualValue: data.residualValue,
-    depreciationStartDate: data.depreciationStartDate || asset.acquisitionDate,
+    depreciationStartDate,
     assetAccount: data.assetAccount,
     creditAccount: data.creditAccount,
     accumDeprAccount: depreciates ? data.accumDeprAccount : null,
@@ -407,13 +440,7 @@ const applyActivation = (asset, data, opening) => {
     depreciationRatePerYear: ratePerYear(method, life),
     netBookValue: round2(asset.acquisitionCost - opening),
     monthlyEstimate: monthlySchedule(method, asset.acquisitionCost, data.residualValue, life)[0] || 0,
-    schedule: calendarSchedule(
-      method,
-      asset.acquisitionCost,
-      data.residualValue,
-      life,
-      data.depreciationStartDate || asset.acquisitionDate
-    ),
+    schedule: calendarSchedule(method, asset.acquisitionCost, data.residualValue, life, depreciationStartDate),
   });
 };
 
@@ -444,6 +471,7 @@ const activateAsset = async (siteId, assetId, data, actorId = null) => {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal perolehan tidak boleh di masa depan');
     }
     await assertActivationInput(siteId, data, asset.acquisitionCost, session);
+    await assertActivationPeriods(siteId, data, asset);
     const opening = data.accumulatedDepreciation || 0;
 
     await postPurchaseJournal(siteId, asset, data, opening, actorId, session, `asset-${asset._id}-purchase`);
@@ -503,6 +531,7 @@ const reconfigureAsset = async (siteId, assetId, data, actorId = null) => {
       (opening > 0 && !same(asset.accumDeprAccount, data.accumDeprAccount));
 
     if (journalChanged) {
+      await assertPeriodOpen(siteId, asset.acquisitionDate, 'Tanggal perolehan');
       const previous = await JournalTransaction.findOne({ ...booked, sourceType: JOURNAL_SOURCE.PURCHASE }).session(session);
       if (previous) await journalService.voidJournalTransaction(previous._id, actorId, { session });
       const posted = await JournalTransaction.countDocuments({
@@ -572,7 +601,10 @@ const createAsset = async (siteId, data, actorId = null) => {
   await assertCodeFree(siteId, data.code);
   const tags = await assertTags(siteId, data.tags);
   // checked before anything is created, here or in proapps
-  if (data.activation) await assertActivationInput(siteId, data.activation, data.acquisitionCost);
+  if (data.activation) {
+    await assertActivationInput(siteId, data.activation, data.acquisitionCost);
+    await assertActivationPeriods(siteId, data.activation, data);
+  }
   const details = await vendorDetails(siteId, data);
   const id = new mongoose.Types.ObjectId();
 

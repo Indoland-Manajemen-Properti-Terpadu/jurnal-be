@@ -37,13 +37,13 @@ describe('month helpers', () => {
 
 describe('installmentsDue', () => {
   test('books every month from the start month up to the given month', () => {
-    // Apr 2024 .. Oct 2026 is 31 months of 216,666.67
+    // Apr 2024 .. Oct 2026 is 31 months of 216,666 (whole rupiah)
     const due = installmentsDue(laptop, '2026-10');
 
     expect(due).toHaveLength(31);
-    expect(due[0]).toEqual({ month: '2024-04', amount: 216666.67 });
+    expect(due[0]).toEqual({ month: '2024-04', amount: 216666 });
     expect(due[30].month).toBe('2026-10');
-    expect(due.reduce((sum, row) => sum + row.amount, 0)).toBeCloseTo(31 * 216666.67, 1);
+    expect(due.reduce((sum, row) => sum + row.amount, 0)).toBe(31 * 216666);
   });
 
   test('nothing is due before the start month', () => {
@@ -54,8 +54,10 @@ describe('installmentsDue', () => {
     const booked = { ...laptop, accumulatedDepreciation: 216666.67 * 30 };
     const due = installmentsDue(booked, '2026-10');
 
-    // 30 months are booked (until Sep 2026), so only October is left; booking again gives nothing
+    // 30 months are booked with cents (as before PRO-191), so only October is left and it brings the total back to
+    // whole rupiah; booking again gives nothing
     expect(due.map((row) => row.month)).toEqual(['2026-10']);
+    expect(booked.accumulatedDepreciation + due[0].amount).toBeCloseTo(31 * 216666, 2);
     expect(installmentsDue({ ...laptop, accumulatedDepreciation: 216666.67 * 31 }, '2026-10')).toEqual([]);
   });
 
@@ -63,8 +65,8 @@ describe('installmentsDue', () => {
     const due = installmentsDue({ ...laptop, accumulatedDepreciation: 216666.67 * 2 + 100000 }, '2024-07');
 
     expect(due.map((row) => row.month)).toEqual(['2024-06', '2024-07']);
-    expect(due[0].amount).toBeCloseTo(116666.67, 2);
-    expect(due[1].amount).toBeCloseTo(216666.67, 2);
+    expect(due[0].amount).toBeCloseTo(3 * 216666 - (216666.67 * 2 + 100000), 2);
+    expect(due[1].amount).toBe(216666);
   });
 
   test('never goes past cost minus residual, and the last month takes the rounding', () => {

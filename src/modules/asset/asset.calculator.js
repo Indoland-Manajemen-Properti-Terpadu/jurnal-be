@@ -3,9 +3,9 @@ const round = (value, digits = 2) => {
   return Math.round((value + Number.EPSILON) * factor) / factor;
 };
 
-/** Split `total` over `months`; the last month takes the rounding difference. */
+/** Split `total` over `months` in whole rupiah; the last month takes the rounding difference. */
 const spread = (total, months) => {
-  const each = round(total / months);
+  const each = Math.floor(total / months);
   const amounts = new Array(months).fill(each);
   amounts[months - 1] = round(total - each * (months - 1));
   return amounts;
@@ -40,7 +40,7 @@ const monthlySchedule = (method, price, residual, lifeYears) => {
 
 /**
  * Remaining-life schedule for an existing asset being brought into the books. Its current net book value
- * is spread over the months left in its useful life; the final month absorbs rounding differences.
+ * is spread in whole rupiah over the months left in its useful life; the final month absorbs rounding differences.
  */
 const remainingMonthlySchedule = (method, bookValue, residual, months, lifeYears) => {
   if (method === 'none' || months <= 0 || lifeYears <= 0) return [];
@@ -53,8 +53,8 @@ const remainingMonthlySchedule = (method, bookValue, residual, months, lifeYears
   const annualRate = 2 / lifeYears;
   for (let index = 0; index < months; index += 1) {
     const monthsLeft = months - index;
-    const straightLine = round(Math.max(0, currentBookValue - residual) / monthsLeft);
-    const declining = round((currentBookValue * annualRate) / 12);
+    const straightLine = Math.floor(Math.max(0, currentBookValue - residual) / monthsLeft);
+    const declining = Math.floor((currentBookValue * annualRate) / 12);
     const amount =
       index === months - 1
         ? round(Math.max(0, currentBookValue - residual))
