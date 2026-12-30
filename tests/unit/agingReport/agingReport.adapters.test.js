@@ -7,6 +7,7 @@ jest.mock('mongoose', () => ({
   models: { Contact: { find: jest.fn() } },
 }));
 jest.mock('../../../src/modules/agingReport/agingReport.service', () => ({ getSnapshot: jest.fn(), getReport: jest.fn() }));
+jest.mock('../../../src/modules/sale/sale.receivables.snapshot', () => ({ getReceivableSnapshot: jest.fn() }));
 jest.mock('../../../src/modules/sale/sale.model', () => ({
   Sale: { collection: { name: 'sales' }, aggregate: jest.fn(), find: jest.fn() },
 }));
@@ -25,6 +26,7 @@ jest.mock('../../../src/modules/purchaseReturn/purchaseReturn.model', () => ({ P
 const mongoose = require('mongoose');
 const service = require('../../../src/modules/agingReport/agingReport.service');
 const ar = require('../../../src/modules/sale/sale.receivables');
+const { getReceivableSnapshot } = require('../../../src/modules/sale/sale.receivables.snapshot');
 const ap = require('../../../src/modules/purchaseBill/purchaseBill.report');
 const { SaleReturn } = require('../../../src/modules/saleReturn/saleReturn.model');
 const { SalePayment } = require('../../../src/modules/salePayment/salePayment.model');
@@ -53,6 +55,7 @@ beforeEach(() => {
   }));
   snapshot = { ...fixture, ...buildMatrix(fixture.invoices, { precision: 4 }), rawInvoices: fixture.invoices };
   service.getSnapshot.mockResolvedValue(snapshot);
+  getReceivableSnapshot.mockResolvedValue(snapshot);
   SaleReturn.aggregate.mockResolvedValue([]);
   SalePayment.aggregate.mockResolvedValue([]);
   Contact.find.mockReturnValue(query([]));
@@ -76,7 +79,7 @@ test('AR endpoint adapters retain the canonical amount, invoice count, negative 
   expect(invoices.data).toHaveLength(2);
   expect(drawer.totalReceivable).toBe(snapshot.summary.total);
   expect(drawer.invoices.data.some((invoice) => invoice.remainingAmount < 0)).toBe(true);
-  expect(service.getSnapshot).toHaveBeenCalledWith('site', 'receivable', { customer: 'party', limit: 2, partyId: 'party' });
+  expect(getReceivableSnapshot).toHaveBeenCalledWith('site', { customer: 'party', limit: 2, partyId: 'party' });
 });
 test('AP keeps negative invoices and does not subtract return credit twice; advances remain separate', async () => {
   PurchasePaymentRequest.aggregate.mockResolvedValue([{ _id: 'p-1', amount: 10 }]);

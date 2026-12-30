@@ -8,7 +8,7 @@ const ExcelJS = require('exceljs');
 const moment = require('moment');
 const crypto = require('crypto');
 const { receivableSummaryView } = require('../agingReport/agingReport.workbench');
-const agingReportService = require('../agingReport/agingReport.service');
+const { dateBounds, daysPastDue } = require('./sale.receivables.calc');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const {
   Sale
@@ -2207,12 +2207,20 @@ const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
   const match = { site: toObjectId(siteId, 'siteId'), deleted: false };
   const dateRange = buildTransactionDateFilter(startDate, endDate);
   if (dateRange) match.transactionDate = dateRange;
-  // The cards only need invoice balances: no reconciliation, and only the invoices of the period.
-  const snapshot = await agingReportService.getSnapshot(siteId, 'receivable', {
-    precision,
-    invoiceJournalsOnly: true,
-    documentDates: dateRange,
-  });
+  // The cards state today's position, so they read the balance each invoice holds, like the list and its export.
+  // Rebuilding it from journals misses older data: fines posted without a source and imported paid amounts.
+  const today = dateBounds();
+  const open = await Sale.find(
+    { ...match, status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT] }, remainingAmount: { $gt: 0 } },
+    'transactionDate dueDate remainingAmount'
+  )
+    .setOptions({ autopopulate: false })
+    .lean();
+  const invoices = open.map((sale) => ({
+    ...sale,
+    daysPastDue: daysPastDue(sale.dueDate, today.asOf),
+    excludedFromAging: sale.transactionDate > today.end,
+  }));
 
   const [row] = await Sale.aggregate([
     { $match: { ...match, status: { $nin: [SALE_STATUS.VOID, SALE_STATUS.DRAFT] } } },
@@ -2228,7 +2236,7 @@ const getReceivableSummary = async (siteId, { startDate, endDate } = {}) => {
   ]);
 
   return {
-    ...receivableSummaryView(snapshot, dateRange),
+    ...receivableSummaryView({ rawInvoices: invoices, isToday: false, precision }),
     billed: round(row ? row.billed : 0, precision),
     received: round(row ? row.received : 0, precision),
     // decimal places of the amounts above (Settings > General), so the page shows them the same way
