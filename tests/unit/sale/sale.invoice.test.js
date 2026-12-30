@@ -24,7 +24,8 @@ describe('customer-facing invoice PDF', () => {
     expect(html).toContain('FAKTUR PENJUALAN');
     expect(html).toContain('Paladian Park');
     expect(html).toContain('Budi');
-    expect(html).toContain('Belum Lunas');
+    expect(html).toContain('Dibayar Sebagian');
+    expect(render(makeSale({ paidAmount: 0, remainingAmount: 1000 }))).toContain('Belum Lunas');
     expect(html).toContain('Sisa tagihan');
     expect(html).toContain('Rp 600,00');
   });

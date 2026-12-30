@@ -4,7 +4,9 @@ const { safeCsvCell } = require('../../utils/safeCsvCell');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const { PDF_COLOR } = require('../../constant/pdf');
 const { roundMoney, formatMoney, excelSignedMoneyFormat, normalizePrecision } = require('../../utils/money');
-const { getDisplayStatus, getSaleFlags } = require('./sale.status');
+const { getSaleFlags } = require('./sale.status');
+const { statusLabel, documentTotal } = require('./saleDocument.values');
+const { exportPeriod, displayDay } = require('./saleExport.period');
 
 const LABEL = {
   invoices: 'Faktur Penjualan',
@@ -18,10 +20,8 @@ const name = (value) => value?.displayName || value?.companyName || value?.name 
 const isCancelled = (doc) => ['VOID', 'CANCELLED'].includes(doc.status);
 const invoiceStatus = (doc) => {
   if (isCancelled(doc)) return 'DIBATALKAN';
-  const flags = getSaleFlags(doc);
-  if (flags.hasReturn) return 'Diretur';
-  if (flags.isPartiallyPaid) return 'Dibayar Sebagian';
-  return getDisplayStatus(doc).label;
+  if (getSaleFlags(doc).hasReturn) return 'Diretur';
+  return statusLabel('invoice', doc);
 };
 
 const columns = {
@@ -58,21 +58,6 @@ const summaryTitle = {
   payments: 'TOTAL MASUK KAS',
 };
 const totalIndex = { invoices: 8, quotes: 4, orders: 4, payments: 7 };
-const dated = (kind, doc) => day(kind === 'payments' ? doc.paymentDate : doc.transactionDate);
-const displayDay = (value) => (value ? moment(value).locale('id').format('D MMM YYYY') : '');
-const displayPeriod = (dates) => (dates.length ? `${displayDay(dates[0])} - ${displayDay(dates[dates.length - 1])}` : '—');
-const statusText = (status) =>
-  ({
-    DRAFT: 'DRAF',
-    SENT: 'MENUNGGU JAWABAN',
-    ACCEPTED: 'DITERIMA',
-    CONFIRMED: 'DIKONFIRMASI',
-    PENDING_CONFIRMATION: 'MENUNGGU KONFIRMASI',
-    VOID: 'DIBATALKAN',
-    CANCELLED: 'DIBATALKAN',
-  }[status] ||
-  status ||
-  '');
 const rowOf = (kind, doc) => {
   if (kind === 'invoices')
     return [
@@ -84,7 +69,7 @@ const rowOf = (kind, doc) => {
       money(doc.finalAmount) + money(doc.returnedAmount),
       money(doc.paidAmount),
       money(doc.returnedAmount),
-      money(doc.remainingAmount),
+      isCancelled(doc) ? 0 : money(doc.remainingAmount),
       invoiceStatus(doc).toUpperCase(),
     ];
   if (kind === 'quotes')
@@ -93,8 +78,8 @@ const rowOf = (kind, doc) => {
       name(doc.customer),
       day(doc.transactionDate),
       day(doc.validUntil),
-      money(doc.finalAmount),
-      statusText(doc.displayStatus || doc.status),
+      documentTotal(doc),
+      statusLabel('quote', doc).toUpperCase(),
     ];
   if (kind === 'orders')
     return [
@@ -102,8 +87,8 @@ const rowOf = (kind, doc) => {
       name(doc.customer),
       day(doc.transactionDate),
       day(doc.targetDate),
-      money(doc.finalAmount),
-      statusText(doc.displayStatus || doc.status),
+      documentTotal(doc),
+      statusLabel('order', doc).toUpperCase(),
     ];
   const sale = doc.sale || {};
   const method = name(doc.paymentMethod);
@@ -115,7 +100,7 @@ const rowOf = (kind, doc) => {
     day(doc.paymentDate),
     name(sale.customer),
     [method, account].filter(Boolean).join(' · '),
-    [...tags, ...evidence].join(' · ') || '-',
+    [...tags, ...evidence].join(' · '),
     money(doc.amount),
     money(doc.withholdingAmount),
     money(doc.cashAmount ?? doc.amount),
@@ -124,19 +109,16 @@ const rowOf = (kind, doc) => {
 };
 const build = (kind, docs, company, query = {}, exportedAt = new Date(), precision = 2) => {
   const headers = columns[kind];
-  const detail = docs.map((doc) => rowOf(kind, doc));
+  const raw = docs.map((doc) => rowOf(kind, doc));
   const totals = headers.map((_, index) =>
-    detail.reduce(
+    raw.reduce(
       (sum, row, rowIndex) => sum + (!isCancelled(docs[rowIndex]) && typeof row[index] === 'number' ? row[index] : 0),
       0
     )
   );
+  const detail = raw.map((row) => row.map((value) => (typeof value === 'number' ? roundMoney(value, precision) : value)));
   const total = roundMoney(totals[totalIndex[kind]], precision);
-  const dates = docs
-    .map((doc) => dated(kind, doc))
-    .filter(Boolean)
-    .sort();
-  const period = dates.length ? displayPeriod(dates) : [query.startDate, query.endDate].filter(Boolean).join(' - ') || '—';
+  const period = exportPeriod(query);
   const exported = displayDay(exportedAt);
   const heading = `DAFTAR ${LABEL[kind].toUpperCase()}`;
   const rows = [
@@ -175,6 +157,11 @@ const build = (kind, docs, company, query = {}, exportedAt = new Date(), precisi
     precision: normalizePrecision(precision),
   };
 };
+const isDateCell = (report, index, value) =>
+  ['TANGGAL', 'JATUH TEMPO', 'BERLAKU SAMPAI', 'TARGET SELESAI', 'TERAKHIR DIKIRIM'].includes(report.headers[index]) &&
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(value);
+
 const toXlsx = async (report) => {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(report.title, { views: [{ state: 'frozen', ySplit: 12 }] });
@@ -190,7 +177,7 @@ const toXlsx = async (report) => {
       if (typeof value === 'number' && row >= 13 && report.moneyColumns && !report.moneyColumns.includes(index))
         cell.numFmt = '0';
       if (typeof value === 'string' && /^0\d+/.test(value)) cell.numFmt = '@';
-      if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      if (row >= 13 && isDateCell(report, index, value)) {
         cell.value = new Date(`${value}T00:00:00.000Z`);
         cell.numFmt = report.referenceLayout ? 'd mmm yyyy' : 'dd mmm yyyy';
       }
@@ -329,7 +316,7 @@ const toPdf = async (report, company) => {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   const display = (value, index) => {
-    if (typeof value !== 'number') return value;
+    if (typeof value !== 'number') return isDateCell(report, index, value) ? displayDay(value) : value;
     if (report.referenceLayout && !report.moneyColumns.includes(index))
       return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value);
     return formatMoney(value, report.precision);
@@ -360,6 +347,7 @@ const toPdf = async (report, company) => {
     th,td { padding:7px 4px; border-bottom:1px solid #d9e2ef; overflow-wrap:anywhere; }
     th { background:${PDF_COLOR}; color:white; text-align:left; font-size:8px; }
     tr { break-inside:avoid; } td.number { text-align:right; white-space:nowrap; }
+    tfoot { display:table-row-group; }
     tfoot td { font-weight:bold; color:${PDF_COLOR}; border-top:2px solid ${PDF_COLOR}; background:#e7efff; }
     .footer { position:fixed; bottom:0; left:0; right:0; color:#7f99c8; font-size:8px; border-top:1px solid #d9e2ef; padding-top:5px; display:flex; justify-content:space-between; }
     ${referenceCss}

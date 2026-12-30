@@ -40,7 +40,7 @@ router.get(
   auth(),
   menuAccess(MENU.SALES, ACCESS_METHOD.READ),
   validate(saleValidation.getSales),
-  exportList('invoices', saleService.getSales)
+  exportList('invoices', saleService.getSalesForExport, { paginated: false })
 );
 
 router

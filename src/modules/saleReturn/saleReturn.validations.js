@@ -57,6 +57,9 @@ module.exports.getSaleReturns = {
 };
 
 module.exports.getSaleReturn = idParam;
+module.exports.exportSaleReturn = {
+  params: idParam.params.keys({ format: Joi.string().valid('xlsx', 'csv').required() }),
+};
 module.exports.exportSaleReturns = {
   params: Joi.object().keys({ format: Joi.string().valid('pdf', 'xlsx', 'csv').required() }),
   query: module.exports.getSaleReturns.query,

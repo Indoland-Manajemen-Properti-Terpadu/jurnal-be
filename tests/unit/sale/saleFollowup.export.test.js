@@ -1,4 +1,5 @@
 const ExcelJS = require('exceljs');
+const { invoicesView } = require('../../../src/modules/agingReport/agingReport.workbench');
 const { buildReturns, buildReceivables } = require('../../../src/modules/sale/saleFollowup.export');
 const { toCsv, toXlsx, toPdf } = require('../../../src/modules/sale/saleList.export');
 
@@ -33,7 +34,7 @@ test('return total excludes drafts while all matching rows remain in each format
   const report = buildReturns(docs, company, exportedAt, 3);
   expect(report.detail).toHaveLength(2);
   expect(report.total).toBe(123.456);
-  expect(report.rows[7]).toEqual(['2 dokumen', '4 Nov 2026', 'Rp 123,456', '26 Des 2026']);
+  expect(report.rows[7]).toEqual(['2 dokumen', 'Semua tanggal', 'Rp 123,456', '26 Des 2026']);
   expect(toCsv(report).toString()).toContain('"Total terbit dan selesai","","","","","","123.456"');
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(await toXlsx(report));
@@ -112,4 +113,24 @@ test('receivable customer and invoice exports follow the reference columns and t
   await invoiceSheet.xlsx.load(await toXlsx(invoices));
   expect(invoiceSheet.worksheets[0].getCell('J14').value).toBe(125);
   expect((await toPdf(invoices, company)).toString()).toContain('>0</td>');
+});
+
+test('the receivables table and export restore a posted return exactly once', () => {
+  const page = invoicesView({
+    precision: 2,
+    isToday: true,
+    rawInvoices: [
+      {
+        transactionNumber: 'FQ/011232130',
+        originalAmount: 77389,
+        returnedAmount: 9104.59,
+        paidAmount: 0,
+        remainingAmount: 68284.41,
+      },
+    ],
+  });
+  expect(page.data[0]).toMatchObject({ finalAmount: 68284.41, returnedAmount: 9104.59 });
+  const report = buildReceivables('invoices', page, company, '2026-12-30', exportedAt);
+  expect(report.detail[0].slice(6, 9)).toEqual([77389, 0, 68284.41]);
+  expect(report.total).toBe(68284.41);
 });

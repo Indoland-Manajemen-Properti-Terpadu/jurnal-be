@@ -1,8 +1,9 @@
 const moment = require('moment-timezone');
 const { roundMoney, formatMoney, normalizePrecision } = require('../../utils/money');
 
+const { displayDay, exportPeriod } = require('./saleExport.period');
+
 const day = (value) => (value ? moment.tz(value, 'Asia/Jakarta').format('YYYY-MM-DD') : '');
-const displayDay = (value) => (value ? moment(value).locale('id').format('D MMM YYYY') : '');
 const amount = (value) => Number(value) || 0;
 const sum = (rows, index, precision) =>
   roundMoney(
@@ -83,7 +84,7 @@ const buildReport = ({
   };
 };
 
-const buildReturns = (docs, company, exportedAt = new Date(), precision = 2) => {
+const buildReturns = (docs, company, exportedAt = new Date(), precision = 2, query = {}) => {
   const headers = [
     'NO. RETUR',
     'FAKTUR SUMBER',
@@ -106,13 +107,7 @@ const buildReturns = (docs, company, exportedAt = new Date(), precision = 2) => 
   ]);
   const counted = detail.filter((row) => ['TERBIT', 'SELESAI'].includes(row[7]));
   const total = sum(counted, 6, precision);
-  const dates = detail
-    .map((row) => row[3])
-    .filter(Boolean)
-    .sort();
-  const period = dates.length
-    ? `${displayDay(dates[0])}${dates[0] === dates[dates.length - 1] ? '' : ` - ${displayDay(dates[dates.length - 1])}`}`
-    : '—';
+  const period = exportPeriod(query);
   return buildReport({
     title: 'Retur Penjualan',
     headers,
