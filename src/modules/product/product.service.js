@@ -168,8 +168,10 @@ const createProduct = async (rawPayload, session = null) => {
     if (ownSession) activeSession.startTransaction();
     payload.tags = await resolveProductTags(payload.tags, payload.site, activeSession);
     const product = await saveProduct(new Product(payload), activeSession);
+    // Await before the session ends: the document carries the session, so an unawaited populate ran on an ended session.
+    await product.populate('tags');
     if (ownSession) await activeSession.commitTransaction();
-    return product.populate('tags');
+    return product;
   } catch (error) {
     if (ownSession) await activeSession.abortTransaction();
     throw error;
