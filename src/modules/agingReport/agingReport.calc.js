@@ -110,6 +110,12 @@ const reconstructInvoices = ({ kind, documents, payments, returns, journals, pos
       (doc.items || []).forEach((item) => linkBase(idOf(doc), item.journalTransaction));
     }
   });
+  // A fine recognized on payment raises the invoice through its own journal, tagged SALE_PAYMENT. An invoice
+  // without a posted base keeps the document value below, which already holds the fine.
+  if (kind === 'receivable')
+    payments.forEach((payment) => {
+      if (baseByInvoice.has(idOf(payment.sale))) linkBase(idOf(payment.sale), payment.lateFeeRecognitionJournal);
+    });
   const markEvent = (event) => {
     if (!event.journalTransaction) return;
     knownJournalIds.add(idOf(event.journalTransaction));

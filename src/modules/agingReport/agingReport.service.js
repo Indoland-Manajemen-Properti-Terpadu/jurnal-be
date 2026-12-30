@@ -56,7 +56,8 @@ const { selectAccounts, expandAccountIds } = require('./agingReport.accounts');
  * Load a historical AR/AP aging report. Read-only, site-scoped, with one precision lookup per request.
  * @param {string} site
  * @param {'receivable'|'payable'} kind
- * @param {Object} options report date, grouping and search; precision can be passed by another request builder
+ * @param {Object} options report date, grouping and search; precision can be passed by another request builder.
+ *   `documentDates` (receivable only) reads just the invoices dated in that range and what settles them.
  * @returns {Promise<Object>} report with full-site reconciliation independent from row filters
  */
 const getSnapshot = async (site, kind, options = {}) => {
@@ -71,20 +72,33 @@ const getSnapshot = async (site, kind, options = {}) => {
   const filter = { site: siteId };
   const isAr = kind === 'receivable';
   const projections = options.projections || {};
+  const documentDates = isAr ? options.documentDates : undefined;
   let stageStartedAt = Date.now();
+  const documentsPromise = read(
+    isAr ? Sale : PurchaseBill,
+    {
+      ...filter,
+      status: { $ne: 'DRAFT' },
+      ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
+      ...(documentDates ? { transactionDate: documentDates } : {}),
+    },
+    projections.documents
+  );
+  const settling = async (model, where, fields, projection) => {
+    if (!documentDates) return read(model, where, projection);
+    const ids = (await documentsPromise).map((doc) => doc._id);
+    return read(model, { ...where, $or: fields.map((field) => ({ [field]: { $in: ids } })) }, projection);
+  };
   const [documents, payments, returns, expenses, expensePayments, accountsRaw, categories, contacts, mappings, precision] =
     await Promise.all([
-      read(
-        isAr ? Sale : PurchaseBill,
-        {
-          ...filter,
-          status: { $ne: 'DRAFT' },
-          ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
-        },
-        projections.documents
+      documentsPromise,
+      settling(isAr ? SalePayment : PurchasePayment, filter, ['sale'], projections.payments),
+      settling(
+        isAr ? SaleReturn : PurchaseReturn,
+        { ...filter, status: { $ne: 'DRAFT' } },
+        ['sale', 'applications.sale'],
+        projections.returns
       ),
-      read(isAr ? SalePayment : PurchasePayment, filter, projections.payments),
-      read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }, projections.returns),
       isAr ? [] : read(Expense, { ...filter, payLater: true, journalTransaction: { $ne: null } }),
       isAr ? [] : read(ExpensePayment, filter),
       read(Account, filter, {
@@ -136,7 +150,17 @@ const getSnapshot = async (site, kind, options = {}) => {
   ];
   const categoryById = new Map(categories.map((category) => [idOf(category), category]));
   const accounts = accountsRaw.map((account) => ({ ...account, category: categoryById.get(idOf(account.category)) }));
-  const { selected, informational, rejectedAccounts } = selectAccounts(kind, accounts, mappings, allDocuments, contacts);
+  // Control accounts come from every invoice of the site, also the ones outside `documentDates`.
+  const otherAccounts = documentDates
+    ? await Sale.collection.distinct('items.accountReceivable', { ...filter, status: { $ne: 'DRAFT' } })
+    : [];
+  const { selected, informational, rejectedAccounts } = selectAccounts(
+    kind,
+    accounts,
+    mappings,
+    [...allDocuments, { items: otherAccounts.map((accountReceivable) => ({ accountReceivable })) }],
+    contacts
+  );
   const ledgerIds = new Set([...selected, ...(!isAr ? informational.flatMap(({ ids }) => [...ids]) : [])]);
   stageStartedAt = Date.now();
   const superseded = await loadSupersededOpeningBalance(JournalTransaction, siteId);
@@ -163,7 +187,7 @@ const getSnapshot = async (site, kind, options = {}) => {
         ...(doc.items || []).map((item) => item.journalTransaction),
         ...(doc.creditApplications || []).map((app) => app.journalTransaction),
       ]),
-      ...allPayments.map((payment) => payment.journalTransaction),
+      ...allPayments.flatMap((payment) => [payment.journalTransaction, payment.lateFeeRecognitionJournal]),
       ...returns.flatMap((ret) => [
         ret.journalTransaction,
         ret.refundJournal,
