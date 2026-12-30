@@ -1,4 +1,9 @@
-const { monthlySchedule, calendarSchedule, disposalFigures } = require('../../../src/modules/asset/asset.calculator');
+const {
+  monthlySchedule,
+  remainingMonthlySchedule,
+  calendarSchedule,
+  disposalFigures,
+} = require('../../../src/modules/asset/asset.calculator');
 
 describe('asset depreciation calculator', () => {
   test('straight line spreads cost minus residual evenly over the life', () => {
@@ -13,6 +18,22 @@ describe('asset depreciation calculator', () => {
     const schedule = monthlySchedule('straight_line', 100, 0, 1);
 
     expect(schedule.reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(100, 2);
+  });
+
+  test('months are whole rupiah and the last one takes the difference (PRO-191)', () => {
+    // machine of 540,000,000 with 340,000,000 already depreciated and 34 months left
+    const machine = remainingMonthlySchedule('straight_line', 200000000, 0, 34, 8);
+    expect(machine.slice(0, 33).every((amount) => amount === 5882352)).toBe(true);
+    expect(machine[33]).toBe(5882384);
+
+    [
+      monthlySchedule('straight_line', 13000000, 0, 5),
+      monthlySchedule('double_declining', 12500000, 1000000, 5),
+      remainingMonthlySchedule('double_declining', 200000000, 1000000, 34, 8),
+    ].forEach((schedule) => expect(schedule.every(Number.isInteger)).toBe(true));
+    expect(remainingMonthlySchedule('double_declining', 200000000, 1000000, 34, 8).reduce((a, b) => a + b, 0)).toBe(
+      199000000
+    );
   });
 
   test('double declining ends at the residual value', () => {
