@@ -205,7 +205,10 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
     const values = row.values || {};
     const errors = (row.errors || []).map((error) => ({ field: error.field, message: error.message }));
     const warnings = [];
-    const addError = (field, message) => errors.push({ field, message });
+    // the first reason per column is enough; every unknown tag is still listed
+    const addError = (field, message) => {
+      if (field === 'tags' || !errors.some((error) => error.field === field)) errors.push({ field, message });
+    };
     const addWarning = (field, message) => warnings.push({ field, message });
     const name = cleanText(values.name);
     const categoryName = cleanText(values.categoryName);
@@ -248,6 +251,19 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
     }
     const creditAccount = resolveAccount(values.creditAccount, accountsByValue);
 
+    // a column that does not apply says so, instead of what is wrong with its value
+    if (activate && method === 'none') {
+      [
+        ['usefulLifeYears', 'Masa manfaat'],
+        ['deprExpenseAccount', 'Beban penyusutan'],
+        ['residualValue', 'Nilai sisa'],
+        ['depreciationStart', 'Tanggal mulai penyusutan'],
+      ].forEach(([field, label]) => {
+        if (hasValue(values[field])) addError(field, `${label} tidak berlaku untuk aset yang tidak disusutkan.`);
+      });
+    }
+    if (recordType === 'opening' && method === 'none' && hasValue(values.accumulatedDepreciation))
+      addError('accumulatedDepreciation', 'Akumulasi penyusutan harus kosong untuk aset yang tidak disusutkan.');
     if (!name) addError('name', 'Nama aset wajib diisi.');
     else if (name.length > 255) addError('name', 'Nama aset maksimal 255 karakter.');
     if (!recordType) addError('recordType', 'Pilih Saldo awal atau Perolehan baru.');
@@ -281,8 +297,6 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
     if (cost > 0 && residualValue >= cost) addError('residualValue', 'Nilai sisa harus lebih kecil dari nilai perolehan.');
     if (hasValue(values.usefulLifeYears) && (!Number.isInteger(usefulLife) || usefulLife < 1 || usefulLife > 40))
       addError('usefulLifeYears', 'Masa manfaat harus bilangan bulat 1 sampai 40 tahun.');
-    if (activate && method === 'none' && hasValue(values.usefulLifeYears))
-      addError('usefulLifeYears', 'Masa manfaat tidak berlaku untuk aset yang tidak disusutkan.');
 
     if (hasValue(values.depreciationStart) && !depreciationStartDate)
       addError('depreciationStart', 'Gunakan format MM/YYYY untuk mulai disusutkan.');
@@ -295,6 +309,7 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
     if (recordType === 'opening') {
       const depreciationStarted =
         activate &&
+        method &&
         method !== 'none' &&
         depreciationStartDate &&
         recordedDate &&
@@ -311,7 +326,7 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
       }
       if (hasValue(values.recordedDate) && !recordedDate)
         addError('recordedDate', 'Tanggal Dicatat tidak valid. Gunakan format DD/MM/YYYY.');
-      if (recordedDate && acquisitionDate && recordedDate < acquisitionDate)
+      if (recordedDate && acquisitionDate && recordedDate < acquisitionDate && dateOnly(acquisitionDate) <= today)
         addError('recordedDate', 'Tanggal dicatat tidak boleh sebelum tanggal perolehan.');
       if (recordedDate && dateOnly(recordedDate) > today)
         addError('recordedDate', 'Tanggal dicatat tidak boleh di masa depan.');
@@ -334,28 +349,26 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
       if (recordType === 'opening' && !context.openingEquityAccount)
         addError('recordType', 'Akun Ekuitas Saldo Awal 3-10000 belum tersedia.');
       if (method && method !== 'none') {
-        if (!deprExpenseAccount)
+        // without a category there are no defaults; the category error already says what to fix
+        if (!deprExpenseAccount && (category || hasValue(values.deprExpenseAccount)))
           addError(
             'deprExpenseAccount',
             hasValue(values.deprExpenseAccount)
               ? 'Akun Beban Penyusutan tidak ditemukan atau merupakan akun induk. Pilih akun dari lembar Referensi Akun Beban.'
               : 'Beban penyusutan wajib diisi untuk kategori ini.'
           );
-        // a filled-in value was already checked above
-        if (!hasValue(values.usefulLifeYears) && (!Number.isInteger(usefulLife) || usefulLife < 1 || usefulLife > 40))
+        if (category && (!Number.isInteger(usefulLife) || usefulLife < 1 || usefulLife > 40))
           addError('usefulLifeYears', 'Masa manfaat harus bilangan bulat 1 sampai 40 tahun.');
-      } else if (method === 'none') {
-        if (hasValue(values.deprExpenseAccount))
-          addError('deprExpenseAccount', 'Beban penyusutan tidak berlaku untuk aset yang tidak disusutkan.');
-        if (hasValue(values.residualValue))
-          addError('residualValue', 'Nilai sisa tidak berlaku untuk aset yang tidak disusutkan.');
-        if (hasValue(values.depreciationStart))
-          addError('depreciationStart', 'Tanggal mulai penyusutan tidak berlaku untuk aset yang tidak disusutkan.');
       }
       const accountRules = [
         [assetAccount, ['AT'], 'assetAccount', 'Gunakan akun berkategori Aktiva Tetap.'],
         [accumDeprAccount, ['DA'], 'accumDeprAccount', 'Gunakan akun berkategori Akumulasi Penyusutan.'],
-        [deprExpenseAccount, ['BOP'], 'deprExpenseAccount', 'Gunakan akun Beban Penyusutan yang dapat diposting.'],
+        [
+          deprExpenseAccount,
+          ['BOP'],
+          'deprExpenseAccount',
+          'Gunakan akun Beban Penyusutan atau Amortisasi berkode 6-500xx.',
+        ],
         [creditAccount, ['KB', 'AP'], 'creditAccount', 'Gunakan akun Kas & Bank atau Hutang.'],
       ];
       accountRules.forEach(([account, allowed, field, message]) => {
@@ -369,7 +382,10 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
         method === 'none' ? null : deprExpenseAccount,
         recordType === 'opening' ? context.openingEquityAccount : creditAccount,
       ].filter(Boolean);
-      if (new Set(selectedAccounts.map(accountId)).size !== selectedAccounts.length)
+      if (
+        new Set(selectedAccounts.map(accountId)).size !== selectedAccounts.length &&
+        !errors.some((error) => ['creditAccount', 'deprExpenseAccount'].includes(error.field))
+      )
         addError('assetAccount', 'Akun aset, lawan transaksi, akumulasi, dan beban harus berbeda.');
       [
         [assetAccount, 'assetAccount'],
@@ -383,7 +399,7 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
             )} sudah memiliki saldo di menu Saldo Awal. Periksa agar nilai aset atau akumulasinya tidak tercatat dua kali.`
           );
       });
-    } else {
+    } else if (activate === false) {
       [
         'creditAccount',
         'deprExpenseAccount',
@@ -400,10 +416,6 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
 
     if (cost > 0 && accumulated !== null && accumulated > cost - residualValue)
       addError('accumulatedDepreciation', 'Akumulasi penyusutan tidak boleh melebihi nilai perolehan dikurangi nilai sisa.');
-    if (recordType === 'opening' && accumulated > 0 && method === 'none')
-      addError('accumulatedDepreciation', 'Akumulasi penyusutan tidak berlaku jika aset tidak disusutkan.');
-    if (recordType === 'opening' && method === 'none' && hasValue(values.accumulatedDepreciation))
-      addError('accumulatedDepreciation', 'Akumulasi penyusutan harus kosong untuk aset yang tidak disusutkan.');
     const elapsedDepreciationMonths =
       recordedDate && depreciationStartDate ? Math.max(0, monthIndex(recordedDate) - monthIndex(depreciationStartDate)) : 0;
     const remainingDepreciationMonths = usefulLife ? Math.max(0, usefulLife * 12 - elapsedDepreciationMonths) : null;
@@ -420,8 +432,11 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
       if (remainingMonths <= 0 && accumulated < cost - residualValue)
         addError('accumulatedDepreciation', 'Masa manfaat aset sudah habis, tetapi akumulasi penyusutannya belum penuh.');
     }
+    // Only an asset with depreciation so far continues over its remaining life. With 0 it was never depreciated: it keeps
+    // the full schedule from its start month, so the missed months are booked at once as catch-up.
+    const continuesDepreciation = recordType === 'opening' && activate && method !== 'none' && accumulated > 0;
     let depreciationRemainderStartDate = null;
-    if (recordType === 'opening' && activate && method !== 'none' && depreciationStartDate && recordedDate) {
+    if (continuesDepreciation && depreciationStartDate && recordedDate) {
       depreciationRemainderStartDate =
         monthIndex(depreciationStartDate) > monthIndex(recordedDate) ? depreciationStartDate : recordedDate;
     }
@@ -473,9 +488,7 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
       accumulatedDepreciation: recordType === 'opening' ? accumulated : 0,
       openingAccumulatedDepreciation: recordType === 'opening' ? accumulated || 0 : 0,
       depreciationRemainderMonths:
-        recordType === 'opening' && activate && method !== 'none' && recordedDate && depreciationStartDate && usefulLife
-          ? remainingDepreciationMonths
-          : null,
+        continuesDepreciation && recordedDate && depreciationStartDate && usefulLife ? remainingDepreciationMonths : null,
       depreciationRemainderStartDate,
       recordedDate,
     };
@@ -499,8 +512,8 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
     if (catchUp.amount > 0 && inActivePeriod(parseDate(today), context.periods))
       addError('depreciationStart', 'Periode berjalan dikunci atau ditutup; penyusutan catch-up tidak dapat dijurnal.');
     if (
+      errors.length === 0 &&
       activate &&
-      method &&
       method !== 'none' &&
       monthlySchedule(method, cost || 0, residualValue || 0, usefulLife || 0).length === 0
     )
