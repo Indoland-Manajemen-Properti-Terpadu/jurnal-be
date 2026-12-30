@@ -112,11 +112,17 @@ const runInTransaction = async (fn) => {
   }
 };
 
-/** Filters every sale document list shares: customer, number search and transaction date range. */
-const baseListFilter = (site, query) => {
+/** Filters every sale document list shares: customer, number or customer-name search, transaction date range. */
+const baseListFilter = async (site, query) => {
   const base = { site };
   if (query.customer) base.customer = query.customer;
-  if (query.search) Object.assign(base, common.numberSearch(query.search));
+  if (query.search) {
+    const text = common.numberSearch(query.search, 'x').x;
+    const customers = await Contact.find({ site, $or: [{ displayName: text }, { companyName: text }] })
+      .setOptions({ autopopulate: false })
+      .select('_id');
+    base.$or = [{ transactionNumber: text }, { customer: { $in: customers.map((c) => c._id) } }];
+  }
   if (!query.search && (query.startDate || query.endDate)) {
     base.transactionDate = {};
     if (query.startDate) base.transactionDate.$gte = new Date(query.startDate);

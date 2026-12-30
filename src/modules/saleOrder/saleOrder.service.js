@@ -215,7 +215,7 @@ const createSaleOrderFromQuote = async (quoteId, data, site, userId) => {
 
 /** List with filters and pagination. `summary` covers every order matching the filters except tab and status. */
 const getSaleOrders = async (site, query = {}) => {
-  const base = baseListFilter(site, query);
+  const base = await baseListFilter(site, query);
   const narrowing = [];
   if (query.tab) narrowing.push(tabFilter(query.tab));
   if (query.status) narrowing.push({ status: { $in: [].concat(query.status) } });
