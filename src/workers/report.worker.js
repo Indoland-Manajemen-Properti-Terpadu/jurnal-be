@@ -6,12 +6,13 @@
  */
 const mongoose = require('mongoose');
 const config = require('../config/config');
-const { buildSnapshot } = require('../modules/agingReport/agingReport.service');
+const { buildReport, buildSnapshot } = require('../modules/agingReport/agingReport.service');
 const { buildGeneralLedger } = require('../modules/generalLedger/generalLedger.service');
 const { pack, unpack, serializeError } = require('./transfer');
 
 const TASKS = {
   agingSnapshot: ({ site, kind, options }) => buildSnapshot(site, kind, options),
+  agingReport: ({ site, kind, options }) => buildReport(site, kind, options),
   generalLedger: ({ filter }) => buildGeneralLedger(filter),
 };
 
