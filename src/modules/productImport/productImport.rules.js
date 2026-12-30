@@ -30,7 +30,7 @@ const setPath = (target, path, value) => {
   parent[keys[keys.length - 1]] = value;
 };
 
-const checkProduct = (payload, raw, fail) => {
+const checkProduct = (payload, raw, fail, hasError) => {
   const sold = payload.sellingInfo.isSold;
   const purchased = payload.buyingInfo.isPurchased;
   const tracked = payload.inventoryInfo.isTracked ?? payload.productType === 'goods';
@@ -42,7 +42,10 @@ const checkProduct = (payload, raw, fail) => {
   };
   if (sold) {
     if (raw.salesUnit === undefined) payload.sellingInfo.unit = payload.sellingInfo.unit || payload.unit;
-    requireField('salesPrice', payload.sellingInfo.unitPrice > 0, 'Dijual');
+    // A filled price cell already rejected for its format keeps only that message, not "wajib diisi".
+    if (!cellText(raw.salesPrice)) requireField('salesPrice', false, 'Dijual');
+    else if (!hasError('salesPrice') && !(payload.sellingInfo.unitPrice > 0))
+      fail('salesPrice', 'Harga Jual harus lebih dari 0 bila Dijual = Ya.');
     requireField('salesUnit', payload.sellingInfo.unit, 'Dijual');
     requireField('salesAccount', payload.sellingInfo.salesAccount, 'Dijual');
     requireField('accountReceivable', payload.sellingInfo.accountReceivable, 'Dijual');
@@ -254,7 +257,7 @@ const inspectRows = (kind, definition, rows, context, precision) => {
       }
     });
     if (kind === 'PRODUCT') {
-      checkProduct(payload, row.values, fail);
+      checkProduct(payload, row.values, fail, (field) => errors.some((error) => error.field === field));
       values.isTracked = payload.inventoryInfo.isTracked ? 'Ya' : 'Tidak';
     }
     if (kind === 'WAREHOUSE') {

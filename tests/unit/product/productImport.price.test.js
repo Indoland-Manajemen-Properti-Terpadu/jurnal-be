@@ -68,3 +68,21 @@ test.each(['salesPrice', 'purchasePrice'])('%s retains ungrouped integers and un
     expect(result.payload[field === 'salesPrice' ? 'sellingInfo' : 'buyingInfo'].unitPrice).toBe(Number(price));
   });
 });
+
+test('salesPrice rejected for its format does not also report it as empty', () => {
+  ['10.000', '10.000,50', 'Rp 10000', '-5'].forEach((price) => {
+    const [result] = inspect([{ rowNumber: 6, values: valuesWithPrice('salesPrice', price), errors: [] }]);
+    const messages = result.errors.filter((error) => error.field === 'salesPrice').map((error) => error.message);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).not.toContain('Wajib diisi');
+  });
+});
+
+test('salesPrice explains empty and zero values separately when Dijual = Ya', () => {
+  const messages = (price) =>
+    inspect([{ rowNumber: 6, values: valuesWithPrice('salesPrice', price), errors: [] }])[0]
+      .errors.filter((error) => error.field === 'salesPrice')
+      .map((error) => error.message);
+  expect(messages('')).toEqual(['Wajib diisi bila Dijual = Ya.']);
+  expect(messages('0')).toEqual(['Harga Jual harus lebih dari 0 bila Dijual = Ya.']);
+});
