@@ -10,6 +10,7 @@ const { Sale } = require('../../src/modules/sale/sale.model');
 const { SalePayment } = require('../../src/modules/salePayment/salePayment.model');
 const { PendingChange } = require('../../src/modules/pendingChange/pendingChange.model');
 const { JournalTransaction } = require('../../src/modules/journal/journal.model');
+const { CategoryAccount } = require('../../src/modules/categoryAccount/categoryAccount.model');
 const { AccountingPeriod } = require('../../src/modules/accountingPeriod/accountingPeriod.model');
 const payments = require('../../src/modules/salePayment/salePayment.service');
 const pending = require('../../src/modules/pendingChange/pendingChange.service');
@@ -116,6 +117,37 @@ replicaSuite('monthly fine payment transactions', () => {
     expect(sale.remainingAmount).toBe(0);
     expect(sale.status).toBe('PAID');
     expect(await JournalTransaction.countDocuments({ site: site._id })).toBe(5);
+  });
+
+  test('keeps the receivables summary equal to the invoice balance after a fine is recognized on payment', async () => {
+    // only accounts of the AR category are read from the ledger, as on a real site
+    const category = await CategoryAccount.create({ name: 'Piutang', categoryID: 'AR', isDebit: true });
+    await Account.updateMany({ site: site._id, name: { $in: ['AR', 'Fine AR'] } }, { category: category._id });
+    const revenue = await Account.findOne({ site: site._id, name: 'Fine Revenue' });
+    const issued = await invoice();
+    await journals.createJournalTransaction(
+      {
+        site: site._id,
+        transactionDate: new Date('2026-12-01'),
+        sourceType: 'SALE',
+        sourceId: issued._id,
+        transactionDetail: [
+          { account: receivable._id, debit: 1000000, credit: 0 },
+          { account: revenue._id, debit: 0, credit: 1000000 },
+        ],
+      },
+      null,
+      API_ACTOR
+    );
+    await submit(payload('first', 50000, 50000));
+    const sale = await Sale.findOne({ site: site._id });
+    expect(sale.remainingAmount).toBe(1000000);
+    const all = await sales.getReceivableSummary(site._id);
+    expect(all.total).toEqual({ amount: 1000000, count: 1 });
+    const december = await sales.getReceivableSummary(site._id, { startDate: '2026-12-01', endDate: '2026-12-31' });
+    expect(december.total).toEqual({ amount: 1000000, count: 1 });
+    const november = await sales.getReceivableSummary(site._id, { startDate: '2026-11-01', endDate: '2026-11-30' });
+    expect(november.total).toEqual({ amount: 0, count: 0 });
   });
 
   test('consumes legacy fine AR before recognizing new revenue', async () => {

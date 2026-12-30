@@ -132,7 +132,7 @@ const createSaleQuote = async (data, site, userId) => {
  * so the KPI cards do not change when the user switches tab.
  */
 const getSaleQuotes = async (site, query = {}) => {
-  const base = baseListFilter(site, query);
+  const base = await baseListFilter(site, query);
 
   const narrowing = [];
   if (query.tab) narrowing.push(tabFilter(query.tab));
