@@ -5,6 +5,7 @@ const {
   findCategoryViolations,
   normalizeIdentityNumber,
   getIdentityError,
+  getNpwpError,
   normalizeBankAccounts,
   resolvePaymentTermDays,
   findDuplicateDisplayNames,
@@ -126,5 +127,32 @@ describe('display name uniqueness', () => {
     expect(displayNameMatcher('PT Maju (Jaya)').test('  pt maju (jaya) ')).toBe(true);
     expect(displayNameMatcher('PT Maju (Jaya)').test('PT Maju (Jaya) 2')).toBe(false);
     expect(displayNameMatcher('A.B').test('AxB')).toBe(false);
+  });
+});
+
+describe('getNpwpError (PRO-72)', () => {
+  test('accepts empty, 15 and 16 digits; rejects other lengths and formatting', () => {
+    expect(getNpwpError('')).toBeNull();
+    expect(getNpwpError(null)).toBeNull();
+    expect(getNpwpError('012345678901234')).toBeNull();
+    expect(getNpwpError('0123456789012345')).toBeNull();
+    expect(getNpwpError('1234567890')).toBe('NPWP harus 15 atau 16 digit angka.');
+    expect(getNpwpError('01.234.567.8-901.000')).toBe('NPWP harus 15 atau 16 digit angka.');
+  });
+
+  test('form create/update enforce it, API token (ProApps) and sync keep the loose rule', () => {
+    const body = { displayName: 'A', contactType: ['Pelanggan'], emails: ['a@b.co'], npwp: '1234567890' };
+    expect(contactValidation.createContact.body.validate(body).error.message).toBe('NPWP harus 15 atau 16 digit angka.');
+    expect(contactValidation.updateContact.body.validate({ npwp: '123' }).error).toBeDefined();
+    expect(contactValidation.createContact.body.validate(body, { context: { isApiToken: true } }).error).toBeUndefined();
+    expect(contactValidation.syncContact.body.validate({ ...body, external_id: 'x' }).error).toBeUndefined();
+  });
+
+  test('schema messages use Indonesian labels instead of API paths', () => {
+    const { error } = contactValidation.createContact.body.validate(
+      { displayName: 'A', contactType: ['Pelanggan'], emails: ['a@b.co'], mappingAccount: { defaultPaymentTerm: 'x' } },
+      { errors: { label: 'key' } }
+    );
+    expect(error.message).toBe('Termin harus berupa angka.');
   });
 });

@@ -292,7 +292,7 @@ test('contact references, multiple types/groups, address inference and zero-pref
     mappingAccount: { defaultPaymentTerm: 0, arAccount: id(9) },
   });
   const csvSource =
-    'Nama Tampilan;Tipe Kontak;Email Utama;No. Handphone;NPWP;Kode Pos;Nomor Rekening;Nama Bank;Atas Nama\nCSV;Pelanggan;csv@example.com;00123;00123;00123;00123;BCA;CSV';
+    'Nama Tampilan;Tipe Kontak;Email Utama;No. Handphone;NPWP;Kode Pos;Nomor Rekening;Nama Bank;Atas Nama\nCSV;Pelanggan;csv@example.com;00123;012345678901234;00123;00123;BCA;CSV';
   const csvResult = inspectRows(
     'CONTACT',
     definition,
@@ -339,4 +339,32 @@ test('contact name/email pairing, regions, accounts and incomplete bank details 
       (error) => error.field === 'arAccount'
     )
   ).toBe(true);
+});
+
+test('PRO-72 retest: NPWP follows the form rule and errors name template columns, not API keys', () => {
+  const definition = DEFINITIONS.CONTACT;
+  const valid = validValues('CONTACT', 'Nama');
+  const errorsOf = (values) => inspectRows('CONTACT', definition, [row({ ...valid, ...values })], context, 2)[0].errors;
+  ['1234567890', '12345678901234567'].forEach((npwp) =>
+    expect(errorsOf({ npwp })).toEqual([{ field: 'npwp', message: 'NPWP harus 15 atau 16 digit angka.' }])
+  );
+  expect(errorsOf({ npwp: '01.234.567.8-901.000' })).toEqual([]);
+  expect(errorsOf({ npwp: '0123456789012345' })).toEqual([]);
+
+  const term = errorsOf({ termDays: 'abc' });
+  expect([...new Set(term.map((error) => error.field))]).toEqual(['termDays']);
+  term.forEach((error) => expect(error.message).not.toMatch(/mappingAccount|defaultPaymentTerm|harus berupa angka/));
+
+  const bank = errorsOf({ bankName: 'BCA', bankNumber: '', bankHolder: 'Nama' });
+  expect(bank).toEqual([{ field: 'bankNumber', message: 'Nomor rekening wajib diisi.' }]);
+  errorsOf({ bankName: 'BCA' }).forEach((error) => expect(error.message).not.toMatch(/bankAccounts|Rekening \d+:/));
+});
+
+test('PRO-72 retest: template hints describe unlimited digit columns in plain words', async () => {
+  const workbook = createTemplateWorkbook(DEFINITIONS.CONTACT, context, 2);
+  const guide = workbook.getWorksheet('Petunjuk Pengisian');
+  const texts = [];
+  guide.eachRow((r) => texts.push(String(r.getCell(2).value || '')));
+  expect(texts.join('\n')).not.toMatch(/tanpa batas digit/);
+  expect(texts.some((t) => t.startsWith('Opsional. 15 atau 16 digit angka'))).toBe(true);
 });
