@@ -179,3 +179,35 @@ describe('PRO-191 preview retest', () => {
     expect(result[1].preview.errors).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'creditAccount' })]));
   });
 });
+
+describe('PRO-191 legacy string acquisition date', () => {
+  it('still inspects rows when a stored asset keeps its date as text (lean read on commit)', () => {
+    const ctx = context();
+    ctx.assets = [
+      {
+        name: 'Aset Lama',
+        categoryName: 'Mesin & genset',
+        acquisitionDate: '2026-11-05',
+        acquisitionCost: 12000000,
+        location: 'Ruang Mesin',
+      },
+    ];
+    const rows = [
+      {
+        rowNumber: 6,
+        values: {
+          name: 'Aset Lama',
+          recordType: 'Perolehan baru',
+          categoryName: 'Mesin & genset',
+          acquisitionDate: '05/11/2026',
+          acquisitionCost: 12000000,
+          location: 'Ruang Mesin',
+          activate: 'Tidak',
+        },
+        errors: [],
+      },
+    ];
+    const [result] = inspectRows(rows, ctx, 2, '2026-12-29');
+    expect(result.preview.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'name' })]));
+  });
+});
