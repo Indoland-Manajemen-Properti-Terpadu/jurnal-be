@@ -50,6 +50,25 @@ const envVarsSchema = Joi.object()
     INCOME_TAX_ACCOUNT_NUMBERS: Joi.string()
       .allow('')
       .description('comma separated account numbers of the income tax expense section of the profit & loss'),
+    REPORT_WORKER_THREADS: Joi.number()
+      .integer()
+      .min(0)
+      .default(1)
+      .description('worker threads for heavy reports (aging/receivables, general ledger); 0 = run them inline'),
+    REPORT_WORKER_CONCURRENCY: Joi.number().integer().min(1).default(4).description('report tasks at once per thread'),
+    REPORT_WORKER_MAX_QUEUE: Joi.number()
+      .integer()
+      .min(1)
+      .default(50)
+      .description('report tasks waiting for a thread before new ones get 503'),
+    REPORT_WORKER_TIMEOUT_MS: Joi.number().integer().min(1000).default(120000).description('report task time limit'),
+    REPORT_WORKER_IDLE_MS: Joi.number()
+      .integer()
+      .min(1000)
+      .default(600000)
+      .description('idle time before a report thread is stopped to free memory'),
+    REPORT_WORKER_MAX_OLD_GEN_MB: Joi.number().integer().min(64).empty('').description('heap limit of a report thread (MB)'),
+    REPORT_WORKER_DB_POOL_SIZE: Joi.number().integer().min(1).default(5).description('MongoDB pool size per thread'),
   })
   .unknown();
 
@@ -122,4 +141,14 @@ module.exports = {
     .split(',')
     .map((number) => number.trim())
     .filter(Boolean),
+  // heavy read-only reports run in worker threads so they do not block other requests (src/workers/report.pool.js)
+  reportWorker: {
+    threads: envVars.NODE_ENV === 'test' ? 0 : envVars.REPORT_WORKER_THREADS,
+    concurrency: envVars.REPORT_WORKER_CONCURRENCY,
+    maxQueue: envVars.REPORT_WORKER_MAX_QUEUE,
+    timeoutMs: envVars.REPORT_WORKER_TIMEOUT_MS,
+    idleTimeoutMs: envVars.REPORT_WORKER_IDLE_MS,
+    maxOldGenerationSizeMb: envVars.REPORT_WORKER_MAX_OLD_GEN_MB,
+    dbPoolSize: envVars.REPORT_WORKER_DB_POOL_SIZE,
+  },
 };

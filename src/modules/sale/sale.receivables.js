@@ -8,7 +8,7 @@ const { SaleOrder } = require('../saleOrder/saleOrder.model');
 const { ORDER_STATUS } = require('../saleOrder/saleOrder.constant');
 const { buildInvoiceList } = require('../saleOrder/saleOrder.logic');
 const { Contact } = require('../contact/contact.model');
-const agingReportService = require('../agingReport/agingReport.service');
+const { getReceivableSnapshot } = require('./sale.receivables.snapshot');
 const {
   agingOf,
   invoiceView,
@@ -36,16 +36,13 @@ const customerCredits = async (site) => {
 
 /** Meja kerja uses the same dated invoices, including negatives, as the aging report. */
 const getCustomers = async (site, options = {}) => {
-  const [snapshot, credits] = await Promise.all([
-    agingReportService.getSnapshot(site, 'receivable', options),
-    customerCredits(site),
-  ]);
+  const [snapshot, credits] = await Promise.all([getReceivableSnapshot(site, options), customerCredits(site)]);
   return customersView(snapshot, options, credits);
 };
 
 /** Preserve invoice action metadata while sourcing monetary values from the shared snapshot. */
 const getInvoices = async (site, options = {}) => {
-  const snapshot = await agingReportService.getSnapshot(site, 'receivable', { ...options, partyId: options.customer });
+  const snapshot = await getReceivableSnapshot(site, { ...options, partyId: options.customer });
   const result = invoicesView(snapshot, options);
   // Contact email availability controls the existing send-invoice action.
   const customers = await Contact.find({ site, _id: { $in: result.data.map((row) => row.customer.id) } })
@@ -62,10 +59,7 @@ const getInvoices = async (site, options = {}) => {
 
 /** Cards, aging buckets, and reconciliation share one snapshot and one precision lookup. */
 const getOverview = async (site, options = {}) => {
-  const [snapshot, credits] = await Promise.all([
-    agingReportService.getSnapshot(site, 'receivable', options),
-    customerCredits(site),
-  ]);
+  const [snapshot, credits] = await Promise.all([getReceivableSnapshot(site, options), customerCredits(site)]);
   return overviewView(snapshot, credits);
 };
 
@@ -86,7 +80,7 @@ const getCustomerDetail = async (site, customerId) => {
     status: { $in: [ORDER_STATUS.CONFIRMED, ORDER_STATUS.PARTIALLY_INVOICED] },
   };
   const [snapshot, creditRows, orders, orderCount] = await Promise.all([
-    agingReportService.getSnapshot(site, 'receivable', { partyId: String(customerId) }),
+    getReceivableSnapshot(site, { partyId: String(customerId) }),
     SaleReturn.aggregate([
       { $match: { ...siteMatch(site), customer: id, status: RETURN_STATUS.POSTED, creditRemaining: { $gt: 0 } } },
       { $group: { _id: null, amount: { $sum: '$creditRemaining' }, count: { $sum: 1 } } },
@@ -168,7 +162,7 @@ const getCustomerDetail = async (site, customerId) => {
       address: customer.address || '',
     },
     totalReceivable: round(invoices.reduce((sum, invoice) => sum + invoice.remainingAmount, 0)),
-    agingTotal: snapshot.summary.total,
+    agingTotal: round(snapshot.rawInvoices.reduce((sum, invoice) => sum + invoice.remainingAmount, 0)),
     futureInvoices: {
       count: invoices.filter((invoice) => invoice.excludedFromAging).length,
       amount: round(

@@ -10,10 +10,12 @@ const { Sale } = require('../../src/modules/sale/sale.model');
 const { SalePayment } = require('../../src/modules/salePayment/salePayment.model');
 const { PendingChange } = require('../../src/modules/pendingChange/pendingChange.model');
 const { JournalTransaction } = require('../../src/modules/journal/journal.model');
+const { CategoryAccount } = require('../../src/modules/categoryAccount/categoryAccount.model');
 const { AccountingPeriod } = require('../../src/modules/accountingPeriod/accountingPeriod.model');
 const payments = require('../../src/modules/salePayment/salePayment.service');
 const pending = require('../../src/modules/pendingChange/pendingChange.service');
 const sales = require('../../src/modules/sale/sale.service');
+const receivables = require('../../src/modules/sale/sale.receivables');
 const journals = require('../../src/modules/journal/journal.service');
 const { API_ACTOR } = require('../../src/constant/actor');
 
@@ -116,6 +118,87 @@ replicaSuite('monthly fine payment transactions', () => {
     expect(sale.remainingAmount).toBe(0);
     expect(sale.status).toBe('PAID');
     expect(await JournalTransaction.countDocuments({ site: site._id })).toBe(5);
+  });
+
+  test('keeps the receivables summary equal to the invoice balance after a fine is recognized on payment', async () => {
+    // only accounts of the AR category are read from the ledger, as on a real site
+    const category = await CategoryAccount.create({ name: 'Piutang', categoryID: 'AR', isDebit: true });
+    await Account.updateMany({ site: site._id, name: { $in: ['AR', 'Fine AR'] } }, { category: category._id });
+    const revenue = await Account.findOne({ site: site._id, name: 'Fine Revenue' });
+    const issued = await invoice();
+    await journals.createJournalTransaction(
+      {
+        site: site._id,
+        transactionDate: new Date('2026-12-01'),
+        sourceType: 'SALE',
+        sourceId: issued._id,
+        transactionDetail: [
+          { account: receivable._id, debit: 1000000, credit: 0 },
+          { account: revenue._id, debit: 0, credit: 1000000 },
+        ],
+      },
+      null,
+      API_ACTOR
+    );
+    await submit(payload('first', 50000, 50000));
+    const sale = await Sale.findOne({ site: site._id });
+    expect(sale.remainingAmount).toBe(1000000);
+    const all = await sales.getReceivableSummary(site._id);
+    expect(all.total).toEqual({ amount: 1000000, count: 1 });
+    const december = await sales.getReceivableSummary(site._id, { startDate: '2026-12-01', endDate: '2026-12-31' });
+    expect(december.total).toEqual({ amount: 1000000, count: 1 });
+    const november = await sales.getReceivableSummary(site._id, { startDate: '2026-11-01', endDate: '2026-11-30' });
+    expect(november.total).toEqual({ amount: 0, count: 0 });
+  });
+
+  test('receivables cards follow the invoice balances when older data is not fully journaled', async () => {
+    const category = await CategoryAccount.create({ name: 'Piutang', categoryID: 'AR', isDebit: true });
+    await Account.updateMany({ site: site._id, name: { $in: ['AR', 'Fine AR'] } }, { category: category._id });
+    const revenue = await Account.findOne({ site: site._id, name: 'Fine Revenue' });
+    const issued = async (number, finalAmount, paidAmount, journaled) => {
+      const sale = await invoice({
+        externalId: number,
+        transactionNumber: number,
+        finalAmount,
+        paidAmount,
+        remainingAmount: finalAmount - paidAmount,
+        status: finalAmount === paidAmount ? 'PAID' : 'SENT',
+      });
+      await journals.createJournalTransaction(
+        {
+          site: site._id,
+          transactionDate: new Date('2026-12-01'),
+          sourceType: 'SALE',
+          sourceId: sale._id,
+          transactionDetail: [
+            { account: receivable._id, debit: journaled, credit: 0 },
+            { account: revenue._id, debit: 0, credit: journaled },
+          ],
+        },
+        null,
+        API_ACTOR
+      );
+    };
+    // a fine posted before journals carried their invoice: only the principal is linked
+    await issued('LATE-FEE', 1100000, 0, 1000000);
+    // imported with part of it already paid, without a payment record
+    await issued('IMPORT-PART', 100000, 40000, 100000);
+    await issued('IMPORT-PAID', 100000, 100000, 100000);
+
+    const summary = await sales.getReceivableSummary(site._id);
+    expect(summary.total).toEqual({ amount: 1160000, count: 2 });
+    expect(summary.overdue).toMatchObject({ amount: 1160000, count: 2 });
+    expect(summary.notDue).toEqual({ amount: 0, count: 0 });
+
+    // the receivables page states the same position as the cards
+    const overview = await receivables.getOverview(site._id);
+    expect(overview.summary.total).toEqual({ amount: 1160000, count: 2 });
+    const page = await receivables.getInvoices(site._id, { sortBy: 'remainingAmount', sortOrder: 'desc' });
+    expect(page.data.map((row) => [row.transactionNumber, row.remainingAmount, row.paidAmount])).toEqual([
+      ['LATE-FEE', 1100000, 0],
+      ['IMPORT-PART', 60000, 40000],
+    ]);
+    expect((await receivables.getCustomers(site._id)).data[0]).toMatchObject({ total: 1160000, invoiceCount: 2 });
   });
 
   test('consumes legacy fine AR before recognizing new revenue', async () => {
