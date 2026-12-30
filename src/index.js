@@ -13,6 +13,7 @@ const {
 const { startAssetDepreciationScheduler, stopAssetDepreciationScheduler } = require('./modules/asset/asset.scheduler');
 
 const { initSocket, closeSocket } = require('./modules/notification/notification.socket');
+const reportPool = require('./workers/report.pool');
 
 let server;
 mongoose.set('debug', config.mongoose.debug);
@@ -41,8 +42,12 @@ mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => 
   });
 });
 
+const stopReportWorkers = () =>
+  reportPool.destroy().catch((error) => logger.error(`Report worker shutdown failed: ${error.message}`));
+
 const exitHandler = () => {
   closeSocket();
+  stopReportWorkers();
   stopPendingChangeScheduler();
   stopAssetDepreciationScheduler();
   if (server) {
@@ -66,6 +71,7 @@ process.on('unhandledRejection', unexpectedErrorHandler);
 process.on('SIGTERM', () => {
   logger.info('SIGTERM received');
   stopPendingChangeScheduler();
+  stopReportWorkers();
   if (server) {
     server.close();
   }

@@ -23,6 +23,8 @@ const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
 const { buildReconciliation } = require('./agingReport.reconciliation');
 const logger = require('../../config/logger');
+const reportPool = require('../../workers/report.pool');
+const { isObjectId } = require('../../workers/transfer');
 const {
   idOf,
   number,
@@ -59,7 +61,7 @@ const { selectAccounts, expandAccountIds } = require('./agingReport.accounts');
  * @param {Object} options report date, grouping and search; precision can be passed by another request builder
  * @returns {Promise<Object>} report with full-site reconciliation independent from row filters
  */
-const getSnapshot = async (site, kind, options = {}) => {
+const buildSnapshot = async (site, kind, options = {}) => {
   const profile = options.profile ? { startedAt: Date.now() } : null;
   let bounds;
   try {
@@ -360,9 +362,23 @@ const getSnapshot = async (site, kind, options = {}) => {
   };
 };
 
+/**
+ * Same as `buildSnapshot`, run in a report worker thread when enabled so its work does not block other requests.
+ * @param {string} site
+ * @param {'receivable'|'payable'} kind
+ * @param {Object} options
+ * @returns {Promise<Object>}
+ */
+const getSnapshot = (site, kind, options = {}) => {
+  const inline = () => buildSnapshot(site, kind, options);
+  // a site document is not plain data: only ids are sent to the worker
+  if (typeof site !== 'string' && !isObjectId(site)) return inline();
+  return reportPool.run('agingSnapshot', { site, kind, options }, inline);
+};
+
 /** Public report omits raw monetary values; internal workbench adapters round only after aggregating. */
 const getReport = async (site, kind, options = {}) => {
   const { rawInvoices, rawFutureInvoices, isToday, ...report } = await getSnapshot(site, kind, options);
   return report;
 };
-module.exports = { getReport, getSnapshot, selectAccounts, expandAccountIds };
+module.exports = { getReport, getSnapshot, buildSnapshot, selectAccounts, expandAccountIds };
