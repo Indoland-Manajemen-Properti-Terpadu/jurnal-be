@@ -180,6 +180,82 @@ describe('PRO-191 preview retest', () => {
   });
 });
 
+describe('PRO-191 row messages', () => {
+  const inspect = (values) =>
+    inspectRows(
+      [
+        {
+          rowNumber: 6,
+          values: {
+            name: 'Mesin',
+            recordType: 'Perolehan baru',
+            categoryName: 'Mesin & genset',
+            acquisitionDate: '20/11/2026',
+            acquisitionCost: 12000000,
+            location: 'Ruang Mesin',
+            creditAccount: '2-10001',
+            ...values,
+          },
+          errors: [],
+        },
+      ],
+      context(),
+      2,
+      '2026-12-29'
+    )[0].preview.errors;
+  const messages = (values, field) =>
+    inspect(values)
+      .filter((error) => error.field === field)
+      .map((error) => error.message);
+
+  it('names the column that must stay empty', () => {
+    expect(messages({ activate: 'Tidak' }, 'creditAccount')).toEqual([
+      'Kolom "Dibayar Dari / Terhutang Ke" harus kosong saat Aktifkan diisi Tidak.',
+    ]);
+  });
+
+  it('tells an unusable account apart from an empty one', () => {
+    expect(messages({ creditAccount: '' }, 'creditAccount')[0]).toContain('wajib dipilih');
+    expect(messages({ creditAccount: '9-99999' }, 'creditAccount')).toEqual([expect.stringContaining('akun induk')]);
+    expect(messages({ deprExpenseAccount: '9-99999' }, 'deprExpenseAccount')).toEqual([
+      expect.stringContaining('akun induk'),
+    ]);
+  });
+
+  it('warns when the asset account already has an opening balance, without blocking the row', () => {
+    const ctx = context();
+    ctx.accounts.find((item) => item.accountNumber === '1-20003').debit = 5000000;
+    const [result] = inspectRows(
+      [
+        {
+          rowNumber: 6,
+          values: {
+            name: 'Mesin',
+            recordType: 'Perolehan baru',
+            categoryName: 'Mesin & genset',
+            acquisitionDate: '20/11/2026',
+            acquisitionCost: 12000000,
+            location: 'Ruang Mesin',
+            creditAccount: '2-10001',
+            deprExpenseAccount: '6-50000',
+          },
+          errors: [],
+        },
+      ],
+      ctx,
+      2,
+      '2026-12-29'
+    );
+    expect(result.preview.errors).toEqual([]);
+    expect(result.preview.catchUp).toBe(0);
+    expect(result.preview.warnings).toEqual([expect.objectContaining({ field: 'assetAccount' })]);
+  });
+
+  it('reports an invalid useful life once', () => {
+    expect(messages({ usefulLifeYears: 41 }, 'usefulLifeYears')).toHaveLength(1);
+  });
+});
+
 describe('PRO-191 legacy string acquisition date', () => {
   it('still inspects rows when a stored asset keeps its date as text (lean read on commit)', () => {
     const ctx = context();

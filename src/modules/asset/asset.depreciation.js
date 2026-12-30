@@ -19,6 +19,15 @@ const monthIndex = (value) => {
 
 const monthKey = (index) => `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 
+/**
+ * First day of the month an asset starts being depreciated when no start date is given: the month it was acquired in up
+ * to the 15th, the next month after that. Shared by the form activation and the import so both book the same months.
+ */
+const defaultDepreciationStart = (acquisitionDate) => {
+  const date = new Date(acquisitionDate);
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + (date.getUTCDate() > 15 ? 1 : 0), 1));
+};
+
 /** The month before `today` (`YYYY-MM-DD`): the last month that is over, so its depreciation can be booked. */
 const previousMonth = (today) => monthKey(monthIndex(today.slice(0, 7)) - 1);
 
@@ -69,4 +78,12 @@ const installmentsDue = (asset, upTo) => {
   return due;
 };
 
-module.exports = { monthIndex, monthKey, previousMonth, lastDayOf, installmentsDue, isFullyDepreciated };
+module.exports = {
+  monthIndex,
+  monthKey,
+  defaultDepreciationStart,
+  previousMonth,
+  lastDayOf,
+  installmentsDue,
+  isFullyDepreciated,
+};

@@ -1,8 +1,9 @@
 const XLSX = require('xlsx');
 const { roundMoney } = require('../../utils/money');
 const { monthlySchedule } = require('./asset.calculator');
-const { installmentsDue, previousMonth, isFullyDepreciated } = require('./asset.depreciation');
+const { installmentsDue, previousMonth, isFullyDepreciated, defaultDepreciationStart } = require('./asset.depreciation');
 const { findAssetCategory, accumulatedAccountNumber } = require('./asset.import.categories');
+const { ASSET_IMPORT } = require('./asset.import.columns');
 
 const cleanText = (value) => String(value ?? '').trim();
 const normalized = (value) => cleanText(value).normalize('NFKC').toLocaleLowerCase('id-ID');
@@ -42,9 +43,6 @@ const startOfMonth = (value) => {
   return match ? new Date(Date.UTC(Number(match[2]), Number(match[1]) - 1, 1)) : null;
 };
 
-const nextDepreciationStart = (date) =>
-  new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + (date.getUTCDate() > 15 ? 1 : 0), 1));
-
 const parseMoney = (value) => {
   if (value === '' || value === null || value === undefined) return null;
   if (typeof value === 'number' && Number.isFinite(value)) return Number.isInteger(value) ? value : NaN;
@@ -82,6 +80,8 @@ const parseCondition = (value) => {
   if (['diperbarui', 'refurbished'].includes(text)) return 'refurbished';
   return null;
 };
+
+const columnTitle = (key) => ASSET_IMPORT.columns.find((column) => column.key === key).title;
 
 const accountId = (account) => String(account._id || account.id);
 const accountLabel = (account) => `${account.accountNumber} - ${account.name}`;
@@ -224,7 +224,7 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
     let accumulated = hasValue(values.accumulatedDepreciation) ? parseMoney(values.accumulatedDepreciation) : null;
     let depreciationStartDate = null;
     if (hasValue(values.depreciationStart)) depreciationStartDate = startOfMonth(values.depreciationStart);
-    else if (acquisitionDate) depreciationStartDate = nextDepreciationStart(acquisitionDate);
+    else if (acquisitionDate) depreciationStartDate = defaultDepreciationStart(acquisitionDate);
     const warrantyUntil = hasValue(values.warrantyUntil) ? parseDate(values.warrantyUntil) : null;
     let recordedDate = null;
     if (recordType === 'opening')
@@ -325,12 +325,24 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
 
     if (activate) {
       if (recordType === 'acquisition' && !creditAccount)
-        addError('creditAccount', 'Akun Dibayar Dari / Terhutang Ke wajib dipilih.');
+        addError(
+          'creditAccount',
+          hasValue(values.creditAccount)
+            ? 'Akun Dibayar Dari / Terhutang Ke tidak ditemukan atau merupakan akun induk. Pilih akun dari lembar Referensi Akun Bayar.'
+            : 'Akun Dibayar Dari / Terhutang Ke wajib dipilih.'
+        );
       if (recordType === 'opening' && !context.openingEquityAccount)
         addError('recordType', 'Akun Ekuitas Saldo Awal 3-10000 belum tersedia.');
       if (method && method !== 'none') {
-        if (!deprExpenseAccount) addError('deprExpenseAccount', 'Beban penyusutan wajib diisi untuk kategori ini.');
-        if (!Number.isInteger(usefulLife) || usefulLife < 1 || usefulLife > 40)
+        if (!deprExpenseAccount)
+          addError(
+            'deprExpenseAccount',
+            hasValue(values.deprExpenseAccount)
+              ? 'Akun Beban Penyusutan tidak ditemukan atau merupakan akun induk. Pilih akun dari lembar Referensi Akun Beban.'
+              : 'Beban penyusutan wajib diisi untuk kategori ini.'
+          );
+        // a filled-in value was already checked above
+        if (!hasValue(values.usefulLifeYears) && (!Number.isInteger(usefulLife) || usefulLife < 1 || usefulLife > 40))
           addError('usefulLifeYears', 'Masa manfaat harus bilangan bulat 1 sampai 40 tahun.');
       } else if (method === 'none') {
         if (hasValue(values.deprExpenseAccount))
@@ -381,7 +393,8 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
         'accumulatedDepreciation',
         'recordedDate',
       ].forEach((field) => {
-        if (hasValue(values[field])) addError(field, 'Kolom ini harus kosong saat Aktifkan diisi Tidak.');
+        if (hasValue(values[field]))
+          addError(field, `Kolom "${columnTitle(field)}" harus kosong saat Aktifkan diisi Tidak.`);
       });
     }
 
@@ -479,7 +492,8 @@ const inspectRows = (rows, context, precision, today = todayJakarta()) => {
         addWarning('name', 'Data mirip dengan aset yang sudah ada. Pastikan aset ini belum dibuat dari faktur pembelian.');
       seenTuples.add(tuple);
     }
-    const depreciationStart = payload.depreciationStartDate || (acquisitionDate && nextDepreciationStart(acquisitionDate));
+    const depreciationStart =
+      payload.depreciationStartDate || (acquisitionDate && defaultDepreciationStart(acquisitionDate));
     payload.depreciationStartDate = depreciationStart;
     const catchUp = catchUpFor(payload, lastClosedMonth);
     if (catchUp.amount > 0 && inActivePeriod(parseDate(today), context.periods))
