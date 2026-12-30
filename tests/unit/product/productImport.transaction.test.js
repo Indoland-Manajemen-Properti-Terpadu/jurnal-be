@@ -22,6 +22,7 @@ jest.mock('../../../src/modules/unit/unit.model', () => ({
     collection: { findOne: jest.fn() },
   }),
 }));
+jest.mock('../../../src/modules/tag/tag.model', () => ({ Tag: { findOne: jest.fn(), create: jest.fn() } }));
 jest.mock('../../../src/modules/stock/stockOpname.model', () => ({ StockOpname: {} }));
 jest.mock('../../../src/modules/sale/sale.model', () => ({ Sale: {} }));
 jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({ CategoryAccount: {} }));

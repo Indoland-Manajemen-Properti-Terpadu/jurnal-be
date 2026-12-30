@@ -91,6 +91,13 @@ const DEFINITIONS = {
       }),
       text('description', 'Deskripsi', 'INFORMASI PRODUK', { maxLength: 500, aliases: ['Description'] }),
       text('external_code', 'Kode Eksternal', 'INFORMASI PRODUK', { maxLength: 100, aliases: ['External Code'] }),
+      // Nama tag, dipisah koma. Tag yang belum ada dibuat saat commit, sama seperti form produk (PRO-208).
+      {
+        ...reference('tags', 'Tag', 'INFORMASI PRODUK', 'tags', 'tags', 'Referensi Tag', 'Nama Tag'),
+        type: 'tagNames',
+        multi: true,
+        aliases: ['Tags'],
+      },
       { ...flag('isSold', 'Dijual', 'PENJUALAN', 'sellingInfo.isSold'), aliases: ['Is Sold'] },
       { ...price('salesPrice', 'Harga Jual', 'PENJUALAN', 'sellingInfo.unitPrice'), aliases: ['Sales Price'] },
       unit('salesUnit', 'Satuan Jual', 'PENJUALAN', 'sellingInfo.unit'),
@@ -331,7 +338,9 @@ const referenceOptions = (column, context) => {
       id: String(user._id),
       aliases: [user.name, user.email].filter(Boolean),
     }));
-  if (['categories', 'units', 'taxes', 'contactGroups', 'openingWarehouses', 'openingProducts'].includes(column.source))
+  if (
+    ['categories', 'units', 'taxes', 'tags', 'contactGroups', 'openingWarehouses', 'openingProducts'].includes(column.source)
+  )
     return (context[column.source] || [])
       .filter((item) => !item.deleted && item.isActive !== false)
       .map((item) => ({ ...item, value: item.name, id: String(item._id) }));
@@ -343,7 +352,7 @@ const referenceOptions = (column, context) => {
     .map((item) => ({ value: `${item.accountNumber} · ${item.name}`, id: String(item._id), aliases: [item.accountNumber] }));
 };
 const widths = {
-  PRODUCT: [34, 22, 24, 18, 36, 18, 18, 18, 16, 18, 40, 40, 20, 18, 16, 18, 40, 19, 16, 40],
+  PRODUCT: [34, 22, 24, 18, 36, 18, 30, 18, 18, 16, 18, 40, 40, 20, 18, 16, 18, 40, 19, 16, 40],
   PRODUCT_CATEGORY: [40, 60],
   UNIT: [40, 60],
   WAREHOUSE: [20, 34, 46, 20, 14, 28, 20, 40, 20],

@@ -9,6 +9,7 @@ const { getIdentityError, getNpwpError, normalizeBankAccounts } = require('../co
 const { nextCode } = require('../warehouse/warehouse.rules');
 const { referenceOptions, columnsOf, REGIONS } = require('./productImport.columns');
 const { priceInputError } = require('./productImport.price');
+const { parseProductTags, tagKey } = require('../product/product.tags');
 
 const SCHEMAS = {
   PRODUCT: productValidation.createProduct.body,
@@ -204,6 +205,27 @@ const inspectRows = (kind, definition, rows, context, precision) => {
         if (column.integer && !Number.isInteger(value)) fail(column.key, 'Isi bilangan bulat.');
         values[column.key] = error ? raw : value ?? '';
         if (!error && column.type === 'money' && Number.isFinite(value)) values[column.key] = roundMoney(value, precision);
+      } else if (column.type === 'tagNames') {
+        // Same names as the product form: duplicates are dropped, an existing tag keeps its own spelling.
+        const existingTags = new Map(
+          referenceOptions(column, context).map((option) => [tagKey(option.value), option.value])
+        );
+        const names = [
+          ...new Map(
+            raw
+              .split(',')
+              .map(cellText)
+              .filter(Boolean)
+              .map((name) => [tagKey(name), name])
+          ).values(),
+        ];
+        try {
+          value = parseProductTags(names.map((name) => existingTags.get(tagKey(name)) || name));
+        } catch (error) {
+          fail(column.key, error.message);
+          value = [];
+        }
+        values[column.key] = value.join(', ');
       } else if (column.source) {
         const parts = column.multi ? raw.split(',').map(cellText).filter(Boolean) : [raw].filter(Boolean);
         const ids = parts
