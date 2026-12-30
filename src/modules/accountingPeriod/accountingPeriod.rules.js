@@ -9,6 +9,7 @@ const { getRangeError, formatDay } = require('../../utils/reportFilter');
 const APP_TIMEZONE = 'Asia/Jakarta';
 
 const PERIOD_TYPE = { LOCK: 'LOCK', CLOSE: 'CLOSE' };
+const DATE_FIELDS = ['startDate', 'endDate'];
 
 /** Fields of a CLOSE period that may still be edited (the dates and status are tied to the closing journal). */
 const CLOSE_EDITABLE_FIELDS = ['name', 'notes'];
@@ -24,15 +25,48 @@ const toTime = (value) => new Date(value).getTime();
 
 /**
  * A period covers whole days: it starts at 00:00 of its first day and ends at 23:59:59.999 of its last day (Jakarta).
- * The dates arrive as the start of a day (the request is parsed in server time), and the dates of a transaction are
- * compared with the period as plain instants, so an end date left at the start of the last day would not lock that
- * day. Works from either kind of input (a Jakarta midnight or a UTC midnight both give the same calendar day).
+ * Requests keep their YYYY-MM-DD strings until this normalization, independent of the server timezone.
+ * Transaction dates are compared as instants, so the end boundary must include the whole last day.
+ * Stored Dates and legacy UTC-midnight inputs are accepted too; normalizing stored boundaries is idempotent.
  * @param {{startDate?: Date|string, endDate?: Date|string}} dates only the dates that are given are returned
  * @returns {{startDate?: Date, endDate?: Date}}
  */
 const normalizePeriodDates = ({ startDate, endDate }) => ({
   ...(startDate ? { startDate: moment.tz(startDate, APP_TIMEZONE).startOf('day').toDate() } : {}),
   ...(endDate ? { endDate: moment.tz(endDate, APP_TIMEZONE).endOf('day').toDate() } : {}),
+});
+
+const serializeDates = (object, fields) =>
+  Object.fromEntries(
+    fields
+      .filter((field) => object[field] != null)
+      .map((field) => [field, moment.tz(object[field], APP_TIMEZONE).format('YYYY-MM-DDTHH:mm:ss.SSSZ')])
+  );
+
+/**
+ * Serialize calendar boundaries in WIB so their date portion survives a date-input round trip.
+ * The ISO offset preserves the stored instant. Audit date changes follow the same convention;
+ * event timestamps (createdAt, performedAt, etc.) keep their normal UTC serialization.
+ * @param {Object} period plain period from the model's toJSON transform
+ * @returns {Object} serialized copy; stored dates and audit entries are not mutated
+ */
+const serializePeriodDates = (period) => ({
+  ...period,
+  ...serializeDates(period, DATE_FIELDS),
+  ...(Array.isArray(period.activities)
+    ? {
+        activities: period.activities.map((activity) => ({
+          ...activity,
+          ...(Array.isArray(activity.changes)
+            ? {
+                changes: activity.changes.map((change) =>
+                  DATE_FIELDS.includes(change.field) ? { ...change, ...serializeDates(change, ['from', 'to']) } : change
+                ),
+              }
+            : {}),
+        })),
+      }
+    : {}),
 });
 
 /**
@@ -165,7 +199,6 @@ const PERIOD_ACTION = {
 };
 
 const TRACKED_FIELDS = ['name', 'startDate', 'endDate', 'notes'];
-const DATE_FIELDS = ['startDate', 'endDate'];
 
 const sameValue = (field, a, b) => {
   if (DATE_FIELDS.includes(field)) return toTime(a) === toTime(b);
@@ -202,6 +235,7 @@ const buildUpdateActivities = (period, updateBody, performedBy, at = new Date())
 
 module.exports = {
   normalizePeriodDates,
+  serializePeriodDates,
   PERIOD_TYPE,
   PERIOD_STATUS,
   PERIOD_ACTION,

@@ -23,7 +23,7 @@ module.exports.get = catchAsync(async (req, res) =>
     res,
     httpStatus.OK,
     'Anggaran berhasil diambil',
-    await service.get(req.site.id, req.params.year, req.user)
+    await service.get(req.site.id, req.params.year, req.user, req.query)
   )
 );
 module.exports.evidence = catchAsync(async (req, res) =>
@@ -31,7 +31,7 @@ module.exports.evidence = catchAsync(async (req, res) =>
     res,
     httpStatus.OK,
     'Rincian realisasi anggaran berhasil diambil',
-    await service.evidence(req.site.id, Number(req.params.year), req.query.account, Number(req.query.month))
+    await service.evidence(req.site.id, Number(req.params.year), req.query.account, Number(req.query.month), req.query)
   )
 );
 module.exports.create = catchAsync(async (req, res) =>
@@ -70,7 +70,7 @@ module.exports.reject = catchAsync(async (req, res) =>
   )
 );
 module.exports.export = catchAsync(async (req, res) => {
-  const report = await service.get(req.site.id, req.params.year, req.user);
+  const report = await service.get(req.site.id, req.params.year, req.user, req.query);
   if (!report.approvedVersion && report.status !== 'APPROVED')
     throw new ApiError(httpStatus.BAD_REQUEST, 'Belum ada anggaran berlaku');
   if (report.approvedVersion) report.name = report.approvedVersion.name;

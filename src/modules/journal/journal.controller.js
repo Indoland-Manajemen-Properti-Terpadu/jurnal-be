@@ -5,6 +5,8 @@ const { getReportCompany } = require('../../utils/reportCompany');
 const { reportPdfOptions } = require('../../utils/reportPdfLayout');
 const { htmlToPdf } = require('../../utils/htmlToPdf');
 const journalExport = require('./journal.export');
+const detailExport = require('./journal.detailExport');
+const generalLedgerService = require('../generalLedger/generalLedger.service');
 const settingService = require('../setting/setting.service');
 const { formatSheetMoney } = require('../../utils/money');
 const ApiError = require('../../utils/ApiError');
@@ -192,6 +194,107 @@ module.exports.getJournalTransactionDetail = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get journal transaction detail success', data);
 });
 
+const sendDetailXlsx = (res, rows, precision, filename) => {
+  const ws = formatSheetMoney(XLSX.utils.aoa_to_sheet(rows, { cellDates: true }), precision);
+  Object.keys(ws).forEach((address) => {
+    if (ws[address] && ws[address].t === 'd') ws[address].z = 'dd/mm/yyyy';
+  });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Jurnal Transaksi');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+};
+
+const sendDetailPdf = async (res, html, company, title, filename) => {
+  const { footerTemplate } = reportPdfOptions(company, title, '');
+  const buffer = await htmlToPdf(html, {
+    format: 'A4',
+    margin: { top: '12mm', right: '14mm', bottom: '16mm', left: '14mm' },
+    footerTemplate,
+    landscape: true,
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  return res.send(buffer);
+};
+
+const filenamePart = (value) => String(value || 'tanpa-nomor').replace(/[^a-zA-Z0-9._-]+/g, '-');
+
+const loadJournalDetailReport = async (req) => {
+  const [journal, precision] = await Promise.all([
+    journalTransactionService.getJournalTransactionDetail(req.params.id, req.site.id, req.user?.id),
+    settingService.getDecimalPrecision(req.site.id),
+  ]);
+  if (!journal.transactionDetail?.length)
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Jurnal tidak memiliki baris untuk diekspor');
+  return detailExport.journalReport(journal, precision);
+};
+
+module.exports.exportJournalDetailPdf = catchAsync(async (req, res) => {
+  const report = await loadJournalDetailReport(req);
+  const company = await getReportCompany(req.site);
+  return sendDetailPdf(
+    res,
+    detailExport.journalPdf(report, company),
+    company,
+    'Detail Jurnal',
+    `jurnal-${filenamePart(report.number)}.pdf`
+  );
+});
+
+module.exports.exportJournalDetailXlsx = catchAsync(async (req, res) => {
+  const report = await loadJournalDetailReport(req);
+  return sendDetailXlsx(
+    res,
+    detailExport.journalSheetRows(report),
+    report.precision,
+    `jurnal-${filenamePart(report.number)}.xlsx`
+  );
+});
+
+const loadAccountReport = async (req, maxRows) => {
+  const { account } = req.params;
+  const { startDate, endDate } = req.query;
+  const search = req.query.search || req.query.query || '';
+  const ledger = await generalLedgerService.getGeneralLedger({
+    site: req.site.id,
+    startDate,
+    endDate,
+    accountIds: [account],
+    rawAmounts: true,
+    maxRows,
+  });
+  const entry = ledger.accounts[0];
+  if (!entry) throw new ApiError(httpStatus.BAD_REQUEST, 'Akun tidak memiliki transaksi untuk diekspor');
+  const report = detailExport.accountReport(entry, { startDate, endDate, search, precision: ledger.precision });
+  if (!report.rows.length) throw new ApiError(httpStatus.BAD_REQUEST, 'Tidak ada baris sesuai filter untuk diekspor');
+  if (report.rows.length > maxRows) throw new ApiError(httpStatus.BAD_REQUEST, `Maksimal ${maxRows} baris untuk ekspor ini`);
+  return report;
+};
+
+module.exports.exportAccountTransactionsPdf = catchAsync(async (req, res) => {
+  const report = await loadAccountReport(req, 2000);
+  const company = await getReportCompany(req.site);
+  return sendDetailPdf(
+    res,
+    detailExport.accountPdf(report, company),
+    company,
+    'Jurnal Transaksi',
+    `jurnal-akun-${filenamePart(report.account.accountNumber)}.pdf`
+  );
+});
+
+module.exports.exportAccountTransactionsXlsx = catchAsync(async (req, res) => {
+  const report = await loadAccountReport(req, 10000);
+  return sendDetailXlsx(
+    res,
+    detailExport.accountSheetRows(report),
+    report.precision,
+    `jurnal-akun-${filenamePart(report.account.accountNumber)}.xlsx`
+  );
+});
+
 module.exports.getJournalTransactionByAccountReconcile = catchAsync(async (req, res) => {
   const ldQuery = ld.chain(req.params).pick(['account']);
   const filter = {
@@ -235,7 +338,7 @@ const generalJournalFilters = (query) => {
   const asArray = (value) => (value === undefined ? undefined : [].concat(value));
   const { account, status, module: moduleKey, ...rest } = query;
   return {
-    ...pick(rest, ['period', 'startDate', 'endDate', 'search']),
+    ...pick(rest, ['period', 'startDate', 'endDate', 'search', 'tagIds', 'untagged']),
     status: asArray(status),
     modules: asArray(moduleKey),
     accounts: asArray(account),

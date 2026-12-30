@@ -1,0 +1,299 @@
+{
+  "info": {
+    "name": "PRO-202 · Impor Biaya sebagai Draf",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Mirror request folder All Features / Purchase (Pembelian) / 13. PRO-202. Pilih environment dev/staging; base_url dan accessToken. Request commit/submit menulis data, jalankan hanya di site uji."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "expenseImportPreviewToken",
+      "value": ""
+    },
+    {
+      "key": "expenseImportId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Unduh template Biaya dengan referensi site terbaru",
+      "description": "17 kolom Indonesia, mulai baris 6, kelompok TAGIHAN/RINCIAN BIAYA/TAMBAHAN. Dropdown penerima, akun beban daun 5/6, kas/bank, pajak aktif. Hak EXPENSE read.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Excel', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('spreadsheetml'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/import/template",
+        "description": "17 kolom Indonesia, mulai baris 6, kelompok TAGIHAN/RINCIAN BIAYA/TAMBAHAN. Dropdown penerima, akun beban daun 5/6, kas/bank, pajak aktif. Hak EXPENSE read."
+      }
+    },
+    {
+      "name": "2. Pratinjau XLSX/CSV (tanpa menyimpan)",
+      "description": "Pilih file pada field file. Maksimal 5MB/5000 baris. Penerima+No.Tagihan+Tanggal sama digabung; tanpa nomor satu baris satu draf. Semua kesalahan punya rowNumber dan errors. Preview token berlaku 30 menit, terikat file/site/user/data. Hak EXPENSE create.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Seluruh baris valid', () => pm.expect(d.canImport).to.eql(true));",
+              "pm.test('Tidak ada kesalahan', () => pm.expect(d.invalidRows).to.eql(0));",
+              "if (d.previewToken) pm.collectionVariables.set('expenseImportPreviewToken', d.previewToken);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/import",
+        "description": "Pilih file pada field file. Maksimal 5MB/5000 baris. Penerima+No.Tagihan+Tanggal sama digabung; tanpa nomor satu baris satu draf. Semua kesalahan punya rowNumber dan errors. Preview token berlaku 30 menit, terikat file/site/user/data. Hak EXPENSE create.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Simpan semua sebagai Draf (file yang sama)",
+      "description": "Pilih file identik dengan pratinjau. Validasi ulang dan satu transaksi untuk semua draf serta receipt duplikat. Tidak membuat jurnal, hutang, atau approval. Hak EXPENSE create.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json().data;",
+              "pm.test('Hanya Draf', () => pm.expect(d.expenseStage).to.eql('DRAFT'));",
+              "pm.test('Tidak ada kegagalan parsial', () => pm.expect(d.failed).to.eql(0));",
+              "if (d.expenseIds?.length) pm.collectionVariables.set('expenseImportId', d.expenseIds[0]);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/commit/import",
+        "description": "Pilih file identik dengan pratinjau. Validasi ulang dan satu transaksi untuk semua draf serta receipt duplikat. Tidak membuat jurnal, hutang, atau approval. Hak EXPENSE create.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": ""
+            },
+            {
+              "key": "previewToken",
+              "type": "text",
+              "value": "{{expenseImportPreviewToken}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Daftar Draf (semua tanggal)",
+      "description": "Filter status=draft dapat digabung dengan periode, tag, search dan pagination. Draf milik pembuat juga muncul di Perlu tindakan.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Semua Draf', () => pm.response.json().data.items.forEach(d => pm.expect(d.expenseStage).to.eql('DRAFT')));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/purchase-bills/expenses?status=draft&period=all",
+        "description": "Filter status=draft dapat digabung dengan periode, tag, search dan pagination. Draf milik pembuat juga muncul di Perlu tindakan."
+      }
+    },
+    {
+      "name": "5. Detail draf impor",
+      "description": "Periksa total, rincian pajak, precision, attachments, canEdit dan canSubmit. Contoh penerimaan: harga 1000000 PPN11%+PPh23 2% dan 500000 tanpa pajak, Harga Termasuk Pajak Tidak: total 1610000, finalAmount 1590000.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Presisi tersedia', () => pm.expect(pm.response.json().data.precision).to.be.a('number'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/{{expenseImportId}}",
+        "description": "Periksa total, rincian pajak, precision, attachments, canEdit dan canSubmit. Contoh penerimaan: harga 1000000 PPN11%+PPh23 2% dan 500000 tanpa pajak, Harga Termasuk Pajak Tidak: total 1610000, finalAmount 1590000."
+      }
+    },
+    {
+      "name": "6. Ajukan tanpa bukti (harus ditolak)",
+      "description": "Jalankan sebelum unggah bukti. Backend harus menolak meskipun request dibuat di luar frontend. Hak EXPENSE update dan harus pemilik draf.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/{{expenseImportId}}/submit",
+        "description": "Jalankan sebelum unggah bukti. Backend harus menolak meskipun request dibuat di luar frontend. Hak EXPENSE update dan harus pemilik draf."
+      }
+    },
+    {
+      "name": "7. Lampirkan bukti tagihan",
+      "description": "Pilih PDF/gambar bukti tagihan. Maksimal 5 file, 5MB per file. Hak EXPENSE update dan hanya pembuat atau Accounting.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/{{expenseImportId}}/attachments",
+        "description": "Pilih PDF/gambar bukti tagihan. Maksimal 5 file, 5MB per file. Hak EXPENSE update dan hanya pembuat atau Accounting.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "attachments",
+              "type": "file",
+              "src": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. Ajukan setelah bukti dilampirkan",
+      "description": "Beralih dari DRAFT ke PENDING_VERIFICATION sesuai alur EXPENSE. Verifikasi Building Manager dan posting menggunakan alur biaya form yang sama. Hak EXPENSE update.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/{{expenseImportId}}/submit",
+        "description": "Beralih dari DRAFT ke PENDING_VERIFICATION sesuai alur EXPENSE. Verifikasi Building Manager dan posting menggunakan alur biaya form yang sama. Hak EXPENSE update."
+      }
+    },
+    {
+      "name": "9. Unggah ulang file berhasil (harus ditolak)",
+      "description": "Pilih file yang sama setelah langkah 3 berhasil. Receipt file per site mencegah duplikat (409); file berbeda dengan tagihan sama dilaporkan pada errors pratinjau.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/import",
+        "description": "Pilih file yang sama setelah langkah 3 berhasil. Receipt file per site mencegah duplikat (409); file berbeda dengan tagihan sama dilaporkan pada errors pratinjau.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. Pratinjau file salah (Simpan diblokir)",
+      "description": "Gunakan harga 0/minus/Rp/pemisah ribuan, tanggal masa depan, referensi tidak dikenal, rumus Excel, pajak kedua tanpa pertama/identik, atau konflik header antarbaris. Periksa errors per rowNumber. Tidak ada biaya tersimpan.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Impor diblokir', () => pm.expect(d.canImport).to.eql(false));",
+              "pm.test('Tanpa token', () => pm.expect(d.previewToken).to.eql(null));",
+              "pm.test('Alasan per baris', () => pm.expect(d.rows.some(r => r.errors.length > 0)).to.eql(true));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/v1/purchase-bills/expenses/import",
+        "description": "Gunakan harga 0/minus/Rp/pemisah ribuan, tanggal masa depan, referensi tidak dikenal, rumus Excel, pajak kedua tanpa pertama/identik, atau konflik header antarbaris. Periksa errors per rowNumber. Tidak ada biaya tersimpan.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": ""
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

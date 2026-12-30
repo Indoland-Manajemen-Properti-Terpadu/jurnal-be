@@ -11,12 +11,25 @@ const {
 const { TRANSACTION_TYPES, MANUAL_TRANSACTION_TYPES } = require('./journal.constant');
 const { MODULE_KEYS } = require('./journal.source');
 const { PERIOD, maxOneYear: reportMaxOneYear } = require('../../utils/reportFilter');
+const { query: reportTagQuery } = require('../../utils/reportTags');
 
 const SORT_OPTIONS = ['transactionDate', 'transactionNumber', 'createdAt'].flatMap((f) => [f, `${f}:asc`, `${f}:desc`]);
 
 module.exports.getJournalDetail = {
   params: Joi.object().keys({
     id: Joi.string().required().custom(objectId),
+  }),
+};
+
+module.exports.exportJournalDetail = module.exports.getJournalDetail;
+
+module.exports.exportAccountTransactions = {
+  params: Joi.object().keys({ account: Joi.string().required().custom(objectId) }),
+  query: Joi.object().keys({
+    startDate: Joi.date().format('YYYY-MM-DD').required(),
+    endDate: Joi.date().format('YYYY-MM-DD').min(Joi.ref('startDate')).required(),
+    search: Joi.string().trim().max(100).allow(''),
+    query: Joi.string().trim().max(100).allow(''),
   }),
 };
 
@@ -181,6 +194,7 @@ module.exports.importJournalFile = {
 
 // General journal report (Laporan > Jurnal Umum): the period is a preset (default this month) or custom dates
 const generalJournalQuery = {
+  ...reportTagQuery,
   period: Joi.string()
     .valid(...Object.values(PERIOD))
     .default(PERIOD.THIS_MONTH),

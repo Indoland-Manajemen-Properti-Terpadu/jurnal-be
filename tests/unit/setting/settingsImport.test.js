@@ -111,6 +111,67 @@ test.each([
   expect(check(kind, { [field]: value }).errors.length).toBeGreaterThan(0);
 });
 
+test.each(['2.500', '2,500', '10.000', '1.000', '1,000'])(
+  'textual thousands pattern %s is rejected for money and document counters',
+  (value) => {
+    expect(check('PAYMENT_METHOD', { fee: value }).errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'fee' })])
+    );
+    expect(check('NUMBER_FORMAT', { start: value }).errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'start' })])
+    );
+  }
+);
+
+test('CSV and text Excel cells preserve the thousands-pattern rejection; ordinary decimals stay valid', () => {
+  const spec = specOf('PAYMENT_METHOD', context);
+  const csv = readRows(Buffer.from('Nama Metode Pembayaran;Biaya Admin\nTunai;2.500\n'), 'data.csv', definitionOf(spec));
+  expect(inspectRows('PAYMENT_METHOD', csv, context)[0].errors).toEqual(
+    expect.arrayContaining([expect.objectContaining({ field: 'fee' })])
+  );
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ['Nama Metode Pembayaran', 'Biaya Admin'],
+    ['Tunai', '2,500'],
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Template Metode');
+  const excel = readRows(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }), 'data.xlsx', definitionOf(spec));
+  expect(inspectRows('PAYMENT_METHOD', excel, context)[0].errors).toEqual(
+    expect.arrayContaining([expect.objectContaining({ field: 'fee' })])
+  );
+  expect(check('PAYMENT_METHOD', { fee: '2.5' }).payload.adminFee).toBe(2.5);
+  expect(check('PAYMENT_METHOD', { fee: '0.125' }).payload.adminFee).toBe(0.125);
+});
+
+test('goods advance is inferred from percent, old template header remains readable, and explicit none or outside is rejected', () => {
+  const term = { scope: 'Barang (PO)', split: 'Termin / milestone', goodsTerms: '2', dpPct: '30' };
+  const inferred = check('PAYMENT_TERM', term);
+  expect(inferred.values.advance).toBe('Sebagian (uang muka %)');
+  expect(inferred.errors).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'scope' })]));
+  expect(check('PAYMENT_TERM', { ...term, advance: 'Tidak ada' }).errors).toEqual(
+    expect.arrayContaining([expect.objectContaining({ message: expect.stringMatching(/hanya diisi bila/) })])
+  );
+  expect(check('PAYMENT_TERM', { ...term, dpOut: 'Ya' }).errors).toEqual(
+    expect.arrayContaining([expect.objectContaining({ field: 'dpOut', message: expect.stringMatching(/Kosongkan/) })])
+  );
+  expect(
+    check('PAYMENT_TERM', { scope: 'Barang & jasa', split: 'Termin / milestone', goodsTerms: '2', terms: '2', dpOut: 'Ya' })
+      .errors
+  ).toEqual(
+    expect.arrayContaining([expect.objectContaining({ field: 'dpOut', message: expect.stringMatching(/Kosongkan/) })])
+  );
+  const spec = specOf('PAYMENT_TERM', context);
+  expect(spec.fields.find((field) => field.key === 'dpOut').hint).toBe('Ya/Tidak, khusus Jasa');
+  const csv = readRows(
+    Buffer.from(
+      'Nama Termin;Berlaku Untuk;Cara Penagihan;Uang Muka di Luar Termin (Ya/Tidak)\nBayar akhir;Barang (PO);Sekali tagih;\n'
+    ),
+    'old.csv',
+    definitionOf(spec)
+  );
+  expect(inspectRows('PAYMENT_TERM', csv, context)[0].errors).toEqual([]);
+});
+
 test('service milestones retain supported advance semantics and reject unsupported choices explicitly', () => {
   const service = {
     scope: 'Jasa (SPK)',
@@ -131,7 +192,7 @@ test('service milestones retain supported advance semantics and reject unsupport
   });
   ['', 'Tidak'].forEach((dpOut) =>
     expect(check('PAYMENT_TERM', { ...service, dpOut }).errors).toEqual(
-      expect.arrayContaining([expect.objectContaining({ field: 'dpOut', message: expect.stringMatching(/belum didukung/) })])
+      expect.arrayContaining([expect.objectContaining({ field: 'dpOut', message: expect.stringMatching(/pilih Ya/) })])
     )
   );
   expect(check('PAYMENT_TERM', { ...service, terms: '25' }).errors.length).toBeGreaterThan(0);

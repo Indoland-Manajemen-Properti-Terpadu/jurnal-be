@@ -23,7 +23,6 @@ const {
 const {
   Contact
 } = require('../contact/contact.model');
-const { Site } = require('../../models/site.model');
 const { Account } = require('../account/account.model');
 const { PaymentTerm } = require('../paymentTerm/paymentTerm.model');
 const { assertActivePaymentTerm } = require('../paymentTerm/paymentTerm.guard');
@@ -44,6 +43,8 @@ const {
   SALE_ADJUSTMENT_TYPE,
 } = require('./sale.constant');
 const { generateInvoiceHtml } = require('./sale.invoice');
+const { salesPdfOptions } = require('./sale.documentPdf');
+const companyProfileService = require('../companyProfile/companyProfile.service');
 const { hasPostedReturn, changesAmounts, RETURN_BLOCKED_MESSAGE } = require('../saleReturn/saleReturn.logic');
 const { describeEmailError } = require('./sale.email');
 const { computeSaleTotals, buildSaleItemJournalLines } = require('./sale.calc');
@@ -386,7 +387,7 @@ const assertItemAccounts = async (items, siteId) => {
   if (missing.length > 0) throw new ApiError(httpStatus.BAD_REQUEST, missingAccountsMessage(missing));
 };
 
-const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false } = {}) => {
+const postSaleJournals = async (sale, { productCache = {}, performedBy = null, session = null, isAtomic = false, skipAuditLog = false } = {}) => {
   const globalArMapping = await settingService.getAccountMappingByKey(sale.site, 'accounts_receivable');
   const globalRevenueMapping = await settingService.getAccountMappingByKey(sale.site, 'sales_revenue');
   // Throws before any journal is posted when the sale has a discount / withholding / tax but no valid account for it
@@ -444,7 +445,7 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
             sourceType: SOURCE.SALE,
             sourceId: sale._id,
             transactionDetail: journalDetails,
-          }, session, performedBy);
+          }, session, performedBy, { skipAuditLog });
 
           // eslint-disable-next-line no-param-reassign
           sale.items[i].journalTransaction = journal._id;
@@ -470,7 +471,7 @@ const postSaleJournals = async (sale, { productCache = {}, performedBy = null, s
  * @param {string} performedBy
  * @returns {Promise<Sale>}
  */
-const createSale = async (data, performedBy = null) => {
+const createSale = async (data, performedBy = null, importSession = null) => {
   if (data.lateFeeRecognitionMode === 'ON_PAYMENT' && (performedBy !== API_ACTOR || !data.externalId)) {
     throw new ApiError(httpStatus.FORBIDDEN, 'Kebijakan denda hanya dapat diatur integrasi Proapps');
   }
@@ -569,7 +570,7 @@ const createSale = async (data, performedBy = null) => {
   assertTotalNotNegative(calculated);
   await assertWithholdingAccount(saleData.withholdingAccount);
   // A sent sale posts its journals right away, so fail before saving when the discount / withholding account is missing
-  if (saleData.status !== SALE_STATUS.DRAFT) {
+  if (saleData.status !== SALE_STATUS.DRAFT && !saleData.isLegacy) {
     await resolveDiscountWithholdingAccounts(
       { ...calculated, withholdingAmount: legacyWithholdingAmount(calculated), withholdingAccount: saleData.withholdingAccount },
       saleData.site
@@ -600,7 +601,12 @@ const createSale = async (data, performedBy = null) => {
     _id: saleId,
     saleOrder: saleData.saleOrder || null,
     adjustedAmount: typeof calculated.adjustedAmount === 'number' ? calculated.adjustedAmount : 0,
-    paidAmount: 0,
+    paidAmount: saleData.isLegacy ? saleData.initialPaidAmount || 0 : 0,
+    initialPaidAmount: saleData.isLegacy ? saleData.initialPaidAmount || 0 : 0,
+    remainingAmount: saleData.isLegacy
+      ? calculated.finalAmount - (saleData.initialPaidAmount || 0)
+      : calculated.remainingAmount,
+    isLegacy: Boolean(saleData.isLegacy),
     attachments: attachments.map((a) => a._id),
     status: saleData.status === SALE_STATUS.DRAFT ? SALE_STATUS.DRAFT : SALE_STATUS.SENT,
     createdByApi: performedBy === API_ACTOR,
@@ -617,7 +623,7 @@ const createSale = async (data, performedBy = null) => {
 
   // Sales with an externalId come from an external system and must not exist without their journals,
   // so sale + journals are written in one transaction. Other sales keep the best-effort journal behaviour.
-  const isAtomic = Boolean(saleData.externalId);
+  const isAtomic = Boolean(saleData.externalId || importSession);
 
   let saleSaved = false;
   const persist = async (session = null) => {
@@ -625,15 +631,17 @@ const createSale = async (data, performedBy = null) => {
     // without a transaction the sale is saved now; inside one it is saved only when the transaction commits
     saleSaved = !session;
     // A draft is only saved: its journals are posted when it is sent
-    if (sale.status !== SALE_STATUS.DRAFT) {
-      await postSaleJournals(sale, { productCache, performedBy, session, isAtomic });
+    if (sale.status !== SALE_STATUS.DRAFT && !sale.isLegacy) {
+      await postSaleJournals(sale, { productCache, performedBy, session, isAtomic, skipAuditLog: Boolean(importSession) });
     }
     return sale;
   };
 
   let sale;
   try {
-    if (!isAtomic) {
+    if (importSession) {
+      sale = await persist(importSession);
+    } else if (!isAtomic) {
       sale = await persist();
     } else {
       // withTransaction retries the whole write on transient errors: concurrent sales $inc the same
@@ -662,7 +670,7 @@ const createSale = async (data, performedBy = null) => {
       }
     }
     // A concurrent request with the same externalId won the race on the unique index
-    if (isAtomic && error.code === 11000) {
+    if (saleData.externalId && isAtomic && error.code === 11000) {
       const existing = await Sale.findOne({ externalId: saleData.externalId, site: saleData.site });
       if (existing) return existing;
     }
@@ -734,7 +742,7 @@ const buildSaleListFilter = async (siteId, { search, externalId, customer, start
       };
     }
   }
-  const dateRange = buildTransactionDateFilter(startDate, endDate);
+  const dateRange = search ? null : buildTransactionDateFilter(startDate, endDate);
   if (dateRange) filter.transactionDate = dateRange;
 
   return filter;
@@ -751,18 +759,9 @@ const ALLOWED_SORT = [
   'status',
 ];
 
-/**
- * Get all sales with filter, search, pagination
- * @param {string} siteId
- * @param {Object} options
- * @param {string|string[]} [options.paymentStatus] - one or more display statuses ("UNPAID,PAID,OVERDUE")
- * @param {boolean} [options.excludeDraft] - leave drafts out
- * @returns {Promise<Object>}
- */
-const getSales = async (
-  siteId, {
-    page = 1,
-    limit = 10,
+const salesListQuery = async (
+  siteId,
+  {
     sortBy = 'transactionDate',
     sortOrder = 'desc',
     status,
@@ -771,7 +770,10 @@ const getSales = async (
     ...listOptions
   } = {}
 ) => {
-  const filter = await buildSaleListFilter(siteId, listOptions);
+  const filter = await buildSaleListFilter(siteId, {
+    ...listOptions,
+    customer: listOptions.customer || listOptions.customerId,
+  });
 
   if (status) filter.status = status;
   // Draft / Belum Lunas / Lunas / Jatuh Tempo (derived from the remaining amount and due date)
@@ -785,6 +787,33 @@ const getSales = async (
     [safeSortBy]: direction,
     _id: direction,
   };
+  return { filter, sort };
+};
+
+/** One projection for the entire export, without per-page payment aggregation or item population. */
+const getSalesForExport = async (siteId, options) => {
+  const { filter, sort } = await salesListQuery(siteId, options);
+  return Sale.find(filter)
+    .setOptions({ autopopulate: false })
+    .select(
+      'transactionNumber transactionDate dueDate customer discountAmount finalAmount paidAmount returnedAmount remainingAmount status items.returnedQty'
+    )
+    .populate({ path: 'customer', select: 'displayName', options: { autopopulate: false } })
+    .sort(sort)
+    .lean();
+};
+
+/**
+ * Get all sales with filter, search, pagination
+ * @param {string} siteId
+ * @param {Object} options
+ * @param {string|string[]} [options.paymentStatus] - one or more display statuses ("UNPAID,PAID,OVERDUE")
+ * @param {boolean} [options.excludeDraft] - leave drafts out
+ * @returns {Promise<Object>}
+ */
+const getSales = async (siteId, options = {}) => {
+  const { page = 1, limit = 10 } = options;
+  const { filter, sort } = await salesListQuery(siteId, options);
   const skip = (page - 1) * limit;
 
   const [data, total] = await Promise.all([
@@ -1603,14 +1632,15 @@ const syncSaleAdjustment = async (externalId, body, siteId) => {
 const printSaleToPdf = async (saleId, siteId) => {
   const sale = await getSaleById(saleId, siteId);
   const customerId = sale.customer && sale.customer._id ? sale.customer._id : sale.customer;
-  const [site, customer] = await Promise.all([
-    Site.findById(siteId).select('name'),
+  const [company, customer, precision] = await Promise.all([
+    companyProfileService.getCompanyForDocuments(siteId),
     Contact.findById(customerId).setOptions({ autopopulate: false }),
+    settingService.getDecimalPrecision(siteId),
   ]);
-  const html = generateInvoiceHtml(sale, { siteName: site && site.name, customer });
+  const html = generateInvoiceHtml(sale, { company, customer, precision });
 
   try {
-    return await htmlToPdf(html);
+    return await htmlToPdf(html, salesPdfOptions(sale.transactionNumber));
   } catch (error) {
     throw new ApiError(httpStatus.INTERNAL_SERVER_ERROR, 'Failed to generate PDF');
   }
@@ -2217,6 +2247,7 @@ module.exports = {
   calculateSaleTotals,
   createSale,
   getSales,
+  getSalesForExport,
   getSaleById,
   getSaleByTransactionNumber,
   updateSaleById,

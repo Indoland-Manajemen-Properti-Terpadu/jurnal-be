@@ -124,4 +124,35 @@ describe('budget approval permissions', () => {
     ).rejects.toThrow('dibuat sendiri');
     expect(doc.save).not.toHaveBeenCalled();
   });
+
+  test('imported revision stays ineffective until both Chief Finance and Building Manager approve', async () => {
+    const doc = waitingBudget();
+    doc.revision = 2;
+    doc.lines = Array.from({ length: 12 }, (_, index) => ({
+      account: 'account-id',
+      month: index + 1,
+      amountUnits: (index === 11 ? 10000001 : 10000000) * 10000,
+    }));
+    doc.approvedVersion = {
+      revision: 1,
+      name: 'Versi lama',
+      lines: [{ account: 'account-id', month: 1, amountUnits: 10000 }],
+    };
+    doc.approvalPlan = [
+      { name: 'Chief Finance', mode: 'ANY', roles: [{ role: 'finance-role', name: 'Chief Finance' }] },
+      { name: 'Building Manager', mode: 'ANY', roles: [{ role: 'manager-role', name: 'Building Manager' }] },
+    ];
+    returnBudget(doc);
+    const finance = { id: 'finance-user', accessRole: [{ _id: 'finance-role' }] };
+    const manager = { id: 'manager-user', accessRole: [{ _id: 'manager-role' }] };
+    const waiting = await service.decide('site', finance, 2026, 'approve', 'Diperiksa');
+    expect(waiting.status).toBe('PENDING_APPROVAL');
+    expect(waiting.approvedVersion.revision).toBe(1);
+    expect(waiting.approvedVersion.lines[0].amount).toBe(1);
+    const approved = await service.decide('site', manager, 2026, 'approve', 'Disetujui');
+    expect(approved.status).toBe('APPROVED');
+    expect(approved.approvedVersion.revision).toBe(2);
+    expect(approved.approvedVersion.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(120000001);
+    expect(approved.approvedVersion.lines[11].amount).toBe(10000001);
+  });
 });

@@ -1,0 +1,51 @@
+{
+  "collectionId": "30956136-e8bf2dec-4d61-4eaf-9669-100bd9b51f7c",
+  "workspace": "Accounting",
+  "collection": "All Features",
+  "folder": "Purchase (Pembelian) / 13. PRO-202 · Impor Biaya sebagai Draf",
+  "folderId": "7d65da8a-2f32-4d66-a731-2c8b366efa96",
+  "method": "Postman MCP createCollectionFolder/createCollectionRequest; verified getCollectionFolder and getCollectionRequest",
+  "requests": [
+    {
+      "name": "1. Unduh template Biaya dengan referensi site terbaru",
+      "id": "ba78fd5b-b6f8-41c2-b0d8-c6a4e34560c2"
+    },
+    {
+      "name": "2. Pratinjau XLSX/CSV (tanpa menyimpan)",
+      "id": "ff3d409a-bf94-4158-b479-300b87648d5f"
+    },
+    {
+      "name": "3. Simpan semua sebagai Draf (file yang sama)",
+      "id": "5016d5a9-0037-4eb3-98b8-a37c424f0c22"
+    },
+    {
+      "name": "4. Daftar Draf (semua tanggal)",
+      "id": "b208cc7c-9f8c-4834-95e8-9b09e8c39f7b"
+    },
+    {
+      "name": "5. Detail draf impor",
+      "id": "6027c874-06da-421b-a575-5e9d6aee5da6"
+    },
+    {
+      "name": "6. Ajukan tanpa bukti (harus ditolak)",
+      "id": "331e4729-a036-4459-80dc-52ea7b10765f"
+    },
+    {
+      "name": "7. Lampirkan bukti tagihan",
+      "id": "3907a996-bf8f-4a52-b8b1-89d314af58a4"
+    },
+    {
+      "name": "8. Ajukan setelah bukti dilampirkan",
+      "id": "556e07bd-fc14-491d-ba62-415078fd3f08"
+    },
+    {
+      "name": "9. Unggah ulang file berhasil (harus ditolak)",
+      "id": "00ac7e52-c6f8-4878-933d-d1c1a3a4e62e"
+    },
+    {
+      "name": "10. Pratinjau file salah (Simpan diblokir)",
+      "id": "324b9c40-9502-4bc9-82cd-8491bc6a2711"
+    }
+  ],
+  "execution": "Saved only; not run against live environments."
+}

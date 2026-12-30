@@ -1,6 +1,7 @@
 /* eslint-disable prettier/prettier */
 const moment = require('moment');
 const mongoose = require('mongoose');
+const httpStatus = require('http-status');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
 const { JournalTransaction } = require('../journal/journal.model');
 const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
@@ -10,6 +11,8 @@ const { summarizeAccounts, grandTotals, paginate, buildTransactions } = require(
 const { AccountingPeriod } = require('../accountingPeriod/accountingPeriod.model');
 const settingService = require('../setting/setting.service');
 const { roundMoney } = require('../../utils/money');
+const reportTags = require('../../utils/reportTags');
+const ApiError = require('../../utils/ApiError');
 
 /**
  * Get General Ledger data for a site within a date range, optionally filtered by account IDs.
@@ -29,11 +32,12 @@ const { roundMoney } = require('../../utils/money');
  * @returns {Promise<Object>}
  */
 module.exports.getGeneralLedger = async (filter) => {
-  const { site, startDate, endDate, accountIds, page = 1, limit = null } = filter;
+  const { site, startDate, endDate, accountIds, tagIds, untagged, page = 1, limit = null, rawAmounts = false, maxRows = null } = filter;
   const siteId = new mongoose.Types.ObjectId(site);
   const start = moment(startDate).startOf('day').toDate();
   const end = moment(endDate).endOf('day').toDate();
   const { detailIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
+  const tagFilter = await reportTags.resolve(site, tagIds, untagged);
 
   // -- Build account filter --
   const accountMatch = { site: siteId, deleted: false };
@@ -50,7 +54,7 @@ module.exports.getGeneralLedger = async (filter) => {
     settingService.getReportNumberFormat(site),
   ]);
   // amounts and running balances are computed raw and rounded to the precision of the site only in the response
-  const round = (value) => roundMoney(value, precision);
+  const round = (value) => (rawAmounts ? value : roundMoney(value, precision));
 
   if (accounts.length === 0) {
     return {
@@ -60,6 +64,7 @@ module.exports.getGeneralLedger = async (filter) => {
       endDate,
       precision,
       negativeFormat,
+      tagLabels: tagFilter.labels,
       ...paginate([], page, limit),
     };
   }
@@ -77,6 +82,7 @@ module.exports.getGeneralLedger = async (filter) => {
     {
       $match: {
         ...postingFilter(detailIds),
+        ...tagFilter.match,
         account: { $in: allMemberIds },
         site: siteId,
         deleted: false,
@@ -101,6 +107,10 @@ module.exports.getGeneralLedger = async (filter) => {
   const openingById = toMap(openingAgg);
   const periodById = toMap(periodAgg);
 
+  if (maxRows && [...periodById.values()].reduce((total, row) => total + row.count, 0) > maxRows) {
+    throw new ApiError(httpStatus.BAD_REQUEST, `Maksimal ${maxRows} baris untuk ekspor ini`);
+  }
+
   const entries = summarizeAccounts({ accounts, memberIds, openingById, periodById, precision });
   const listed = entries.filter((entry) => entry.visible);
   const { items: pageEntries, pagination } = paginate(listed, page, limit);
@@ -112,6 +122,7 @@ module.exports.getGeneralLedger = async (filter) => {
         {
           $match: {
             ...postingFilter(detailIds),
+            ...tagFilter.match,
             account: { $in: pageMemberIds },
             site: siteId,
             transactionDate: { $gte: start, $lte: end },
@@ -196,6 +207,7 @@ module.exports.getGeneralLedger = async (filter) => {
     endDate,
     precision,
     negativeFormat,
+    tagLabels: tagFilter.labels,
     periodLockInfo: lockPeriod
       ? { name: lockPeriod.name, type: lockPeriod.type, startDate: lockPeriod.startDate, endDate: lockPeriod.endDate }
       : null,

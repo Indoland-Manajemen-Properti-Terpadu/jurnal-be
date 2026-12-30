@@ -50,12 +50,20 @@ module.exports.getSaleReturns = {
     sale: Joi.string().custom(objectId),
     startDate: Joi.date(),
     endDate: Joi.date(),
+    period: Joi.string().valid('all'),
     sortBy: Joi.string().valid('transactionDate', 'createdAt', 'transactionNumber', 'finalAmount'),
     sortOrder: Joi.string().valid('asc', 'desc'),
   }),
 };
 
 module.exports.getSaleReturn = idParam;
+module.exports.exportSaleReturn = {
+  params: idParam.params.keys({ format: Joi.string().valid('xlsx', 'csv').required() }),
+};
+module.exports.exportSaleReturns = {
+  params: Joi.object().keys({ format: Joi.string().valid('pdf', 'xlsx', 'csv').required() }),
+  query: module.exports.getSaleReturns.query,
+};
 module.exports.postSaleReturn = idParam;
 module.exports.approveSaleReturn = {
   ...idParam,

@@ -1,4 +1,4 @@
-const { monthlySchedule } = require('./asset.calculator');
+const { monthlyScheduleForAsset } = require('./asset.calculator');
 
 /**
  * Pure helpers of the monthly depreciation posting (no mongoose, so they can be unit tested).
@@ -49,18 +49,16 @@ const lastDayOf = (month) => {
  */
 const installmentsDue = (asset, upTo) => {
   if (asset.depreciationMethod === 'none' || !(asset.usefulLifeYears > 0)) return [];
-  const monthly = monthlySchedule(
-    asset.depreciationMethod,
-    asset.acquisitionCost,
-    asset.residualValue,
-    asset.usefulLifeYears
+  const customRemainder = asset.depreciationRemainderMonths != null && asset.depreciationRemainderStartDate;
+  const monthly = monthlyScheduleForAsset(asset);
+  const first = monthIndex(
+    customRemainder ? asset.depreciationRemainderStartDate : asset.depreciationStartDate || asset.acquisitionDate
   );
-  const first = monthIndex(asset.depreciationStartDate || asset.acquisitionDate);
   const last = monthIndex(upTo);
 
   const due = [];
   let booked = asset.accumulatedDepreciation || 0;
-  let scheduled = 0;
+  let scheduled = customRemainder ? asset.openingAccumulatedDepreciation || 0 : 0;
   for (let i = 0; i < monthly.length && first + i <= last; i += 1) {
     scheduled = round(scheduled + monthly[i]);
     if (scheduled > booked) {

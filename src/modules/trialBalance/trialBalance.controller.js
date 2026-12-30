@@ -13,6 +13,8 @@ const load = (req, paged = false, allAccounts = req.query.allAccounts) =>
     startDate: req.query.startDate,
     endDate: req.query.endDate,
     accountIds: accountIdsOf(req.query),
+    tagIds: req.query.tagIds,
+    untagged: req.query.untagged,
     allAccounts,
     ...(paged ? { page: req.query.page, limit: req.query.limit } : {}),
   });

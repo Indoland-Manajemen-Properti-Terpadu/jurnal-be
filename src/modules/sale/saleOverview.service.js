@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
+const httpStatus = require('http-status');
+const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
 const { Sale } = require('./sale.model');
 const { SalePayment } = require('../salePayment/salePayment.model');
@@ -7,96 +9,104 @@ const { SaleReturn } = require('../saleReturn/saleReturn.model');
 const { SaleQuote } = require('../saleQuote/saleQuote.model');
 const { SaleOrder } = require('../saleOrder/saleOrder.model');
 const settingService = require('../setting/setting.service');
-const agingReportService = require('../agingReport/agingReport.service');
-const { overviewView, customersView, workbenchInvoices } = require('../agingReport/agingReport.workbench');
 const { buildSaleOverview } = require('./saleOverview.calc');
 
 /** Read one site's documents and build the sales overview at its configured money precision. */
-const getSaleOverview = async (site, asOf = new Date()) => {
+const getSaleOverview = async (site, { startDate, endDate, period } = {}, asOf = new Date()) => {
+  const parseDate = (value) => moment.tz(value, 'YYYY-MM-DD', true, 'Asia/Jakarta');
+  if ((startDate && !parseDate(startDate).isValid()) || (endDate && !parseDate(endDate).isValid())) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal periode tidak valid');
+  }
+  if (startDate && endDate && parseDate(startDate).isAfter(parseDate(endDate))) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Tanggal awal tidak boleh setelah tanggal akhir');
+  }
+  if (period && period !== 'all') throw new ApiError(httpStatus.BAD_REQUEST, 'Periode tidak valid');
   const filter = { site: new mongoose.Types.ObjectId(String(site)), deleted: false };
-  const monthStart = moment(asOf).tz('Asia/Jakarta').startOf('month').toDate();
-  const previousMonthStart = moment(monthStart).tz('Asia/Jakarta').subtract(1, 'month').startOf('month').toDate();
-  const salesFilter = {
-    ...filter,
-    $or: [{ remainingAmount: { $gt: 0 } }, { status: 'DRAFT' }, { transactionDate: { $gte: previousMonthStart } }],
-  };
-  const [sales, payments, returns, quotes, orders, precision] = await Promise.all([
+  const from = startDate ? parseDate(startDate).startOf('day') : moment(asOf).tz('Asia/Jakarta').startOf('month');
+  const until = endDate
+    ? parseDate(endDate).add(1, 'day').startOf('day')
+    : moment(asOf).tz('Asia/Jakarta').endOf('month').add(1, 'millisecond');
+  const scoped = period !== 'all';
+  const range = scoped ? { $gte: from.toDate(), $lt: until.toDate() } : undefined;
+  const dateFilter = range ? { transactionDate: range } : {};
+  const previousMonthStart = moment(asOf).tz('Asia/Jakarta').subtract(1, 'month').startOf('month').toDate();
+  const currentMonthStart = moment(asOf).tz('Asia/Jakarta').startOf('month').toDate();
+  const [sales, payments, returns, quotes, orders, precision, outside, comparisonSales] = await Promise.all([
     Sale.find(
-      salesFilter,
+      { ...filter, ...dateFilter },
       'customer transactionNumber transactionDate dueDate status remainingAmount subtotal discountAmount createdAt emailSentAt'
     )
       .setOptions({ autopopulate: false })
       .lean(),
-    SalePayment.find({ ...filter, paymentDate: { $gte: monthStart } }, 'paymentDate amount')
+    SalePayment.find({ ...filter, ...(range ? { paymentDate: range } : {}) }, 'paymentDate amount')
       .setOptions({ autopopulate: false })
       .lean(),
-    SaleReturn.find({ ...filter, status: 'POSTED', creditRemaining: { $gt: 0 } }, 'status creditRemaining')
+    SaleReturn.find({ ...filter, ...dateFilter, status: 'POSTED', creditRemaining: { $gt: 0 } }, 'status creditRemaining')
       .setOptions({ autopopulate: false })
       .lean(),
-    SaleQuote.find(filter, 'customer transactionNumber status validUntil total order acceptedAt createdAt')
+    SaleQuote.find(
+      { ...filter, ...dateFilter },
+      'customer transactionNumber status validUntil total order acceptedAt createdAt'
+    )
       .setOptions({ autopopulate: false })
       .lean(),
     SaleOrder.find(
-      { ...filter, status: { $in: ['DRAFT', 'CONFIRMED', 'PARTIALLY_INVOICED'] } },
+      { ...filter, ...dateFilter, status: { $in: ['DRAFT', 'CONFIRMED', 'PARTIALLY_INVOICED'] } },
       'customer transactionNumber status confirmedAt createdAt'
     )
       .setOptions({ autopopulate: false })
       .lean(),
     settingService.getDecimalPrecision(site),
+    range
+      ? Sale.aggregate([
+          {
+            $match: {
+              ...filter,
+              status: { $nin: ['DRAFT', 'VOID'] },
+              remainingAmount: { $gt: 0 },
+              $or: [{ transactionDate: { $lt: range.$gte } }, { transactionDate: { $gte: range.$lt } }],
+            },
+          },
+          { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$remainingAmount' } } },
+        ])
+      : [],
+    Sale.find(
+      { ...filter, transactionDate: { $gte: previousMonthStart, $lt: currentMonthStart } },
+      'status transactionDate subtotal discountAmount'
+    )
+      .setOptions({ autopopulate: false })
+      .lean(),
   ]);
   const customerIds = [
     ...new Set([...sales, ...quotes, ...orders].map((doc) => (doc.customer ? String(doc.customer) : null)).filter(Boolean)),
   ];
-  const contacts = await mongoose
+  const contactsPromise = mongoose
     .model('Contact')
     .find({ _id: { $in: customerIds } }, 'displayName companyName')
     .setOptions({ autopopulate: false })
     .lean();
+  const contacts = await contactsPromise;
   const customerNames = Object.fromEntries(
     contacts.map((contact) => [String(contact._id), contact.companyName || contact.displayName])
   );
-  const report = await agingReportService.getSnapshot(site, 'receivable', {
+  const result = buildSaleOverview({
+    sales,
+    payments,
+    returns,
+    quotes,
+    orders,
+    comparisonSales,
+    selectedPeriod: true,
+    customerNames,
+    asOf,
     precision,
-    asOf: moment(asOf).tz('Asia/Jakarta').format('YYYY-MM-DD'),
   });
-  const cards = overviewView(report, new Map()).summary;
-  const result = buildSaleOverview({ sales, payments, returns, quotes, orders, customerNames, asOf, precision });
   return {
     ...result,
-    receivables: {
-      amount: cards.total.amount,
-      count: cards.total.count,
-      futureCount: report.futureInvoices.count,
-      overdueCount: cards.overdue.count,
-      overdue: cards.overdue.amount,
-      next7Days: cards.dueInSevenDays.amount,
-      later: roundMoney(
-        workbenchInvoices(report)
-          .filter(
-            (invoice) =>
-              invoice.excludedFromAging ||
-              (invoice.daysPastDue === 0 &&
-                (!invoice.dueDate ||
-                  moment(invoice.dueDate)
-                    .tz('Asia/Jakarta')
-                    .startOf('day')
-                    .diff(moment(asOf).tz('Asia/Jakarta').startOf('day'), 'days') > 7))
-          )
-          .reduce((sum, invoice) => sum + invoice.remainingAmount, 0),
-        precision
-      ),
+    outsidePeriod: {
+      count: outside[0]?.count || 0,
+      amount: roundMoney(outside[0]?.amount || 0, precision),
     },
-    customers: customersView(report, { limit: 5 }).data.map((row) => ({
-      id: row.customer.id,
-      name: row.customer.name,
-      amount: row.total,
-      count: row.invoiceCount,
-      overdueCount: row.overdueCount,
-      share: report.summary.total ? Math.round((row.total / report.summary.total) * 100) : 0,
-    })),
-    aging: Object.fromEntries(report.buckets.map(({ key }) => [key, report.totals[key]])),
-    agingAsOf: report.asOf,
-    futureInvoices: report.futureInvoices,
   };
 };
 

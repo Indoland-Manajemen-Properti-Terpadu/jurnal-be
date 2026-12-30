@@ -814,7 +814,7 @@ const parseYesNo = (value) => {
  */
 module.exports.importAccount = async (file, site, performedBy = null) => {
   if (!file) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'File is required', true);
+    throw new ApiError(httpStatus.BAD_REQUEST, 'File wajib diunggah.', true);
   }
 
   try {
@@ -822,7 +822,8 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
     const fileFingerprint = fingerprint(bytes);
     await importBatchService.assertAvailable('ACCOUNT', site, fileFingerprint);
     const workbook = readAccountWorkbook(file.originalname, bytes);
-    const sheet = workbook.Sheets[SHEET_NAME] || workbook.Sheets[workbook.SheetNames[0]];
+    const sheet =
+      workbook.Sheets[SHEET_NAME] || workbook.Sheets['Account Template'] || workbook.Sheets[workbook.SheetNames[0]];
     if (!sheet || !sheet['!ref'] || XLSX.utils.decode_range(sheet['!ref']).e.r > MAX_IMPORT_ROWS + 10) {
       throw new ApiError(400, 'File harus berisi data akun, maksimal 5000 baris.');
     }
@@ -851,6 +852,8 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       }))
       .filter(
         (item) =>
+          // A formula without a cached result reads as blank; keep the row so the formula is rejected.
+          Object.values(columns).some((col) => sheet[XLSX.utils.encode_cell({ r: item.rowNumber - 1, c: col })]?.f) ||
           item.accountNumber ||
           item.name ||
           item.categoryID ||
@@ -928,7 +931,7 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
       const errorMessages = [];
       const errorItem = [];
       const fail = (column, message) => {
-        errorMessages.push(`Row ${item.rowNumber}, ${message}`);
+        errorMessages.push(`Baris ${item.rowNumber}, ${message}`);
         if (!errorItem.includes(column)) errorItem.push(column);
       };
 
@@ -936,33 +939,34 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
         const cell = sheet[XLSX.utils.encode_cell({ r: item.rowNumber - 1, c: col })];
         if (cell && cell.f) fail(field, 'Gunakan nilai, bukan rumus Excel.');
       });
-      if (!item.accountNumber) fail('accountNumber', 'Account number is required');
+      if (!item.accountNumber) fail('accountNumber', 'Nomor akun wajib diisi.');
       else if (accountImportNumberError(item.accountNumber))
         fail('accountNumber', accountImportNumberError(item.accountNumber));
       else if (dbByNumber.has(item.accountNumber)) fail('accountNumber', ACCOUNT_NUMBER_TAKEN(item.accountNumber));
-      else if (numberCount.get(item.accountNumber) > 1) fail('accountNumber', 'Account number is duplicated in the file');
+      else if (numberCount.get(item.accountNumber) > 1) fail('accountNumber', 'Nomor akun ganda di dalam file.');
 
-      if (!item.name) fail('name', 'Account name is required');
+      if (!item.name) fail('name', 'Nama akun wajib diisi.');
       else if (item.name.length > MAX_ACCOUNT_NAME_LENGTH)
         fail('name', `Nama akun maksimal ${MAX_ACCOUNT_NAME_LENGTH} karakter`);
-      else if (dbNames.has(item.name.toLowerCase())) fail('name', 'Account name has been registered');
-      else if (nameCount.get(item.name.toLowerCase()) > 1) fail('name', 'Account name is duplicated in the file');
+      else if (dbNames.has(item.name.toLowerCase())) fail('name', 'Nama akun sudah terdaftar.');
+      else if (nameCount.get(item.name.toLowerCase()) > 1) fail('name', 'Nama akun ganda di dalam file.');
 
       const category = findCategory(item.categoryID);
-      if (!category) fail('categoryID', 'Kategori tidak valid. Pilih kategori dari daftar Category.');
+      if (!category) fail('categoryID', 'Kategori tidak valid. Pilih kategori dari daftar Kategori.');
       else if (item.accountNumber) {
         const numberError = accountNumberCategoryError(item.accountNumber, category);
         if (numberError) fail('accountNumber', numberError);
       }
 
       const isContra = parseYesNo(item.isContraText);
-      if (isContra === undefined) fail('isContra', 'Is Contra must be Ya or Tidak');
+      if (isContra === undefined) fail('isContra', 'Akun Kontra harus diisi Ya atau Tidak.');
 
       let defaultTax = null;
       if (item.defaultTaxText) {
         defaultTax = taxByKey.get(item.defaultTaxText.toLowerCase()) || null;
-        if (!defaultTax) fail('defaultTax', 'Default tax is not found in tax settings');
-        else if (headNumbersInFile.has(item.accountNumber)) fail('defaultTax', 'A head account cannot have a default tax');
+        if (!defaultTax) fail('defaultTax', 'Pajak default tidak ditemukan di pengaturan pajak.');
+        else if (headNumbersInFile.has(item.accountNumber))
+          fail('defaultTax', 'Akun induk tidak boleh memiliki pajak default.');
       }
 
       // head account: an account of the database or another row of the file
@@ -972,29 +976,29 @@ module.exports.importAccount = async (file, site, performedBy = null) => {
         const dbHead = dbByNumber.get(item.headAccountNumber);
         const level = levelOf(item);
         if (item.headAccountNumber === item.accountNumber) {
-          fail('headAccountNumber', 'An account cannot be its own head account');
+          fail('headAccountNumber', 'Akun tidak boleh menjadi induk bagi dirinya sendiri.');
         } else if (level === null) {
-          fail('headAccountNumber', 'Head accounts in the file form a cycle');
+          fail('headAccountNumber', 'Hubungan akun induk di dalam file membentuk siklus.');
         } else if (level > MAX_ACCOUNT_DEPTH) {
-          fail('headAccountNumber', `The account hierarchy is at most ${MAX_ACCOUNT_DEPTH} levels`);
+          fail('headAccountNumber', `Hierarki akun maksimal ${MAX_ACCOUNT_DEPTH} level.`);
         } else if (fileHead) {
           if (category && findCategory(fileHead.categoryID) !== category)
-            fail('headAccountNumber', 'Category must be the same as the head account');
+            fail('headAccountNumber', 'Kategori harus sama dengan akun induk.');
         } else if (dbHead) {
           headAccountId = dbHead._id.toString();
-          if (dbHead.isArchived) fail('headAccountNumber', `Head account ${dbHead.accountNumber} is archived`);
+          if (dbHead.isArchived) fail('headAccountNumber', `Akun induk ${dbHead.accountNumber} sudah diarsipkan.`);
           else if (category && String(dbHead.category) !== String(category._id))
-            fail('headAccountNumber', 'Category must be the same as the head account');
+            fail('headAccountNumber', 'Kategori harus sama dengan akun induk.');
           else if ((headReferences.get(String(dbHead._id)) || []).length)
             fail('headAccountNumber', 'Akun induk sedang dipakai oleh pengaturan atau dokumen. Gunakan akun lain.');
           // eslint-disable-next-line no-await-in-loop
           else if (await hasJournalHistory(dbHead._id))
             fail(
               'headAccountNumber',
-              `Account ${dbHead.accountNumber} already has journal history, it cannot be a head account`
+              `Akun ${dbHead.accountNumber} sudah memiliki riwayat jurnal dan tidak dapat menjadi akun induk.`
             );
         } else {
-          fail('headAccountNumber', 'Head account number is not found');
+          fail('headAccountNumber', 'Nomor akun induk tidak ditemukan.');
         }
       }
 
@@ -1137,7 +1141,7 @@ module.exports.confirmImportAccount = async (data, site, options = {}) => {
           .select('_id')
           .session(session);
         if (!head) {
-          throw new ApiError(httpStatus.BAD_REQUEST, `Head account ${item.headAccountNumber} is not found`);
+          throw new ApiError(httpStatus.BAD_REQUEST, `Akun induk ${item.headAccountNumber} tidak ditemukan.`);
         }
         body.headAccountId = head._id;
       }
@@ -1980,7 +1984,7 @@ module.exports.exportAccounts = async (siteId) => {
  * @returns {Promise<Buffer>}
  */
 module.exports.downloadImportTemplate = async (site) => {
-  if (!site) throw new ApiError(httpStatus.BAD_REQUEST, 'Site ID is required');
+  if (!site) throw new ApiError(httpStatus.BAD_REQUEST, 'ID site wajib diisi.');
   const [categories, taxes, accounts] = await Promise.all([
     CategoryAccount.find({}).setOptions({ autopopulate: false }).sort({ categoryID: 1 }).lean(),
     Tax.find({ site }, 'name taxCode').setOptions({ autopopulate: false }).sort({ name: 1 }).lean(),

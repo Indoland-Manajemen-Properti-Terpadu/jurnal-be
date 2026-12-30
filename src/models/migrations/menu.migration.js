@@ -8,6 +8,7 @@ const { MENU } = require('../../constant/roles');
 const { fieldMap } = require('../../utils/arrayMap');
 const { Menu } = require('../index');
 const resetMenus = require('../../modules/transactionReset/transactionReset.menu');
+const openingMenus = require('../../modules/stock/opening.menu');
 
 const allEnabled = ['c', 'r', 'u', 'd'];
 
@@ -56,8 +57,8 @@ const data = [
     description:
       'Rencana pendapatan dan biaya per akun laba rugi dan bulan, dibandingkan dengan jurnal yang sudah dibukukan.',
     actions: {
-      create: 'Membuat anggaran tahunan.',
-      read: 'Melihat anggaran, riwayat revisi, dan perbandingan dengan realisasi jurnal.',
+      create: 'Membuat anggaran tahunan serta memeriksa dan memasukkan isian Excel/CSV ke formulir anggaran.',
+      read: 'Melihat anggaran, riwayat revisi, perbandingan dengan realisasi jurnal, dan mengunduh template anggaran.',
       update: 'Merevisi nilai anggaran dan menyimpan riwayat sebelumnya.',
     },
     enabled: ['c', 'r', 'u'],
@@ -612,7 +613,7 @@ const data = [
     description:
       'Permintaan pembelian barang/jasa oleh staff. Pemohon hanya melihat permintaannya sendiri; permintaan yang diajukan mengikuti verifikasi di Pengaturan > Alur Persetujuan sebelum masuk pengadaan.',
     actions: {
-      create: 'Membuat permintaan pembelian (draf) beserta IOM dan lampirannya.',
+      create: 'Membuat permintaan pembelian (draf) dari form atau impor Excel/CSV beserta IOM dan lampirannya.',
       read: 'Melihat dan mengekspor daftar serta detail permintaan milik sendiri beserta status pengadaannya ke Excel, CSV, atau PDF sesuai filter.',
       update: 'Mengubah permintaan yang masih draf atau dikembalikan, lalu mengajukannya (lagi) ke alur verifikasi.',
       delete: 'Membatalkan permintaan milik sendiri yang belum menjadi PO.',
@@ -862,6 +863,7 @@ const data = [
     },
     enabled: ['r', 'u'],
   },
+  ...openingMenus,
   {
     menuId: MENU.STOCK_VALUE,
     name: 'Nilai Persediaan',
@@ -961,10 +963,10 @@ const data = [
       'Pencatatan biaya operasional di luar pembelian barang dagangan, misalnya listrik, internet, atau gaji: dibayar langsung dari kas/bank, atau dicatat dulu sebagai hutang lalu dibayar belakangan. Biaya menunggu persetujuan lebih dulu (Pengaturan > Alur Persetujuan); setelah disetujui otomatis dijurnal ke akun biaya. Sub menu Pembayaran Biaya mengatur siapa yang boleh mengeluarkan uang untuk biaya yang dibayar nanti.',
     actions: {
       create:
-        'Mengajukan biaya baru. Setelah disetujui: jika dibayar langsung, uang keluar dari kas/bank saat itu juga; jika dibayar nanti, dicatat sebagai hutang usaha. Dijurnal otomatis saat disetujui (debit akun biaya dan pajak, kredit kas/bank atau hutang).',
-      read: 'Melihat daftar dan detail biaya beserta status bayar, jatuh tempo, dan pembayarannya; mengekspor detail dan seluruh hasil filter daftar ke PDF, Excel, atau CSV.',
+        'Membuat biaya baru dan mengimpor Excel/CSV sebagai draf. Draf belum menambah hutang atau jurnal. Setelah diajukan dan disetujui, biaya dibukukan ke kas/bank atau hutang sesuai status pembayaran.',
+      read: 'Melihat daftar dan detail biaya termasuk draf, mengunduh template impor dengan referensi site terbaru, serta mengekspor hasil filter daftar dan detail ke PDF, Excel, atau CSV.',
       update:
-        'Mengubah keterangan, nomor referensi, tag, dan lampiran biaya. Nominal dan akun tidak bisa diubah setelah diajukan; batalkan lalu catat ulang.',
+        'Melengkapi draf dan biaya yang dikembalikan, mengubah rinciannya, melampirkan bukti tagihan, dan mengajukan untuk verifikasi. Bukti tagihan wajib sebelum pengajuan. Nominal dan akun tidak bisa diubah setelah diajukan.',
       delete:
         'Membatalkan (void) biaya: biaya yang masih menunggu persetujuan ditarik kembali, biaya yang sudah dijurnal jurnalnya dibalik. Biaya yang sudah ada pembayarannya harus dibatalkan pembayarannya lebih dulu.',
     },

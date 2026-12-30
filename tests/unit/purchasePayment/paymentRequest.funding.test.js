@@ -16,3 +16,9 @@ test('shows the shortage for a payment request using site money precision', () =
 test('allows a request covered by the selected account', () => {
   expect(assertFundingAvailable(account, 1000000, 0).sufficient).toBe(true);
 });
+
+test.each([0, -100])('a bank balance of %s reports a shortage and blocks submission/payment', (amount) => {
+  const source = { ...account, amount };
+  expect(fundingSummary(source, 50, 3)).toMatchObject({ balance: amount, shortage: 50 - amount, sufficient: false });
+  expect(() => assertFundingAvailable(source, 50, 3)).toThrow('Catat transfer dana terlebih dahulu');
+});

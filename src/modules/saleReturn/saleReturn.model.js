@@ -130,6 +130,7 @@ saleReturnSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 saleReturnSchema.index({ site: 1, sale: 1, status: 1 });
 saleReturnSchema.index({ site: 1, customer: 1, status: 1 });
 saleReturnSchema.index({ site: 1, status: 1, transactionDate: -1 });
+saleReturnSchema.index({ site: 1, transactionDate: -1 });
 
 saleReturnSchema.plugin(toJSON);
 saleReturnSchema.plugin(paginate);

@@ -8,7 +8,13 @@ const { Tag } = require('../tag/tag.model');
 const { JournalTransaction } = require('../journal/journal.model');
 const journalService = require('../journal/journal.service');
 const { JOURNAL_SOURCE } = require('./asset.constant');
-const { monthlySchedule, calendarSchedule, disposalFigures } = require('./asset.calculator');
+const {
+  monthlySchedule,
+  calendarSchedule,
+  calendarRemainingSchedule,
+  remainingMonthlySchedule,
+  disposalFigures,
+} = require('./asset.calculator');
 const settingService = require('../setting/setting.service');
 const { roundMoney, roundAll } = require('../../utils/money');
 const proappsClient = require('./proapps.client');
@@ -22,9 +28,12 @@ const { REPORT_STATUS } = require('../assetReport/assetReport.constant');
 const { deletionBlocker } = require('./asset.deletion');
 const { summarizeAssets } = require('./asset.summary');
 const { installmentsDue, previousMonth, lastDayOf, isFullyDepreciated } = require('./asset.depreciation');
+const { createCatchUpJournal } = require('./asset.catchUp');
 const { withLiveVendor } = require('./asset.vendor');
 const contactService = require('../contact/contact.service');
 const ApiError = require('../../utils/ApiError');
+
+const todayJakarta = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -49,12 +58,13 @@ const sameName = (a, b) =>
  * @param {{createContact?: boolean, cache?: Map}} [options] - `cache` shares lookups inside one batch
  * @returns {Promise<Object>}
  */
-const vendorDetails = async (siteId, data, { createContact = false, cache = new Map() } = {}) => {
+const vendorDetails = async (siteId, data, { createContact = false, cache = new Map(), session = null } = {}) => {
   const details = detailsOf(data);
   if (data.vendorContactId !== undefined) {
     if (data.vendorContactId === null) return { ...details, vendor: null, vendorContact: null };
     const contact = await Contact.findOne({ _id: data.vendorContactId, site: siteId })
       .setOptions({ autopopulate: false })
+      .session(session)
       .lean();
     if (!contact) throw new ApiError(httpStatus.BAD_REQUEST, 'Kontak vendor tidak ditemukan');
     return { ...details, vendor: contactToVendor(contact), vendorContact: contact._id };
@@ -76,6 +86,7 @@ const vendorDetails = async (siteId, data, { createContact = false, cache = new 
         })
           .setOptions({ autopopulate: false })
           .select('_id')
+          .session(session)
           .lean();
         if (found || !createContact) return found ? found._id : null;
         const created = await contactService.createContact({ ...vendorToContactPayload(details.vendor), site: siteId });
@@ -210,10 +221,10 @@ const ratePerYear = (method, life) => {
   return round2((method === 'double_declining' ? 200 : 100) / life);
 };
 
-const assertTags = async (siteId, tags = []) => {
+const assertTags = async (siteId, tags = [], session = null) => {
   const ids = [...new Set(tags.map(String))];
   if (ids.length === 0) return ids;
-  const count = await Tag.countDocuments({ _id: { $in: ids }, site: siteId, deleted: false });
+  const count = await Tag.countDocuments({ _id: { $in: ids }, site: siteId, deleted: false }).session(session);
   if (count !== ids.length) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Satu atau lebih tag tidak ditemukan');
   }
@@ -343,7 +354,7 @@ const assertActivationInput = async (siteId, data, cost, session = null) => {
 };
 
 /** The purchase journal. An asset bought earlier comes with the depreciation booked so far: the counter account only carries the book value. */
-const postPurchaseJournal = (siteId, asset, data, opening, actorId, session, externalId) => {
+const postPurchaseJournal = (siteId, asset, data, opening, actorId, session, externalId, options = {}) => {
   const description = `Perolehan Aset ${asset.code} - ${asset.name}`;
   return journalService.createJournalTransaction(
     {
@@ -363,7 +374,8 @@ const postPurchaseJournal = (siteId, asset, data, opening, actorId, session, ext
       externalId,
     },
     session,
-    actorId
+    actorId,
+    options
   );
 };
 
@@ -437,6 +449,8 @@ const activateAsset = async (siteId, assetId, data, actorId = null) => {
     await postPurchaseJournal(siteId, asset, data, opening, actorId, session, `asset-${asset._id}-purchase`);
     applyActivation(asset, data, opening);
     await asset.save({ session });
+    const lastClosedMonth = previousMonth(todayJakarta());
+    await createCatchUpJournal(asset, siteId, actorId, session, lastClosedMonth, 2, 'form');
 
     await session.commitTransaction();
   } catch (error) {
@@ -595,6 +609,107 @@ const createAsset = async (siteId, data, actorId = null) => {
   return getAssetById(asset._id, siteId);
 };
 
+/** Create an asset in a caller-owned import transaction, without an outbound ProApps call. */
+const createImportedAsset = async (siteId, data, actorId, session) => {
+  await assertCodeFree(siteId, data.code);
+  const tags = await assertTags(siteId, data.tags, session);
+  const details = await vendorDetails(siteId, data, { session });
+  const id = new mongoose.Types.ObjectId();
+  const asset = new Asset({
+    _id: id,
+    site: siteId,
+    externalId: String(id),
+    source: 'jurnal',
+    status: 'pending',
+    code: data.code,
+    name: data.name,
+    categoryCode: data.categoryCode,
+    categoryName: data.categoryName,
+    acquisitionDate: data.acquisitionDate,
+    acquisitionCost: data.acquisitionCost,
+    netBookValue: data.acquisitionCost,
+    notes: data.notes,
+    personInCharge: data.personInCharge,
+    ...details,
+    tags,
+  });
+
+  const activation =
+    data.activation && data.recordType === 'opening'
+      ? { ...data.activation, creditAccount: data.openingEquityAccount }
+      : data.activation;
+  if (activation) {
+    await assertActivationInput(siteId, activation, data.acquisitionCost, session);
+    applyActivation(asset, activation, activation.accumulatedDepreciation || 0);
+    if (data.recordType === 'opening' && Number.isInteger(data.depreciationRemainderMonths)) {
+      asset.depreciationRemainderMonths = data.depreciationRemainderMonths;
+      asset.depreciationRemainderStartDate = data.depreciationRemainderStartDate;
+      asset.monthlyEstimate =
+        remainingMonthlySchedule(
+          activation.depreciationMethod,
+          asset.acquisitionCost - asset.openingAccumulatedDepreciation,
+          activation.residualValue,
+          data.depreciationRemainderMonths,
+          activation.usefulLifeYears
+        )[0] || 0;
+      asset.schedule = calendarRemainingSchedule(
+        activation.depreciationMethod,
+        asset.acquisitionCost,
+        asset.openingAccumulatedDepreciation,
+        activation.residualValue,
+        activation.usefulLifeYears,
+        data.depreciationRemainderMonths,
+        data.depreciationRemainderStartDate
+      );
+    }
+  }
+
+  await asset.save({ session });
+  const journals = [];
+  if (activation) {
+    if (data.recordType === 'opening') {
+      const description = `Saldo Awal Aset ${asset.code} - ${asset.name}`;
+      const opening = activation.accumulatedDepreciation || 0;
+      const equity = round2(asset.acquisitionCost - opening);
+      const journal = await journalService.createJournalTransaction(
+        {
+          site: siteId,
+          transactionDate: data.recordedDate,
+          transactionType: 'OPENING_BALANCE',
+          isOpeningBalance: true,
+          notes: description,
+          sourceType: JOURNAL_SOURCE.OPENING,
+          sourceId: asset._id,
+          externalId: `asset-${asset._id}-opening`,
+          tags,
+          transactionDetail: [
+            { account: activation.assetAccount, description, debit: asset.acquisitionCost, credit: 0 },
+            ...(opening > 0 ? [{ account: activation.accumDeprAccount, description, debit: 0, credit: opening }] : []),
+            ...(equity > 0 ? [{ account: data.openingEquityAccount, description, debit: 0, credit: equity }] : []),
+          ],
+        },
+        session,
+        actorId,
+        { skipAuditLog: true }
+      );
+      journals.push(journal);
+    } else {
+      const journal = await postPurchaseJournal(
+        siteId,
+        asset,
+        activation,
+        activation.accumulatedDepreciation || 0,
+        actorId,
+        session,
+        `asset-${asset._id}-purchase`,
+        { skipAuditLog: true }
+      );
+      journals.push(journal);
+    }
+  }
+  return { asset, journals };
+};
+
 /**
  * Edit an asset. With `activation` a pending asset is activated and an active one gets new accounts or depreciation.
  * Tags can always change. Assets that came from proapps keep their master data there. For assets
@@ -660,8 +775,6 @@ const updateAsset = async (siteId, assetId, data, actorId = null) => {
 
   return getAssetById(asset._id, siteId);
 };
-
-const todayJakarta = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 
 /**
  * The depreciation of an asset that is due (up to last month) but not booked yet, for its detail screen.
@@ -1156,6 +1269,7 @@ module.exports = {
   getAssetSchedule,
   activateAsset,
   createAsset,
+  createImportedAsset,
   updateAsset,
   disposeAsset,
   getDisposalPreview,

@@ -12,7 +12,7 @@ const {
 const { GR_STATUS_LABEL } = require('../goodsReceipt/goodsReceipt.constant');
 const { BILL_STATUS_LABEL } = require('../purchaseBill/purchaseBill.constant');
 const { PAYMENT_REQUEST_STATUS_LABEL } = require('../purchasePayment/paymentRequest.constant');
-const { PAYMENT_STATUS_LABEL } = require('../purchasePayment/purchasePayment.constant');
+const { paymentStatusLabelOf } = require('../purchasePayment/purchasePayment.constant');
 const { receiptQuantities } = require('../goodsReceipt/goodsReceipt.quantities');
 const { taxRowsOf } = require('./purchase.taxDisplay');
 const { expenseAmounts } = require('../purchaseBill/purchaseBill.expense.presentation');
@@ -487,7 +487,7 @@ const voucherBlocks = (data) => {
     sheet: 'Payment Voucher',
     orientation: 'landscape',
     doc: d,
-    status: PAYMENT_STATUS_LABEL[d.status],
+    status: paymentStatusLabelOf(d),
     blocks: [
       strip(
         field('TANGGAL VOUCHER', date(d.transactionDate)),

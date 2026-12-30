@@ -15,6 +15,8 @@ const load = (req, paged = false) =>
     compareStartDate: req.query.compareStartDate,
     compareEndDate: req.query.compareEndDate,
     accountIds: accountIdsOf(req.query),
+    tagIds: req.query.tagIds,
+    untagged: req.query.untagged,
     lang: req.query.lang,
     ...(paged ? { page: req.query.page, limit: req.query.limit } : {}),
   });

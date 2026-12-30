@@ -36,6 +36,7 @@ jest.mock('../../../src/modules/journal/journalDetail.model', () => ({
   JournalTransactionDetail: { collection: { find: jest.fn() } },
 }));
 jest.mock('../../../src/modules/setting/setting.service', () => ({ getDecimalPrecision: jest.fn() }));
+jest.mock('../../../src/config/logger', () => ({ warn: jest.fn() }));
 
 const { Sale } = require('../../../src/modules/sale/sale.model');
 const { SalePayment } = require('../../../src/modules/salePayment/salePayment.model');
@@ -52,7 +53,7 @@ const { AccountMapping } = require('../../../src/modules/setting/setting.model')
 const { JournalTransaction } = require('../../../src/modules/journal/journal.model');
 const { JournalTransactionDetail } = require('../../../src/modules/journal/journalDetail.model');
 const settings = require('../../../src/modules/setting/setting.service');
-const { getReport, selectAccounts } = require('../../../src/modules/agingReport/agingReport.service');
+const { getReport, getSnapshot, selectAccounts } = require('../../../src/modules/agingReport/agingReport.service');
 
 const models = [
   Sale,
@@ -132,6 +133,54 @@ test('reconciliation remains full site under search, with a manual journal link 
     .forEach((model) => model.collection.find.mock.calls.forEach(([filter]) => expect(String(filter.site)).toBe('site-a')));
   expect(report.reconciliation.accounts[0]).toMatchObject({ isHead: false, isPostable: true, normalBalance: 'debit' });
 });
+test('loads reversals that are not in the initial journal set', async () => {
+  rows(JournalTransaction, [
+    {
+      _id: 'j',
+      transactionDate: '2026-01-01',
+      sourceType: 'SALE',
+      sourceId: 'i',
+      transactionDetail: ['d'],
+      reversedBy: 'r',
+    },
+  ]);
+  JournalTransaction.collection.find
+    .mockImplementationOnce(() => ({
+      limit: jest.fn().mockReturnThis(),
+      toArray: jest.fn().mockResolvedValue([
+        {
+          _id: 'j',
+          transactionDate: '2026-01-01',
+          sourceType: 'SALE',
+          sourceId: 'i',
+          transactionDetail: ['d'],
+          reversedBy: 'r',
+        },
+      ]),
+    }))
+    .mockImplementationOnce(() => ({
+      limit: jest.fn().mockReturnThis(),
+      toArray: jest.fn().mockResolvedValue([{ _id: 'r', transactionDate: '2026-01-03', transactionDetail: [] }]),
+    }));
+
+  await getReport('site-a', 'receivable', { asOf: '2026-09-30' });
+
+  expect(JournalTransaction.collection.find).toHaveBeenCalledTimes(2);
+  expect(JournalTransaction.collection.find.mock.calls[1][0]._id.$in.map(String)).toEqual(['r']);
+});
+test('applies caller projections only to aging document, payment and return reads', async () => {
+  const projections = {
+    documents: { transactionNumber: 1 },
+    payments: { paymentDate: 1 },
+    returns: { transactionDate: 1 },
+  };
+
+  await getReport('site-a', 'receivable', { asOf: '2026-09-30', projections });
+
+  expect(Sale.collection.find.mock.calls[0][1]).toEqual({ projection: projections.documents });
+  expect(SalePayment.collection.find.mock.calls[0][1]).toEqual({ projection: projections.payments });
+  expect(SaleReturn.collection.find.mock.calls[0][1]).toEqual({ projection: projections.returns });
+});
 test('AP default mapping 2-20200 is included and retention/unbilled balances stay outside aging', async () => {
   rows(Sale, []);
   rows(PurchaseBill, [invoice]);
@@ -206,4 +255,16 @@ test('no data produces zero percentages rather than NaN, with precision supplied
   expect(report.percentages.total).toBe(0);
   expect(report.reconciliation.status).toBe('MATCHED');
   expect(settings.getDecimalPrecision).not.toHaveBeenCalled();
+});
+
+test('invoice-only snapshot preserves invoice positions while excluding the ledger-owner scan', async () => {
+  const full = await getSnapshot('site-a', 'receivable', { asOf: '2026-09-30' });
+  JournalTransaction.collection.find.mockClear();
+  JournalTransactionDetail.collection.find.mockClear();
+  const linked = await getSnapshot('site-a', 'receivable', { asOf: '2026-09-30', invoiceJournalsOnly: true });
+  expect(linked.rawInvoices).toEqual(full.rawInvoices);
+  const journalFilter = JournalTransaction.collection.find.mock.calls[0][0];
+  expect(journalFilter.$or.some((clause) => clause.transactionDetail)).toBe(false);
+  expect(JournalTransactionDetail.collection.find).toHaveBeenCalledTimes(1);
+  expect(JournalTransactionDetail.collection.find.mock.calls[0][0].$and[0]).toEqual({ _id: { $in: ['d', 'm'] } });
 });

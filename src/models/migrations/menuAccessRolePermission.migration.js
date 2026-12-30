@@ -44,7 +44,7 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.ACCOUNTANT,
     isDefault: true,
-    description: `Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, biaya (mencatat, membayar, membatalkan, laporan), dan kas kecil.
+    description: `Mengajukan dan membatalkan stok awal per gudang. Mengelola pembukuan (jurnal, akun, rekonsiliasi, laporan), penjualan, pembelian, biaya (mencatat, membayar, membatalkan, laporan), dan kas kecil.
 • Lock Period dan Tutup Buku: bisa membuat dan mengubah, tapi tidak bisa membuka kembali (reopen) Tutup Buku; itu hak Super Admin
 • Pembelian: memverifikasi permintaan (FPPBJ), pengadaan (penawaran dan pemenang), PO/SPK, faktur, pelepasan retensi, payment request, retur, dan laporan hutang. Penerimaan dicatat Gudang/PIC jasa dan pembayaran oleh kasir; persetujuan diatur di Pengaturan > Alur Persetujuan
 • Kas kecil: membentuk dan menutup dana, kontrol blokir kasbon. Default menyetujui voucher dan kasbon serta verifikasi Finance kasbon; opname dan reimbursement default oleh Building Manager lalu Chief Finance (semua diatur di Pengaturan > Alur Persetujuan)
@@ -92,7 +92,7 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.BUILDING_MANAGER,
     isDefault: true,
-    description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat pertama (diatur di Pengaturan > Alur Persetujuan).
+    description: `Menyetujui atau menolak stok awal per gudang. Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat pertama (diatur di Pengaturan > Alur Persetujuan).
 • Default menyetujui pengadaan, perubahan harga PO/SPK, BAPP, dan payment request pembelian di tingkat akhir, setelah Chief Finance (diatur di Pengaturan > Alur Persetujuan)
 • Stok: menyetujui stok opname, melihat Gudang, Mutasi Stok, dan nilai stok (hanya baca)
 • Bisa mengajukan kasbon dan permintaan pembelian`,
@@ -100,7 +100,7 @@ const dataAccessRole = [
   {
     name: ACCESS_ROLE_DEFAULT.CHIEF_FINANCE,
     isDefault: true,
-    description: `Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
+    description: `Mengajukan dan membatalkan stok awal per gudang. Default menyetujui opname kas dan reimbursement (top-up) kas kecil di tingkat akhir, setelah Building Manager (diatur di Pengaturan > Alur Persetujuan).
 • Default menyetujui pengadaan, perubahan harga PO/SPK, pembatalan DP, BAPP, dan payment request pembelian (diatur di Pengaturan > Alur Persetujuan), serta melihat laporan hutang dan piutang termasuk laporan umur per tanggal
 • Default menyetujui biaya sebelum dibukukan (diatur di Pengaturan > Alur Persetujuan) dan melihat laporan biaya
 • Bisa mengajukan kasbon dan permintaan pembelian`,
@@ -119,7 +119,10 @@ const maskByEnabled = (rights, enabled = []) =>
 const setCRUD =
   (array) =>
   ({ menuId, parentMenuId, enabled }) => {
-    if (menuId === MENU.SALES_RETURN_APPROVAL && !array.some((entry) => entry.menuId === menuId)) {
+    if (
+      [MENU.SALES_RETURN_APPROVAL, MENU.STOCK_OPENING, MENU.STOCK_OPENING_APPROVAL].includes(menuId) &&
+      !array.some((entry) => entry.menuId === menuId)
+    ) {
       return { menuId, create: false, read: false, update: false, delete: false };
     }
     // a sub menu inherits the rights of its parent unless it is listed itself
@@ -169,6 +172,8 @@ const dataPermission = [
       // the approval menu sits under Pindah Barang, whose rights it does not inherit from Gudang: Super Admin gets it itself
       { menuId: MENU.STOCK_TRANSFER_APPROVAL, ...allTrue },
       { menuId: MENU.ASSET, parentMenuId: MENU.ASSET, create: tr, read: tr, update: tr, delete: tr },
+      { menuId: MENU.STOCK_OPENING, ...allTrue },
+      { menuId: MENU.STOCK_OPENING_APPROVAL, update: tr },
     ])
   ),
   // 1 - Admin
@@ -224,6 +229,7 @@ const dataPermission = [
       { menuId: MENU.STOCK_OPNAME_APPROVAL },
       // approving a transfer is given by the approval rule, not by holding Gudang
       { menuId: MENU.STOCK_TRANSFER_APPROVAL },
+      { menuId: MENU.STOCK_OPENING, ...allTrue },
     ])
   ),
   // 3 - Banker (cashier: pays reimbursements and approved purchase payment requests from the bank)
@@ -329,6 +335,8 @@ const dataPermission = [
       { menuId: MENU.STOCK_VALUE, read: tr },
       advanceRequester,
       purchaseRequester,
+      { menuId: MENU.STOCK_OPENING, read: tr },
+      { menuId: MENU.STOCK_OPENING_APPROVAL, update: tr },
     ])
   ),
   // 10 - Chief Finance (last approval of petty cash counts and reimbursements, by the rules of Alur Persetujuan)
@@ -345,6 +353,9 @@ const dataPermission = [
       { menuId: MENU.EXPENSE_REPORT, read: tr },
       advanceRequester,
       purchaseRequester,
+      { menuId: MENU.STOCK_OPENING, ...allTrue },
+      { menuId: MENU.STOCK, read: tr },
+      { menuId: MENU.STOCK_CARD, read: tr },
     ])
   ),
 ];

@@ -2,6 +2,7 @@ const httpStatus = require('http-status');
 const catchAsync = require('../../utils/catchAsync');
 const ApiResponse = require('../../utils/ApiResponse');
 const salePaymentService = require('./salePayment.service');
+const paymentLedger = require('./salePayment.ledger');
 const { API_ACTOR } = require('../../constant/actor');
 
 module.exports.createSalePayment = catchAsync(async (req, res) => {
@@ -43,8 +44,13 @@ module.exports.getSalePayments = catchAsync(async (req, res) => {
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payments success', result);
 });
 
+module.exports.getPaymentLedger = catchAsync(async (req, res) => {
+  const result = await paymentLedger.getPaymentLedger(req.site.id, req.query);
+  return ApiResponse.success(res, httpStatus.OK, 'Get sale payment ledger success', result);
+});
+
 module.exports.getSalePaymentSummary = catchAsync(async (req, res) => {
-  const summary = await salePaymentService.getSalePaymentSummary(req.site.id);
+  const summary = await salePaymentService.getSalePaymentSummary(req.site.id, req.query);
   return ApiResponse.success(res, httpStatus.OK, 'Get sale payment summary success', summary);
 });
 

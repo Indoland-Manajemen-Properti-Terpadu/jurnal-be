@@ -1,6 +1,15 @@
 const Joi = require('joi');
 const { objectId } = require('../../validations/custom.validation');
 const { MAX_UNIT_PRICE, UNIT_PRICE_MESSAGES, PRODUCT_TYPE_VALUES } = require('./product.rules');
+const { parseProductTags } = require('./product.tags');
+
+const tags = Joi.any().custom((value, helpers) => {
+  try {
+    return parseProductTags(value);
+  } catch (error) {
+    return helpers.message(error.message);
+  }
+});
 
 const productType = Joi.string()
   .valid(...PRODUCT_TYPE_VALUES)
@@ -12,6 +21,7 @@ const productBody = Joi.object().keys({
   productCategory: Joi.string().custom(objectId).allow('', null),
   unit: Joi.string().custom(objectId).allow('', null),
   name: Joi.string().trim().required(),
+  tags,
   description: Joi.string().trim().max(500).allow('', null),
   productType,
   sku: Joi.string().trim().max(100).allow('', null),
@@ -65,6 +75,7 @@ module.exports.getProducts = {
     search: Joi.string().trim().allow(''),
     hasExternalCode: Joi.boolean(),
     productType,
+    tag: Joi.alternatives().try(Joi.string().custom(objectId), Joi.array().items(Joi.string().custom(objectId)).min(1)),
     sortBy: Joi.string().trim().default('createdAt'),
     sortOrder: Joi.string().valid('asc', 'desc').default('desc'),
   }),

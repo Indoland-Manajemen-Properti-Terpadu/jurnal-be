@@ -13,9 +13,10 @@ const { buildProfitLoss } = require('../profitLoss/profitLoss.calc');
 const { roundMoney } = require('../../utils/money');
 const { headPathResolver, buildPeriodLines, buildBalanceSheet } = require('./balanceSheet.calc');
 const { COMPARE, resolveComparison, defaultStartDate } = require('./balanceSheet.compare');
+const reportTags = require('../../utils/reportTags');
 
 /** Posted debit and credit of every account up to the cut-off date. */
-const loadTotals = async (siteId, cutoffDate, detailIds) => {
+const loadTotals = async (siteId, cutoffDate, detailIds, tagMatch = {}) => {
   // Closing journals transfer profit to equity without releasing the underlying fund restriction.
   const restricted = { $and: [{ $ne: ['$transactionType', 'CLOSING'] }, '$isRestricted'] };
   const unclosed = { $ne: ['$transactionType', 'CLOSING'] };
@@ -24,7 +25,15 @@ const loadTotals = async (siteId, cutoffDate, detailIds) => {
   const yearActivity = { $and: [inYear, unclosed] };
   const yearClosing = { $and: [inYear, { $eq: ['$transactionType', 'CLOSING'] }] };
   const rows = await JournalTransactionDetail.aggregate([
-    { $match: { ...postingFilter(detailIds), site: siteId, deleted: false, transactionDate: { $lte: cutoffDate } } },
+    {
+      $match: {
+        ...postingFilter(detailIds),
+        ...tagMatch,
+        site: siteId,
+        deleted: false,
+        transactionDate: { $lte: cutoffDate },
+      },
+    },
     {
       $group: {
         _id: '$account',
@@ -41,12 +50,13 @@ const loadTotals = async (siteId, cutoffDate, detailIds) => {
   return new Map(rows.map((row) => [String(row._id), row]));
 };
 
-const countJournals = (siteId, cutoffDate, journalIds) =>
+const countJournals = (siteId, cutoffDate, journalIds, journalMatch = {}) =>
   JournalTransaction.countDocuments({
     _id: { $nin: journalIds },
     site: siteId,
     deleted: false,
     transactionDate: { $lte: cutoffDate },
+    ...journalMatch,
   });
 
 /**
@@ -71,6 +81,8 @@ module.exports.getBalanceSheet = async ({
   compare = COMPARE.NONE,
   compareStartDate,
   compareEndDate,
+  tagIds,
+  untagged,
 }) => {
   if (!site || !mongoose.Types.ObjectId.isValid(site)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid site id');
@@ -100,6 +112,8 @@ module.exports.getBalanceSheet = async ({
   }
 
   const { detailIds, journalIds } = await loadSupersededOpeningBalance(JournalTransaction, siteId);
+  const tagFilter = await reportTags.resolve(site, tagIds, untagged);
+  const journalMatch = tagFilter.selected ? { transactionDetail: { $in: tagFilter.detailIds } } : {};
   const [{ precision: sitePrecision, negativeFormat }, accounts, categories, totals, journalCount, profile] =
     await Promise.all([
       settingService.getReportNumberFormat(site),
@@ -110,8 +124,8 @@ module.exports.getBalanceSheet = async ({
         .setOptions({ autopopulate: false })
         .lean(),
       CategoryAccount.find({}, 'categoryID name isDebit').setOptions({ autopopulate: false }).lean(),
-      loadTotals(siteId, cutoffDate, detailIds),
-      countJournals(siteId, cutoffDate, journalIds),
+      loadTotals(siteId, cutoffDate, detailIds, tagFilter.match),
+      countJournals(siteId, cutoffDate, journalIds, journalMatch),
       CompanyProfile.findOne({ site: siteId }, 'is_profit').lean(),
     ]);
   const precision = Math.max(2, sitePrecision);
@@ -149,8 +163,8 @@ module.exports.getBalanceSheet = async ({
   let compareJournalCount = null;
   if (comparison) {
     const [compareTotals, journals] = await Promise.all([
-      loadTotals(siteId, comparison.endDate, detailIds),
-      countJournals(siteId, comparison.endDate, journalIds),
+      loadTotals(siteId, comparison.endDate, detailIds, tagFilter.match),
+      countJournals(siteId, comparison.endDate, journalIds, journalMatch),
     ]);
     compareLines = linesOf(compareTotals, comparison.endDate);
     compareJournalCount = journals;
@@ -170,6 +184,7 @@ module.exports.getBalanceSheet = async ({
     endDate: moment(cutoffDate).format('YYYY-MM-DD'),
     precision,
     negativeFormat,
+    tagLabels: tagFilter.labels,
     filters: { showZero, summary, compare },
     journalCount,
     comparison: comparison

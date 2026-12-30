@@ -25,6 +25,7 @@ const {
   receiptStatusFieldsOf,
 } = require('./goodsReceipt.status');
 const { buildReceiptJournalLines } = require('./goodsReceipt.journal');
+const { receiptCostOf, goodsValueOf } = require('./goodsReceipt.cost');
 const { PurchaseOrder } = require('../purchaseOrder/purchaseOrder.model');
 const { PO_RECEIVABLE_STATUSES, PO_STATUS } = require('../purchaseOrder/purchaseOrder.constant');
 const { isBillOnly, receivableLines } = require('../purchaseOrder/purchaseOrder.status');
@@ -33,7 +34,7 @@ const { isPrepaidPhysicalItem, prepaidValueOf, prepaidBasisOf } = require('./goo
 const { goodsReceiptBlockReason, receiptQuantityError } = require('../purchaseOrder/purchaseOrder.receipt');
 const orderService = require('../purchaseOrder/purchaseOrder.service');
 const { JOURNAL_SOURCE } = require('../purchase/purchase.constant');
-const { proportionalAmount, allocate } = require('../purchase/purchase.calc');
+const { allocate } = require('../purchase/purchase.calc');
 const { generatePurchaseNumber } = require('../purchase/purchaseNumber');
 const { resolveItemAccounts } = require('../purchase/purchaseAccounts');
 const journalService = require('../journal/journal.service');
@@ -205,18 +206,22 @@ const postReceipt = async (receipt, po, site, userId, session) => {
     const stages = Math.max(0, Number(po.shippingStops || 1) - prior.length);
     receipt.freightAllowance = stages > 0 ? Math.max(0, round(((po.freightAmount || 0) - reserved) / stages, 2)) : 0;
   }
-  const accounts = await resolveItemAccounts(
-    receipt.items.map((line) => {
-      const poItem = po.items.id(line.purchaseOrderItem);
-      return { product: line.product, account: poItem.account, tax: null, taxAmount: 0 };
-    }),
+  const receivable = receivableLines(po);
+  const receivableAccounts = await resolveItemAccounts(
+    receivable.map((item) => ({ product: item.product, account: item.account, tax: null, taxAmount: 0 })),
     site,
     session
   );
+  const accountByItem = new Map(receivable.map((item, index) => [String(item._id), receivableAccounts[index]]));
+  const accounts = receipt.items.map((line) => accountByItem.get(String(line.purchaseOrderItem)));
   receipt.items.forEach((line, index) => {
     const poItem = po.items.id(line.purchaseOrderItem);
     line.priceRevision = Number(poItem.priceRevision || 0);
-    const previousQty = Number(poItem.receivedQty || 0);
+    const cost = receiptCostOf(poItem, line.receivedQty, {
+      isInventory: accounts[index].isInventory,
+      freightSeparate: po.freightSeparate,
+    });
+    line.capitalizeDiscount = accounts[index].isInventory;
     poItem.receivedQty = qty(poItem.receivedQty + line.receivedQty);
     // A 100% DP bill already covers the purchase price. Its zero-value physical line needs no second vendor bill.
     if (isPrepaidPhysicalItem(po, poItem) && !(po.freightSeparate && po.freightAmount > 0)) {
@@ -225,29 +230,10 @@ const postReceipt = async (receipt, po, site, userId, session) => {
       // eslint-disable-next-line no-param-reassign
       line.billedQty = line.receivedQty;
     }
-    // Revised orders keep historical goods/freight accruals and allocate only the remaining cost.
-    if (po.freightSeparate && poItem.freightAccruedAmount !== undefined) {
-      const open = Math.max(0, poItem.quantity - previousQty);
-      const freight =
-        accounts[index].isInventory && open > 0
-          ? round(
-              (Math.max(0, Number(poItem.freightAmount || 0) - poItem.freightAccruedAmount) * line.receivedQty) / open,
-              2
-            )
-          : 0;
-      const goodsAccrued = round(poItem.accruedAmount - poItem.freightAccruedAmount, 2);
-      const goods = open > 0 ? round((Math.max(0, poItem.amount - goodsAccrued) * line.receivedQty) / open, 2) : 0;
-      line.freightAmount = freight;
-      line.accrualAmount = round(goods + freight, 2);
-      poItem.freightAccruedAmount = round(poItem.freightAccruedAmount + freight, 2);
-    } else {
-      const target = proportionalAmount(
-        poItem.amount + (po.freightSeparate && !accounts[index].isInventory ? 0 : poItem.freightAmount || 0),
-        poItem.quantity,
-        poItem.receivedQty
-      );
-      line.accrualAmount = Math.max(0, round(target - poItem.accruedAmount, 2));
-    }
+    line.freightAmount = cost.freight;
+    line.accrualAmount = cost.accrualAmount;
+    if (poItem.freightAccruedAmount !== undefined)
+      poItem.freightAccruedAmount = round(poItem.freightAccruedAmount + cost.freight, 2);
     poItem.accruedAmount = round(poItem.accruedAmount + line.accrualAmount, 2);
   });
 
@@ -258,11 +244,7 @@ const postReceipt = async (receipt, po, site, userId, session) => {
   // freight policy: `capitalize` keeps the freight in the cost of the stock, `expense` books it on the shipping account
   const policy = ((await settingService.getGeneralSetting(site)) || {}).purchaseFreightPolicy || 'capitalize';
   const split = receipt.items.map((line, index) => {
-    const poItem = po.items.id(line.purchaseOrderItem);
-    let freightPart = 0;
-    if (po.freightSeparate && poItem.freightAccruedAmount !== undefined) freightPart = line.freightAmount;
-    else if (poItem.freightAmount > 0 && !(po.freightSeparate && !accounts[index].isInventory))
-      freightPart = round((line.accrualAmount * poItem.freightAmount) / (poItem.amount + poItem.freightAmount), 2);
+    const freightPart = line.freightAmount;
     const expensed = policy === 'expense' && accounts[index].isInventory ? freightPart : 0;
     return { cost: round(line.accrualAmount - expensed, 2), expensed, freightInCost: freightPart - expensed };
   });
@@ -275,7 +257,6 @@ const postReceipt = async (receipt, po, site, userId, session) => {
     : null;
 
   // faktur DP: this receipt's share of the paid DP moves from Uang Muka Pembelian to the cost of what it received
-  const receivable = receivableLines(po);
   const prepaidBasis = prepaidBasisOf(po);
   const advanceShare = advanceToRecognize(
     {
@@ -283,7 +264,11 @@ const postReceipt = async (receipt, po, site, userId, session) => {
       recognized: po.advanceRecognizedAmount || 0,
       receivableValue: prepaidBasis
         ? prepaidBasis.total
-        : receivable.reduce((sum, i) => sum + i.amount + (i.freightAmount || 0), 0),
+        : receivable.reduce(
+            (sum, item, index) =>
+              sum + goodsValueOf(item, item.quantity, receivableAccounts[index].isInventory) + (item.freightAmount || 0),
+            0
+          ),
       accruedValue: prepaidBasis ? prepaidBasis.received : receivable.reduce((sum, i) => sum + (i.accruedAmount || 0), 0),
       complete: receivable.every((i) => qty(i.receivedQty) >= qty(i.quantity)),
     },

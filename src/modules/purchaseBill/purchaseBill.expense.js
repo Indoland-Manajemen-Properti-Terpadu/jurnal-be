@@ -1,4 +1,5 @@
 const { roundMoney } = require('../../utils/money');
+const { effectiveTaxRate: effectiveRate } = require('../tax/tax.type');
 
 const EXPENSE_CATEGORIES = [
   { id: 'listrik', name: 'Listrik', accountNumber: '5-10001' },
@@ -25,6 +26,14 @@ const EXPENSE_PPH = {
 };
 
 const EXPENSE_PPN_ACCOUNT_NUMBER = '1-10407';
+
+/** Configured taxes belong to individual lines; only old documents use a document-wide withholding rate. */
+const expensePphType = (doc) => {
+  if (doc.items.some((item) => item.expenseWithholdingTax || item.taxes?.length)) return 'none';
+  if (doc.withholdingTaxCode === EXPENSE_PPH.pph23.taxCode) return 'pph23';
+  if (doc.withholdingTaxCode === EXPENSE_PPH.pph21.taxCode) return 'pph21';
+  return 'none';
+};
 
 const isExpenseAccountSelectable = (account) => {
   if (!account || account.isArchived || account.isHead) return false;
@@ -54,11 +63,35 @@ const calculateExpense = ({ lines, pphType = 'none' }, precision = 2) => {
     } else if (line.ppn) {
       ppnRate = 11;
     }
-    const pphRate = Number.isFinite(Number(line.pphRate)) ? Number(line.pphRate) : legacyPph.rate;
+    let pphRate = Number.isFinite(Number(line.pphRate)) ? Number(line.pphRate) : legacyPph.rate;
+    if (line.taxRules?.length) {
+      ppnRate = line.taxRules.filter((tax) => tax.impact === 'add').reduce((sum, tax) => sum + effectiveRate(tax), 0);
+      pphRate = line.taxRules.filter((tax) => tax.impact === 'deduct').reduce((sum, tax) => sum + effectiveRate(tax), 0);
+    }
     const amount = ppnRate > 0 ? roundMoney(gross / (1 + ppnRate / 100), precision) : gross;
     const taxAmount = ppnRate > 0 ? roundMoney(gross - amount, precision) : 0;
-    const withholdingAmount = roundMoney((amount * pphRate) / 100, precision);
-    return { ...line, gross, amount, taxAmount, ppnRate, pphRate, withholdingAmount };
+    let withholdingAmount = roundMoney((amount * pphRate) / 100, precision);
+    let taxDetails;
+    if (line.taxRules?.length) {
+      taxDetails = line.taxRules.map((tax) => ({
+        ...tax,
+        dppAmount: roundMoney((amount * Number(tax.dppNumerator || 1)) / Number(tax.dppDenominator || 1), precision),
+        amount: roundMoney((amount * effectiveRate(tax)) / 100, precision) * (tax.impact === 'deduct' ? -1 : 1),
+      }));
+      const additions = taxDetails.filter((tax) => tax.impact === 'add');
+      let residual = roundMoney(taxAmount - additions.reduce((sum, tax) => sum + tax.amount, 0), precision);
+      for (let index = 0; index < additions.length && residual; index += 1) {
+        const addition = additions[index];
+        const adjustment = Math.max(-addition.amount, residual);
+        addition.amount = roundMoney(addition.amount + adjustment, precision);
+        residual = roundMoney(residual - adjustment, precision);
+      }
+      withholdingAmount = roundMoney(
+        taxDetails.filter((tax) => tax.impact === 'deduct').reduce((sum, tax) => sum - tax.amount, 0),
+        precision
+      );
+    }
+    return { ...line, gross, amount, taxAmount, ppnRate, pphRate, withholdingAmount, ...(taxDetails ? { taxDetails } : {}) };
   });
   const sum = (values) =>
     roundMoney(
@@ -111,6 +144,7 @@ const applyExpensePricing = (items, pricedLines) =>
         expenseWithholdingAccount: line.expenseWithholdingAccount || null,
         expenseWithholdingAmount: line.withholdingAmount || 0,
       }),
+      ...(line.taxDetails ? { taxes: line.taxDetails.map((tax) => tax.tax), taxDetails: line.taxDetails } : {}),
       amount: line.amount,
       unitPrice: line.amount,
       taxAmount: line.taxAmount,
@@ -121,6 +155,7 @@ module.exports = {
   EXPENSE_CATEGORIES,
   EXPENSE_PPH,
   EXPENSE_PPN_ACCOUNT_NUMBER,
+  expensePphType,
   isExpenseAccountSelectable,
   resolveExpensePayableAccountId,
   calculateExpense,

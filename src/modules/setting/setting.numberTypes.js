@@ -29,6 +29,7 @@ const LABEL = {
   purchaseReturn: 'Retur pembelian',
   stockTransfer: 'Perpindahan stok',
   stockOpname: 'Stok opname',
+  stockOpening: 'Stok awal',
 };
 
 /** Every type a number format can be made for, in the order the form lists them. */

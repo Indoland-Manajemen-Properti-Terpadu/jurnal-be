@@ -31,6 +31,8 @@ if (config.env !== 'test') {
 app.use(helmet());
 
 // parse json request body
+// A 5,000-account budget expands to 60,000 monthly inputs. Keep the default limit for other APIs.
+app.use('/v1/budgets', express.json({ limit: '10mb' }));
 app.use(express.json());
 
 // parse urlencoded request body

@@ -3,7 +3,8 @@ const crypto = require('crypto');
 const httpStatus = require('http-status');
 const mongoose = require('mongoose');
 const moment = require('moment-timezone');
-const { periodFilter, resolvePeriod } = require('../purchase/purchase.period');
+const { resolvePeriod } = require('../purchase/purchase.period');
+const { buildPurchaseBillFilter } = require('./purchaseBill.query');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../config/logger');
 const { reconcileBillTaxes } = require('./purchaseBill.taxResidual');
@@ -23,7 +24,6 @@ const {
   BILL_SOURCE,
   BILL_EDITABLE_STATUSES,
   BILL_PAYABLE_STATUSES,
-  BILL_DISPLAY_STATUS,
   BILL_DISPLAY_STATUS_LABEL,
   PRICE_TOLERANCE_PERCENT,
   VARIANCE_TYPE,
@@ -39,6 +39,8 @@ const { jakartaDay } = require('./purchaseBill.aging');
 const { checkBillLines, sourceTermOf } = require('./purchaseBill.sources');
 const { attachmentKindError, addKindedAttachments, withAttachmentKinds } = require('./purchaseBill.attachments');
 const { verificationErrors } = require('./purchaseBill.verification');
+const { invoiceIdentityChanged } = require('./purchaseBill.invoiceIdentity');
+const { assertUniqueVendorInvoice } = require('./purchaseBill.invoiceUniqueness');
 const { billDateErrors } = require('../purchase/purchase.required');
 const MediasModule = require('../medias');
 const credit = require('./purchaseBill.credit');
@@ -74,6 +76,7 @@ const { postPriceAdjustmentEntries } = require('../purchaseOrder/purchaseOrder.p
 const { advanceOnlyPriceChangeEligible } = require('../purchaseOrder/purchaseOrder.priceChangeEligibility');
 const { cbdBillDisplayOf } = require('../purchaseOrder/purchaseOrder.cbdPresentation');
 const { accrualToClear } = require('./purchaseBill.accrual');
+const { goodsValueOf } = require('../goodsReceipt/goodsReceipt.cost');
 const { planAdvanceApplications } = require('./purchaseBill.advanceApplication');
 const { paymentStagesForLines } = require('../purchase/paymentStage');
 
@@ -783,12 +786,18 @@ const clearAccrual = (billItems, docs, separate = false) =>
   billItems.map((line) => {
     if (!line.purchaseOrderItem) return 0;
     const poItem = docs.orders.get(key(line.purchaseOrder)).items.id(line.purchaseOrderItem);
+    const receiptItem = line.goodsReceipt ? docs.receipts.get(key(line.goodsReceipt)).items.id(line.goodsReceiptItem) : null;
+    const capitalizeDiscount = receiptItem?.capitalizeDiscount === true;
     // Price changes leave historical bill clearings untouched. Clear the current PO value for this bill's
     // newly covered quantity, capped by the receipt's remaining unbilled accrual.
     const { clearedQty, cleared } = accrualToClear(poItem, line.quantity, {
       freightSeparate: separate && !!line.goodsReceipt,
+      capitalizeDiscount,
     });
-    const actualCleared = separate && line.goodsReceipt ? Number(line.amount || 0) : cleared;
+    const actualCleared =
+      separate && line.goodsReceipt
+        ? round(Number(line.amount || 0) - (capitalizeDiscount ? Number(line.discountAmount || 0) : 0), 2)
+        : cleared;
     poItem.clearedQty = clearedQty;
     poItem.accrualClearedAmount = round(poItem.accrualClearedAmount + actualCleared, 2);
     return actualCleared;
@@ -908,6 +917,7 @@ const verifyInSession = async (bill, { acknowledgeVariance = false } = {}, site,
       missing
     );
   }
+  await assertUniqueVendorInvoice(bill, session);
   assertDifferentUser(
     bill.createdBy,
     actor,
@@ -1140,6 +1150,7 @@ const createPurchaseBill = async (data, site, actor) => {
       await assertLineAccounts(lines, site);
       await common.assertItemReferences(lines, site);
       const vendor = await resolveVendor(data, lines, docs, site, session);
+      await assertUniqueVendorInvoice({ site, vendor: vendor._id, vendorInvoiceNumber: data.vendorInvoiceNumber }, session);
       const priced = await priceBill({ ...data, session }, lines, docs, vendor, site);
       holdBilled(lines, docs, 1);
       assertOrderInvoiceTotal(
@@ -1437,20 +1448,7 @@ const getBillableSources = async (site, { vendor, source, purchaseOrder }) => {
 
 /** List bills. `overdue` lists unpaid bills past their due date; `payable` the ones that can still be paid. */
 const getPurchaseBills = async (site, query = {}, options = {}) => {
-  const scope = { site };
-  if (query.type && query.type !== 'all') {
-    scope.type = query.type;
-  } else if (!query.type) {
-    // Existing PurchaseBill records predate the discriminator and are vendor invoices.
-    scope.$or = [{ type: BILL_TYPE.INVOICE }, { type: { $exists: false } }];
-  }
-  if (query.vendor) scope.vendor = query.vendor;
-  if (query.tag) scope.tags = query.tag;
-  if (query.source) scope.source = query.source;
-  if (query.purchaseOrder) scope.purchaseOrders = query.purchaseOrder;
-  if (query.goodsReceipt) scope.goodsReceipts = query.goodsReceipt;
-  Object.assign(scope, periodFilter(query));
-  const filter = { ...scope };
+  let search;
   if (query.search) {
     const vendors = await Contact.find({
       site,
@@ -1459,41 +1457,17 @@ const getPurchaseBills = async (site, query = {}, options = {}) => {
       .setOptions({ autopopulate: false })
       .select('_id')
       .lean();
-    const search = {
+    search = {
       $or: [
         common.numberSearch(query.search),
         common.numberSearch(query.search, 'vendorInvoiceNumber'),
         { vendor: { $in: vendors.map((vendor) => vendor._id) } },
       ],
     };
-    if (filter.$or) {
-      filter.$and = [...(filter.$and || []), { $or: filter.$or }, search];
-      delete filter.$or;
-    } else {
-      Object.assign(filter, search);
-    }
-  }
-  if (query.status) filter.status = { $in: [].concat(query.status) };
-  if (query.payable) {
-    filter.status = { $in: BILL_PAYABLE_STATUSES };
-    filter.remainingAmount = { $gt: 0 };
   }
   const now = new Date();
   const today = jakartaDay(now).toDate();
-  if (query.overdue || query.displayStatus === BILL_DISPLAY_STATUS.OVERDUE) {
-    filter.status = { $in: BILL_PAYABLE_STATUSES };
-    filter.remainingAmount = { $gt: 0 };
-    filter.dueDate = { $lt: today };
-  } else if (query.displayStatus === BILL_DISPLAY_STATUS.UNPAID) {
-    filter.status = { $in: BILL_PAYABLE_STATUSES };
-    filter.remainingAmount = { $gt: 0 };
-    filter.dueDate = { $gte: today };
-  } else if (query.displayStatus === BILL_DISPLAY_STATUS.PAID) {
-    filter.status = { $in: [...BILL_PAYABLE_STATUSES, BILL_STATUS.PAID] };
-    filter.remainingAmount = { $lte: 0 };
-  } else if (query.displayStatus === BILL_DISPLAY_STATUS.DRAFT || query.displayStatus === BILL_DISPLAY_STATUS.VOID) {
-    filter.status = query.displayStatus;
-  }
+  const filter = buildPurchaseBillFilter(site, query, { search, now });
   const sortField = SORTABLE.includes(query.sortBy) ? query.sortBy : 'transactionDate';
   const sortBy = `${sortField}:${query.sortOrder === 'asc' ? 'asc' : 'desc'}`;
   const open = { $and: [{ $in: ['$status', BILL_PAYABLE_STATUSES] }, { $gt: ['$remainingAmount', 0] }] };
@@ -1551,6 +1525,15 @@ const updatePurchaseBill = async (billId, data, site, userId) => {
     await assertTagsBelongToSite(data.tags, site, session);
     const bill = await getPurchaseBillById(billId, site, { session });
     common.assertStatus(bill, BILL_EDITABLE_STATUSES, 'Hanya faktur draf yang bisa diubah');
+    const nextIdentity = {
+      _id: bill._id,
+      site,
+      vendor: bill.vendor,
+      type: bill.type,
+      kind: bill.kind,
+      vendorInvoiceNumber: data.vendorInvoiceNumber ?? bill.vendorInvoiceNumber,
+    };
+    if (invoiceIdentityChanged(bill, nextIdentity)) await assertUniqueVendorInvoice(nextIdentity, session);
     const current = bill.items.map((i) => i.toObject());
     const request = data.items
       ? data.items
@@ -1879,22 +1862,13 @@ const voidPurchaseBill = async (billId, reason, site, userId) => {
           const item = order && order.items.id(line.purchaseOrderItem);
           const reopenedQty = item && Number(line.accrualCleared || 0) > 0 ? Number(line.quantity) : 0;
           const clearedQty = item ? Number(item.clearedQty || 0) : 0;
-          let newAccrual =
-            item && reopenedQty > 0
-              ? round(
-                  proportionalAmount(
-                    item.amount + (bill.freightSeparate ? 0 : item.freightAmount || 0),
-                    item.quantity,
-                    clearedQty + reopenedQty
-                  ) -
-                    proportionalAmount(
-                      item.amount + (bill.freightSeparate ? 0 : item.freightAmount || 0),
-                      item.quantity,
-                      clearedQty
-                    ),
-                  2
-                )
-              : 0;
+          const receiptItem = line.goodsReceipt
+            ? docs.receipts.get(key(line.goodsReceipt)).items.id(line.goodsReceiptItem)
+            : null;
+          const shareOf = (quantity) =>
+            goodsValueOf(item, quantity, receiptItem?.capitalizeDiscount === true) +
+            (bill.freightSeparate ? 0 : proportionalAmount(item.freightAmount || 0, item.quantity, quantity));
+          let newAccrual = item && reopenedQty > 0 ? round(shareOf(clearedQty + reopenedQty) - shareOf(clearedQty), 2) : 0;
           if (bill.freightSeparate) newAccrual = Number(line.accrualCleared || 0);
           return {
             item,

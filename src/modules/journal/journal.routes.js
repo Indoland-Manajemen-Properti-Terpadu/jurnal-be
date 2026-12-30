@@ -121,6 +121,23 @@ router
   );
 
 router
+  .route('/account/:account/export/pdf')
+  .get(
+    accessMiddleware(
+      validate(journalValidation.exportAccountTransactions),
+      journalTransactionController.exportAccountTransactionsPdf
+    ).read
+  );
+router
+  .route('/account/:account/export/xlsx')
+  .get(
+    accessMiddleware(
+      validate(journalValidation.exportAccountTransactions),
+      journalTransactionController.exportAccountTransactionsXlsx
+    ).read
+  );
+
+router
   .route('/account/:account/reconcile')
   .get(
     accessMiddleware(
@@ -133,6 +150,19 @@ router
   .route('/detail/:id')
   .get(
     accessMiddleware(validate(journalValidation.getJournalDetail), journalTransactionController.getJournalTransactionDetail)
+      .read
+  );
+
+router
+  .route('/detail/:id/export/pdf')
+  .get(
+    accessMiddleware(validate(journalValidation.exportJournalDetail), journalTransactionController.exportJournalDetailPdf)
+      .read
+  );
+router
+  .route('/detail/:id/export/xlsx')
+  .get(
+    accessMiddleware(validate(journalValidation.exportJournalDetail), journalTransactionController.exportJournalDetailXlsx)
       .read
   );
 

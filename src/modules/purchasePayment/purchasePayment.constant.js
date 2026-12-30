@@ -14,7 +14,7 @@ const PAYMENT_STATUS = {
 };
 
 const PAYMENT_STATUS_LABEL = {
-  [PAYMENT_STATUS.DRAFT]: 'Belum dibayar',
+  [PAYMENT_STATUS.DRAFT]: 'Draf',
   [PAYMENT_STATUS.PENDING_APPROVAL]: 'Menunggu persetujuan',
   [PAYMENT_STATUS.APPROVED]: 'Disetujui',
   [PAYMENT_STATUS.ISSUED]: 'Diterbitkan',
@@ -22,6 +22,12 @@ const PAYMENT_STATUS_LABEL = {
   [PAYMENT_STATUS.PAID]: 'Dibayar',
   [PAYMENT_STATUS.VOID]: 'Dibatalkan',
 };
+
+/** Historical DRAFT vouchers were already issued; only approval drafts are awaiting submission. */
+const paymentStatusLabelOf = (voucher) =>
+  voucher.status === PAYMENT_STATUS.DRAFT && !voucher.approvalRequired
+    ? 'Belum dibayar'
+    : PAYMENT_STATUS_LABEL[voucher.status] || voucher.status;
 
 /** A voucher can be voided in every status but void; a paid one reverses its journal. */
 const PAYMENT_VOIDABLE_STATUSES = [
@@ -35,4 +41,4 @@ const PAYMENT_VOIDABLE_STATUSES = [
 const isPayableVoucher = (voucher) =>
   voucher.status === PAYMENT_STATUS.ISSUED || (voucher.status === PAYMENT_STATUS.DRAFT && !voucher.approvalRequired);
 
-module.exports = { PAYMENT_STATUS, PAYMENT_STATUS_LABEL, PAYMENT_VOIDABLE_STATUSES, isPayableVoucher };
+module.exports = { PAYMENT_STATUS, PAYMENT_STATUS_LABEL, paymentStatusLabelOf, PAYMENT_VOIDABLE_STATUSES, isPayableVoucher };

@@ -5,6 +5,9 @@ const menuAccess = require('../../middlewares/menuAccess');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./saleReturn.controller');
 const validation = require('./saleReturn.validations');
+const service = require('./saleReturn.service');
+const { exportDocument } = require('../sale/saleDocument.export.controller');
+const followupExport = require('../sale/saleFollowup.export.controller');
 
 const router = express.Router();
 
@@ -18,6 +21,8 @@ router
   .post(...create, validate(validation.createSaleReturn), controller.createSaleReturn)
   .get(...read, validate(validation.getSaleReturns), controller.getSaleReturns);
 
+router.get('/export/:format', ...read, validate(validation.exportSaleReturns), followupExport.exportReturns);
+
 router
   .route('/:returnId')
   .get(...read, validate(validation.getSaleReturn), controller.getSaleReturn)
@@ -25,6 +30,13 @@ router
   .delete(...remove, validate(validation.deleteSaleReturn), controller.deleteSaleReturn);
 
 router.get('/:returnId/print', ...read, validate(validation.getSaleReturn), controller.printSaleReturn);
+
+router.get(
+  '/:returnId/export/:format',
+  ...read,
+  validate(validation.exportSaleReturn),
+  exportDocument('return', (id, req) => service.getSaleReturnDetail(id, req.site.id, req.user), 'returnId')
+);
 
 const decide = [auth(), menuAccess(MENU.SALES_RETURN_APPROVAL, ACCESS_METHOD.UPDATE)];
 router.post('/:returnId/submit', ...update, validate(validation.postSaleReturn), controller.postSaleReturn);
@@ -37,7 +49,12 @@ router.post('/:returnId/post', ...update, validate(validation.postSaleReturn), c
 router.post('/:returnId/void', ...remove, validate(validation.voidSaleReturn), controller.voidSaleReturn);
 // paying the credit back in cash makes a journal (update-level, like posting); undoing it reverses that journal
 router.post('/:returnId/refund', ...update, validate(validation.getSaleReturn), controller.refundSaleReturn);
-router.post('/:returnId/refund-requests', ...update, validate(validation.requestSaleReturnRefund), controller.requestSaleReturnRefund);
+router.post(
+  '/:returnId/refund-requests',
+  ...update,
+  validate(validation.requestSaleReturnRefund),
+  controller.requestSaleReturnRefund
+);
 router.post('/:returnId/refund/void', ...remove, validate(validation.unrefundSaleReturn), controller.unrefundSaleReturn);
 // using credit on another invoice makes a journal (update-level); undoing it reverses that journal (delete-level)
 router.post('/:returnId/apply', ...update, validate(validation.applyReturnCredit), controller.applyReturnCredit);

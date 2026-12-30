@@ -9,6 +9,8 @@ const importBatchSchema = mongoose.Schema(
       enum: [
         'ACCOUNT',
         'JOURNAL',
+        'PURCHASE_REQUEST',
+        'EXPENSE',
         'PRODUCT',
         'PRODUCT_CATEGORY',
         'UNIT',
@@ -18,6 +20,8 @@ const importBatchSchema = mongoose.Schema(
         'PAYMENT_METHOD',
         'TAX',
         'NUMBER_FORMAT',
+        'SALE_INVOICE',
+        'ASSET',
       ],
       required: true,
     },

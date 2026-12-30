@@ -13,6 +13,8 @@ const load = (req) =>
     startDate: req.query.startDate,
     endDate: req.query.endDate,
     accountIds: accountIdsOf(req),
+    tagIds: req.query.tagIds,
+    untagged: req.query.untagged,
   });
 
 const send = (res, contentType, filename, body) => {
@@ -27,6 +29,8 @@ module.exports.getGeneralLedger = catchAsync(async (req, res) => {
     startDate: req.query.startDate,
     endDate: req.query.endDate,
     accountIds: accountIdsOf(req),
+    tagIds: req.query.tagIds,
+    untagged: req.query.untagged,
     page: req.query.page,
     limit: req.query.limit,
   });

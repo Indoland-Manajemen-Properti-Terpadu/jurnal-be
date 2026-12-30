@@ -16,6 +16,7 @@ const { CashFlowConfig } = require('./cashFlow.model');
 const { buildJournalCashFlow, buildPeriodColumns, RAW } = require('./cashFlow.statement');
 const { LINES, GROUPS, resolveMappings, mappingAccount, idOf } = require('./cashFlow.mapping');
 const { attachSources } = require('./cashFlow.sources');
+const reportTags = require('../../utils/reportTags');
 
 const taxNumbers = () => (config.incomeTaxAccountNumbers?.length ? config.incomeTaxAccountNumbers : undefined);
 const accountsOf = (site) =>
@@ -56,10 +57,10 @@ const updateMappings = async (site, entries) => {
 };
 
 const loadPeriod = async (siteId, { startDate: start, endDate: end }, options) => {
-  const { comparison } = options;
+  const { comparison, tagFilter } = options;
   const [openingRows, ledgerRows, journalDocs] = await Promise.all([
     JournalTransactionDetail.aggregate([
-      { $match: { site: siteId, deleted: false, transactionDate: { $lt: start } } },
+      { $match: { site: siteId, deleted: false, transactionDate: { $lt: start }, ...tagFilter.match } },
       {
         $group: {
           _id: '$account',
@@ -69,7 +70,7 @@ const loadPeriod = async (siteId, { startDate: start, endDate: end }, options) =
       },
     ]),
     JournalTransactionDetail.aggregate([
-      { $match: { site: siteId, deleted: false, transactionDate: { $gte: start, $lte: end } } },
+      { $match: { site: siteId, deleted: false, transactionDate: { $gte: start, $lte: end }, ...tagFilter.match } },
       {
         $group: {
           _id: {
@@ -87,7 +88,12 @@ const loadPeriod = async (siteId, { startDate: start, endDate: end }, options) =
         },
       },
     ]),
-    JournalTransaction.find({ site: siteId, deleted: false, transactionDate: { $gte: start, $lte: end } })
+    JournalTransaction.find({
+      site: siteId,
+      deleted: false,
+      transactionDate: { $gte: start, $lte: end },
+      ...(tagFilter.selected ? { transactionDetail: { $in: tagFilter.detailIds } } : {}),
+    })
       .setOptions({ autopopulate: false })
       .populate({ path: 'transactionDetail', match: { site: siteId, deleted: false }, options: { autopopulate: false } })
       .populate({
@@ -157,6 +163,7 @@ const getCashFlow = async (query) => {
     includeNonCash = false,
   } = query;
   const siteId = new mongoose.Types.ObjectId(site);
+  const tagFilter = await reportTags.resolve(site, query.tagIds, query.untagged);
   const { period, current, compare } = resolveCashPeriods(query);
   const [accounts, saved, format] = await Promise.all([
     accountsOf(siteId),
@@ -172,6 +179,7 @@ const getCashFlow = async (query) => {
     showZero,
     includeTransactions,
     precision: format.precision,
+    tagFilter,
     incomeTaxAccountNumbers: taxNumbers(),
   };
   const [main, comparisonReport] = await Promise.all([
@@ -183,6 +191,7 @@ const getCashFlow = async (query) => {
     period,
     comparison,
     ...format,
+    tagLabels: tagFilter.labels,
     includeAccounts,
     includeReconciliation,
     includeNonCash,

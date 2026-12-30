@@ -31,7 +31,7 @@ const vouchersFor = async (requests, site) => {
     $or: [{ paymentRequests: { $in: ids } }, { 'items.paymentRequest': { $in: ids } }, { _id: { $in: linkedIds } }],
   })
     .setOptions({ autopopulate: false })
-    .select('transactionNumber vendor status totalAmount items paymentRequests')
+    .select('transactionNumber vendor status totalAmount items paymentRequests approvalRequired')
     .populate({ path: 'vendor', select: 'displayName companyName' })
     .sort({ transactionNumber: 1, _id: 1 })
     .lean();

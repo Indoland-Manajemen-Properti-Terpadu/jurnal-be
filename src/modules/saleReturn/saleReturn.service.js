@@ -6,8 +6,9 @@ const { roundMoney } = require('../../utils/money');
 const { SaleReturn } = require('./saleReturn.model');
 const { RETURN_STATUS, RETURN_ACTION } = require('./saleReturn.constant');
 const { buildActivities } = require('./saleReturn.activity');
-const { buildReturnDocument } = require('./saleReturn.print');
-const { renderDocument, toPdfBuffer } = require('../purchase/purchase.print');
+const { htmlToPdf } = require('../../utils/htmlToPdf');
+const companyProfileService = require('../companyProfile/companyProfile.service');
+const { salesPdfModel, renderSalesPdf, salesPdfOptions } = require('../sale/sale.documentPdf');
 const {
   canUseCustomerCredit,
   calculateReturn,
@@ -168,10 +169,14 @@ const buildBaseFilter = async (site, query) => {
   const base = { site };
   if (query.customer) base.customer = query.customer;
   if (query.sale) base.sale = query.sale;
-  if (query.startDate || query.endDate) {
+  if (!query.search && (query.startDate || query.endDate)) {
     base.transactionDate = {};
     if (query.startDate) base.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) base.transactionDate.$lte = new Date(query.endDate);
+    if (query.endDate) {
+      const until = new Date(query.endDate);
+      until.setUTCDate(until.getUTCDate() + 1);
+      base.transactionDate.$lt = until;
+    }
   }
   if (query.search) {
     // the return number, the invoice number it corrects, or the customer's name
@@ -216,7 +221,7 @@ const getSaleReturns = async (site, query = {}, actor) => {
     SaleReturn.find(base, 'status finalAmount creditRemaining refundHeld transactionDate').lean(),
     settingService.getDecimalPrecision(site),
   ]);
-  const summary = summarize(allMatching);
+  const summary = summarize(allMatching, new Date(), Boolean(query.startDate || query.endDate || query.period === 'all'));
   const options = { segregation: await common.getSegregationOfDuties(site) };
   return {
     ...page,
@@ -256,11 +261,15 @@ const getSaleReturnDetail = async (returnId, site, actor) => {
 
 /** @returns {Promise<{buffer: Buffer, filename: string}>} */
 const printSaleReturn = async (returnId, site) => {
-  const [doc, precision] = await Promise.all([getSaleReturnById(returnId, site), settingService.getDecimalPrecision(site)]);
-  const html = renderDocument(buildReturnDocument(doc, getDisplayStatus(doc), precision));
+  const [doc, precision, company] = await Promise.all([
+    getSaleReturnById(returnId, site),
+    settingService.getDecimalPrecision(site),
+    companyProfileService.getCompanyForDocuments(site),
+  ]);
+  const html = renderSalesPdf(salesPdfModel('return', doc, precision, { status: getDisplayStatus(doc) }), company);
   // numbers hold `/` (PRO/RTR/202611/00001), which does not belong in a file name
   const filename = `retur-${doc.transactionNumber.replace(/[^\w.-]+/g, '-')}.pdf`;
-  return { buffer: await toPdfBuffer(html), filename };
+  return { buffer: await htmlToPdf(html, salesPdfOptions(doc.transactionNumber)), filename };
 };
 
 /** Update a draft return; its amounts are worked out again from the invoice. */

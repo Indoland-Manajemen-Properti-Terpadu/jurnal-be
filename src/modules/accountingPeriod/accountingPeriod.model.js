@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { toJSON, paginate, mongooseDelete } = require('../../models/plugins');
-const { PERIOD_ACTION, getPeriodStatus } = require('./accountingPeriod.rules');
+const { PERIOD_ACTION, getPeriodStatus, serializePeriodDates } = require('./accountingPeriod.rules');
 
 const activitySchema = mongoose.Schema(
   {
@@ -109,7 +109,7 @@ const accountingPeriodSchema = mongoose.Schema(
   },
   {
     timestamps: true,
-    toJSON: { virtuals: true },
+    toJSON: { virtuals: true, transform: (doc, ret) => serializePeriodDates(ret) },
   }
 );
 

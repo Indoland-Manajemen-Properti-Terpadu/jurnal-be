@@ -5,11 +5,44 @@ const validate = require('../../middlewares/validate');
 const { MENU, ACCESS_METHOD } = require('../../constant/roles');
 const controller = require('./budget.controller');
 const validations = require('./budget.validations');
+const importController = require('./budget.importController');
+const { upload } = require('../../utils/multer');
+const { validateUpload } = require('../productImport/productImport.validations');
 
 const router = express.Router();
 router.get('/accounts', auth(), menuAccess(MENU.BUDGET, ACCESS_METHOD.READ), controller.accounts);
 router.get('/', auth(), menuAccess(MENU.BUDGET, ACCESS_METHOD.READ), validate(validations.list), controller.list);
 router.post('/', auth(), menuAccess(MENU.BUDGET, ACCESS_METHOD.CREATE), validate(validations.create), controller.create);
+router.get(
+  '/:year/import/template',
+  auth(),
+  menuAccess(MENU.BUDGET, ACCESS_METHOD.READ),
+  validate(validations.get),
+  importController.template
+);
+router.post(
+  '/:year/import/template',
+  auth(),
+  menuAccess(MENU.BUDGET, ACCESS_METHOD.CREATE),
+  validate(validations.importTemplate),
+  importController.template
+);
+router.post(
+  '/:year/import',
+  auth(),
+  menuAccess(MENU.BUDGET, ACCESS_METHOD.CREATE),
+  upload.single('file'),
+  validateUpload(validations.importPreview),
+  importController.preview
+);
+router.post(
+  '/:year/import/apply',
+  auth(),
+  menuAccess(MENU.BUDGET, ACCESS_METHOD.CREATE),
+  upload.single('file'),
+  validateUpload(validations.importApply),
+  importController.apply
+);
 router.get(
   '/:year/evidence',
   auth(),

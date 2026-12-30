@@ -31,7 +31,8 @@ const { buildAssetInfo } = require('../asset/asset.info');
 const { withLiveVendor } = require('../asset/asset.vendor');
 const { normalizeReferenceNumber, MESSAGES: JOURNAL_RULE_MESSAGES } = require('./journal.rules');
 const { buildReversalDetails } = require('./journal.reversal');
-const { computeRunningBalances, balanceAfterJournal } = require('./journal.balance');
+const { getAccountLedgerPage } = require('../generalLedger/generalLedger.account');
+const settingService = require('../setting/setting.service');
 const { assertPostableAccounts, buildAccountTree, getDescendantIds } = require('../account/account.hierarchy');
 
 const PETTY_CASH_SOURCE_PREFIX = 'PETTY_CASH';
@@ -42,13 +43,14 @@ const { isSaleReturnSource, isSaleInvoiceSource, isSalePaymentSource } = require
 const PURCHASE_SOURCE_PREFIX = 'PURCHASE';
 const isPurchaseJournal = (journal) => String(journal.sourceType || '').startsWith(PURCHASE_SOURCE_PREFIX);
 
-const isStockOpnameJournal = (journal) => journal.sourceType === 'STOCK_OPNAME';
+const isStockAdjustmentJournal = (journal) => ['STOCK_OPNAME', 'STOCK_OPENING'].includes(journal.sourceType);
 
 const EXPENSE_SOURCE_PREFIX = 'EXPENSE';
 const isExpenseJournal = (journal) => String(journal.sourceType || '').startsWith(EXPENSE_SOURCE_PREFIX);
 
 const VOID_BLOCK_REASON = {
-  OPENING_BALANCE: 'Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.',
+  OPENING_BALANCE:
+    'Jurnal saldo awal tidak dapat dibatalkan dari Jurnal Umum. Kosongkan nilai lalu publikasikan ulang melalui halaman Saldo Awal.',
   STOCK_OPNAME:
     'Jurnal ini dibuat oleh stok opname dan tidak bisa dibatalkan dari menu jurnal. Batalkan opnamenya di menu Stok Opname.',
   ALREADY_VOID: 'Journal transaksi sudah dibatalkan',
@@ -71,6 +73,8 @@ const VOID_BLOCK_REASON = {
     'Jurnal ini memakai akun kas kecil yang masih aktif sehingga jurnal pembaliknya akan ditolak. Koreksi lewat menu Kas Kecil.',
   PERIOD_LOCKED: 'Tanggal jurnal berada dalam periode yang dikunci atau ditutup buku.',
 };
+const stockBlockReason = (journal) =>
+  journal.sourceType === 'STOCK_OPENING' ? 'Batalkan stok awal melalui Mutasi Stok.' : VOID_BLOCK_REASON.STOCK_OPNAME;
 
 /**
  * Petty cash funds that are not closed yet and use one of `accountIds`.
@@ -125,7 +129,7 @@ const getVoidability = async (journals, site, performedBy = null) => {
       if (journal.status === 'VOID') reason = VOID_BLOCK_REASON.ALREADY_VOID;
       else if (isOpeningBalanceJournal(journal)) reason = VOID_BLOCK_REASON.OPENING_BALANCE;
       else if (isPettyCashJournal(journal)) reason = VOID_BLOCK_REASON.PETTY_CASH;
-      else if (isStockOpnameJournal(journal)) reason = VOID_BLOCK_REASON.STOCK_OPNAME;
+      else if (isStockAdjustmentJournal(journal)) reason = stockBlockReason(journal);
       else if (isPurchaseJournal(journal)) reason = VOID_BLOCK_REASON.PURCHASE;
       else if (isExpenseJournal(journal)) reason = VOID_BLOCK_REASON.EXPENSE;
       else if (isSaleReturnSource(journal.sourceType)) reason = VOID_BLOCK_REASON.SALE_RETURN;
@@ -199,7 +203,12 @@ module.exports.getJournalTransactionDetail = async (id, site, performedBy = null
   }
   const [journal] = await attachAssetInfo([data.toJSON()]);
   const voidability = await getVoidability([journal], site, performedBy);
-  return { ...journal, sourceType: journalSourceType(journal), sourceLabel: getSourceLabel(journalSourceType(journal)), ...voidability.get(String(journal.id)) };
+  return {
+    ...journal,
+    sourceType: journalSourceType(journal),
+    sourceLabel: getSourceLabel(journalSourceType(journal)),
+    ...voidability.get(String(journal.id)),
+  };
 };
 
 /**
@@ -379,85 +388,19 @@ module.exports.attachJournalDetails = attachJournalDetails;
 module.exports.EXPORT_MAX_JOURNALS = EXPORT_MAX_JOURNALS;
 module.exports.EXPORT_MAX_JOURNALS_PDF = EXPORT_MAX_JOURNALS_PDF;
 
+/** Load an account's journal page; cumulative balances still include its complete posting history. */
 module.exports.getJournalTransactionByAccount = async (filter, options = {}, performedBy = null) => {
-  const { transactionDetail, ...transactionFilterBase } = filter;
-  const accountId = transactionDetail.account;
-
-  const account = await Account.findOne({ _id: accountId, site: filter.site });
-
-  const transactionDateRange = options.transactionDate
-    ? {
-        $gte: moment(options.transactionDate).startOf('day').toDate(),
-        $lte: moment(options.transactionDate).endOf('day').toDate(),
-      }
-    : null;
-
-  const detailFilter = {
-    ...transactionDetail,
-    site: filter.site,
-    deleted: false,
-    ...(transactionDateRange ? { transactionDate: transactionDateRange } : {}),
-  };
-
-  const detailDocs = await JournalTransactionDetail.find(detailFilter, {}, { autopopulate: false });
-  // .populate({
-  //   path: 'account',
-  //   match: { _id: accountId },
-  //   deleted: false,
-  //   options: { autopopulate: false },
-  // });
-
-  // running balance over every posting of the account (like the general ledger), not only this page or day
-  const allPostings = await JournalTransactionDetail.find(
-    { account: accountId, site: filter.site, deleted: false },
-    { debit: 1, credit: 1, transactionDate: 1, createdAt: 1 },
-    { autopopulate: false }
-  ).lean();
-  const runningById = computeRunningBalances(allPostings, account);
-
-  const detailById = detailDocs.reduce((accumulator, detailDoc) => {
-    const detail = detailDoc.toJSON();
-    accumulator[detail.id] = detail;
-    return accumulator;
-  }, {});
-
-  const journalFilter = {
-    ...transactionFilterBase,
-    transactionDetail: { $in: Object.keys(detailById) },
-    deleted: false,
-    ...(transactionDateRange ? { transactionDate: transactionDateRange } : {}),
-  };
-
-  const paginateOptions = {
-    ...options,
-    // newest transaction date first; a unique tie breaker keeps pagination stable
-    sortBy: options.sortBy || 'transactionDate:desc,_id:desc',
-    autopopulate: false,
-  };
-
-  const paginatedJournal = await JournalTransaction.paginate(journalFilter, paginateOptions);
-  paginatedJournal.results = (paginatedJournal.results || []).map((journalDoc) => {
-    const journal = journalDoc.toJSON();
-
-    const transactionDetails = (journal.transactionDetail || [])
-      .map((detailId) => detailById[detailId])
-      .filter((detailId) => Boolean(detailId))
-      .map((detail) => ({ ...detail, balance: balanceAfterJournal([detail.id], runningById) }));
-
-    const credit = _.sumBy(transactionDetails, 'credit') || 0;
-    const debit = _.sumBy(transactionDetails, 'debit') || 0;
-    const balance = balanceAfterJournal(
-      transactionDetails.map((detail) => detail.id),
-      runningById
-    );
-
-    return {
-      ...journal,
-      transactionDetail: transactionDetails,
-      credit,
-      debit,
-      balance,
-    };
+  const [account, precision] = await Promise.all([
+    Account.findOne({ _id: filter.transactionDetail.account, site: filter.site }),
+    settingService.getDecimalPrecision(filter.site),
+  ]);
+  const paginatedJournal = await getAccountLedgerPage({
+    JournalTransaction,
+    JournalTransactionDetail,
+    account,
+    filter,
+    options,
+    precision,
   });
 
   const voidability = await getVoidability(paginatedJournal.results, filter.site, performedBy);
@@ -687,8 +630,8 @@ module.exports.voidJournalTransaction = async (journalId, performedBy = null, op
     if (isPettyCashJournal(journal)) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PETTY_CASH);
     }
-    if (isStockOpnameJournal(journal) && !bypassSourceBlock) {
-      throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.STOCK_OPNAME);
+    if (isStockAdjustmentJournal(journal) && !bypassSourceBlock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, stockBlockReason(journal));
     }
     if (isPurchaseJournal(journal) && !bypassSourceBlock) {
       throw new ApiError(httpStatus.BAD_REQUEST, VOID_BLOCK_REASON.PURCHASE);

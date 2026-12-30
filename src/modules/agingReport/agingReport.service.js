@@ -14,6 +14,7 @@ const { Contact } = require('../contact/contact.model');
 const { AccountMapping } = require('../setting/setting.model');
 const { JournalTransaction } = require('../journal/journal.model');
 const { JournalTransactionDetail } = require('../journal/journalDetail.model');
+const reportTags = require('../../utils/reportTags');
 const { loadSupersededOpeningBalance, postingFilter } = require('../journal/journal.openingBalance');
 const { accountFlags, computeBalance } = require('../account/account.hierarchy');
 const { AGING_BUCKETS } = require('../purchaseBill/purchaseBill.aging');
@@ -21,6 +22,7 @@ const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
 const { buildReconciliation } = require('./agingReport.reconciliation');
+const logger = require('../../config/logger');
 const {
   idOf,
   number,
@@ -58,6 +60,7 @@ const { selectAccounts, expandAccountIds } = require('./agingReport.accounts');
  * @returns {Promise<Object>} report with full-site reconciliation independent from row filters
  */
 const getSnapshot = async (site, kind, options = {}) => {
+  const profile = options.profile ? { startedAt: Date.now() } : null;
   let bounds;
   try {
     bounds = reportBounds(options.asOf);
@@ -67,15 +70,21 @@ const getSnapshot = async (site, kind, options = {}) => {
   const siteId = new mongoose.Types.ObjectId(String(site));
   const filter = { site: siteId };
   const isAr = kind === 'receivable';
+  const projections = options.projections || {};
+  let stageStartedAt = Date.now();
   const [documents, payments, returns, expenses, expensePayments, accountsRaw, categories, contacts, mappings, precision] =
     await Promise.all([
-      read(isAr ? Sale : PurchaseBill, {
-        ...filter,
-        status: { $ne: 'DRAFT' },
-        ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
-      }),
-      read(isAr ? SalePayment : PurchasePayment, filter),
-      read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }),
+      read(
+        isAr ? Sale : PurchaseBill,
+        {
+          ...filter,
+          status: { $ne: 'DRAFT' },
+          ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
+        },
+        projections.documents
+      ),
+      read(isAr ? SalePayment : PurchasePayment, filter, projections.payments),
+      read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }, projections.returns),
       isAr ? [] : read(Expense, { ...filter, payLater: true, journalTransaction: { $ne: null } }),
       isAr ? [] : read(ExpensePayment, filter),
       read(Account, filter, {
@@ -93,6 +102,17 @@ const getSnapshot = async (site, kind, options = {}) => {
       read(AccountMapping, { ...filter, deleted: { $ne: true } }, { key: 1, account: 1 }),
       options.precision === undefined ? settingService.getDecimalPrecision(site) : options.precision,
     ]);
+  if (profile) {
+    profile.baseReadsMs = Date.now() - stageStartedAt;
+    profile.baseRows = {
+      documents: documents.length,
+      payments: payments.length,
+      returns: returns.length,
+      accounts: accountsRaw.length,
+      contacts: contacts.length,
+      mappings: mappings.length,
+    };
+  }
   const allDocuments = [
     ...documents,
     ...expenses.map((expense) => ({
@@ -102,6 +122,14 @@ const getSnapshot = async (site, kind, options = {}) => {
       documentType: 'expense',
     })),
   ];
+  const tagSelection = reportTags.normalize(options.tagIds, options.untagged);
+  const tagSelected = tagSelection.ids.length > 0 || tagSelection.untagged;
+  const documentHasTag = (doc) => {
+    const ids = (doc.tags || []).map(idOf);
+    return ids.some((id) => tagSelection.ids.includes(id)) || (tagSelection.untagged && ids.length === 0);
+  };
+  const selectedDocumentIds = new Set(allDocuments.filter(documentHasTag).map(idOf));
+  const tagLabels = tagSelected ? await reportTags.labels(siteId, tagSelection) : [];
   const allPayments = [
     ...payments,
     ...expensePayments.map((payment) => ({ ...payment, items: [{ bill: payment.expense, amount: payment.amount }] })),
@@ -110,16 +138,24 @@ const getSnapshot = async (site, kind, options = {}) => {
   const accounts = accountsRaw.map((account) => ({ ...account, category: categoryById.get(idOf(account.category)) }));
   const { selected, informational, rejectedAccounts } = selectAccounts(kind, accounts, mappings, allDocuments, contacts);
   const ledgerIds = new Set([...selected, ...(!isAr ? informational.flatMap(({ ids }) => [...ids]) : [])]);
+  stageStartedAt = Date.now();
   const superseded = await loadSupersededOpeningBalance(JournalTransaction, siteId);
-  const postings = ledgerIds.size
-    ? await read(JournalTransactionDetail, {
-        ...filter,
-        deleted: { $ne: true },
-        ...postingFilter(superseded.detailIds),
-        account: { $in: [...ledgerIds].map((id) => new mongoose.Types.ObjectId(id)) },
-        transactionDate: { $lte: bounds.end },
-      })
-    : [];
+  if (profile) profile.openingBalanceMs = Date.now() - stageStartedAt;
+  stageStartedAt = Date.now();
+  let postings =
+    ledgerIds.size && !options.invoiceJournalsOnly
+      ? await read(JournalTransactionDetail, {
+          ...filter,
+          deleted: { $ne: true },
+          ...postingFilter(superseded.detailIds),
+          account: { $in: [...ledgerIds].map((id) => new mongoose.Types.ObjectId(id)) },
+          transactionDate: { $lte: bounds.end },
+        })
+      : [];
+  if (profile) {
+    profile.controlPostingsMs = Date.now() - stageStartedAt;
+    profile.controlPostings = postings.length;
+  }
   const refs = new Set(
     [
       ...allDocuments.flatMap((doc) => [
@@ -138,6 +174,7 @@ const getSnapshot = async (site, kind, options = {}) => {
       .map(idOf)
   );
   // Fetch posting owners as well as future reversals; a reversal's createdAt is not its accounting date.
+  stageStartedAt = Date.now();
   const journals = await read(
     JournalTransaction,
     {
@@ -145,13 +182,12 @@ const getSnapshot = async (site, kind, options = {}) => {
       $or: [
         { _id: { $in: [...refs].map((id) => new mongoose.Types.ObjectId(id)) } },
         { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: allDocuments.map((doc) => doc._id) } },
-        { transactionDetail: { $in: postings.map((posting) => posting._id) } },
+        ...(!options.invoiceJournalsOnly ? [{ transactionDetail: { $in: postings.map((posting) => posting._id) } }] : []),
       ],
     },
     {
       transactionDate: 1,
-      transactionNumber: 1,
-      referenceNumber: 1,
+      ...(!options.invoiceJournalsOnly ? { transactionNumber: 1, referenceNumber: 1 } : {}),
       transactionDetail: 1,
       sourceType: 1,
       sourceId: 1,
@@ -161,15 +197,45 @@ const getSnapshot = async (site, kind, options = {}) => {
       deleted: 1,
     }
   );
+  const loadedJournalIds = new Set(journals.map(idOf));
   const missingReversals = journals
     .map((journal) => journal.reversedBy)
-    .filter((id) => id && !journals.some((journal) => idOf(journal) === idOf(id)));
+    .filter((id) => id && !loadedJournalIds.has(idOf(id)));
   if (missingReversals.length)
     journals.push(...(await read(JournalTransaction, { ...filter, _id: { $in: missingReversals } })));
+  if (profile) {
+    profile.journalsMs = Date.now() - stageStartedAt;
+    profile.journals = journals.length;
+  }
+  // The sales workbench needs invoice positions, not unrelated manual control-account entries.
+  // Resolve all document journals and their reversals first, then read only their control postings.
+  if (options.invoiceJournalsOnly) {
+    stageStartedAt = Date.now();
+    const detailIds = journals.flatMap((journal) => journal.transactionDetail || []);
+    postings =
+      ledgerIds.size && detailIds.length
+        ? await read(
+            JournalTransactionDetail,
+            {
+              ...filter,
+              $and: [{ _id: { $in: detailIds } }, postingFilter(superseded.detailIds)],
+              deleted: { $ne: true },
+              account: { $in: [...ledgerIds].map((id) => new mongoose.Types.ObjectId(id)) },
+              transactionDate: { $lte: bounds.end },
+            },
+            { account: 1, debit: 1, credit: 1, transactionDate: 1 }
+          )
+        : [];
+  }
+  if (profile && options.invoiceJournalsOnly) {
+    profile.controlPostingsMs = Date.now() - stageStartedAt;
+    profile.controlPostings = postings.length;
+  }
   const ownerByDetail = new Map(
     journals.flatMap((journal) => (journal.transactionDetail || []).map((id) => [idOf(id), journal]))
   );
   const ledgerRows = postings.map((posting) => ({ ...posting, journalId: ownerByDetail.get(idOf(posting))?._id }));
+  stageStartedAt = Date.now();
   const { invoices, warnings, contributions } = reconstructInvoices({
     kind,
     documents: allDocuments,
@@ -181,6 +247,10 @@ const getSnapshot = async (site, kind, options = {}) => {
     contacts,
     bounds,
   });
+  if (profile) {
+    profile.reconstructionMs = Date.now() - stageStartedAt;
+    profile.invoices = invoices.length;
+  }
   if (rejectedAccounts.length)
     warnings.push({
       code: 'EXCLUDED_NON_TRADE_ACCOUNTS',
@@ -206,16 +276,18 @@ const getSnapshot = async (site, kind, options = {}) => {
       name: account.name,
       ...accountFlags(account),
     }));
-  const diagnostics = buildReconciliation({
-    contributions,
-    tradeRows,
-    journals,
-    accounts,
-    precision,
-    isAr,
-    invoiceBalance,
-    ledgerBalance,
-  });
+  const diagnostics = options.invoiceJournalsOnly
+    ? {}
+    : buildReconciliation({
+        contributions,
+        tradeRows,
+        journals,
+        accounts,
+        precision,
+        isAr,
+        invoiceBalance,
+        ledgerBalance,
+      });
   const outsideAging = isAr
     ? []
     : informational.map(({ code, ids, label, key }) => ({
@@ -229,10 +301,13 @@ const getSnapshot = async (site, kind, options = {}) => {
           ledgerRows.filter((row) => ids.has(idOf(row.account))).reduce((sum, row) => sum + signedBalance(row), 0)
         ),
       }));
-  const rawFutureInvoices = isAr ? futureInvoiceRows(allDocuments, contacts, bounds) : [];
+  const selectedInvoices = tagSelected ? invoices.filter((invoice) => selectedDocumentIds.has(invoice.id)) : invoices;
+  const rawFutureInvoices = isAr
+    ? futureInvoiceRows(tagSelected ? allDocuments.filter(documentHasTag) : allDocuments, contacts, bounds)
+    : [];
   const futureDocuments = isAr
     ? rawFutureInvoices
-    : allDocuments.filter(
+    : (tagSelected ? allDocuments.filter(documentHasTag) : allDocuments).filter(
         (doc) =>
           !['DRAFT', 'VOID'].includes(doc.status) &&
           !doc.deleted &&
@@ -246,16 +321,27 @@ const getSnapshot = async (site, kind, options = {}) => {
       ? 'Faktur setelah tanggal laporan belum masuk umur; total meja kerja AR hari ini tetap mencakupnya sebagai komponen terpisah.'
       : 'Faktur setelah tanggal laporan belum masuk umur hutang.',
   };
+  stageStartedAt = Date.now();
+  const matrix = buildMatrix(selectedInvoices, { ...options, precision });
+  if (profile) {
+    profile.matrixMs = Date.now() - stageStartedAt;
+    profile.totalMs = Date.now() - profile.startedAt;
+    if (profile.totalMs >= 5000) {
+      const { startedAt, ...measurements } = profile;
+      logger.warn(`[sales-overview-profile] ${JSON.stringify(measurements)}`);
+    }
+  }
   return {
-    rawInvoices: filterInvoices(invoices, options),
+    rawInvoices: filterInvoices(selectedInvoices, options),
     rawFutureInvoices: filterInvoices(rawFutureInvoices, options),
     isToday: bounds.asOf === reportBounds().asOf,
     kind,
     asOf: bounds.asOf,
     precision,
+    tagLabels,
     groupBy: options.groupBy || 'party',
     buckets: AGING_BUCKETS,
-    ...buildMatrix(invoices, { ...options, precision }),
+    ...matrix,
     reconciliation: {
       scope: 'site',
       invoiceBalance: round(invoiceBalance),

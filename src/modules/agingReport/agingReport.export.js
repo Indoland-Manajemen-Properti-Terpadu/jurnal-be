@@ -38,46 +38,38 @@ const summaryRows = (report) => [
   ['Total', ...keys.map((key) => report.totals[key])],
 ];
 const invoiceHeadings = [
-  'Pelanggan / vendor',
   'No. faktur',
   'Tanggal',
   'Jatuh tempo',
   'Hari terlambat',
   'Kelompok umur',
-  'Total',
-  'Dibayar per tanggal',
-  'Retur per tanggal',
-  'Kredit per tanggal',
-  'Sisa per tanggal',
+  'Tagihan neto',
+  'Dibayar',
+  'Retur / kredit',
+  'Sisa faktur',
 ];
 const invoiceRow = (row) => [
-  row.party.name,
   row.transactionNumber,
-  day(row.transactionDate),
-  day(row.dueDate),
+  row.transactionDate,
+  row.dueDate,
   row.daysPastDue,
   AGING_BUCKETS.find(({ key }) => key === row.agingBucket)?.label || row.agingBucket,
   row.originalAmount,
   row.paidAmount,
-  row.returnedAmount,
-  row.creditAppliedAmount,
+  row.returnedAmount + row.creditAppliedAmount,
   row.remainingAmount,
 ];
-const notes = (report) => {
-  const warningCounts = new Map();
-  (report.warnings || []).forEach((warning) => {
-    const entry = warningCounts.get(warning.code) || { message: warning.message, count: 0 };
-    entry.count += 1;
-    warningCounts.set(warning.code, entry);
-  });
-  return [
-    checkText(report),
-    ...(report.outsideAging || []).map((row) => `${row.label}: ${amount(row.amount, report.precision)}`),
-    ...[...warningCounts.values()].map(
-      (warning) => `${warning.message} (${warning.count} kejadian; rincian tersedia pada laporan JSON)`
-    ),
-  ];
-};
+const identityOf = (company) => (typeof company === 'string' ? { name: company } : company || {});
+const detailRows = (report) =>
+  report.rows.flatMap((group) => [
+    { type: 'group', values: [group.name] },
+    ...group.invoices.map((invoice) => ({ type: 'invoice', values: invoiceRow(invoice) })),
+    { type: 'subtotal', values: ['Subtotal sisa', ...Array(7).fill(''), group.total] },
+  ]);
+const notes = (report) => [
+  checkText(report),
+  ...(report.outsideAging || []).map((row) => `${row.label}: ${amount(row.amount, report.precision)}`),
+];
 
 /** Landscape summary and invoice appendix, using the report precision for every monetary value. */
 const toHtml = (report, companyName) => {
@@ -143,7 +135,7 @@ const toHtml = (report, companyName) => {
   ${REPORT_PDF_THEME_STYLES}</style></head><body>${reportPdfHeaderHtml(
     companyName || '',
     titleOf(report),
-    `Per ${report.asOf}`
+    `Per ${report.asOf}${report.tagLabels?.length ? ` | Tag: ${report.tagLabels.join(', ')}` : ''}`
   )}<div class="content"><div class="currency">(Dinyatakan dalam Rupiah)</div><table><thead><tr>${headings
     .map((label, index) => `<th class="${index ? 'money' : ''}">${escape(label)}</th>`)
     .join('')}</tr></thead><tbody>${matrix}${percentages}</tbody></table>${
@@ -152,7 +144,7 @@ const toHtml = (report, companyName) => {
     .map((note) => `<p class="note">${escape(note)}</p>`)
     .join('')}<section class="appendix"><h2>Rincian per faktur</h2>${
     appendix
-      ? `<table class="detail"><thead><tr><th>Faktur</th><th>Tanggal</th><th>Jatuh tempo</th><th>Hari</th><th>Kelompok umur</th><th class="money">Total</th><th class="money">Dibayar</th><th class="money">Retur / kredit</th><th class="money">Sisa</th></tr></thead><tbody>${appendix}</tbody></table>`
+      ? `<table class="detail"><thead><tr><th>Faktur</th><th>Tanggal</th><th>Jatuh tempo</th><th>Hari</th><th>Kelompok umur</th><th class="money">Tagihan neto</th><th class="money">Dibayar</th><th class="money">Retur / kredit</th><th class="money">Sisa faktur</th></tr></thead><tbody>${appendix}</tbody></table>`
       : '<p>Tidak ada faktur.</p>'
   }</section></div></body></html>`;
 };
@@ -160,52 +152,128 @@ const toHtml = (report, companyName) => {
 /** @returns {Promise<Buffer>} */
 const toPdf = (report, companyName) =>
   htmlToPdf(toHtml(report, companyName), {
-    ...reportPdfOptions(companyName, titleOf(report), `Per ${report.asOf}`),
+    ...reportPdfOptions(
+      companyName,
+      titleOf(report),
+      `Per ${report.asOf}${report.tagLabels?.length ? ` | Tag: ${report.tagLabels.join(', ')}` : ''}`
+    ),
     continuationHeader: null,
     landscape: true,
   });
 
-/** @returns {Promise<Buffer>} Numeric cells, two sheets and signed formats at the site precision. */
-const toXlsx = async (report, companyName) => {
+/** The same summary and grouped detail order is used by Excel and CSV. */
+const exportMeta = (report, company) => {
+  const identity = identityOf(company);
+  return [
+    ['Perusahaan', identity.name || ''],
+    ['Alamat', identity.address || ''],
+    ['Laporan', titleOf(report)],
+    ['Per tanggal', report.asOf],
+    ...(report.tagLabels?.length ? [['Tag', report.tagLabels.join(', ')]] : []),
+    ['Mata uang', 'IDR (Rupiah)'],
+  ];
+};
+const reconciliationRows = (report) => [
+  ['Pencocokan dengan buku besar', ''],
+  ['Saldo faktur', report.reconciliation.invoiceBalance],
+  ['Saldo buku besar', report.reconciliation.ledgerBalance],
+  ['Selisih', report.reconciliation.difference],
+  ['Status', report.reconciliation.status === 'MATCHED' ? 'Cocok' : 'Selisih'],
+  ...(report.outsideAging || []).map((row) => [row.label, row.amount]),
+];
+const excelDate = (value) => (value ? new Date(`${day(value)}T00:00:00.000Z`) : null);
+
+/** @returns {Promise<Buffer>} Two sheets: grouped summary and grouped invoice detail. */
+const toXlsx = async (report, company) => {
   const workbook = new ExcelJS.Workbook();
-  const addSheet = (name, headers, rows, monetaryStart) => {
-    const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 5 }] });
-    sheet.addRow([companyName || '']);
-    sheet.addRow([titleOf(report)]);
-    sheet.addRow([`Per ${report.asOf} (Dinyatakan dalam Rupiah)`]);
+  const moneyFormat = excelSignedMoneyFormat(report.precision, 'parentheses');
+  const addSheet = (name, headers) => {
+    const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 7 }] });
+    exportMeta(report, company).forEach((row) => sheet.addRow(row));
     sheet.addRow([]);
-    sheet.addRow(headers).font = { bold: true };
-    rows.forEach((row) => sheet.addRow(row));
+    const header = sheet.addRow(headers);
+    header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF244496' } };
     sheet.columns.forEach((column, index) => {
-      column.width = index < 2 ? 28 : 20;
-    });
-    sheet.eachRow((row, rowNumber) => {
-      if (rowNumber <= 5) return;
-      row.eachCell((cell, col) => {
-        if (col >= monetaryStart && typeof cell.value === 'number')
-          cell.numFmt = excelSignedMoneyFormat(report.precision, 'parentheses');
-      });
+      column.width = index === 0 ? 34 : 19;
     });
     return sheet;
   };
-  const summary = addSheet('Ringkasan', headings, summaryRows(report), 2);
+  const summary = addSheet('Ringkasan', headings);
+  summaryRows(report).forEach((values, index) => {
+    const row = summary.addRow(values);
+    if (index === report.rows.length) row.font = { bold: true };
+    keys.forEach((key, column) => {
+      row.getCell(column + 2).numFmt = moneyFormat;
+    });
+  });
   const percentages = summary.addRow(['% dari total', ...keys.map((key) => report.percentages[key] / 100)]);
-  percentages.eachCell((cell, col) => {
-    if (col > 1) cell.numFmt = '0.##%';
+  percentages.font = { bold: true };
+  keys.forEach((key, column) => {
+    percentages.getCell(column + 2).numFmt = '0.##%';
   });
   summary.addRow([]);
-  notes(report).forEach((note) => summary.addRow([note]));
-  addSheet('Rincian faktur', invoiceHeadings, report.invoices.map(invoiceRow), 7);
+  reconciliationRows(report).forEach(([label, value]) => {
+    const row = summary.addRow([label, value]);
+    if (typeof value === 'number') row.getCell(2).numFmt = moneyFormat;
+  });
+
+  const detail = addSheet('Rincian', invoiceHeadings);
+  detail.getColumn(1).width = 32;
+  detail.getColumn(2).width = 17;
+  detail.getColumn(3).width = 17;
+  detail.getColumn(5).width = 23;
+  detailRows(report).forEach(({ type, values }) => {
+    if (type === 'group') {
+      const row = detail.addRow(values);
+      row.font = { bold: true };
+      row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF8' } };
+      return;
+    }
+    const row = detail.addRow(
+      type === 'invoice' ? [values[0], excelDate(values[1]), excelDate(values[2]), ...values.slice(3)] : values
+    );
+    if (type === 'subtotal') row.font = { bold: true };
+    if (type === 'invoice') {
+      row.getCell(1).numFmt = '@';
+      [2, 3].forEach((column) => {
+        row.getCell(column).numFmt = 'dd mmm yyyy';
+      });
+    }
+    [6, 7, 8, 9].forEach((column) => {
+      if (typeof row.getCell(column).value === 'number') row.getCell(column).numFmt = moneyFormat;
+    });
+  });
   return workbook.xlsx.writeBuffer();
 };
 
-/** Flat invoice CSV; protect text cells against spreadsheet formula injection. */
-const toCsv = (report) => {
-  const cell = (value) => `"${String(typeof value === 'number' ? value : safeCsvCell(value)).replace(/"/g, '""')}"`;
-  return (
-    String.fromCharCode(0xfeff) +
-    [invoiceHeadings, ...report.invoices.map(invoiceRow)].map((row) => row.map(cell).join(',')).join('\r\n')
-  );
+/** One CSV with the same sections, using safe text and numeric amounts. */
+const toCsv = (report, company) => {
+  const records = [
+    ...exportMeta(report, company),
+    [],
+    ['Ringkasan'],
+    headings,
+    ...summaryRows(report),
+    ['% dari total', ...keys.map((key) => report.percentages[key])],
+    [],
+    ...reconciliationRows(report),
+    [],
+    ['Rincian'],
+    invoiceHeadings,
+    ...detailRows(report).map(({ type, values }) =>
+      type === 'invoice'
+        ? [
+            String(values[0]).match(/^0\d+$/) ? `'${values[0]}` : values[0],
+            day(values[1]),
+            day(values[2]),
+            ...values.slice(3),
+          ]
+        : values
+    ),
+  ];
+  const cell = (value) => `"${String(typeof value === 'number' ? value : safeCsvCell(value ?? '')).replace(/"/g, '""')}"`;
+  return String.fromCharCode(0xfeff) + records.map((row) => row.map(cell).join(',')).join('\r\n');
 };
 
 module.exports = { toHtml, toPdf, toXlsx, toCsv, fileName };

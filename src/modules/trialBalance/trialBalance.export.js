@@ -17,6 +17,7 @@ const { PDF_COLOR } = require('../../constant/pdf');
 const { excelSignedMoneyFormat, roundMoney } = require('../../utils/money');
 const { longDay } = require('../profitLoss/profitLoss.calc');
 const { display } = require('../profitLoss/profitLoss.export');
+const { withReportTags } = require('../../utils/reportTagText');
 
 const TITLE = 'Neraca Saldo';
 const GROUPS = ['Saldo awal', 'Mutasi', 'Saldo akhir'];
@@ -81,7 +82,11 @@ const layoutOf = (report, { mode = 'rinci' } = {}) => ({
   precision: report.precision,
   negativeFormat: report.negativeFormat,
   rows: rowsOf(report, mode),
-  heading: [report.companyName || '', TITLE, `${longDay(report.statement.from)} s.d. ${longDay(report.statement.to)}`],
+  heading: [
+    report.companyName || '',
+    TITLE,
+    withReportTags(`${longDay(report.statement.from)} s.d. ${longDay(report.statement.to)}`, report),
+  ],
   footnote: footnoteOf(report),
 });
 

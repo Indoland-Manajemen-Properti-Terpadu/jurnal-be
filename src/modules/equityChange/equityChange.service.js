@@ -11,6 +11,7 @@ const settingService = require('../setting/setting.service');
 const { getBalanceSheet } = require('../balanceSheet/balanceSheet.service');
 const { buildStatement } = require('./equityChange.statement');
 const { P_AND_L_CATEGORY_IDS } = require('../profitLoss/profitLoss.calc');
+const reportTags = require('../../utils/reportTags');
 
 const day = (date) => moment(date).format('YYYY-MM-DD');
 
@@ -71,8 +72,11 @@ module.exports.getEquityChange = async ({
   lang = 'id',
   view = 'summary',
   breakdown,
+  tagIds,
+  untagged,
 }) => {
   const siteId = new mongoose.Types.ObjectId(site);
+  const tagFilter = await reportTags.resolve(site, tagIds, untagged);
   const range = resolvePeriod(period, { startDate, endDate });
   const [accounts, format, { detailIds }, profile, mappingRows] = await Promise.all([
     Account.find({ site: siteId, deleted: false }, 'name accountNumber category subAccount isContra')
@@ -93,7 +97,7 @@ module.exports.getEquityChange = async ({
   const nonprofit = profile?.is_profit === false;
   const equityIds = accounts.filter((a) => a.category?.categoryID === 'EKU').map((a) => a._id);
   const nominalIds = accounts.filter((a) => P_AND_L_CATEGORY_IDS.includes(a.category?.categoryID)).map((a) => a._id);
-  const base = { site: siteId, deleted: false, ...postingFilter(detailIds) };
+  const base = { site: siteId, deleted: false, ...postingFilter(detailIds), ...tagFilter.match };
   const load = async ({ startDate: start, endDate: end }) => {
     const previous = moment(start).subtract(1, 'day').endOf('day').toDate();
     const activity = { ...base, transactionDate: { $gte: start, $lte: end }, transactionType: { $ne: 'CLOSING' } };
@@ -114,6 +118,8 @@ module.exports.getEquityChange = async ({
         compare: 'custom',
         compareStartDate: previous,
         compareEndDate: previous,
+        tagIds,
+        untagged,
       }),
       totals({
         ...activity,
@@ -176,5 +182,15 @@ module.exports.getEquityChange = async ({
     }
   }
   const periods = await Promise.all(ranges.map(load));
-  return { ...current, ...format, lang, period, breakdown, periods, view: current.tables[view] ? view : 'summary', compare };
+  return {
+    ...current,
+    ...format,
+    tagLabels: tagFilter.labels,
+    lang,
+    period,
+    breakdown,
+    periods,
+    view: current.tables[view] ? view : 'summary',
+    compare,
+  };
 };

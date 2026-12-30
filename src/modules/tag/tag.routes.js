@@ -15,11 +15,20 @@ const accessMiddleware = (...additionalMiddlewares) => ({
     menuAccess.any(
       [
         MENU.SETTING,
+        MENU.PRODUCT,
         MENU.PURCHASE,
         MENU.PURCHASE_PAYMENT_REQUEST,
         MENU.PURCHASE_PAYMENT,
         MENU.PURCHASE_RETURN,
         MENU.PURCHASE_APPROVAL_PAY,
+        MENU.GENLEDGER,
+        MENU.GENLEDGER_BB,
+        MENU.GENLEDGER_PL,
+        MENU.GENLEDGER_TB,
+        MENU.GENLEDGER_EC,
+        MENU.AR_AGING,
+        MENU.AP_AGING,
+        MENU.BUDGET,
       ],
       ACCESS_METHOD.READ
     ),

@@ -48,7 +48,7 @@ const saleOrderSchema = mongoose.Schema(
     discountAmount: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     withholdingAmount: { type: Number, default: 0 },
-    finalAmount: { type: Number, default: 0 },
+    finalAmount: { type: Number },
     taxBreakdown: [
       { _id: false, tax: mongoose.Schema.Types.ObjectId, name: String, rate: Number, effect: String, amount: Number },
     ],
@@ -87,6 +87,7 @@ const saleOrderSchema = mongoose.Schema(
 
 saleOrderSchema.index({ site: 1, transactionNumber: 1 }, { unique: true });
 saleOrderSchema.index({ site: 1, status: 1, transactionDate: -1 });
+saleOrderSchema.index({ site: 1, transactionDate: -1 });
 saleOrderSchema.index({ site: 1, customer: 1 });
 
 saleOrderSchema.plugin(toJSON);

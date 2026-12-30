@@ -26,6 +26,7 @@ const {
 const { buildStatementRows, STATEMENT_ROW, longDay } = require('./profitLoss.calc');
 
 const { fundLayout } = require('./profitLoss.funds');
+const { withReportTags } = require('../../utils/reportTagText');
 
 const TITLE = 'Laba Rugi';
 const ZERO = '–';
@@ -92,7 +93,11 @@ const layoutOf = (report, { mode = 'rinci', hideZero = true, fund = 'total' } = 
     precision: report.precision,
     negativeFormat: report.negativeFormat,
     columns,
-    heading: [report.companyName || '', english ? 'Income Statement' : TITLE, compare ? comparisonLabel : period],
+    heading: [
+      report.companyName || '',
+      english ? 'Income Statement' : TITLE,
+      withReportTags(compare ? comparisonLabel : period, report),
+    ],
     footnote: footnoteOf(statement, report.negativeFormat, report.lang),
   };
 };

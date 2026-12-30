@@ -31,7 +31,6 @@ const SLA_DAYS = {
   send: 3,
   bapp: 5,
   invoice: 7,
-  prDp: 5,
   prApprove: 5,
   pv: 2,
   pay: 3,

@@ -86,7 +86,7 @@ describe('resolveImportColumns', () => {
 
   test('rejects a file without the required columns', () => {
     const { error } = resolveImportColumns(['Kode', 'Nama', 'Saldo Awal']);
-    expect(error).toMatch(/Category, Account Number, Account Name/);
+    expect(error).toMatch(/Kategori, Nomor Akun, Nama Akun/);
     expect(resolveImportColumns(undefined).error).not.toBeNull();
   });
 

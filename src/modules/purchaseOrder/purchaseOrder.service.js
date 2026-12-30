@@ -88,7 +88,7 @@ const advanceDocsOf = async (orderIds, site, session) => {
   const vouchers = voucherIds.length
     ? await PurchasePayment.find({ site, _id: { $in: voucherIds } })
         .setOptions({ autopopulate: false })
-        .select('transactionNumber status paidAt')
+        .select('transactionNumber status paidAt approvalRequired')
         .session(session || null)
         .lean()
     : [];

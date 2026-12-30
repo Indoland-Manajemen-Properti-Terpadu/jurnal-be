@@ -52,6 +52,7 @@ salePaymentSchema.index(
   { site: 1, idempotencyKey: 1 },
   { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
 );
+salePaymentSchema.index({ site: 1, paymentDate: -1 });
 
 salePaymentSchema.pre('find', function () {
   this.where({ deleted: false });

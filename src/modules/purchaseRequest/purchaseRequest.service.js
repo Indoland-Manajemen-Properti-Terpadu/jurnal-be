@@ -309,15 +309,15 @@ const toView = async (doc, actor, site, options = {}) => {
  * Create a request (DRAFT). The requester is the maker unless another user is given.
  * @returns {Promise<PurchaseRequest>}
  */
-const createPurchaseRequest = async (data, site, actor) => {
+const createPurchaseRequest = async (data, site, actor, { session: externalSession } = {}) => {
   assertItems(data.items);
   await common.assertItemReferences(data.items, site);
   if (data.department) await departmentService.assertUsable(data.department, site);
   const { deliveryWarehouseId, ...fields } = data;
   const deliveryWarehouse = await resolveDelivery(data.items, deliveryWarehouseId, null, site);
 
-  const session = await mongoose.startSession();
-  session.startTransaction();
+  const session = externalSession || (await mongoose.startSession());
+  if (!externalSession) session.startTransaction();
   try {
     const transactionNumber = await generatePurchaseNumber(site, 'purchaseRequest', { session });
     const [doc] = await PurchaseRequest.create(
@@ -340,14 +340,14 @@ const createPurchaseRequest = async (data, site, actor) => {
       { site, documentType: ACTIVITY_DOC_TYPE.PURCHASE_REQUEST, document: doc, action: ACTIVITY_ACTION.CREATE, actor },
       { session }
     );
-    await session.commitTransaction();
-    logger.info('Permintaan pembelian dibuat', { id: doc.id, transactionNumber });
+    if (!externalSession) await session.commitTransaction();
+    if (!externalSession) logger.info('Permintaan pembelian dibuat', { id: doc.id, transactionNumber });
     return doc;
   } catch (error) {
-    await session.abortTransaction();
+    if (!externalSession) await session.abortTransaction();
     throw error;
   } finally {
-    session.endSession();
+    if (!externalSession) await session.endSession();
   }
 };
 

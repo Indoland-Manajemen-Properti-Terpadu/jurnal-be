@@ -117,10 +117,14 @@ const baseListFilter = (site, query) => {
   const base = { site };
   if (query.customer) base.customer = query.customer;
   if (query.search) Object.assign(base, common.numberSearch(query.search));
-  if (query.startDate || query.endDate) {
+  if (!query.search && (query.startDate || query.endDate)) {
     base.transactionDate = {};
     if (query.startDate) base.transactionDate.$gte = new Date(query.startDate);
-    if (query.endDate) base.transactionDate.$lte = new Date(query.endDate);
+    if (query.endDate) {
+      const until = new Date(query.endDate);
+      until.setUTCDate(until.getUTCDate() + 1);
+      base.transactionDate.$lt = until;
+    }
   }
   return base;
 };

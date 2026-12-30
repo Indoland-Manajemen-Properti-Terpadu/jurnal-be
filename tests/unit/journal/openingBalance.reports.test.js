@@ -1,4 +1,4 @@
-// Exercise report services with historical opening-balance fixtures, without a database.
+// Exercise report services with historical opening and closing journals, without a database.
 jest.mock('mongoose', () => ({
   Types: {
     ObjectId: function ObjectId(value) {
@@ -31,7 +31,7 @@ const { AccountingPeriod } = require('../../../src/modules/accountingPeriod/acco
 const settingService = require('../../../src/modules/setting/setting.service');
 const { getGeneralLedger } = require('../../../src/modules/generalLedger/generalLedger.service');
 const { getTrialBalance } = require('../../../src/modules/trialBalance/trialBalance.service');
-const { getProfitLoss } = require('../../../src/modules/profitLoss/profitLoss.service');
+const { getProfitLoss, getNetProfit } = require('../../../src/modules/profitLoss/profitLoss.service');
 
 const query = (value) => ({
   setOptions() {
@@ -54,6 +54,7 @@ const query = (value) => ({
 const matches = (row, filter) =>
   Object.entries(filter).every(([key, expected]) => {
     if (key === '$nor') return !expected.some((part) => matches(row, part));
+    if (key === '$or') return expected.some((part) => matches(row, part));
     const actual = row[key];
     if (
       !expected ||
@@ -64,10 +65,11 @@ const matches = (row, filter) =>
       return String(actual) === String(expected);
     }
     return Object.entries(expected).every(([op, value]) => {
-      if (op === '$in') return value.some((v) => String(v) === String(actual));
+      if (op === '$in') return value.some((v) => [].concat(actual).some((item) => String(v) === String(item)));
       if (op === '$nin') return value.every((v) => String(v) !== String(actual));
       if (op === '$ne') return actual !== value;
       if (op === '$gte') return actual >= value;
+      if (op === '$gt') return actual > value;
       if (op === '$lte') return actual <= value;
       if (op === '$lt') return actual < value;
       throw new Error(`Unsupported fixture operator ${op}`);
@@ -161,8 +163,9 @@ beforeEach(() => {
   JournalTransaction.find.mockImplementation((filter) => query(journals.filter((row) => matches(row, filter))));
   JournalTransaction.aggregate.mockImplementation((pipeline) => aggregate(journals, pipeline));
   JournalTransactionDetail.aggregate.mockImplementation((pipeline) => aggregate(details, pipeline));
-  // This opening-balance fixture contains only cash, equity and receivable accounts, with no nominal postings.
-  JournalTransactionDetail.find.mockReturnValue({ setOptions: () => ({ distinct: async () => [] }) });
+  JournalTransactionDetail.find.mockImplementation((filter) => ({
+    setOptions: () => ({ distinct: async () => details.filter((row) => matches(row, filter)).map((row) => row._id) }),
+  }));
   Account.find.mockReturnValue(query(accounts));
   CategoryAccount.find.mockReturnValue(query([]));
   AccountingPeriod.findOne.mockReturnValue(query(null));
@@ -217,4 +220,144 @@ test('reset excludes all opening history and removes internal reversals from pro
   const profit = await getProfitLoss(range);
   expect(profit.statement.current.journal_count).toBe(0);
   expect(profit.statement.current.modules).toEqual({});
+});
+
+describe('PRO-82: reports after two historical close/reopen cycles', () => {
+  const nominal = [
+    { _id: 'revenue', accountNumber: '4-10001', name: 'Revenue', category: { categoryID: 'PDP', isDebit: false } },
+    { _id: 'expense', accountNumber: '6-10001', name: 'Expense', category: { categoryID: 'BOP', isDebit: true } },
+  ];
+  const retained = {
+    _id: 'retained',
+    accountNumber: '3-10002',
+    name: 'Retained earnings',
+    category: { categoryID: 'EKU', isDebit: false },
+  };
+  const post = (id, day, lines, transactionType = 'DEFAULT', status = 'ACTIVE', lineType = transactionType) => {
+    const rows = lines.map((line, i) => ({
+      _id: `${id}-${i}`,
+      debit: 0,
+      credit: 0,
+      ...line,
+      site: 'site',
+      deleted: false,
+      transactionDate: date(day),
+      ...(lineType ? { transactionType: lineType } : {}),
+    }));
+    details.push(...rows);
+    journals.push({
+      _id: id,
+      site: 'site',
+      deleted: false,
+      transactionDate: date(day),
+      transactionType,
+      status,
+      transactionDetail: rows.map((row) => row._id),
+    });
+  };
+  const year = { site: 'site', startDate: '2026-01-01', endDate: '2026-11-30' };
+
+  beforeEach(() => {
+    Account.find.mockImplementation((filter) => query(filter.category ? nominal : [...accounts, retained, ...nominal]));
+    post('retained-opening', '2026-01-01', [
+      { account: 'cash', debit: 500 },
+      { account: 'retained', credit: 500 },
+    ]);
+    post('october-sale', '2026-10-01', [
+      { account: 'cash', debit: 1000 },
+      { account: 'revenue', credit: 1000 },
+    ]);
+    [1, 2].forEach((cycle) => {
+      post(
+        `closing-${cycle}`,
+        '2026-10-31',
+        [
+          { account: 'revenue', debit: 1000 },
+          { account: 'retained', credit: 1000 },
+        ],
+        'CLOSING',
+        'VOID'
+      );
+      // Old reversals had a CLOSING header but DEFAULT (or absent) types on their details.
+      post(
+        `reversal-${cycle}`,
+        '2026-10-31',
+        [
+          { account: 'revenue', credit: 1000 },
+          { account: 'retained', debit: 1000 },
+        ],
+        'CLOSING',
+        'REVERSAL',
+        cycle === 1 ? null : 'DEFAULT'
+      );
+    });
+    post('november-sale', '2026-11-01', [
+      { account: 'cash', debit: 2.86 },
+      { account: 'revenue', credit: 2.86 },
+    ]);
+    post('november-expense', '2026-11-02', [
+      { account: 'expense', debit: 1100.125 },
+      { account: 'cash', credit: 1100.125 },
+    ]);
+    const ordinary = [
+      { account: 'cash', debit: 10 },
+      { account: 'revenue', credit: 10 },
+    ];
+    post('voided-sale', '2026-11-03', ordinary, 'DEFAULT', 'VOID');
+    post(
+      'reversed-sale',
+      '2026-11-03',
+      ordinary.map((line) => ({
+        account: line.account,
+        debit: line.credit || 0,
+        credit: line.debit || 0,
+      })),
+      'DEFAULT',
+      'REVERSAL'
+    );
+  });
+
+  test('worksheet profit matches real year-to-date activity, without multiplying revenue or debiting retained earnings', async () => {
+    const trial = await getTrialBalance(year);
+    expect(trial.accounts.find((row) => row.account.id === 'revenue').closing).toEqual({ debit: null, credit: 1002.86 });
+    expect(trial.accounts.find((row) => row.account.id === 'retained').closing).toEqual({ debit: null, credit: 500 });
+    expect(trial.profit).toBe(-97.265);
+    expect(trial.statement.selisih).toEqual({ open: 0, move: 0, close: 0 });
+    const profit = await getProfitLoss(year);
+    expect(profit.summary.profitAfterTax).toBe(trial.profit);
+    expect(profit.statement.current.journal_count).toBe(5);
+    expect(profit.precision).toBe(3);
+  });
+
+  test('November opening balances exclude old reversals while ordinary void/reversal movements stay intact', async () => {
+    const trial = await getTrialBalance({ ...year, startDate: '2026-11-01' });
+    const revenue = trial.statement.groups.flatMap((group) => group.rows).find((row) => row.id === 'revenue');
+    expect(revenue).toMatchObject({ open_credit: 1000, debit: 10, credit: 12.86, close_credit: 1002.86 });
+    const earnings = trial.accounts.find((row) => row.account.id === 'retained');
+    expect(earnings.opening).toEqual({ debit: null, credit: 500 });
+    expect(trial.precision).toBe(3);
+  });
+
+  test('profit loss comparison and net profit ignore historical closing reversals, but includeClosing keeps real transfers', async () => {
+    post(
+      'active-closing',
+      '2026-11-30',
+      [
+        { account: 'revenue', debit: 1002.86 },
+        { account: 'expense', credit: 1100.125 },
+        { account: 'retained', debit: 97.265 },
+      ],
+      'CLOSING'
+    );
+    const profit = await getProfitLoss({
+      ...year,
+      startDate: '2026-11-01',
+      compareStartDate: '2026-10-01',
+      compareEndDate: '2026-10-31',
+    });
+    expect(profit.summary.profitAfterTax).toBe(-1097.265);
+    expect(profit.statement.compare.totals.laba_bersih).toBe(1000);
+    expect(await getNetProfit(year)).toBeCloseTo(-97.265, 6);
+    expect(await getNetProfit({ ...year, includeClosing: true })).toBeCloseTo(0, 6);
+  });
 });

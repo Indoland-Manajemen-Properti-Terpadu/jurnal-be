@@ -1,5 +1,6 @@
 const moment = require('moment');
 const Joi = require('joi').extend(require('@joi/date'));
+const { query: tagQuery } = require('../../utils/reportTags');
 const { reportFilterQuery, maxOneYear } = require('../../utils/reportFilter');
 
 const { period, startDate, endDate } = reportFilterQuery;
@@ -8,6 +9,7 @@ const { period, startDate, endDate } = reportFilterQuery;
 module.exports.getEquityChange = {
   query: Joi.object()
     .keys({
+      ...tagQuery,
       period,
       startDate,
       endDate,

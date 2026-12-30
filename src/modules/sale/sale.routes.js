@@ -8,8 +8,40 @@ const { upload } = require('../../utils/multer');
 const saleController = require('./sale.controller');
 const saleValidation = require('./sale.validations');
 const saleReceivables = require('./sale.receivables.controller');
+const saleService = require('./sale.service');
+const { exportList } = require('./saleList.export.controller');
+
+const { exportDocument } = require('./saleDocument.export.controller');
+const importController = require('./saleImport.controller');
+const importValidation = require('../productImport/productImport.validations');
 
 const router = express.Router();
+
+router.get('/import/template', auth(), menuAccess(MENU.SALES, ACCESS_METHOD.READ), importController.template);
+router.post(
+  '/import',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.preview),
+  importController.preview
+);
+router.post(
+  '/commit/import',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.CREATE),
+  upload.single('file'),
+  importValidation.validateUpload(importValidation.commit),
+  importController.commit
+);
+
+router.get(
+  '/export/:format',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+  validate(saleValidation.getSales),
+  exportList('invoices', saleService.getSalesForExport, { paginated: false })
+);
 
 router
   .route('/')
@@ -168,6 +200,14 @@ router
     saleReceivables.exportCsv
   );
 
+router.get(
+  '/receivables/workbench/export/:format',
+  auth(),
+  menuAccess(MENU.SALES_REPORT, ACCESS_METHOD.READ),
+  validate(saleValidation.exportReceivablesWorkbenchFile),
+  require('./saleFollowup.export.controller').exportReceivables
+);
+
 router
   .route('/receivables/by-customer')
   .get(
@@ -296,6 +336,19 @@ router
     validate(saleValidation.printSalePdf),
     saleController.printSalePdf
   );
+router.get(
+  '/:saleId/export/:format',
+  auth(),
+  menuAccess(MENU.SALES, ACCESS_METHOD.READ),
+  exportDocument(
+    'invoice',
+    async (id, req) => {
+      const doc = await saleService.getSaleById(id, req.site.id);
+      return doc.toJSON();
+    },
+    'saleId'
+  )
+);
 
 router
   .route('/:saleId/invoice-link')
