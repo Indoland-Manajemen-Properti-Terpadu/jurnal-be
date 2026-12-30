@@ -13,6 +13,62 @@ const settingService = require('../setting/setting.service');
 const { roundMoney } = require('../../utils/money');
 const reportTags = require('../../utils/reportTags');
 const ApiError = require('../../utils/ApiError');
+const reportPool = require('../../workers/report.pool');
+
+const JOURNAL_LOOKUP_CHUNK = 10000;
+
+
+/**
+ * Period postings of the given accounts with the number, reference and notes of their journal.
+ *
+ * Two indexed reads instead of a `$lookup` per posting (which took 7-8 s for 15-30k postings): the postings, then
+ * the journals holding them. A posting held by several journals gives one row per journal and a posting without a
+ * journal is kept without journal fields, as `$unwind` with `preserveNullAndEmptyArrays` did.
+ * @param {Object} match raw MongoDB filter on journal transaction details
+ * @returns {Promise<Object[]>} rows sorted by transaction date and creation time
+ */
+const loadPeriodRows = async (match) => {
+  const details = await JournalTransactionDetail.collection
+    .find(match, {
+      projection: { account: 1, transactionDate: 1, createdAt: 1, description: 1, debit: 1, credit: 1 },
+    })
+    .sort({ transactionDate: 1, createdAt: 1 })
+    .toArray();
+  if (details.length === 0) return [];
+
+  const journalsByDetail = new Map();
+  for (let index = 0; index < details.length; index += JOURNAL_LOOKUP_CHUNK) {
+    const ids = details.slice(index, index + JOURNAL_LOOKUP_CHUNK).map((detail) => detail._id);
+    // eslint-disable-next-line no-await-in-loop
+    const journals = await JournalTransaction.collection
+      .find(
+        { transactionDetail: { $in: ids }, deleted: false },
+        { projection: { transactionNumber: 1, referenceNumber: 1, notes: 1, transactionDetail: 1 } }
+      )
+      .toArray();
+    const wanted = new Set(ids.map(String));
+    journals.forEach((journal) => {
+      (journal.transactionDetail || []).forEach((detailId) => {
+        const key = String(detailId);
+        if (!wanted.has(key)) return;
+        if (!journalsByDetail.has(key)) journalsByDetail.set(key, []);
+        journalsByDetail.get(key).push(journal);
+      });
+    });
+  }
+
+  return details.flatMap((detail) => {
+    const journals = journalsByDetail.get(String(detail._id));
+    if (!journals) return [detail];
+    return journals.map((journal) => ({
+      ...detail,
+      transactionNumber: journal.transactionNumber,
+      referenceNumber: journal.referenceNumber,
+      notes: journal.notes,
+      journalId: journal._id,
+    }));
+  });
+};
 
 /**
  * Get General Ledger data for a site within a date range, optionally filtered by account IDs.
@@ -31,7 +87,7 @@ const ApiError = require('../../utils/ApiError');
  * @param {number} [filter.limit] accounts per page; omitted = all accounts (exports)
  * @returns {Promise<Object>}
  */
-module.exports.getGeneralLedger = async (filter) => {
+const buildGeneralLedger = async (filter) => {
   const { site, startDate, endDate, accountIds, tagIds, untagged, page = 1, limit = null, rawAmounts = false, maxRows = null } = filter;
   const siteId = new mongoose.Types.ObjectId(site);
   const start = moment(startDate).startOf('day').toDate();
@@ -118,47 +174,14 @@ module.exports.getGeneralLedger = async (filter) => {
   // -- Rows of the accounts on this page only --
   const pageMemberIds = toObjectIds([...new Set(pageEntries.flatMap((entry) => entry.members))]);
   const periodDetails = pageMemberIds.length
-    ? await JournalTransactionDetail.aggregate([
-        {
-          $match: {
-            ...postingFilter(detailIds),
-            ...tagFilter.match,
-            account: { $in: pageMemberIds },
-            site: siteId,
-            transactionDate: { $gte: start, $lte: end },
-            deleted: false,
-          },
-        },
-        {
-          $lookup: {
-            from: 'journaltransactions',
-            localField: '_id',
-            foreignField: 'transactionDetail',
-            as: 'journal',
-            pipeline: [
-              { $match: { deleted: false } },
-              { $project: { transactionNumber: 1, referenceNumber: 1, notes: 1, transactionDate: 1 } },
-            ],
-          },
-        },
-        // a posting is never dropped: the totals above count it too
-        { $unwind: { path: '$journal', preserveNullAndEmptyArrays: true } },
-        { $sort: { transactionDate: 1, createdAt: 1 } },
-        {
-          $project: {
-            account: 1,
-            transactionDate: 1,
-            createdAt: 1,
-            description: 1,
-            debit: 1,
-            credit: 1,
-            transactionNumber: '$journal.transactionNumber',
-            referenceNumber: '$journal.referenceNumber',
-            notes: '$journal.notes',
-            journalId: '$journal._id',
-          },
-        },
-      ])
+    ? await loadPeriodRows({
+        ...postingFilter(detailIds),
+        ...tagFilter.match,
+        account: { $in: pageMemberIds },
+        site: siteId,
+        transactionDate: { $gte: start, $lte: end },
+        deleted: false,
+      })
     : [];
   const rowsByAccount = new Map();
   periodDetails.forEach((row) => {
@@ -218,3 +241,14 @@ module.exports.getGeneralLedger = async (filter) => {
     periodCreditTotal: round(periodCreditTotal),
   };
 };
+
+/**
+ * Same as `buildGeneralLedger`, run in a report worker thread when enabled so its work does not block other requests.
+ * @param {Object} filter see `buildGeneralLedger`
+ * @returns {Promise<Object>}
+ */
+const getGeneralLedger = (filter) =>
+  reportPool.run('generalLedger', { filter }, () => buildGeneralLedger(filter));
+
+module.exports.buildGeneralLedger = buildGeneralLedger;
+module.exports.getGeneralLedger = getGeneralLedger;

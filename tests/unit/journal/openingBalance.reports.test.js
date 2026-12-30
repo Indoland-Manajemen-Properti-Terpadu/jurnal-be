@@ -7,10 +7,10 @@ jest.mock('mongoose', () => ({
   },
 }));
 jest.mock('../../../src/modules/journal/journal.model', () => ({
-  JournalTransaction: { find: jest.fn(), aggregate: jest.fn() },
+  JournalTransaction: { find: jest.fn(), aggregate: jest.fn(), collection: { find: jest.fn() } },
 }));
 jest.mock('../../../src/modules/journal/journalDetail.model', () => ({
-  JournalTransactionDetail: { aggregate: jest.fn(), find: jest.fn() },
+  JournalTransactionDetail: { aggregate: jest.fn(), find: jest.fn(), collection: { find: jest.fn() } },
 }));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: { find: jest.fn() } }));
 jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({ CategoryAccount: { find: jest.fn() } }));
@@ -152,6 +152,14 @@ const aggregate = (source, pipeline) => {
     })
   );
 };
+// Raw driver cursor: the general ledger reads its period rows, then their journals, without a $lookup.
+const cursor = (rows) => ({
+  sort() {
+    return this;
+  },
+  toArray: async () => rows,
+});
+const byDate = (a, b) => a.transactionDate - b.transactionDate || a.createdAt - b.createdAt;
 beforeEach(() => {
   journals = [];
   details = [];
@@ -163,6 +171,10 @@ beforeEach(() => {
   JournalTransaction.find.mockImplementation((filter) => query(journals.filter((row) => matches(row, filter))));
   JournalTransaction.aggregate.mockImplementation((pipeline) => aggregate(journals, pipeline));
   JournalTransactionDetail.aggregate.mockImplementation((pipeline) => aggregate(details, pipeline));
+  JournalTransactionDetail.collection.find.mockImplementation((filter) =>
+    cursor(details.filter((row) => matches(row, filter)).sort(byDate))
+  );
+  JournalTransaction.collection.find.mockImplementation((filter) => cursor(journals.filter((row) => matches(row, filter))));
   JournalTransactionDetail.find.mockImplementation((filter) => ({
     setOptions: () => ({ distinct: async () => details.filter((row) => matches(row, filter)).map((row) => row._id) }),
   }));
@@ -186,6 +198,26 @@ test('PRO-155: 415 of historical postings becomes 75 in ledger totals, rows, and
   expect(trial.statement.totals.credit).toBe(75);
   expect(trial.statement.journal_count).toBe(1);
   expect(trial.statement.modules).toEqual({ 'Saldo Awal': 1 });
+});
+
+test('ledger rows keep postings without a journal and repeat a posting held by two journals', async () => {
+  details.push({
+    _id: 'orphan-d',
+    account: 'cash',
+    debit: 5,
+    credit: 0,
+    site: 'site',
+    deleted: false,
+    transactionType: 'DEFAULT',
+    transactionDate: date('2026-03-01'),
+    createdAt: date('2026-03-01'),
+  });
+  const current = journals.find((row) => row._id === 'current');
+  journals.push({ ...current, _id: 'copy', transactionNumber: 99, status: 'ACTIVE', sourceType: null });
+  const ledger = await getGeneralLedger(range);
+  const cash = ledger.accounts.find((row) => row.account.id === 'cash');
+  expect(cash.transactions.map((row) => row.journalId)).toEqual(['current', 'copy', undefined]);
+  expect(cash.transactions.map((row) => row.transactionNumber)).toEqual([current.transactionNumber, 99, undefined]);
 });
 
 test('moving the conversion date leaves the previous cutoff clean', async () => {

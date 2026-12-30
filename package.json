@@ -92,6 +92,7 @@
     "nodemailer": "^6.3.1",
     "passport": "^0.4.0",
     "passport-jwt": "^4.0.0",
+    "piscina": "^5.4.0",
     "pm2": "^5.1.0",
     "puppeteer-core": "^24.43.1",
     "qrcode": "^1.5.4",
