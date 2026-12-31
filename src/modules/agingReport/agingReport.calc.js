@@ -12,7 +12,7 @@ const idOf = (value) => {
   return String(value);
 };
 const number = (value) => Number(value) || 0;
-const before = (value, end) => Boolean(value) && new Date(value) <= end;
+const before = (value, end) => Boolean(value) && (value instanceof Date ? value : new Date(value)) <= end;
 // Fine and adjustment journals made before 10 Nov 2026 carry no source: only this system text names their invoice.
 const UNSOURCED_ADJUSTMENT =
   /^(?:Penambahan Denda Keterlambatan|Koreksi Pengurangan AR Denda|Penyesuaian (?:Penambahan|Pengurangan) Piutang) .*Invoice (.+)$/;
