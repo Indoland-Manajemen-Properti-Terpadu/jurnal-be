@@ -15,10 +15,14 @@ const mockModel = (name) => {
     collection: {
       countDocuments: async (filter) => select(filter).length,
       find: (filter) => ({
+        // only ids are read without a limit
+        toArray: async () => select(filter).map(({ _id }) => ({ _id })),
         limit: () => ({
           toArray: async () => {
             mockCollections[name].reads.push(filter);
-            return select(filter).map((row) => ({ ...row }));
+            const found = select(filter).map((row) => ({ ...row }));
+            if (mockCollections[name].afterRead) mockCollections[name].afterRead();
+            return found;
           },
         }),
       }),
@@ -78,12 +82,19 @@ const read = (kind = 'receivable') => readSource('site', kind, () => ['ar']);
 const ids = (rows) => rows.map((row) => row._id).sort();
 /** Reads of a whole collection, as opposed to what changed or what a row points to. */
 const fullReads = (name) => mockCollections[name].reads.filter((filter) => Object.keys(filter).join() === 'site').length;
-const saved = () => new Promise((resolve) => setTimeout(resolve, 50));
+/** Saving waits a few seconds and then compresses in the background. */
+const saved = async () => {
+  jest.advanceTimersByTime(5000);
+  jest.useRealTimers();
+  for (let i = 0; i < 100 && !mockSaved.copy; i += 1) await new Promise((resolve) => setTimeout(resolve, 10)); // eslint-disable-line no-await-in-loop
+};
 
 beforeEach(() => {
   clear();
   mockSaved.copy = null;
-  Object.values(mockCollections).forEach((collection) => Object.assign(collection, { rows: [], reads: [] }));
+  Object.values(mockCollections).forEach((collection) =>
+    Object.assign(collection, { rows: [], reads: [], afterRead: null })
+  );
   mockCollections.sale.rows = [
     { _id: 's1', status: 'SENT', items: [{ journalTransaction: 'j1' }], ...old },
     { _id: 'draft', status: 'DRAFT', ...old },
@@ -139,11 +150,13 @@ test('a row that no longer belongs leaves, and comes back when it belongs again'
   expect([ids(source.documents), ids(source.postings)]).toEqual([['draft', 's1'], []]);
 });
 
-test('a removed old row makes everything be read again', async () => {
+test('a removed old row leaves without reading everything again', async () => {
   await read();
   mockCollections.detail.rows.splice(1, 1);
-  expect(ids((await read()).postings)).toEqual(['d1']);
-  expect(fullReads('sale')).toBe(2);
+  mockCollections.journal.rows.splice(2, 1);
+  const source = await read();
+  expect([ids(source.postings), ids(source.journals)]).toEqual([['d1'], ['j1', 'r1']]);
+  expect(fullReads('sale')).toBe(1);
 });
 
 test('a removed new row leaves without reading everything again', async () => {
@@ -159,7 +172,26 @@ test('a removed new row leaves without reading everything again', async () => {
   expect(fullReads('sale')).toBe(1);
 });
 
+test('a write while the rows are read and counted is found, without reading everything again', async () => {
+  await read();
+  mockCollections.detail.afterRead = () => {
+    mockCollections.detail.afterRead = null;
+    add('detail', { _id: 'late', account: 'ar', debit: 1 });
+  };
+  await read();
+  expect(ids((await read()).postings)).toEqual(['d1', 'd2', 'late']);
+  expect(ids((await read()).postings)).toEqual(['d1', 'd2', 'late']);
+  expect(fullReads('sale')).toBe(1);
+});
+
+test('rows put back with their old dates are found', async () => {
+  await read();
+  mockCollections.sale.rows.push({ _id: 's2', status: 'SENT', ...old });
+  expect(ids((await read()).documents)).toEqual(['s1', 's2']);
+});
+
 test('a restart continues from the saved copy and picks up what changed meanwhile', async () => {
+  jest.useFakeTimers();
   await read();
   await saved();
   clear();
@@ -177,6 +209,7 @@ test.each([
   // written directly to the collection, without `updatedAt`
   ['no longer adds up to the ledger', () => Object.assign(mockCollections.detail.rows[0], { debit: 90 })],
 ])('a saved copy that %s is not trusted', async (name, spoil) => {
+  jest.useFakeTimers();
   await read();
   await saved();
   clear();
