@@ -78,6 +78,8 @@ purchasePaymentSchema.index({ site: 1, status: 1, transactionDate: -1 });
 purchasePaymentSchema.index({ site: 1, vendor: 1 });
 purchasePaymentSchema.index({ site: 1, 'items.bill': 1 });
 purchasePaymentSchema.index({ site: 1, paymentRequests: 1 });
+// The aging report checks what changed since it was calculated.
+purchasePaymentSchema.index({ site: 1, updatedAt: 1 });
 
 purchasePaymentSchema.plugin(toJSON);
 purchasePaymentSchema.plugin(paginate);

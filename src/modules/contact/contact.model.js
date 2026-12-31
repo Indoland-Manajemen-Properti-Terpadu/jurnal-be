@@ -166,6 +166,8 @@ contactSchema.index(
   { external_id: 1, site: 1 },
   { unique: true, partialFilterExpression: { deleted: false, external_id: { $type: 'string' } } }
 );
+// The aging report checks what changed since it was calculated.
+contactSchema.index({ site: 1, updatedAt: 1 });
 
 const Contact = mongoose.model('Contact', contactSchema);
 
