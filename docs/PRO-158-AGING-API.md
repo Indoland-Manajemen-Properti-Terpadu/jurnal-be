@@ -34,3 +34,8 @@ Kontrak koreksi sebelum implementasi:
 - "Sudah Dibayar" hasil impor (`initialPaidAmount`) mengurangi sisa faktur sejak tanggal faktur. Pembayaran itu diterima sebelum mulai memakai aplikasi, jadi tidak punya dokumen pembayaran maupun jurnal.
 - Jurnal denda dan penyesuaian sebelum 10 November 2026 tidak menyimpan fakturnya. Jurnal itu ditautkan lewat teks sistem pada baris jurnalnya (`Penambahan Denda Keterlambatan Invoice <nomor>`, dan seterusnya) dan dihitung mulai tanggal jurnalnya.
 - Query baru `detail=summary|full` (bawaan `full`, respons lama tidak berubah). `summary` hanya berpengaruh pada `/receivable-aging` untuk hari ini tanpa filter tag: baris dibaca dari saldo faktur, sumber yang sama dengan Piutang Usaha, dan saldo buku besar dijumlahkan di database. Respons `summary` tidak memuat `invoices` (sudah ada di `rows[].invoices`), `warnings`, serta `journals`, `adjustments`, `explainedDifference` dan `unexplainedDifference` di `reconciliation`. Tanggal lampau tetap dijawab lengkap.
+
+## Ekspor data penuh (PRO-192, 31 Desember 2026)
+
+- Ekspor dan cetak `/receivable-aging` untuk hari ini memakai sumber yang sama dengan `detail=summary`, karena berkasnya tidak memuat rincian jurnal. Tanggal lampau tetap dihitung dari jurnal. `/payable-aging` tidak berubah.
+- `htmlToPdf` memecah tabel berlebar tetap yang lebih dari 500 baris menjadi beberapa tabel. Setiap bagian mulai di halaman baru dengan kepala kolom yang sama, dan total tetap di bagian terakhir. PDF sebesar itu dibuat tanpa tag aksesibilitas. Tanpa ini Chromium butuh sekitar 2 GB untuk 3.254 faktur dan gagal dengan "Printing failed"; sekarang sekitar 0,8 GB. Ini juga berlaku untuk ekspor PDF daftar Penjualan.

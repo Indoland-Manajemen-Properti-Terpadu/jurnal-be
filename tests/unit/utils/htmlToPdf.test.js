@@ -28,3 +28,11 @@ test.each([
   expect(page.pdf).toHaveBeenCalledWith(expect.objectContaining({ format, landscape, displayHeaderFooter: true }));
   expect(page.close).toHaveBeenCalledTimes(1);
 });
+
+test('drops the accessibility tags only when a table is large', async () => {
+  await htmlToPdf('<html></html>');
+  expect(page.pdf).toHaveBeenLastCalledWith(expect.objectContaining({ tagged: true }));
+  page.evaluate.mockResolvedValueOnce(true);
+  await htmlToPdf('<html></html>');
+  expect(page.pdf).toHaveBeenLastCalledWith(expect.objectContaining({ tagged: false }));
+});
