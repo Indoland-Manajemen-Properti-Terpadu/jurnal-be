@@ -6,23 +6,6 @@ jest.mock('mongoose', () => ({
   },
 }));
 jest.mock('../../../src/modules/sale/sale.model', () => ({ Sale: { collection: { find: jest.fn() } } }));
-jest.mock('../../../src/modules/salePayment/salePayment.model', () => ({
-  SalePayment: { collection: { find: jest.fn() } },
-}));
-jest.mock('../../../src/modules/saleReturn/saleReturn.model', () => ({ SaleReturn: { collection: { find: jest.fn() } } }));
-jest.mock('../../../src/modules/purchaseBill/purchaseBill.model', () => ({
-  PurchaseBill: { collection: { find: jest.fn() } },
-}));
-jest.mock('../../../src/modules/purchasePayment/purchasePayment.model', () => ({
-  PurchasePayment: { collection: { find: jest.fn() } },
-}));
-jest.mock('../../../src/modules/purchaseReturn/purchaseReturn.model', () => ({
-  PurchaseReturn: { collection: { find: jest.fn() } },
-}));
-jest.mock('../../../src/modules/expense/expense.model', () => ({ Expense: { collection: { find: jest.fn() } } }));
-jest.mock('../../../src/modules/expense/expensePayment.model', () => ({
-  ExpensePayment: { collection: { find: jest.fn() } },
-}));
 jest.mock('../../../src/modules/account/account.model', () => ({ Account: { collection: { find: jest.fn() } } }));
 jest.mock('../../../src/modules/categoryAccount/categoryAccount.model', () => ({
   CategoryAccount: { collection: { find: jest.fn() } },
@@ -36,43 +19,24 @@ jest.mock('../../../src/modules/journal/journalDetail.model', () => ({
   JournalTransactionDetail: { collection: { find: jest.fn() } },
 }));
 jest.mock('../../../src/modules/setting/setting.service', () => ({ getDecimalPrecision: jest.fn() }));
+jest.mock('../../../src/modules/agingReport/agingReport.source', () => ({ readSource: jest.fn() }));
 jest.mock('../../../src/config/logger', () => ({ warn: jest.fn() }));
 
 const { Sale } = require('../../../src/modules/sale/sale.model');
-const { SalePayment } = require('../../../src/modules/salePayment/salePayment.model');
-const { SaleReturn } = require('../../../src/modules/saleReturn/saleReturn.model');
-const { PurchaseBill } = require('../../../src/modules/purchaseBill/purchaseBill.model');
-const { PurchasePayment } = require('../../../src/modules/purchasePayment/purchasePayment.model');
-const { PurchaseReturn } = require('../../../src/modules/purchaseReturn/purchaseReturn.model');
-const { Expense } = require('../../../src/modules/expense/expense.model');
-const { ExpensePayment } = require('../../../src/modules/expense/expensePayment.model');
 const { Account } = require('../../../src/modules/account/account.model');
 const { CategoryAccount } = require('../../../src/modules/categoryAccount/categoryAccount.model');
-const { Contact } = require('../../../src/modules/contact/contact.model');
 const { AccountMapping } = require('../../../src/modules/setting/setting.model');
 const { JournalTransaction } = require('../../../src/modules/journal/journal.model');
-const { JournalTransactionDetail } = require('../../../src/modules/journal/journalDetail.model');
 const settings = require('../../../src/modules/setting/setting.service');
+const { readSource } = require('../../../src/modules/agingReport/agingReport.source');
 const { getReport, selectAccounts } = require('../../../src/modules/agingReport/agingReport.service');
 
-const models = [
-  Sale,
-  SalePayment,
-  SaleReturn,
-  PurchaseBill,
-  PurchasePayment,
-  PurchaseReturn,
-  Expense,
-  ExpensePayment,
-  Account,
-  CategoryAccount,
-  Contact,
-  AccountMapping,
-  JournalTransaction,
-  JournalTransactionDetail,
-];
+const models = [Sale, Account, CategoryAccount, AccountMapping, JournalTransaction];
 const rows = (model, data) =>
   model.collection.find.mockReturnValue({ limit: jest.fn().mockReturnThis(), toArray: jest.fn().mockResolvedValue(data) });
+/** The rows agingReport.source hands out; postings name their journal as the source does. */
+let source;
+const given = (rowsByName) => Object.assign(source, rowsByName);
 const invoice = {
   _id: 'i',
   transactionNumber: 'INV/01',
@@ -99,16 +63,24 @@ beforeEach(() => {
   });
   rows(Account, [{ _id: 'ar', accountNumber: '1-10108', name: 'Piutang', category: 'cat' }]);
   rows(CategoryAccount, [{ _id: 'cat', isDebit: true, categoryID: 'AR' }]);
-  rows(Contact, [{ _id: 'c', displayName: 'PT Contoh', contactType: ['Unit'] }]);
-  rows(Sale, [invoice]);
-  rows(JournalTransaction, [
-    { _id: 'j', transactionDate: '2026-01-01', sourceType: 'SALE', sourceId: 'i', transactionDetail: ['d'] },
-    { _id: 'manual', transactionDate: '2026-01-02', transactionNumber: 2, transactionDetail: ['m'] },
-  ]);
-  rows(JournalTransactionDetail, [
-    { _id: 'd', account: 'ar', debit: 100, transactionDate: '2026-01-01' },
-    { _id: 'm', account: 'ar', debit: 10, transactionDate: '2026-01-02' },
-  ]);
+  source = {
+    documents: [invoice],
+    payments: [],
+    returns: [],
+    contacts: [{ _id: 'c', displayName: 'PT Contoh', contactType: ['Unit'] }],
+    journals: [
+      { _id: 'j', transactionDate: '2026-01-01', sourceType: 'SALE', sourceId: 'i' },
+      { _id: 'manual', transactionDate: '2026-01-02', transactionNumber: 2 },
+    ],
+    postings: [
+      { _id: 'd', account: 'ar', debit: 100, transactionDate: '2026-01-01', journalId: 'j' },
+      { _id: 'm', account: 'ar', debit: 10, transactionDate: '2026-01-02', journalId: 'manual' },
+    ],
+  };
+  readSource.mockImplementation(async (site, kind, selectIds) => {
+    source.accountIds = [...selectIds(source)];
+    return source;
+  });
 });
 test('reconciliation remains full site under search, with a manual journal link and one precision read', async () => {
   const report = await getReport('site-a', 'receivable', { asOf: '2026-09-30', search: 'not-found' });
@@ -133,65 +105,22 @@ test('reconciliation remains full site under search, with a manual journal link 
     .forEach((model) => model.collection.find.mock.calls.forEach(([filter]) => expect(String(filter.site)).toBe('site-a')));
   expect(report.reconciliation.accounts[0]).toMatchObject({ isHead: false, isPostable: true, normalBalance: 'debit' });
 });
-test('loads reversals that are not in the initial journal set', async () => {
-  rows(JournalTransactionDetail, [{ _id: 'd', account: 'ar', debit: 100, transactionDate: '2026-01-01' }]);
-  rows(JournalTransaction, [
-    {
-      _id: 'j',
-      transactionDate: '2026-01-01',
-      sourceType: 'SALE',
-      sourceId: 'i',
-      transactionDetail: ['d'],
-      reversedBy: 'r',
-    },
-  ]);
-  JournalTransaction.collection.find
-    .mockImplementationOnce(() => ({
-      limit: jest.fn().mockReturnThis(),
-      toArray: jest.fn().mockResolvedValue([
-        {
-          _id: 'j',
-          transactionDate: '2026-01-01',
-          sourceType: 'SALE',
-          sourceId: 'i',
-          transactionDetail: ['d'],
-          reversedBy: 'r',
-        },
-      ]),
-    }))
-    .mockImplementationOnce(() => ({
-      limit: jest.fn().mockReturnThis(),
-      toArray: jest.fn().mockResolvedValue([{ _id: 'r', transactionDate: '2026-01-03', transactionDetail: [] }]),
-    }));
-
-  await getReport('site-a', 'receivable', { asOf: '2026-09-30' });
-
-  expect(JournalTransaction.collection.find).toHaveBeenCalledTimes(2);
-  expect(JournalTransaction.collection.find.mock.calls[1][0]._id.$in.map(String)).toEqual(['r']);
-});
-test('reads every field the calculation of an older invoice needs', async () => {
-  await getReport('site-a', 'receivable', { asOf: '2026-09-30' });
-
-  expect(Sale.collection.find.mock.calls[0][1].projection).toMatchObject({ initialPaidAmount: 1, voidedAt: 1, tags: 1 });
-  expect(SalePayment.collection.find.mock.calls[0][1].projection).toMatchObject({ lateFeeRecognitionJournal: 1 });
-  expect(JournalTransactionDetail.collection.find.mock.calls[0][1].projection).toMatchObject({ description: 1 });
-});
-test('looks up owners only for postings that no invoice journal holds', async () => {
-  const [linked, manual] = [
-    { _id: 'j', transactionDate: '2026-01-01', sourceType: 'SALE', sourceId: 'i', transactionDetail: ['d'] },
-    { _id: 'manual', transactionDate: '2026-01-02', transactionNumber: 2, transactionDetail: ['m'] },
-  ];
-  const answer = (data) => () => ({ limit: jest.fn().mockReturnThis(), toArray: jest.fn().mockResolvedValue(data) });
-  JournalTransaction.collection.find.mockImplementationOnce(answer([linked])).mockImplementationOnce(answer([manual]));
-
+test('only postings up to the report date of the asked accounts count, without superseded opening balances', async () => {
+  JournalTransaction.find.mockReturnValue({
+    setOptions: jest.fn().mockReturnThis(),
+    select: jest.fn().mockReturnThis(),
+    session: jest.fn().mockReturnThis(),
+    lean: jest.fn().mockResolvedValue([{ _id: 'old', transactionDetail: ['m'] }]),
+  });
+  source.postings.push(
+    { _id: 'later', account: 'ar', debit: 500, transactionDate: '2026-10-01', journalId: 'manual' },
+    { _id: 'other', account: 'bank', debit: 700, transactionDate: '2026-01-02', journalId: 'manual' }
+  );
   const report = await getReport('site-a', 'receivable', { asOf: '2026-09-30' });
-
-  expect(JournalTransaction.collection.find.mock.calls[1][0].transactionDetail).toEqual({ $in: ['m'] });
-  expect(report.reconciliation.journals.map((row) => row.journalId)).toEqual(['manual']);
+  expect(report.reconciliation).toMatchObject({ ledgerBalance: 100, status: 'MATCHED' });
+  expect(source.accountIds).toEqual(['ar']);
 });
 test('AP default mapping 2-20200 is included and retention/unbilled balances stay outside aging', async () => {
-  rows(Sale, []);
-  rows(PurchaseBill, [invoice]);
   rows(Account, [
     { _id: 'ar', accountNumber: '2-20200', name: 'AP', category: 'cat' },
     { _id: 'ret', accountNumber: '2-10160', name: 'Retensi', category: 'cat' },
@@ -199,12 +128,14 @@ test('AP default mapping 2-20200 is included and retention/unbilled balances sta
   ]);
   rows(CategoryAccount, [{ _id: 'cat', isDebit: false, categoryID: 'AP' }]);
   rows(AccountMapping, [{ key: 'accounts_payable', account: 'ar' }]);
-  rows(JournalTransaction, [{ _id: 'j', transactionDate: '2026-01-01', transactionDetail: ['d'] }]);
-  rows(JournalTransactionDetail, [
-    { _id: 'd', account: 'ar', credit: 100, transactionDate: '2026-01-01' },
-    { _id: 'r', account: 'ret', credit: 30 },
-    { _id: 'u', account: 'unbilled', credit: 20 },
-  ]);
+  given({
+    journals: [{ _id: 'j', transactionDate: '2026-01-01' }],
+    postings: [
+      { _id: 'd', account: 'ar', credit: 100, transactionDate: '2026-01-01', journalId: 'j' },
+      { _id: 'r', account: 'ret', credit: 30, transactionDate: '2026-01-01' },
+      { _id: 'u', account: 'unbilled', credit: 20, transactionDate: '2026-01-01' },
+    ],
+  });
   const report = await getReport('site-a', 'payable', { asOf: '2026-09-30' });
   expect(report.summary.total).toBe(100);
   expect(report.reconciliation.status).toBe('MATCHED');
@@ -252,12 +183,10 @@ test('account selection excludes bank, expense, employee advances, accruals, ret
 });
 test('invalid date rejected before any database call', async () => {
   await expect(getReport('site-a', 'receivable', { asOf: '2026-99-99' })).rejects.toThrow('valid');
-  expect(Sale.collection.find).not.toHaveBeenCalled();
+  expect(readSource).not.toHaveBeenCalled();
 });
 test('no data produces zero percentages rather than NaN, with precision supplied by caller', async () => {
-  rows(Sale, []);
-  rows(JournalTransactionDetail, []);
-  rows(JournalTransaction, []);
+  given({ documents: [], postings: [], journals: [] });
   const report = await getReport('site-a', 'receivable', { asOf: '2026-09-30', precision: 0 });
   expect(report.totals.total).toBe(0);
   expect(report.percentages.total).toBe(0);

@@ -49,4 +49,12 @@ const signatureOf = (doc) => {
     .digest('base64');
 };
 
-module.exports = { SIGNATURE_FIELDS, signatureOf };
+const known = new WeakMap();
+
+/** `signatureOf` for the rows of agingReport.source: they stay the same object until the document changes. */
+const signatureOfRow = (row) => {
+  if (!known.has(row)) known.set(row, signatureOf(row));
+  return known.get(row);
+};
+
+module.exports = { SIGNATURE_FIELDS, signatureOf, signatureOfRow };

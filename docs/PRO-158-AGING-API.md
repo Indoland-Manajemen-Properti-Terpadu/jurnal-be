@@ -57,4 +57,9 @@ Endpoint lama tidak berubah. Endpoint baru di bawah `/v1/reports/receivable-agin
 - Selain itu pemeriksaan memakai `updatedAt`. Skrip yang menulis langsung ke koleksi harus ikut mengisi `updatedAt`. Batas umur posisi 6 jam.
 - Setelah laporan hari ini terkirim, akhir bulan lalu dan akhir tahun lalu dihitung di belakang supaya pilihan periode itu langsung tampil.
 
-Ini menggantikan usulan menyimpan posisi akhir bulan di database: tidak ada saldo tersimpan yang harus dijaga saat periode dibuka kembali.
+**Data sumber tersimpan.** Menghitung posisi yang belum ada (tanggal baru, atau data lampau berubah) memakai baris faktur, pembayaran, retur, dan jurnal yang disimpan di worker (`agingReport.source.js`). Permintaan berikutnya hanya membaca yang tertulis sejak pembacaan terakhir.
+
+- Yang disimpan adalah dokumen sumber, bukan saldo. Hitungan tetap dijalankan penuh untuk setiap tanggal, jadi tidak ada saldo yang harus dijaga saat periode dibuka kembali.
+- Salinannya ada di koleksi `agingsources`, supaya server yang baru menyala tidak membaca semuanya lagi. Koleksi ini aman dihapus kapan saja.
+- Dokumen yang dihapus ketahuan dari jumlah dokumen per site, lalu semuanya dibaca ulang. Jumlah dan nilai baris jurnal dicocokkan ke buku besar di database setelah server menyala dan setiap satu jam.
+- Field baru yang dibaca perhitungan harus ditambahkan ke daftar field di `agingReport.source.js`. Salinan lama otomatis tidak dipakai. Naikkan `FORMAT` bila aturan `keep` berubah.
