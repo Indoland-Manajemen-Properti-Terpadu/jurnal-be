@@ -3,6 +3,7 @@ const fs = require('fs');
 const puppeteer = require('puppeteer-core');
 const logger = require('../config/logger');
 const { paginateReportPages } = require('./reportPdfPagination');
+const { splitLargeTables } = require('./reportPdfLargeTables');
 
 const CHROME_PATHS = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -29,7 +30,14 @@ const getBrowser = () => {
       .launch({
         executablePath: findChrome(),
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+        args: [
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          // a report of thousands of rows otherwise needs more memory than the server has
+          '--js-flags=--optimize-for-size --max-old-space-size=256',
+        ],
       })
       .then((browser) => {
         browser.on('disconnected', () => {
@@ -77,11 +85,14 @@ const htmlToPdf = async (
       await page.emulateMediaType('print');
       await paginateReportPages(page, continuationHeader);
     }
+    const isLarge = await splitLargeTables(page);
     const pdf = await page.pdf({
       timeout: RENDER_TIMEOUT_MS,
       format,
       landscape,
       printBackground: true,
+      // the accessibility tags of thousands of table cells take most of the file and a third of the memory
+      tagged: !isLarge,
       ...(headerTemplate || footerTemplate
         ? {
             displayHeaderFooter: true,

@@ -2,6 +2,9 @@ const { SaleReturn } = require('../saleReturn/saleReturn.model');
 const { Sale } = require('../sale/sale.model');
 const paymentService = require('./salePayment.service');
 
+/** The calendar day of a filter date. Validation turns `YYYY-MM-DD` into a Date at midnight UTC. */
+const dayOf = (value) => new Date(value).toISOString().slice(0, 10);
+
 /** Customer-credit applications are payments of an invoice, but never cash receipts. */
 const creditEvents = async (siteId, options = {}) => {
   if (
@@ -35,8 +38,8 @@ const creditEvents = async (siteId, options = {}) => {
     const date = new Date(app.appliedAt);
     if (options.sale && ![String(sale._id), sale.transactionNumber].includes(String(options.sale))) return [];
     if (options.customer && String(sale.customer?._id || sale.customer) !== String(options.customer)) return [];
-    if (options.startDate && date < new Date(`${String(options.startDate).slice(0, 10)}T00:00:00+07:00`)) return [];
-    if (options.endDate && date > new Date(`${String(options.endDate).slice(0, 10)}T23:59:59.999+07:00`)) return [];
+    if (options.startDate && date < new Date(`${dayOf(options.startDate)}T00:00:00+07:00`)) return [];
+    if (options.endDate && date > new Date(`${dayOf(options.endDate)}T23:59:59.999+07:00`)) return [];
     if (
       search &&
       ![ret.transactionNumber, sale.transactionNumber, sale.customer?.displayName, app.memo].some((value) =>

@@ -22,12 +22,14 @@ const getSaleOverview = async (site, { startDate, endDate, period } = {}, asOf =
   }
   if (period && period !== 'all') throw new ApiError(httpStatus.BAD_REQUEST, 'Periode tidak valid');
   const filter = { site: new mongoose.Types.ObjectId(String(site)), deleted: false };
-  const from = startDate ? parseDate(startDate).startOf('day') : moment(asOf).tz('Asia/Jakarta').startOf('month');
-  const until = endDate
-    ? parseDate(endDate).add(1, 'day').startOf('day')
-    : moment(asOf).tz('Asia/Jakarta').endOf('month').add(1, 'millisecond');
-  const scoped = period !== 'all';
-  const range = scoped ? { $gte: from.toDate(), $lt: until.toDate() } : undefined;
+  // One date alone leaves the other side open, like the lists; without dates it is the running month.
+  const range = period === 'all' ? undefined : {};
+  if (range && startDate) range.$gte = parseDate(startDate).startOf('day').toDate();
+  if (range && endDate) range.$lt = parseDate(endDate).add(1, 'day').startOf('day').toDate();
+  if (range && !startDate && !endDate) {
+    range.$gte = moment(asOf).tz('Asia/Jakarta').startOf('month').toDate();
+    range.$lt = moment(asOf).tz('Asia/Jakarta').endOf('month').add(1, 'millisecond').toDate();
+  }
   const dateFilter = range ? { transactionDate: range } : {};
   const previousMonthStart = moment(asOf).tz('Asia/Jakarta').subtract(1, 'month').startOf('month').toDate();
   const currentMonthStart = moment(asOf).tz('Asia/Jakarta').startOf('month').toDate();
@@ -64,7 +66,10 @@ const getSaleOverview = async (site, { startDate, endDate, period } = {}, asOf =
               ...filter,
               status: { $nin: ['DRAFT', 'VOID'] },
               remainingAmount: { $gt: 0 },
-              $or: [{ transactionDate: { $lt: range.$gte } }, { transactionDate: { $gte: range.$lt } }],
+              $or: [
+                ...(range.$gte ? [{ transactionDate: { $lt: range.$gte } }] : []),
+                ...(range.$lt ? [{ transactionDate: { $gte: range.$lt } }] : []),
+              ],
             },
           },
           { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$remainingAmount' } } },
