@@ -5,6 +5,7 @@ const { roundMoney, roundAll } = require('../../utils/money');
 
 const idOf = (value) => {
   if (!value) return '';
+  if (typeof value === 'string') return value;
   // BSON ObjectId.id is a Buffer, not the public identifier.
   if (typeof value.toHexString === 'function') return value.toHexString();
   if (value._id && value._id !== value) return idOf(value._id);
