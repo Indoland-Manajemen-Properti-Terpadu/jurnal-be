@@ -6,13 +6,20 @@
  */
 const mongoose = require('mongoose');
 const config = require('../config/config');
-const { buildReport, buildSnapshot } = require('../modules/agingReport/agingReport.service');
+const { buildPosition, buildReport, buildSnapshot } = require('../modules/agingReport/agingReport.service');
 const { buildGeneralLedger } = require('../modules/generalLedger/generalLedger.service');
 const { pack, unpack, serializeError } = require('./transfer');
 
 const TASKS = {
   agingSnapshot: ({ site, kind, options }) => buildSnapshot(site, kind, options),
   agingReport: ({ site, kind, options }) => buildReport(site, kind, options),
+  agingPosition: ({ site, kind, options }) => buildPosition(site, kind, options),
+  agingXlsx: ({ report, company }) => {
+    // loaded on use: the Excel library would slow the start of the thread for every report
+    // eslint-disable-next-line global-require
+    const { toXlsx } = require('../modules/agingReport/agingReport.export');
+    return toXlsx(report, company);
+  },
   generalLedger: ({ filter }) => buildGeneralLedger(filter),
 };
 
@@ -21,7 +28,13 @@ const connect = () => {
   if (!connecting) {
     mongoose.set('debug', config.mongoose.debug);
     connecting = mongoose
-      .connect(config.mongoose.url, { ...config.mongoose.options, maxPoolSize: config.reportWorker.dbPoolSize })
+      .connect(config.mongoose.url, {
+        ...config.mongoose.options,
+        maxPoolSize: config.reportWorker.dbPoolSize,
+        // the API process creates the indexes; doing it again for every model held the first report for seconds
+        autoIndex: false,
+        autoCreate: false,
+      })
       .catch((error) => {
         connecting = null;
         throw error;

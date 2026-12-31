@@ -281,6 +281,8 @@ purchaseBillSchema.index({ site: 1, kind: 1, 'retentionRelease.purchaseOrder': 1
 purchaseBillSchema.index({ site: 1, purchaseOrders: 1 });
 purchaseBillSchema.index({ site: 1, 'items.purchaseOrder': 1 });
 purchaseBillSchema.index({ site: 1, goodsReceipts: 1 });
+// The aging report checks what changed since it was calculated.
+purchaseBillSchema.index({ site: 1, updatedAt: 1 });
 
 purchaseBillSchema.plugin(toJSON);
 purchaseBillSchema.plugin(paginate);

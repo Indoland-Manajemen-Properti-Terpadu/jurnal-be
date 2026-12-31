@@ -58,6 +58,8 @@ const journalTransactionDetailSchema = mongoose.Schema(
 
 journalTransactionDetailSchema.index({ site: 1, account: 1, transactionDate: 1, deleted: 1 });
 journalTransactionDetailSchema.index({ site: 1, deleted: 1, transactionDate: 1 });
+// The aging report checks what changed since it was calculated.
+journalTransactionDetailSchema.index({ site: 1, updatedAt: 1 });
 
 // add plugin that converts mongoose to json
 journalTransactionDetailSchema.plugin(toJSON);

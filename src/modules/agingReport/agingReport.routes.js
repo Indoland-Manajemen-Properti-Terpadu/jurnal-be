@@ -7,26 +7,23 @@ const controller = require('./agingReport.controller');
 const validations = require('./agingReport.validations');
 
 const router = express.Router();
-const ar = (...handlers) => [
-  auth(),
-  menuAccess(MENU.AR_AGING, ACCESS_METHOD.READ),
-  validate(validations.receivable),
-  ...handlers,
-];
-const ap = (...handlers) => [
-  auth(),
-  menuAccess(MENU.AP_AGING, ACCESS_METHOD.READ),
-  validate(validations.payable),
-  ...handlers,
-];
-router.route('/receivable-aging').get(ar(controller.handler('receivable')));
-router.route('/receivable-aging/export/pdf').get(ar(controller.handler('receivable', 'pdf')));
-router.route('/receivable-aging/export/xlsx').get(ar(controller.handler('receivable', 'xlsx')));
-router.route('/receivable-aging/export/csv').get(ar(controller.handler('receivable', 'csv')));
-router.route('/receivable-aging/print').get(ar(controller.handler('receivable', 'print')));
-router.route('/payable-aging').get(ap(controller.handler('payable')));
-router.route('/payable-aging/export/pdf').get(ap(controller.handler('payable', 'pdf')));
-router.route('/payable-aging/export/xlsx').get(ap(controller.handler('payable', 'xlsx')));
-router.route('/payable-aging/export/csv').get(ap(controller.handler('payable', 'csv')));
-router.route('/payable-aging/print').get(ap(controller.handler('payable', 'print')));
+
+// Making and downloading an export only reads the report, so every route needs the read right.
+const mount = (path, menu, kind) => {
+  const read = (schema, handler) => [auth(), menuAccess(menu, ACCESS_METHOD.READ), validate(schema), handler];
+  const schemas = validations[kind];
+  router.route(path).get(read(schemas.report, controller.report(kind)));
+  router.route(`${path}/overview`).get(read(schemas.overview, controller.overview(kind)));
+  router.route(`${path}/rows`).get(read(schemas.rows, controller.rows(kind)));
+  router.route(`${path}/invoices`).get(read(schemas.invoices, controller.invoices(kind)));
+  router.route(`${path}/export/pdf`).get(read(schemas.report, controller.file(kind, 'pdf')));
+  router.route(`${path}/export/xlsx`).get(read(schemas.report, controller.file(kind, 'xlsx')));
+  router.route(`${path}/export/csv`).get(read(schemas.report, controller.file(kind, 'csv')));
+  router.route(`${path}/print`).get(read(schemas.report, controller.file(kind, 'pdf', 'inline')));
+  router.route(`${path}/exports`).post(read(schemas.startExport, controller.startExport(kind)));
+  router.route(`${path}/exports/:exportId`).get(read(schemas.exportJob, controller.getExport(kind)));
+  router.route(`${path}/exports/:exportId/file`).get(read(schemas.exportJob, controller.downloadExport(kind)));
+};
+mount('/receivable-aging', MENU.AR_AGING, 'receivable');
+mount('/payable-aging', MENU.AP_AGING, 'payable');
 module.exports = router;
