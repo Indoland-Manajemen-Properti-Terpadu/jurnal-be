@@ -53,6 +53,8 @@ salePaymentSchema.index(
   { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
 );
 salePaymentSchema.index({ site: 1, paymentDate: -1 });
+// The aging report checks what changed since it was calculated.
+salePaymentSchema.index({ site: 1, updatedAt: 1 });
 
 salePaymentSchema.pre('find', function () {
   this.where({ deleted: false });

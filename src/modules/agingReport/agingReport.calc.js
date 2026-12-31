@@ -374,11 +374,12 @@ const futureInvoiceRows = (documents, contacts, bounds) => {
 };
 
 /** Apply report row filters before grouping, without rounding invoice values. */
-const filterInvoices = (invoices, { search = '', partyId } = {}) => {
+const filterInvoices = (invoices, { search = '', partyId, bucket } = {}) => {
   const needle = search.trim().toLocaleLowerCase('id-ID');
   return invoices.filter(
     (row) =>
       (!partyId || row.party.id === partyId) &&
+      (!bucket || row.agingBucket === bucket) &&
       (!needle ||
         [row.party.name, row.party.contactNumber, row.transactionNumber, row.referenceNumber].some((value) =>
           String(value || '')
@@ -388,88 +389,102 @@ const filterInvoices = (invoices, { search = '', partyId } = {}) => {
   );
 };
 
-/** Build cards, grouped matrix and drill-down from the same raw invoice rows. */
-const buildMatrix = (invoices, { groupBy = 'party', search = '', partyId, precision }) => {
-  const filtered = filterInvoices(invoices, { search, partyId });
+/** An invoice as the API states it: rounded amounts, without the internal metadata. */
+const roundInvoice = ({ metadata, ...row }, precision) => ({
+  ...row,
+  status: metadata?.status,
+  ...roundAll(
+    {
+      originalAmount: row.originalAmount,
+      paidAmount: row.paidAmount,
+      returnedAmount: row.returnedAmount,
+      creditAppliedAmount: row.creditAppliedAmount,
+      remainingAmount: row.remainingAmount,
+    },
+    precision
+  ),
+});
+const byDueDate = (a, b) =>
+  new Date(a.dueDate) - new Date(b.dueDate) || a.transactionNumber.localeCompare(b.transactionNumber);
+
+/** The group an invoice belongs to: its party, its unit, or the invoice itself. */
+const groupOf = (invoice, groupBy) => {
+  if (groupBy === 'invoice') return { id: invoice.id, name: invoice.transactionNumber, party: invoice.party };
+  if (groupBy === 'unit')
+    return { id: invoice.unit?.id || 'unassigned', name: invoice.unit?.name || 'Tanpa unit', party: invoice.unit };
+  return { id: invoice.party.id, name: invoice.party.name, party: invoice.party };
+};
+
+/** Raw groups (largest total first) with the raw totals and counts of the same invoices; nothing is rounded here. */
+const groupInvoices = (invoices, groupBy = 'party') => {
   const groups = new Map();
   const totals = { ...emptyBuckets(), total: 0 };
+  const counts = emptyBuckets();
   let overdue = 0;
   let overdueCount = 0;
-  let over90Count = 0;
-  const round = (value) => roundMoney(value, precision);
-  const roundInvoice = ({ metadata, ...row }) => ({
-    ...row,
-    status: metadata?.status,
-    ...roundAll(
-      {
-        originalAmount: row.originalAmount,
-        paidAmount: row.paidAmount,
-        returnedAmount: row.returnedAmount,
-        creditAppliedAmount: row.creditAppliedAmount,
-        remainingAmount: row.remainingAmount,
-      },
-      precision
-    ),
-  });
-  filtered.forEach((invoice) => {
-    let key = invoice.party.id;
-    let { name } = invoice.party;
-    if (groupBy === 'invoice') {
-      key = invoice.id;
-      name = invoice.transactionNumber;
-    }
-    if (groupBy === 'unit') {
-      key = invoice.unit?.id || 'unassigned';
-      name = invoice.unit?.name || 'Tanpa unit';
-    }
-    const row = groups.get(key) || {
-      id: key,
-      name,
-      party: groupBy === 'unit' ? invoice.unit : invoice.party,
-      invoiceCount: 0,
-      ...emptyBuckets(),
-      total: 0,
-      invoices: [],
-    };
+  invoices.forEach((invoice) => {
+    const { id, name, party } = groupOf(invoice, groupBy);
+    const row = groups.get(id) || { id, name, party, invoiceCount: 0, ...emptyBuckets(), total: 0, invoices: [] };
     row[invoice.agingBucket] += invoice.remainingAmount;
     row.total += invoice.remainingAmount;
     row.invoiceCount += 1;
     row.invoices.push(invoice);
-    groups.set(key, row);
+    groups.set(id, row);
     totals[invoice.agingBucket] += invoice.remainingAmount;
     totals.total += invoice.remainingAmount;
+    counts[invoice.agingBucket] += 1;
     if (invoice.daysPastDue > 0) {
       overdue += invoice.remainingAmount;
       overdueCount += 1;
     }
-    if (invoice.daysPastDue > 90) over90Count += 1;
   });
-  const percent = (value) => (totals.total === 0 ? 0 : round((value / totals.total) * 100));
   return {
-    rows: [...groups.values()]
-      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
-      .map((row) => ({
-        ...row,
-        ...roundAll(
-          Object.fromEntries([...AGING_BUCKETS.map(({ key }) => key), 'total'].map((key) => [key, row[key]])),
-          precision
-        ),
-        invoices: row.invoices
-          .sort(
-            (a, b) => new Date(a.dueDate) - new Date(b.dueDate) || a.transactionNumber.localeCompare(b.transactionNumber)
-          )
-          .map(roundInvoice),
-      })),
-    invoices: filtered.map(roundInvoice),
-    totals: roundAll(totals, precision),
-    percentages: Object.fromEntries(Object.entries(totals).map(([key, value]) => [key, percent(value)])),
-    summary: {
-      total: round(totals.total),
-      invoiceCount: filtered.length,
-      partyCount: new Set(filtered.map((row) => row.party.id)).size,
-      overdue: { amount: round(overdue), count: overdueCount },
-      over90: { amount: round(totals.over90), count: over90Count, percent: percent(totals.over90) },
-    },
+    groups: [...groups.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)),
+    totals,
+    counts,
+    overdue: { amount: overdue, count: overdueCount },
+  };
+};
+
+const roundGroup = (row, precision) => ({
+  ...row,
+  ...roundAll(
+    Object.fromEntries([...AGING_BUCKETS.map(({ key }) => key), 'total'].map((key) => [key, row[key]])),
+    precision
+  ),
+});
+const percentagesOf = (totals, precision) =>
+  Object.fromEntries(
+    Object.entries(totals).map(([key, value]) => [
+      key,
+      totals.total === 0 ? 0 : roundMoney((value / totals.total) * 100, precision),
+    ])
+  );
+const summaryOf = (invoices, { totals, counts, overdue }, precision) => ({
+  total: roundMoney(totals.total, precision),
+  invoiceCount: invoices.length,
+  partyCount: new Set(invoices.map((row) => row.party.id)).size,
+  overdue: { amount: roundMoney(overdue.amount, precision), count: overdue.count },
+  over90: {
+    amount: roundMoney(totals.over90, precision),
+    count: counts.over90,
+    percent: percentagesOf(totals, precision).over90,
+  },
+});
+
+/** Build cards, grouped matrix and drill-down from the same raw invoice rows. */
+const buildMatrix = (invoices, { groupBy = 'party', search = '', partyId, precision }) => {
+  const filtered = filterInvoices(invoices, { search, partyId });
+  const grouped = groupInvoices(filtered, groupBy);
+  return {
+    rows: grouped.groups.map((row) => ({
+      ...roundGroup(row, precision),
+      invoices: row.invoices.sort(byDueDate).map((invoice) => roundInvoice(invoice, precision)),
+    })),
+    invoices: filtered.map((invoice) => roundInvoice(invoice, precision)),
+    totals: roundAll(grouped.totals, precision),
+    percentages: percentagesOf(grouped.totals, precision),
+    summary: summaryOf(filtered, grouped, precision),
   };
 };
 
@@ -483,5 +498,12 @@ module.exports = {
   documentRow,
   futureInvoiceRows,
   filterInvoices,
+  roundInvoice,
+  byDueDate,
+  groupOf,
+  groupInvoices,
+  roundGroup,
+  percentagesOf,
+  summaryOf,
   buildMatrix,
 };

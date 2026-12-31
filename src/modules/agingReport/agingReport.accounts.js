@@ -1,6 +1,9 @@
 const { isHeadAccount } = require('../account/account.hierarchy');
 const { idOf } = require('./agingReport.calc');
 
+/** What the reports read of an account; its running balance is not one of them. */
+const ACCOUNT_FIELDS = ['accountNumber', 'name', 'category', 'isContra', 'headAccount', 'subAccount', 'level', 'deleted'];
+
 /** Expand configuration roots; only leaf accounts will be posted into reconciliation. */
 const expandAccountIds = (accounts, initial) => {
   const ids = new Set(initial.filter(Boolean).map(idOf));
@@ -73,4 +76,4 @@ const selectAccounts = (kind, accounts, mappings, documents, contacts) => {
   const rejectedAccounts = accounts.filter((account) => candidates.has(idOf(account)) && !valid(account));
   return { selected, informational, rejectedAccounts };
 };
-module.exports = { selectAccounts, expandAccountIds };
+module.exports = { ACCOUNT_FIELDS, selectAccounts, expandAccountIds };

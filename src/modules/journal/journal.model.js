@@ -121,6 +121,8 @@ journalTransactionSchema.index(
     partialFilterExpression: { referenceNumber: { $type: 'string' }, deleted: false },
   }
 );
+// The aging report checks what changed since it was calculated.
+journalTransactionSchema.index({ site: 1, updatedAt: 1 });
 
 const journalTransactionSequenceSchema = mongoose.Schema({
   site: {

@@ -22,6 +22,7 @@ const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
 const { buildReconciliation } = require('./agingReport.reconciliation');
+const { signatureOf } = require('./agingReport.signature');
 const reportPool = require('../../workers/report.pool');
 const { isObjectId } = require('../../workers/transfer');
 const {
@@ -72,6 +73,24 @@ const SALE_PAYMENT_FIELDS = include(
   'paymentDate',
   'lateFeeRecognitionJournal'
 );
+const BILL_FIELDS = include(
+  ...EVENT_FIELDS,
+  'kind',
+  'transactionNumber',
+  'vendorInvoiceNumber',
+  'referenceNumber',
+  'vendor',
+  'transactionDate',
+  'dueDate',
+  'items.journalTransaction',
+  'payableAccount',
+  'creditApplications',
+  'finalAmount',
+  'remainingAmount',
+  'returnedAmount',
+  'tags'
+);
+const PURCHASE_PAYMENT_FIELDS = include(...EVENT_FIELDS, 'items.bill', 'items.amount', 'paymentDate');
 const POSTING_FIELDS = include('account', 'debit', 'credit', 'transactionDate', 'description');
 const JOURNAL_FIELDS = include(
   'transactionDate',
@@ -100,22 +119,13 @@ const read = async (model, filter, projection) => {
   return rows;
 };
 
-const { selectAccounts, expandAccountIds } = require('./agingReport.accounts');
+const { ACCOUNT_FIELDS, selectAccounts, expandAccountIds } = require('./agingReport.accounts');
 
 const FUTURE_RECEIVABLES_MESSAGE =
   'Faktur setelah tanggal laporan belum masuk umur; total meja kerja AR hari ini tetap mencakupnya sebagai komponen terpisah.';
 
 const accountReads = (filter) => [
-  read(Account, filter, {
-    accountNumber: 1,
-    name: 1,
-    category: 1,
-    isContra: 1,
-    headAccount: 1,
-    subAccount: 1,
-    level: 1,
-    deleted: 1,
-  }),
+  read(Account, filter, include(...ACCOUNT_FIELDS)),
   read(CategoryAccount, {}, { isDebit: 1, categoryID: 1 }),
   read(AccountMapping, { ...filter, deleted: { $ne: true } }, { key: 1, account: 1 }),
 ];
@@ -178,13 +188,11 @@ const getReceivableLedger = async (site, bounds) => {
 };
 
 /**
- * Load a historical AR/AP aging report. Read-only, site-scoped, with one precision lookup per request.
- * @param {string} site
- * @param {'receivable'|'payable'} kind
- * @param {Object} options report date, grouping and search; precision can be passed by another request builder
- * @returns {Promise<Object>} report with full-site reconciliation independent from row filters
+ * Rebuild the open invoices of a report date from the journals, with the site-wide ledger balance beside them.
+ * Read-only, site-scoped, with one precision lookup per request.
+ * @returns {Promise<Object>} raw invoices plus what `diagnose` needs to explain a difference
  */
-const buildSnapshot = async (site, kind, options = {}) => {
+const loadPosition = async (site, kind, options = {}) => {
   let bounds;
   try {
     bounds = reportBounds(options.asOf);
@@ -214,9 +222,9 @@ const buildSnapshot = async (site, kind, options = {}) => {
         status: { $ne: 'DRAFT' },
         ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
       },
-      isAr ? SALE_FIELDS : undefined
+      isAr ? SALE_FIELDS : BILL_FIELDS
     ),
-    read(isAr ? SalePayment : PurchasePayment, filter, isAr ? SALE_PAYMENT_FIELDS : undefined),
+    read(isAr ? SalePayment : PurchasePayment, filter, isAr ? SALE_PAYMENT_FIELDS : PURCHASE_PAYMENT_FIELDS),
     read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }),
     isAr ? [] : read(Expense, { ...filter, payLater: true, journalTransaction: { $ne: null } }),
     isAr ? [] : read(ExpensePayment, filter),
@@ -326,16 +334,6 @@ const buildSnapshot = async (site, kind, options = {}) => {
   const invoiceBalance = invoices.reduce((sum, invoice) => sum + invoice.remainingAmount, 0);
   const difference = round(invoiceBalance - ledgerBalance);
   const accountViews = controlAccountViews(accounts, selected);
-  const diagnostics = buildReconciliation({
-    contributions,
-    tradeRows,
-    journals,
-    accounts,
-    precision,
-    isAr,
-    invoiceBalance,
-    ledgerBalance,
-  });
   const outsideAging = isAr
     ? []
     : informational.map(({ code, ids, label, key }) => ({
@@ -367,18 +365,13 @@ const buildSnapshot = async (site, kind, options = {}) => {
     amount: round(futureDocuments.reduce((sum, doc) => sum + number(doc.remainingAmount), 0)),
     message: isAr ? FUTURE_RECEIVABLES_MESSAGE : 'Faktur setelah tanggal laporan belum masuk umur hutang.',
   };
-  const matrix = buildMatrix(selectedInvoices, { ...options, precision });
   return {
-    rawInvoices: filterInvoices(selectedInvoices, options),
-    rawFutureInvoices: filterInvoices(rawFutureInvoices, options),
-    isToday: bounds.asOf === reportBounds().asOf,
-    kind,
     asOf: bounds.asOf,
     precision,
     tagLabels,
-    groupBy: options.groupBy || 'party',
-    buckets: AGING_BUCKETS,
-    ...matrix,
+    documents: [...documents, ...expenses],
+    invoices: selectedInvoices,
+    rawFutureInvoices,
     reconciliation: {
       scope: 'site',
       invoiceBalance: round(invoiceBalance),
@@ -386,12 +379,74 @@ const buildSnapshot = async (site, kind, options = {}) => {
       difference,
       status: difference === 0 ? 'MATCHED' : 'DIFFERENCE',
       accounts: accountViews,
-      ...diagnostics,
       ledgerUrl: ledgerUrl(bounds.asOf, accountViews),
     },
     outsideAging,
     futureInvoices,
     warnings,
+    diagnose: () =>
+      buildReconciliation({
+        contributions,
+        tradeRows,
+        journals,
+        accounts,
+        precision,
+        isAr,
+        invoiceBalance,
+        ledgerBalance,
+      }),
+  };
+};
+
+/**
+ * Load a historical AR/AP aging report.
+ * @param {string} site
+ * @param {'receivable'|'payable'} kind
+ * @param {Object} options report date, grouping and search; precision can be passed by another request builder
+ * @returns {Promise<Object>} report with full-site reconciliation independent from row filters
+ */
+const buildSnapshot = async (site, kind, options = {}) => {
+  const { documents, invoices, rawFutureInvoices, reconciliation, diagnose, ...position } = await loadPosition(
+    site,
+    kind,
+    options
+  );
+  const { precision } = position;
+  return {
+    rawInvoices: filterInvoices(invoices, options),
+    rawFutureInvoices: filterInvoices(rawFutureInvoices, options),
+    isToday: position.asOf === reportBounds().asOf,
+    kind,
+    ...position,
+    groupBy: options.groupBy || 'party',
+    buckets: AGING_BUCKETS,
+    ...buildMatrix(invoices, { ...options, precision }),
+    reconciliation: { ...reconciliation, ...diagnose() },
+  };
+};
+
+/**
+ * The open invoices of a report date without what the page reads later: the journals behind a difference and the
+ * data warnings. Every view of the page is made from this one position. A past position also carries the
+ * `signatures` of its documents, which tell whether a later edit changes it, and leaves out the invoices dated after
+ * it: they only explain today's workbench total.
+ * @param {string} site
+ * @param {'receivable'|'payable'} kind
+ * @param {{ asOf?: string, tagIds?: string|string[], untagged?: boolean }} options
+ * @returns {Promise<Object>}
+ */
+const buildPosition = async (site, kind, options = {}) => {
+  const { documents, rawFutureInvoices, warnings, diagnose, invoices, futureInvoices, ...position } = await loadPosition(
+    site,
+    kind,
+    options
+  );
+  const isPast = position.asOf < reportBounds().asOf;
+  return {
+    kind,
+    ...position,
+    invoices: invoices.map(({ metadata, ...invoice }) => invoice),
+    ...(isPast ? { signatures: new Map(documents.map((doc) => [idOf(doc), signatureOf(doc)])) } : { futureInvoices }),
   };
 };
 
@@ -417,13 +472,16 @@ const inPool =
   };
 const getSnapshot = inPool('agingSnapshot', buildSnapshot);
 const getReport = inPool('agingReport', buildReport);
+const getPosition = inPool('agingPosition', buildPosition);
 
 module.exports = {
   FUTURE_RECEIVABLES_MESSAGE,
   getReport,
+  getPosition,
   getReceivableLedger,
   getSnapshot,
   buildReport,
+  buildPosition,
   buildSnapshot,
   ledgerUrl,
   selectAccounts,
