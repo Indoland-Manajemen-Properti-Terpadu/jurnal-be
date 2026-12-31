@@ -1,13 +1,6 @@
 const mongoose = require('mongoose');
 const httpStatus = require('http-status');
 const { Sale } = require('../sale/sale.model');
-const { SalePayment } = require('../salePayment/salePayment.model');
-const { SaleReturn } = require('../saleReturn/saleReturn.model');
-const { PurchaseBill } = require('../purchaseBill/purchaseBill.model');
-const { PurchasePayment } = require('../purchasePayment/purchasePayment.model');
-const { PurchaseReturn } = require('../purchaseReturn/purchaseReturn.model');
-const { Expense } = require('../expense/expense.model');
-const { ExpensePayment } = require('../expense/expensePayment.model');
 const { Account } = require('../account/account.model');
 const { CategoryAccount } = require('../categoryAccount/categoryAccount.model');
 const { Contact } = require('../contact/contact.model');
@@ -21,8 +14,9 @@ const { AGING_BUCKETS } = require('../purchaseBill/purchaseBill.aging');
 const settingService = require('../setting/setting.service');
 const ApiError = require('../../utils/ApiError');
 const { roundMoney } = require('../../utils/money');
+const { readSource } = require('./agingReport.source');
 const { buildReconciliation } = require('./agingReport.reconciliation');
-const { signatureOf } = require('./agingReport.signature');
+const { signatureOfRow } = require('./agingReport.signature');
 const reportPool = require('../../workers/report.pool');
 const { isObjectId } = require('../../workers/transfer');
 const {
@@ -42,69 +36,6 @@ const MAX_RECORDS = 100000;
 const BATCH_SIZE = 20000;
 
 const include = (...fields) => Object.fromEntries(fields.map((field) => [field, 1]));
-const EVENT_FIELDS = ['status', 'journalTransaction', 'deleted', 'deletedAt', 'voided', 'voidedAt'];
-const SALE_FIELDS = include(
-  ...EVENT_FIELDS,
-  'transactionNumber',
-  'customerRefNumber',
-  'customer',
-  'transactionDate',
-  'dueDate',
-  'items.journalTransaction',
-  'items.accountReceivable',
-  'finalAmount',
-  'initialPaidAmount',
-  'paidAmount',
-  'returnedAmount',
-  'creditAppliedAmount',
-  'remainingAmount',
-  'lateFeeAmount',
-  'lateFeePaidAmount',
-  'emails',
-  'emailSentAt',
-  'saleOrder',
-  'tags'
-);
-const SALE_PAYMENT_FIELDS = include(
-  ...EVENT_FIELDS,
-  'sale',
-  'amount',
-  'overpaymentAmount',
-  'paymentDate',
-  'lateFeeRecognitionJournal'
-);
-const BILL_FIELDS = include(
-  ...EVENT_FIELDS,
-  'kind',
-  'transactionNumber',
-  'vendorInvoiceNumber',
-  'referenceNumber',
-  'vendor',
-  'transactionDate',
-  'dueDate',
-  'items.journalTransaction',
-  'payableAccount',
-  'creditApplications',
-  'finalAmount',
-  'remainingAmount',
-  'returnedAmount',
-  'tags'
-);
-const PURCHASE_PAYMENT_FIELDS = include(...EVENT_FIELDS, 'items.bill', 'items.amount', 'paymentDate');
-const POSTING_FIELDS = include('account', 'debit', 'credit', 'transactionDate', 'description');
-const JOURNAL_FIELDS = include(
-  'transactionDate',
-  'transactionNumber',
-  'referenceNumber',
-  'transactionDetail',
-  'sourceType',
-  'sourceId',
-  'reversedBy',
-  'reverses',
-  'status',
-  'deleted'
-);
-
 // Raw reads deliberately include archived documents: current soft-delete middleware must not erase past positions.
 const read = async (model, filter, projection) => {
   const rows = await model.collection
@@ -202,38 +133,9 @@ const loadPosition = async (site, kind, options = {}) => {
   const siteId = new mongoose.Types.ObjectId(String(site));
   const filter = { site: siteId };
   const isAr = kind === 'receivable';
-  const [
-    documents,
-    payments,
-    returns,
-    expenses,
-    expensePayments,
-    accountsRaw,
-    categories,
-    mappings,
-    contacts,
-    precision,
-    superseded,
-  ] = await Promise.all([
-    read(
-      isAr ? Sale : PurchaseBill,
-      {
-        ...filter,
-        status: { $ne: 'DRAFT' },
-        ...(!isAr ? { kind: { $ne: 'RETENTION_RELEASE' } } : {}),
-      },
-      isAr ? SALE_FIELDS : BILL_FIELDS
-    ),
-    read(isAr ? SalePayment : PurchasePayment, filter, isAr ? SALE_PAYMENT_FIELDS : PURCHASE_PAYMENT_FIELDS),
-    read(isAr ? SaleReturn : PurchaseReturn, { ...filter, status: { $ne: 'DRAFT' } }),
-    isAr ? [] : read(Expense, { ...filter, payLater: true, journalTransaction: { $ne: null } }),
-    isAr ? [] : read(ExpensePayment, filter),
-    ...accountReads(filter),
-    read(Contact, filter, { displayName: 1, companyName: 1, contactNumber: 1, contactType: 1, mappingAccount: 1 }),
-    options.precision === undefined ? settingService.getDecimalPrecision(site) : options.precision,
-    loadSupersededOpeningBalance(JournalTransaction, siteId),
-  ]);
-  const allDocuments = [
+  let accounts;
+  let selection;
+  const documentsOf = ({ documents, expenses = [] }) => [
     ...documents,
     ...expenses.map((expense) => ({
       ...expense,
@@ -242,6 +144,21 @@ const loadPosition = async (site, kind, options = {}) => {
       documentType: 'expense',
     })),
   ];
+  const [setup, precision, superseded] = await Promise.all([
+    Promise.all(accountReads(filter)),
+    options.precision === undefined ? settingService.getDecimalPrecision(site) : options.precision,
+    loadSupersededOpeningBalance(JournalTransaction, siteId),
+  ]);
+  const source = await readSource(site, kind, (rows) => {
+    const [accountsRaw, categories, mappings] = setup;
+    accounts = withCategories(accountsRaw, categories);
+    selection = selectAccounts(kind, accounts, mappings, documentsOf(rows), rows.contacts);
+    const { selected, informational } = selection;
+    return new Set([...selected, ...(!isAr ? informational.flatMap(({ ids }) => [...ids]) : [])]);
+  });
+  const { documents, payments, returns, contacts, journals, expenses = [], expensePayments = [] } = source;
+  const { selected, informational, rejectedAccounts } = selection;
+  const allDocuments = documentsOf(source);
   const tagSelection = reportTags.normalize(options.tagIds, options.untagged);
   const tagSelected = tagSelection.ids.length > 0 || tagSelection.untagged;
   const documentHasTag = (doc) => {
@@ -254,57 +171,12 @@ const loadPosition = async (site, kind, options = {}) => {
     ...payments,
     ...expensePayments.map((payment) => ({ ...payment, items: [{ bill: payment.expense, amount: payment.amount }] })),
   ];
-  const accounts = withCategories(accountsRaw, categories);
-  const { selected, informational, rejectedAccounts } = selectAccounts(kind, accounts, mappings, allDocuments, contacts);
   const ledgerIds = new Set([...selected, ...(!isAr ? informational.flatMap(({ ids }) => [...ids]) : [])]);
-  const refs = new Set(
-    [
-      ...allDocuments.flatMap((doc) => [
-        doc.journalTransaction,
-        ...(doc.items || []).map((item) => item.journalTransaction),
-        ...(doc.creditApplications || []).map((app) => app.journalTransaction),
-      ]),
-      ...allPayments.flatMap((payment) => [payment.journalTransaction, payment.lateFeeRecognitionJournal]),
-      ...returns.flatMap((ret) => [
-        ret.journalTransaction,
-        ret.refundJournal,
-        ...(ret.applications || []).map((app) => app.journalTransaction),
-      ]),
-    ]
-      .filter(Boolean)
-      .map(idOf)
+  const supersededIds = new Set(superseded.detailIds.map(idOf));
+  const ledgerRows = source.postings.filter(
+    (posting) =>
+      ledgerIds.has(posting.account) && before(posting.transactionDate, bounds.end) && !supersededIds.has(posting._id)
   );
-  // Fetch posting owners as well as future reversals; a reversal's createdAt is not its accounting date.
-  const [postings, journals] = await Promise.all([
-    ledgerIds.size
-      ? read(JournalTransactionDetail, postingMatch(siteId, ledgerIds, superseded, bounds), POSTING_FIELDS)
-      : [],
-    read(
-      JournalTransaction,
-      {
-        ...filter,
-        $or: [
-          { _id: { $in: [...refs].map((id) => new mongoose.Types.ObjectId(id)) } },
-          { sourceType: { $in: ['SALE', 'SALE_ADJUSTMENT'] }, sourceId: { $in: allDocuments.map((doc) => doc._id) } },
-        ],
-      },
-      JOURNAL_FIELDS
-    ),
-  ]);
-  const ownedDetailIds = new Set(journals.flatMap((journal) => (journal.transactionDetail || []).map(idOf)));
-  const unowned = postings.filter((posting) => !ownedDetailIds.has(idOf(posting))).map((posting) => posting._id);
-  if (unowned.length)
-    journals.push(...(await read(JournalTransaction, { ...filter, transactionDetail: { $in: unowned } }, JOURNAL_FIELDS)));
-  const loadedJournalIds = new Set(journals.map(idOf));
-  const missingReversals = journals
-    .map((journal) => journal.reversedBy)
-    .filter((id) => id && !loadedJournalIds.has(idOf(id)));
-  if (missingReversals.length)
-    journals.push(...(await read(JournalTransaction, { ...filter, _id: { $in: missingReversals } }, JOURNAL_FIELDS)));
-  const ownerByDetail = new Map(
-    journals.flatMap((journal) => (journal.transactionDetail || []).map((id) => [idOf(id), journal]))
-  );
-  const ledgerRows = postings.map((posting) => ({ ...posting, journalId: ownerByDetail.get(idOf(posting))?._id }));
   const { invoices, warnings, contributions } = reconstructInvoices({
     kind,
     documents: allDocuments,
@@ -446,7 +318,7 @@ const buildPosition = async (site, kind, options = {}) => {
     kind,
     ...position,
     invoices: invoices.map(({ metadata, ...invoice }) => invoice),
-    ...(isPast ? { signatures: new Map(documents.map((doc) => [idOf(doc), signatureOf(doc)])) } : { futureInvoices }),
+    ...(isPast ? { signatures: new Map(documents.map((doc) => [idOf(doc), signatureOfRow(doc)])) } : { futureInvoices }),
   };
 };
 

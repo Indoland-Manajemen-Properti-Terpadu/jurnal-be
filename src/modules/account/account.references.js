@@ -254,7 +254,8 @@ const repointReferences = async (fromId, toId, { session = null, dryRun = false 
     if (count > 0) {
       if (!dryRun) {
         const arrayUpdatePath = referenceUpdatePath({ path, arrayPath, updatePath });
-        const update = { $set: { [arrayUpdatePath]: to } };
+        // a direct write: without `updatedAt` the reports that read only changes would miss it
+        const update = { $set: { [arrayUpdatePath]: to, updatedAt: new Date() } };
         const options = arrayPath ? { session, arrayFilters: [{ [`el.${path}`]: from }] } : { session };
         // eslint-disable-next-line no-await-in-loop
         await Model.collection.updateMany({ [fieldPath]: from }, update, options);
