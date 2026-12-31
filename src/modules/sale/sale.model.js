@@ -413,6 +413,8 @@ saleSchema.index(
 saleSchema.index({ site: 1, status: 1, dueDate: 1, remainingAmount: 1 });
 saleSchema.index({ site: 1, customer: 1, status: 1, dueDate: 1, remainingAmount: 1 });
 saleSchema.index({ site: 1, transactionDate: 1, status: 1 });
+// The aging report checks what changed since it was calculated.
+saleSchema.index({ site: 1, updatedAt: 1 });
 
 const Sale = mongoose.model('Sale', saleSchema);
 

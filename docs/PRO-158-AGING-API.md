@@ -39,3 +39,22 @@ Kontrak koreksi sebelum implementasi:
 
 - Ekspor dan cetak `/receivable-aging` untuk hari ini memakai sumber yang sama dengan `detail=summary`, karena berkasnya tidak memuat rincian jurnal. Tanggal lampau tetap dihitung dari jurnal. `/payable-aging` tidak berubah.
 - `htmlToPdf` memecah tabel berlebar tetap yang lebih dari 500 baris menjadi beberapa tabel. Setiap bagian mulai di halaman baru dengan kepala kolom yang sama, dan total tetap di bagian terakhir. PDF sebesar itu dibuat tanpa tag aksesibilitas. Tanpa ini Chromium butuh sekitar 2 GB untuk 3.254 faktur dan gagal dengan "Printing failed"; sekarang sekitar 0,8 GB. Ini juga berlaku untuk ekspor PDF daftar Penjualan.
+
+## Tampilan terpisah, posisi tersimpan, dan ekspor di belakang (PRO-209, 31 Desember 2026)
+
+Endpoint lama tidak berubah. Endpoint baru di bawah `/v1/reports/receivable-aging` dan `/v1/reports/payable-aging`, semuanya cukup hak read menu yang sama. `asOf`, `tagIds`, dan `untagged` berlaku di semua endpoint.
+
+- GET `/overview`: `summary`, `aging` (nilai dan jumlah faktur per kelompok umur), `reconciliation` tanpa rincian jurnal, `outsideAging`. `futureInvoices` hanya ada untuk hari ini. Selalu seluruh laporan, tidak mengikuti pencarian.
+- GET `/rows`: satu halaman tabel. Query `groupBy`, `search`, `bucket`, `page`, `limit` (bawaan 50, maksimal 100). `totals` dan `percentages` menghitung semua baris hasil saringan, bukan halaman itu saja. Dengan `groupBy=invoice` tiap baris memuat `invoice`.
+- GET `/invoices`: faktur satu baris. Query `groupId` (ID baris, atau `unassigned`), `groupBy=party|unit`, `search`, `bucket`.
+- POST `/exports` dengan `{ format: pdf|xlsx|csv, asOf }`: menjawab 202 dan membuat berkas di belakang, satu per satu. Setelah selesai pengguna mendapat notifikasi `REPORT_EXPORT` dengan tautan `?export=<id>`. GET `/exports/:id` memberi status, GET `/exports/:id/file` berkasnya. Hanya untuk pembuatnya, disimpan 24 jam, maksimal 15 MB. Ekspor yang terputus karena server dimulai ulang berstatus gagal setelah 10 menit dan bisa langsung diekspor ulang.
+
+**Posisi tersimpan.** Semua tampilan dan ekspor satu tanggal dibuat dari satu posisi (`agingReport.position.js`), jadi totalnya sama. Posisi disimpan di memori proses (`agingReport.cache.js`) dan diperiksa ke database di setiap permintaan:
+
+- Hari ini: perubahan apa pun pada faktur, pembayaran, retur, jurnal, kontak, akun, atau pengaturan membuatnya dihitung ulang.
+- Tanggal lampau: hanya data bertanggal sampai tanggal itu yang membuatnya dihitung ulang. Pembayaran hari ini untuk faktur lama tidak mengubah posisi lampau, sedangkan pembayaran bertanggal lampau mengubahnya. Field dokumen yang ikut dibandingkan ada di `agingReport.signature.js`; tambahkan field baru di sana bila perhitungan mulai membacanya.
+- Akun dibandingkan dari isinya (nomor, nama, kategori, hierarki), karena setiap jurnal memperbarui saldo di dokumen akun.
+- Selain itu pemeriksaan memakai `updatedAt`. Skrip yang menulis langsung ke koleksi harus ikut mengisi `updatedAt`. Batas umur posisi 6 jam.
+- Setelah laporan hari ini terkirim, akhir bulan lalu dan akhir tahun lalu dihitung di belakang supaya pilihan periode itu langsung tampil.
+
+Ini menggantikan usulan menyimpan posisi akhir bulan di database: tidak ada saldo tersimpan yang harus dijaga saat periode dibuka kembali.

@@ -4,24 +4,22 @@ const { AGING_BUCKETS } = require('../purchaseBill/purchaseBill.aging');
 const { roundMoney } = require('../../utils/money');
 const service = require('./agingReport.service');
 
+const isTagged = ({ tagIds, untagged }) => Boolean(untagged || (tagIds && tagIds.length));
+
+/** Whether the invoice balances answer the request: today's receivables, without a tag filter. */
+const readsInvoiceBalances = (kind, { asOf, ...tags }) =>
+  kind === 'receivable' && (!asOf || asOf === reportBounds().asOf) && !isTagged(tags);
+
 /**
- * The receivable report for the page. Today's position comes from the balance each invoice holds, the same source as
- * the receivables workbench, so both pages state one total; the ledger is only summed. What the page shows after a
- * click (the journals behind a difference and the data warnings) is left out here and read with the full report.
- * A past date or a tag filter needs the journals anyway, so it answers with the full report.
+ * Today's receivable position from the balance each invoice holds, the same source as the receivables workbench, so
+ * both pages state one total; the ledger is only summed.
  * @param {string} site
- * @param {Object} options asOf, groupBy, search, partyId, tagIds, untagged
- * @returns {Promise<Object>}
+ * @returns {Promise<Object>} the shape of agingReport.service `getPosition`
  */
-const getReceivableSummaryReport = async (site, options = {}) => {
+const getTodayReceivablePosition = async (site) => {
   const today = reportBounds();
-  const { asOf = today.asOf, groupBy = 'party', search, partyId, tagIds, untagged } = options;
-  if (asOf !== today.asOf || untagged || (tagIds && tagIds.length)) {
-    return service.getReport(site, 'receivable', options);
-  }
   const [snapshot, ledger] = await Promise.all([getReceivableSnapshot(site), service.getReceivableLedger(site, today)]);
   const { precision, rawInvoices, futureInvoices } = snapshot;
-  const { invoices, ...matrix } = buildMatrix(rawInvoices, { groupBy, search, partyId, precision });
   const invoiceBalance = rawInvoices.reduce((sum, invoice) => sum + invoice.remainingAmount, 0);
   const difference = roundMoney(invoiceBalance - ledger.balance, precision);
   return {
@@ -29,9 +27,7 @@ const getReceivableSummaryReport = async (site, options = {}) => {
     asOf: today.asOf,
     precision,
     tagLabels: [],
-    groupBy,
-    buckets: AGING_BUCKETS,
-    ...matrix,
+    invoices: rawInvoices,
     reconciliation: {
       scope: 'site',
       invoiceBalance: roundMoney(invoiceBalance, precision),
@@ -46,4 +42,25 @@ const getReceivableSummaryReport = async (site, options = {}) => {
   };
 };
 
-module.exports = { getReceivableSummaryReport };
+/**
+ * The receivable report for `detail=summary`. What the page shows after a click (the journals behind a difference and
+ * the data warnings) is left out here and read with the full report. A past date or a tag filter needs the journals
+ * anyway, so it answers with the full report.
+ * @param {string} site
+ * @param {Object} options asOf, groupBy, search, partyId, tagIds, untagged
+ * @returns {Promise<Object>}
+ */
+const getReceivableSummaryReport = async (site, options = {}) => {
+  if (!readsInvoiceBalances('receivable', options)) return service.getReport(site, 'receivable', options);
+  const { groupBy = 'party', search, partyId } = options;
+  const { invoices: rawInvoices, ...position } = await getTodayReceivablePosition(site);
+  const { invoices, ...matrix } = buildMatrix(rawInvoices, {
+    groupBy,
+    search,
+    partyId,
+    precision: position.precision,
+  });
+  return { ...position, groupBy, buckets: AGING_BUCKETS, ...matrix };
+};
+
+module.exports = { readsInvoiceBalances, getTodayReceivablePosition, getReceivableSummaryReport };
