@@ -55,11 +55,11 @@ Endpoint lama tidak berubah. Endpoint baru di bawah `/v1/reports/receivable-agin
 - Tanggal lampau: hanya data bertanggal sampai tanggal itu yang membuatnya dihitung ulang. Pembayaran hari ini untuk faktur lama tidak mengubah posisi lampau, sedangkan pembayaran bertanggal lampau mengubahnya. Field dokumen yang ikut dibandingkan ada di `agingReport.signature.js`; tambahkan field baru di sana bila perhitungan mulai membacanya.
 - Akun dibandingkan dari isinya (nomor, nama, kategori, hierarki), karena setiap jurnal memperbarui saldo di dokumen akun.
 - Selain itu pemeriksaan memakai `updatedAt`. Skrip yang menulis langsung ke koleksi harus ikut mengisi `updatedAt`. Batas umur posisi 6 jam.
-- Setelah laporan hari ini terkirim, akhir bulan lalu dan akhir tahun lalu dihitung di belakang supaya pilihan periode itu langsung tampil.
+- Akhir bulan lalu dan akhir tahun lalu dihitung di belakang setelah 5 detik tanpa permintaan laporan, supaya pilihan periode itu langsung tampil tanpa menahan laporan yang sedang ditunggu pengguna.
 
 **Data sumber tersimpan.** Menghitung posisi yang belum ada (tanggal baru, atau data lampau berubah) memakai baris faktur, pembayaran, retur, dan jurnal yang disimpan di worker (`agingReport.source.js`). Permintaan berikutnya hanya membaca yang tertulis sejak pembacaan terakhir.
 
 - Yang disimpan adalah dokumen sumber, bukan saldo. Hitungan tetap dijalankan penuh untuk setiap tanggal, jadi tidak ada saldo yang harus dijaga saat periode dibuka kembali.
 - Salinannya ada di koleksi `agingsources`, supaya server yang baru menyala tidak membaca semuanya lagi. Koleksi ini aman dihapus kapan saja.
-- Dokumen yang dihapus ketahuan dari jumlah dokumen per site, lalu semuanya dibaca ulang. Jumlah dan nilai baris jurnal dicocokkan ke buku besar di database setelah server menyala dan setiap satu jam.
+- Dokumen yang dihapus atau dipulihkan ketahuan dari jumlah dokumen per site. Yang dibandingkan lalu hanya ID-nya, jadi tidak semuanya dibaca ulang. Jumlah dan nilai baris jurnal dicocokkan ke buku besar di database setelah server menyala dan setiap satu jam; hanya bila tetap tidak cocok semuanya dibaca ulang.
 - Field baru yang dibaca perhitungan harus ditambahkan ke daftar field di `agingReport.source.js`. Salinan lama otomatis tidak dipakai. Naikkan `FORMAT` bila aturan `keep` berubah.

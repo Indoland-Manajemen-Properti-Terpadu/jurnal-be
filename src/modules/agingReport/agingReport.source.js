@@ -40,11 +40,12 @@ const OVERLAP_MS = 2 * 60 * 1000;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const VERIFY_EVERY_MS = 60 * 60 * 1000;
 const SAVE_EVERY_MS = 10 * 60 * 1000;
+const SAVE_DELAY_MS = 5 * 1000;
 const MAX_SOURCES = 2;
 // a MongoDB document holds 16 MB; a larger source is simply read again after a restart
 const MAX_SAVED_BYTES = 15 * 1024 * 1024;
 // raise it when the kept rows change in a way the field lists do not show, such as a `keep` rule
-const FORMAT = 1;
+const FORMAT = 2;
 
 const EVENT = ['status', 'journalTransaction', 'deleted', 'deletedAt', 'voided', 'voidedAt'];
 const notDraft = (row) => row.status !== 'DRAFT';
@@ -196,6 +197,7 @@ const createSource = (site, kind) => ({
   loadedAt: null,
   verifiedAt: null,
   savedAt: null,
+  isChanged: false,
   since: null,
   // rows by id, per dataset, and what tells a removed row: see `sync`
   rows: {},
@@ -218,60 +220,91 @@ const addJournals = (source, rows) =>
 
 const createdSince = (rows, date) => rows.filter((row) => row.createdAt >= date);
 
+/** The rows whose number tells that one was removed; of the postings only those of the accounts held matter. */
+const countFilter = (source, name) => ({
+  ...siteFilter(source),
+  ...(name === 'postings' ? { account: { $in: [...source.accountIds].map(toObjectId) } } : {}),
+});
+
+/** Put rows over the ones held, or take them out when they no longer belong. */
+const put = (source, name, rows) => {
+  if (name === 'journals') {
+    addJournals(source, rows);
+    return;
+  }
+  const { keep } = datasetsOf(source)[name];
+  const belongs =
+    name === 'postings' ? (row) => row.deleted !== true && source.accountIds.has(row.account) : (row) => !keep || keep(row);
+  rows.forEach((row) => (belongs(row) ? source.rows[name].set(row._id, row) : source.rows[name].delete(row._id)));
+};
+
+/**
+ * Compare the rows held with the ids in the database: drop the removed ones and read the ones never seen.
+ * @returns {Promise<Object[]>} the rows read
+ */
+const repair = async (source, name) => {
+  const dataset = datasetsOf(source)[name];
+  const held = source.rows[name];
+  const filter = countFilter(source, name);
+  const stored = await dataset.model.collection.find(filter, { projection: { _id: 1 } }).toArray();
+  const ids = new Set(stored.map((row) => String(row._id)));
+  const removed = [...held.keys()].filter((id) => !ids.has(id));
+  removed.forEach((id) => {
+    if (name === 'journals') (held.get(id).transactionDetail || []).forEach((detail) => source.ownerByDetail.delete(detail));
+    held.delete(id);
+  });
+  // only the journals something points to are held: `linkJournals` reads those
+  const unknown = name === 'journals' ? [] : [...ids].filter((id) => !held.has(id));
+  const rows = unknown.length ? await read(dataset, { ...siteFilter(source), _id: { $in: unknown.map(toObjectId) } }) : [];
+  put(source, name, rows);
+  logger.info(`Aging source ${source.kind}/${name}: ${removed.length} rows removed, ${rows.length} looked up`);
+  return rows;
+};
+
 /**
  * Read what was written since the previous sync and put it over the rows held.
- * @returns {Promise<Object|null>} the rows written, or null when a row disappeared and everything must be read again
+ * @returns {Promise<Object>} the rows written, per dataset
  */
 const sync = async (source) => {
   const { since } = source;
   const next = new Date(Date.now() - OVERLAP_MS);
-  const names = Object.keys(datasetsOf(source));
-  const results = await Promise.all(
-    names.map(async (name) => {
-      const dataset = datasetsOf(source)[name];
+  const changes = {};
+  await Promise.all(
+    Object.entries(datasetsOf(source)).map(async ([name, dataset]) => {
       const [written, total] = await Promise.all([
         read(dataset, { ...siteFilter(source), updatedAt: { $gte: since } }),
-        dataset.model.collection.countDocuments(siteFilter(source)),
+        dataset.model.collection.countDocuments(countFilter(source, name)),
       ]);
-      return { name, written, total };
+      const held = source.rows[name];
+      const counted = name === 'postings' ? written.filter((row) => source.accountIds.has(row.account)) : written;
+      const ids = new Set(written.map((row) => row._id));
+      (source.created[name] || []).forEach((id) => {
+        if (!ids.has(id)) held.delete(id);
+      });
+      const before = new Map(written.map((row) => [row._id, held.get(row._id)]));
+      put(source, name, written);
+      changes[name] = written.filter((row) => {
+        const was = before.get(row._id);
+        return was ? was.updatedAt?.getTime() !== row.updatedAt.getTime() : held.has(row._id);
+      });
+      // The rows created before `since` stay the same in number, unless one was removed. A write between the two
+      // reads above gives a wrong number as well; comparing the ids settles both.
+      const settled = total - createdSince(counted, since).length;
+      if (source.settled[name] !== undefined && source.settled[name] !== settled)
+        changes[name] = [...changes[name], ...(await repair(source, name))];
+      source.created[name] = createdSince(counted, next).map((row) => row._id);
+      source.settled[name] = total - source.created[name].length;
     })
   );
-  // Rows created before `since` cannot become more; fewer means one was removed.
-  const isComplete = results.every(({ name, written, total }) => {
-    const settled = total - createdSince(written, since).length;
-    return source.settled[name] === undefined || source.settled[name] === settled;
-  });
-  if (!isComplete) return null;
-
-  const changes = {};
-  results.forEach(({ name, written, total }) => {
-    const { keep } = datasetsOf(source)[name];
-    const held = source.rows[name];
-    const ids = new Set(written.map((row) => row._id));
-    (source.created[name] || []).forEach((id) => {
-      if (!ids.has(id)) held.delete(id);
-    });
-    changes[name] = written.filter((row) => {
-      const before = held.get(row._id);
-      return !before || before.updatedAt?.getTime() !== row.updatedAt.getTime();
-    });
-    if (name === 'journals') addJournals(source, written);
-    else if (name === 'postings')
-      written.forEach((row) => {
-        if (row.deleted !== true && source.accountIds.has(row.account)) held.set(row._id, row);
-        else held.delete(row._id);
-      });
-    else
-      written.forEach((row) => {
-        if (!keep || keep(row)) held.set(row._id, row);
-        else held.delete(row._id);
-      });
-    source.created[name] = createdSince(written, next).map((row) => row._id);
-    source.settled[name] = total - source.created[name].length;
-  });
   source.since = next;
   return changes;
 };
+
+/** Name the journal on each posting. */
+const nameJournals = (source) =>
+  source.rows.postings.forEach((posting) => {
+    posting.journalId = source.ownerByDetail.get(posting._id);
+  });
 
 /** Read the journals the rows point to and do not hold yet: of the documents, of the postings, and the reversals. */
 const linkJournals = async (source, documentIds) => {
@@ -294,16 +327,16 @@ const linkJournals = async (source, documentIds) => {
   await fetch(reversals, (ids) => ({ _id: { $in: ids } }));
   [...refs, ...reversals].forEach((id) => !journals.has(id) && missing.add(id));
   unowned.forEach((id) => !source.ownerByDetail.has(id) && missing.add(id));
+  nameJournals(source);
 };
 
 const loadPostings = async (source, accountIds) => {
-  const rows = await read(POSTINGS, {
-    ...siteFilter(source),
-    deleted: { $ne: true },
-    account: { $in: accountIds.map(toObjectId) },
-  });
-  rows.forEach((row) => source.rows.postings.set(row._id, row));
+  const rows = await read(POSTINGS, { ...siteFilter(source), account: { $in: accountIds.map(toObjectId) } });
   accountIds.forEach((id) => source.accountIds.add(id));
+  put(source, 'postings', rows);
+  const created = createdSince(rows, source.since).map((row) => row._id);
+  source.created.postings = [...(source.created.postings || []), ...created];
+  source.settled.postings = (source.settled.postings || 0) + rows.length - created.length;
 };
 
 const load = async (source) => {
@@ -343,6 +376,7 @@ const restore = async (source) => {
     // a lean read gives the BSON Binary, which holds the Buffer
     const content = Buffer.isBuffer(saved.content) ? saved.content : saved.content.buffer;
     Object.assign(source, v8.deserialize(await promisify(zlib.gunzip)(content)), { verifiedAt: null, savedAt: Date.now() });
+    nameJournals(source);
   } catch (error) {
     logger.warn(`Saved aging source could not be used: ${error.message}`);
     Object.assign(source, createSource(source.site, source.kind));
@@ -390,48 +424,56 @@ const matchesLedger = async (source) => {
   return count === held.count && isSame(debit, held.debit) && isSame(credit, held.credit);
 };
 
-const refreshOnce = async (source, selectAccounts) => {
+const hasRows = (changes) => Object.values(changes).some((rows) => rows.length);
+const list = (source, name) => [...source.rows[name].values()];
+
+/** Bring a source up to date and hand out its rows, with the postings of the accounts `selectAccounts` asks for. */
+const refresh = async (source, selectAccounts) => {
   if (!source.loadedAt) await restore(source);
   if (!source.loadedAt || Date.now() - source.loadedAt > MAX_AGE_MS) await load(source);
   const changes = await sync(source);
-  if (!changes) return null;
-
-  const list = (name) => [...source.rows[name].values()];
-  const documents = Object.fromEntries(Object.keys(DATASETS[source.kind]).map((name) => [name, list(name)]));
+  const documents = Object.fromEntries(Object.keys(DATASETS[source.kind]).map((name) => [name, list(source, name)]));
   const added = [...selectAccounts(documents)].filter((id) => !source.accountIds.has(id));
   const isFirst = source.accountIds.size === 0;
   if (added.length) await loadPostings(source, added);
-  const hasChanges = Object.values(changes).some((rows) => rows.length);
-  if (isFirst || added.length || hasChanges)
+  if (isFirst || added.length || hasRows(changes))
     await linkJournals(
       source,
       (isFirst ? documents.documents : changes.documents).map((row) => row._id)
     );
+  source.isChanged = source.isChanged || isFirst || added.length > 0 || hasRows(changes);
+
   if (!source.verifiedAt || Date.now() - source.verifiedAt > VERIFY_EVERY_MS) {
-    // a posting written while this ran looks like a difference: reading everything again is then safe, only slower
-    if (!isFirst && !(await matchesLedger(source))) return null;
+    if (!isFirst && !(await matchesLedger(source))) {
+      // a posting written just now, or one changed without `updatedAt`: a second look tells them apart
+      const later = await sync(source);
+      if (hasRows(later))
+        await linkJournals(
+          source,
+          later.documents.map((row) => row._id)
+        );
+      if (!(await matchesLedger(source))) {
+        logger.warn(`Aging source of ${source.kind} did not add up to the ledger and is read again`);
+        await load(source);
+        return refresh(source, selectAccounts);
+      }
+    }
     source.verifiedAt = Date.now();
   }
-  const isSaveDue = !source.savedAt || (hasChanges && Date.now() - source.savedAt > SAVE_EVERY_MS);
-  return {
-    isSaveDue,
-    rows: {
-      ...documents,
-      journals: list('journals'),
-      postings: list('postings').map((posting) => ({ ...posting, journalId: source.ownerByDetail.get(posting._id) })),
-    },
-  };
+  return Object.fromEntries(Object.keys(datasetsOf(source)).map((name) => [name, list(source, name)]));
 };
 
-/** Bring a source up to date and hand out its rows, with the postings of the accounts `selectAccounts` asks for. */
-const refresh = async (source, selectAccounts) => {
-  const result = await refreshOnce(source, selectAccounts);
-  if (result) return result;
-  logger.info(`Aging source of ${source.kind} is read again`);
-  await load(source);
-  const again = await refreshOnce(source, selectAccounts);
-  if (!again) throw new Error('Aging source changed while it was read');
-  return again;
+/** Saving holds the thread for a moment, so it waits until the reports asked for now have been answered. */
+const saveLater = (entry) => {
+  const { source } = entry;
+  const isDue = !source.savedAt || Date.now() - source.savedAt > SAVE_EVERY_MS;
+  if (entry.saving || !source.isChanged || !isDue) return;
+  entry.saving = setTimeout(() => {
+    entry.saving = null;
+    source.isChanged = false;
+    entry.queue = entry.queue.then(() => save(source));
+  }, SAVE_DELAY_MS);
+  entry.saving.unref();
 };
 
 const sources = new Map();
@@ -451,14 +493,15 @@ const readSource = (site, kind, selectAccounts) => {
   sources.set(key, entry);
   if (sources.size > MAX_SOURCES) sources.delete(sources.keys().next().value);
   const result = entry.queue.then(() => refresh(entry.source, selectAccounts));
-  entry.queue = result.then(
-    ({ isSaveDue }) => isSaveDue && save(entry.source),
-    () => {
-      // half read: start over with the next request
-      entry.source = createSource(String(site), kind);
-    }
+  entry.queue = result.catch(() => {
+    // half read: start over with the next request
+    entry.source = createSource(String(site), kind);
+  });
+  result.then(
+    () => saveLater(entry),
+    () => {}
   );
-  return result.then(({ rows }) => rows);
+  return result;
 };
 
 module.exports = { readSource, clear: () => sources.clear() };
