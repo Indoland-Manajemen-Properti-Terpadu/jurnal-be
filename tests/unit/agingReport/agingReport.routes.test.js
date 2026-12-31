@@ -29,6 +29,7 @@ app.use((error, req, res, next) =>
 beforeEach(() => {
   jest.clearAllMocks();
   service.getReport.mockResolvedValue(agingReportFixture());
+  getReceivableSummaryReport.mockResolvedValue(agingReportFixture());
 });
 test('reader gets envelope; defaults and trimmed search reach service', async () => {
   const response = await request(app)
@@ -43,14 +44,13 @@ test('reader gets envelope; defaults and trimmed search reach service', async ()
     untagged: false,
   });
 });
-test('the page asks for the summary; exports and payables always get the full report', async () => {
-  getReceivableSummaryReport.mockResolvedValue({ asOf: '2026-12-30' });
+test('the page and the receivable files read the summary; payables get the full report', async () => {
   const get = (path) => request(app).get(`/v1/reports${path}`).set('Authorization', 'Bearer ar-reader');
-  expect((await get('/receivable-aging?detail=summary')).body.data).toEqual({ asOf: '2026-12-30' });
+  expect((await get('/receivable-aging?detail=summary')).body.data).toMatchObject({ asOf: '2026-09-30' });
   expect(getReceivableSummaryReport).toHaveBeenCalledWith('site-a', { groupBy: 'party', search: '', untagged: false });
+  await get('/receivable-aging/export/csv?asOf=2026-09-30');
+  expect(getReceivableSummaryReport).toHaveBeenLastCalledWith('site-a', { asOf: '2026-09-30', groupBy: 'party' });
   expect(service.getReport).not.toHaveBeenCalled();
-  await get('/receivable-aging/export/csv?detail=summary');
-  expect(service.getReport).toHaveBeenCalledTimes(1);
   expect((await get('/receivable-aging?detail=other')).status).toBe(400);
 });
 test.each([
