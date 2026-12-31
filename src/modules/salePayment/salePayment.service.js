@@ -1217,9 +1217,13 @@ const getSalePaymentSummary = async (siteId, { startDate, endDate, period } = {}
   const site = toObjectId(siteId, 'siteId');
   const base = { site, deleted: false };
   const monthRange = jakartaMonthRange();
-  const start = startDate ? moment(startDate).startOf('day').toDate() : monthRange.start;
-  const end = endDate ? moment(endDate).endOf('day').toDate() : monthRange.end;
-  const selected = period === 'all' ? base : { ...base, paymentDate: { $gte: start, $lte: end } };
+  // One date alone leaves the other side open, like the payment list; without dates it is the running month.
+  const isDefault = !startDate && !endDate;
+  const range = {};
+  if (startDate) range.$gte = moment(startDate).startOf('day').toDate();
+  if (endDate) range.$lte = moment(endDate).endOf('day').toDate();
+  if (isDefault) Object.assign(range, { $gte: monthRange.start, $lte: monthRange.end });
+  const selected = period === 'all' ? base : { ...base, paymentDate: range };
   const totals = async (match) => {
     const [row] = await SalePayment.aggregate([
       { $match: match },
@@ -1242,7 +1246,7 @@ const getSalePaymentSummary = async (siteId, { startDate, endDate, period } = {}
     withholding = row ? row.amount : 0;
   }
   return {
-    thisMonth: { amount: roundMoney(month.amount, precision), count: month.count, monthStart: start },
+    thisMonth: { amount: roundMoney(month.amount, precision), count: month.count, monthStart: range.$gte || null },
     total: { amount: roundMoney(all.amount, precision), count: all.count },
     withholding: roundMoney(withholding, precision),
     precision,

@@ -16,7 +16,12 @@ const handler = (kind, format) =>
           : await service.getReport(req.site.id, kind, options);
       return ApiResponse.success(res, httpStatus.OK, 'Laporan umur berhasil dimuat', page);
     }
-    const report = await service.getReport(req.site.id, kind, { asOf: req.query.asOf, groupBy: 'party' });
+    const { asOf } = req.query;
+    // The files hold no journal detail, so today's receivables come from the same fast source as the page.
+    const report =
+      kind === 'receivable'
+        ? await getReceivableSummaryReport(req.site.id, { asOf, groupBy: 'party' })
+        : await service.getReport(req.site.id, kind, { asOf, groupBy: 'party' });
     const company = await getReportCompany(req.site);
     const ext = format === 'print' ? 'pdf' : format;
     const contentTypes = {
