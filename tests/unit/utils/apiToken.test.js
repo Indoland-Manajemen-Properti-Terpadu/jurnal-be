@@ -52,25 +52,48 @@ describe('apiToken util', () => {
       '/v1/journal/external',
       '/v2/accounts/simple',
     ].forEach((originalUrl) => expect(isApiTokenRoute({ originalUrl })).toBe(true));
-    ['/v1/backups', '/v1/users', '/v1/access-role', '/v1/pending-changes', '/v1/dev/reset-data', '/v1/salesx'].forEach(
-      (originalUrl) => expect(isApiTokenRoute({ originalUrl })).toBe(false)
+    ['/v1/backups', '/v1/pending-changes', '/v1/dev/reset-data', '/v1/salesx'].forEach((originalUrl) =>
+      expect(isApiTokenRoute({ originalUrl })).toBe(false)
     );
   });
 
-  test('builds a non-superadmin principal', () => {
+  test('builds a non-superadmin principal named after the proapps actor', () => {
     const { buildApiPrincipal } = load();
     const principal = buildApiPrincipal({ headers: { 'x-site-id': 'abc' }, query: {} });
-    expect(principal).toMatchObject({ isApiToken: true, role: 'api', siteId: 'abc' });
+    expect(principal).toMatchObject({ isApiToken: true, role: 'api', siteId: 'abc', name: 'ProApps' });
+    const named = buildApiPrincipal({ headers: { 'x-actor-name': ' Aldi\n\u0007 ' }, query: {} });
+    expect(named.name).toBe('ProApps: Aldi');
+    const long = buildApiPrincipal({ headers: { 'x-actor-name': 'a'.repeat(300) }, query: {} });
+    expect(long.name).toHaveLength('ProApps: '.length + 100);
   });
 
-  test('only permits the exact read-only ProApps access probe, keeping user management private', () => {
+  test('exposes only site user management to the token, never profile, lookups or role editing', () => {
     const { isApiTokenRoute } = load();
-    expect(isApiTokenRoute({ originalUrl: '/v1/users/proapps-access?external_user_id=42', method: 'GET' })).toBe(true);
-    ['POST', 'PATCH', 'DELETE'].forEach((method) => {
-      expect(isApiTokenRoute({ originalUrl: '/v1/users/proapps-access', method })).toBe(false);
-    });
-    ['/v1/users/proapps', '/v1/users/123', '/v1/users/proapps-access/more'].forEach((originalUrl) => {
-      expect(isApiTokenRoute({ originalUrl, method: 'GET' })).toBe(false);
-    });
+    const allowed = [
+      ['GET', '/v1/users?page=2'],
+      ['POST', '/v1/users'],
+      ['PATCH', '/v1/users/65f000000000000000000010'],
+      ['GET', '/v1/users/proapps?search=a'],
+      ['GET', '/v1/users/proapps-access?external_user_id=42'],
+      ['GET', '/v1/access-role'],
+    ];
+    allowed.forEach(([method, originalUrl]) => expect(isApiTokenRoute({ method, originalUrl })).toBe(true));
+    const denied = [
+      ['DELETE', '/v1/users/65f000000000000000000010'],
+      ['GET', '/v1/users/65f000000000000000000010'],
+      ['PATCH', '/v1/users/me'],
+      ['GET', '/v1/users/me'],
+      ['GET', '/v1/users/me/permissions'],
+      ['POST', '/v1/users/me/password'],
+      ['GET', '/v1/users/get-id'],
+      ['POST', '/v1/users/proapps-access'],
+      ['GET', '/v1/users/proapps-access/more'],
+      ['POST', '/v1/access-role'],
+      ['GET', '/v1/access-role/65f000000000000000000010'],
+      ['PATCH', '/v1/access-role/65f000000000000000000010'],
+      ['DELETE', '/v1/access-role/65f000000000000000000010'],
+      ['GET', '/v1/rbac-audit-logs'],
+    ];
+    denied.forEach(([method, originalUrl]) => expect(isApiTokenRoute({ method, originalUrl })).toBe(false));
   });
 });

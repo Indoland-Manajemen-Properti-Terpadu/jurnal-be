@@ -9,9 +9,23 @@ const API_TOKEN_HEADER = 'x-api-token';
 const API_SITE_HEADER = 'x-site-id';
 
 // Routes (prefixes) that external apps (proapps) may reach with the API token.
-// Everything else (users, access roles, backups, pending changes, ...) is JWT only.
+// User management has its own exact list below. Everything else (role editing, backups,
+// pending changes, ...) is JWT only.
 const API_TOKEN_ROUTES =
   /^\/v[12]\/(contacts|products|product-categories|accounts|settings|sales|sale-payments|journal|tags|payment-methods|assets)(\/|$)/;
+
+// User management of one site from the proapps admin (Accounting Sites > Users). Exact
+// method + path pairs only: profile (`/me`), lookups and role editing stay JWT only.
+const API_TOKEN_USER_ROUTES = [
+  { method: 'GET', path: /^\/v1\/users$/ },
+  { method: 'POST', path: /^\/v1\/users$/ },
+  { method: 'PATCH', path: /^\/v1\/users\/[a-f0-9]{24}$/i },
+  { method: 'GET', path: /^\/v1\/users\/proapps$/ },
+  { method: 'GET', path: /^\/v1\/users\/proapps-access$/ },
+  { method: 'GET', path: /^\/v1\/access-role$/ },
+];
+
+const ACTOR_NAME_HEADER = 'x-actor-name';
 
 const normalizeIp = (ip = '') => (ip.startsWith('::ffff:') ? ip.slice(7) : ip);
 
@@ -53,13 +67,22 @@ const isTokenValid = (token) => {
  * Principal representing the external application. It is not a `superadmin`;
  * `menuAccess` only lets it through on the routes allowed by API_TOKEN_ROUTES.
  */
-const buildApiPrincipal = (req) => ({
-  id: 'api:proapps',
-  role: 'api',
-  isApiToken: true,
-  mergedPermissions: [],
-  siteId: req.headers[API_SITE_HEADER] || req.query.siteId,
-});
+const buildApiPrincipal = (req) => {
+  // the proapps admin who made the call, shown in the RBAC audit log
+  const actorName = Array.from(String(req.headers[ACTOR_NAME_HEADER] || ''))
+    .filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127)
+    .join('')
+    .trim()
+    .slice(0, 100);
+  return {
+    id: 'api:proapps',
+    name: actorName ? `ProApps: ${actorName}` : 'ProApps',
+    role: 'api',
+    isApiToken: true,
+    mergedPermissions: [],
+    siteId: req.headers[API_SITE_HEADER] || req.query.siteId,
+  };
+};
 
 /**
  * Verify the API token request (token + source IP). Returns an ApiError or null.
@@ -77,7 +100,7 @@ const verifyApiTokenRequest = (req) => {
 
 const isApiTokenRoute = (req) => {
   const path = (req.originalUrl || '').split('?')[0];
-  return API_TOKEN_ROUTES.test(path) || (req.method === 'GET' && path === '/v1/users/proapps-access');
+  return API_TOKEN_ROUTES.test(path) || API_TOKEN_USER_ROUTES.some((r) => r.method === req.method && r.path.test(path));
 };
 
 module.exports = {
